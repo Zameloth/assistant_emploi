@@ -50,6 +50,18 @@ _Avoid_: jeu doré, dataset, jeu de test
 Les Labels donnés par Théo en triant les Offres après le Digest ; biaisé par ce que l'assistant a laissé passer, il sert à repérer une dérive, pas à mesurer.
 _Avoid_: jeu vivant, feedback
 
+**Passe de vérification**:
+La relecture automatique qui rattache chaque affirmation factuelle d'un Dossier de candidature au passage d'une Fiche projet qui la soutient, et signale ce qui n'est pas étayé ou ce qui est interdit, sans bloquer ni réécrire.
+_Avoid_: fact-checking, contrôle
+
+**Lettre piégée**:
+Une lettre validée dans laquelle on a injecté une seule affirmation fausse connue, pour mesurer si la Passe de vérification la signale.
+_Avoid_: lettre corrompue, adversarial
+
+**Comparaison à l'aveugle**:
+Le choix de Théo entre deux rédactions pour une même Offre, sans savoir quelle version de l'assistant a produit laquelle ; c'est la vérité terrain de la qualité de rédaction.
+_Avoid_: A/B test, duel
+
 **Profil**:
 Ce que Théo sait faire et a fait : expériences, projets, compétences, tels que décrits dans le Dépôt emploi.
 _Avoid_: CV (le CV est un rendu du Profil)
