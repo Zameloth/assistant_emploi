@@ -1,0 +1,522 @@
+<!doctype html>
+<!--
+  PROTOTYPE JETABLE: ticket « Interface de suivi » (#13, map #1).
+  Question : quelles vues pour la PWA de suivi, comment on y navigue depuis le téléphone,
+  et « go » et « je postule » sont-ils un seul geste ou deux ?
+  Trois variantes structurellement différentes, switchables via ?variant=A|B|C (barre en bas, ou flèches ← →).
+    A : Boîte « À faire »   (un seul flux de tout ce qui attend un geste ; go = je postule, un seul geste)
+    B : Onglets + pile de tri (Tri / Candidatures / À confirmer / Labels ; go et je postule sont deux gestes)
+    C : Fils               (une Offre ou une Candidature = un fil chronologique ; trois boutons : Postuler / Go, plus tard / No-go)
+  Panneau de droite : simuler une notification Web Push (le tap ouvre l'écran cible) et voir l'état complet.
+  Aucune persistance, aucun appel réseau. Offres, entreprises et personnes : inventées.
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE: Interface de suivi</title>
+<style>
+  :root { --bg:#f2f2f7; --card:#fff; --txt:#111; --muted:#6b6b70; --line:#e3e3e8; --blue:#0a66d8; --ok:#1f9d55; --okbg:#dcf5e5; --bad:#d23b30; --badbg:#fde3e0; --warn:#b26b00; --warnbg:#fff1d6; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.4 -apple-system, system-ui, sans-serif; background:#1c1c1f; color:var(--txt); display:flex; gap:24px; padding:20px 20px 90px; justify-content:center; flex-wrap:wrap; }
+  .phone { width:390px; height:800px; background:var(--bg); border-radius:36px; border:10px solid #000; overflow:hidden; position:relative; flex-shrink:0; display:flex; flex-direction:column; }
+  .sb { height:30px; display:flex; justify-content:space-between; padding:6px 22px 0; font-size:12px; font-weight:600; flex-shrink:0; }
+  .screen { flex:1; overflow-y:auto; position:relative; }
+  .hdr { display:flex; align-items:center; gap:8px; padding:6px 14px 10px; position:sticky; top:0; background:var(--bg); z-index:2; }
+  .hdr h1 { font-size:24px; margin:0; flex:1; }
+  .hdr h2 { font-size:16px; margin:0; flex:1; text-align:center; }
+  .hdr .back, .hdr .ico { border:0; background:none; color:var(--blue); font-size:15px; cursor:pointer; padding:4px; min-width:50px; text-align:left; }
+  .hdr .ico { text-align:right; }
+  .sec { font-size:12px; text-transform:uppercase; color:var(--muted); margin:14px 16px 6px; letter-spacing:.03em; display:flex; justify-content:space-between; }
+  .card { background:var(--card); border-radius:12px; margin:0 12px 8px; padding:10px 12px; }
+  .row { display:flex; align-items:center; gap:10px; cursor:pointer; }
+  .row .main { flex:1; min-width:0; }
+  .row .t { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .row .s { color:var(--muted); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .list .card { margin-bottom:6px; }
+  .score { display:inline-grid; place-items:center; min-width:36px; height:28px; border-radius:8px; font-weight:700; font-size:13px; }
+  .s-hi { background:var(--okbg); color:var(--ok); } .s-mid { background:var(--warnbg); color:var(--warn); } .s-lo { background:#eee; color:#666; }
+  .chip { display:inline-block; font-size:11px; padding:2px 7px; border-radius:10px; background:#e9e9ee; color:#333; white-space:nowrap; }
+  .chip.ok { background:var(--okbg); color:var(--ok); } .chip.bad { background:var(--badbg); color:var(--bad); } .chip.warn { background:var(--warnbg); color:var(--warn); } .chip.blue { background:#dde9fb; color:var(--blue); }
+  .btn { border:0; border-radius:10px; padding:10px 12px; font-weight:600; font-size:14px; cursor:pointer; background:#e6e6eb; color:#111; }
+  .btn.sm { padding:6px 9px; font-size:12px; border-radius:8px; }
+  .btn.pri { background:var(--blue); color:#fff; } .btn.go { background:var(--ok); color:#fff; } .btn.no { background:var(--badbg); color:var(--bad); } .btn.ghost { background:none; color:var(--blue); }
+  .btns { display:flex; gap:6px; } .btns .btn { flex:1; }
+  .bar { position:sticky; bottom:0; background:rgba(242,242,247,.96); padding:10px 12px 14px; border-top:1px solid var(--line); z-index:2; }
+  .crit { font-size:13px; padding:6px 0; border-top:1px solid var(--line); }
+  .crit:first-child { border-top:0; }
+  .crit q { color:var(--muted); font-style:italic; display:block; font-size:12px; }
+  .crit .v { float:right; }
+  .alert { border:2px solid var(--ok); }
+  .journal { border-left:2px solid var(--line); margin:4px 0 4px 8px; padding-left:12px; }
+  .journal .ev { position:relative; padding:4px 0 8px; font-size:13px; }
+  .journal .ev::before { content:""; position:absolute; left:-18px; top:9px; width:10px; height:10px; border-radius:50%; background:#c7c7cc; }
+  .journal .ev.now::before { background:var(--blue); }
+  .journal .ev .d { color:var(--muted); font-size:11px; }
+  .sheet { position:absolute; inset:0; background:rgba(0,0,0,.35); display:flex; align-items:flex-end; z-index:20; }
+  .sheet > div { background:#fff; width:100%; border-radius:16px 16px 0 0; padding:14px 14px 22px; }
+  .sheet h3 { margin:0 0 4px; font-size:16px; } .sheet p { margin:0 0 10px; color:var(--muted); font-size:13px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
+  .chips button { border:1px solid #ccc; background:#fafafa; border-radius:16px; padding:6px 10px; cursor:pointer; font-size:13px; }
+  textarea { width:100%; min-height:110px; font:inherit; font-size:13px; border:1px solid var(--line); border-radius:8px; padding:8px; }
+  .tabbar { display:flex; border-top:1px solid var(--line); background:rgba(250,250,252,.97); padding:6px 0 18px; flex-shrink:0; }
+  .tabbar button { flex:1; border:0; background:none; font-size:11px; color:#8e8e93; cursor:pointer; position:relative; }
+  .tabbar button b { display:block; font-size:20px; font-weight:400; }
+  .tabbar button.on { color:var(--blue); }
+  .badge { position:absolute; top:-2px; left:55%; background:var(--bad); color:#fff; border-radius:9px; font-size:10px; min-width:17px; padding:1px 4px; font-weight:700; }
+  .seg { display:flex; background:#e3e3e8; border-radius:9px; padding:2px; margin:0 12px 8px; }
+  .seg button { flex:1; border:0; background:none; padding:6px; border-radius:7px; font-weight:600; cursor:pointer; font-size:13px; }
+  .seg button.on { background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.15); }
+  .kanban { display:flex; gap:8px; overflow-x:auto; padding:0 12px 12px; scroll-snap-type:x mandatory; }
+  .col { min-width:230px; background:#e8e8ed; border-radius:12px; padding:8px; scroll-snap-align:start; }
+  .col h4 { margin:2px 4px 8px; font-size:13px; display:flex; justify-content:space-between; }
+  .col .card { margin:0 0 6px; }
+  .bigcard { background:#fff; border-radius:18px; margin:4px 12px 12px; padding:16px; box-shadow:0 4px 18px rgba(0,0,0,.08); }
+  .bigcard h3 { margin:0; font-size:20px; } .bigcard .s { color:var(--muted); }
+  .progress { height:4px; background:#ddd; border-radius:2px; margin:0 12px 8px; } .progress i { display:block; height:100%; background:var(--blue); border-radius:2px; }
+  .round { display:flex; justify-content:center; gap:36px; padding:6px 0 14px; }
+  .round button { width:68px; height:68px; border-radius:50%; border:0; font-size:28px; cursor:pointer; box-shadow:0 3px 10px rgba(0,0,0,.12); }
+  .round .x { background:#fff; color:var(--bad); } .round .v { background:#fff; color:var(--ok); }
+  .round small { display:block; text-align:center; font-size:11px; color:var(--muted); margin-top:4px; }
+  /* Variante C : fils */
+  .filters { display:flex; gap:6px; overflow-x:auto; padding:0 12px 8px; }
+  .filters button { border:0; border-radius:14px; padding:5px 11px; background:#e3e3e8; cursor:pointer; font-size:13px; white-space:nowrap; }
+  .filters button.on { background:var(--txt); color:#fff; }
+  .thread { padding:4px 12px 12px; display:flex; flex-direction:column; gap:6px; }
+  .bub { background:#fff; border-radius:14px 14px 14px 4px; padding:8px 11px; max-width:92%; font-size:13px; }
+  .bub .d { color:var(--muted); font-size:11px; }
+  .bub.me { align-self:flex-end; background:var(--blue); color:#fff; border-radius:14px 14px 4px 14px; }
+  .bub.me .d { color:#cfe0f7; }
+  .bub.sys { align-self:center; background:none; color:var(--muted); font-size:12px; text-align:center; }
+  .bub.prop { border:2px dashed var(--blue); }
+  .avatar { width:38px; height:38px; border-radius:50%; display:grid; place-items:center; font-weight:700; color:#fff; flex-shrink:0; }
+  .composer { position:sticky; bottom:0; background:#fff; border-top:1px solid var(--line); padding:10px 12px 16px; z-index:2; }
+  .composer .q { font-size:12px; color:var(--muted); margin-bottom:6px; }
+  .banner-digest { background:#dde9fb; color:var(--blue); margin:0 12px 6px; padding:6px 10px; border-radius:10px; font-size:12px; display:flex; justify-content:space-between; align-items:center; }
+  .blind { background:#2b2b30; color:#fff; margin:0 12px 6px; padding:6px 10px; border-radius:10px; font-size:12px; }
+  /* Notification simulée */
+  .notif { position:absolute; top:34px; left:8px; right:8px; background:rgba(245,245,247,.97); border-radius:16px; padding:10px 12px; box-shadow:0 6px 24px rgba(0,0,0,.25); z-index:50; transform:translateY(-250%); visibility:hidden; transition:transform .3s, visibility .3s; cursor:pointer; font-size:13px; }
+  .notif.show { transform:none; visibility:visible; }
+  .notif .app { font-size:11px; color:var(--muted); text-transform:uppercase; }
+  .toast { position:absolute; bottom:110px; left:50%; transform:translateX(-50%); background:rgba(0,0,0,.82); color:#fff; padding:7px 12px; border-radius:9px; font-size:13px; opacity:0; transition:opacity .2s; pointer-events:none; z-index:40; white-space:nowrap; }
+  .toast.show { opacity:1; }
+  .empty { text-align:center; color:var(--muted); padding:40px 20px; }
+  /* Panneau */
+  .side { width:420px; color:#ddd; font-size:13px; }
+  .side h3 { color:#fff; margin:0 0 6px; font-size:15px; }
+  .side .box { background:#2a2a2f; border-radius:10px; padding:12px; margin-bottom:12px; }
+  .side button { background:#3a3a42; color:#fff; border:0; border-radius:8px; padding:7px 10px; margin:0 6px 6px 0; cursor:pointer; font-size:13px; }
+  .side pre { white-space:pre-wrap; font-size:11.5px; margin:0; color:#cfe3cf; max-height:330px; overflow:auto; }
+  .side ul { margin:4px 0; padding-left:18px; }
+  #switch { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:#ffd60a; color:#000; border-radius:30px; padding:6px 8px; display:flex; align-items:center; gap:10px; box-shadow:0 4px 16px rgba(0,0,0,.5); font-weight:700; z-index:100; }
+  #switch button { border:0; background:#000; color:#ffd60a; width:32px; height:32px; border-radius:50%; cursor:pointer; font-size:16px; }
+</style>
+</head>
+<body>
+<div class="phone" id="phone">
+  <div class="sb"><span>9:41</span><span>●●● 􀙇 82 %</span></div>
+  <div class="screen" id="screen"></div>
+  <div id="tabbar"></div>
+  <div class="notif" id="notif"></div>
+  <div class="toast" id="toast"></div>
+  <div id="sheet"></div>
+</div>
+
+<div class="side">
+  <div class="box">
+    <h3 id="vtitle"></h3>
+    <div id="vdesc"></div>
+  </div>
+  <div class="box">
+    <h3>Simuler une notification Web Push</h3>
+    <div style="color:#999;margin-bottom:6px">La bannière apparaît, et le tap (automatique) ouvre l'écran cible dans la variante courante.</div>
+    <button data-a="notif" data-id="digest">🔔 Digest du jour</button>
+    <button data-a="notif" data-id="alerte">🔔 Alerte immédiate</button>
+    <button data-a="notif" data-id="refus">🔔 Refus détecté</button>
+    <button data-a="notif" data-id="relance">🔔 Relance à envoyer</button>
+    <button data-a="reset" style="background:#5a2a2a">↺ Réinitialiser</button>
+  </div>
+  <div class="box">
+    <h3>État (ce qui serait écrit dans Postgres et le Dépôt emploi)</h3>
+    <pre id="state"></pre>
+  </div>
+</div>
+
+<div id="switch"><button data-a="prevV">←</button><span id="vlabel"></span><button data-a="nextV">→</button></div>
+
+<script>
+// ---------------------------------------------------------------- données inventées
+const MOTIFS = ['Stage / alternance', 'Hors IDF', '≥ 4 ans d\'exp.', 'Lead / Staff', 'ESN', 'Stack hors cible', 'Autre'];
+const SEED = {
+  offres: {
+    k1: { titre:'AI Engineer, Agents', ent:'Kestrel AI', lieu:'Paris 2e · hybride 3 j', source:'WTTJ', score:93, verdict:'postuler', alerte:true, statut:'évaluée', vu:'aujourd\'hui 8:12',
+          crit:[['Stack LLM / agents','colle','vous concevrez des agents outillés (tool use, MCP) en Python'],['Séniorité','colle','1 à 3 ans d\'expérience'],['Lieu','colle','Paris 2e, 3 jours sur site'],['Produit vs ESN','colle','éditeur, équipe IA de 6'],['Salaire','inconnu','non mentionné']] },
+    f1: { titre:'AI Engineer, LLM / RAG', ent:'Ferrovia Labs', lieu:'Paris 9e · hybride', source:'LinkedIn', score:88, verdict:'postuler', statut:'évaluée', digest:true,
+          crit:[['Stack LLM / agents','colle','pipelines RAG en production, évaluation des réponses'],['Séniorité','colle','première expérience significative'],['Lieu','colle','Paris 9e'],['Salaire','colle','45–55 k€']] },
+    o2: { titre:'Machine Learning Engineer', ent:'Ombelle Santé', lieu:'Paris 13e', source:'HelloWork', score:81, verdict:'postuler', statut:'évaluée', digest:true,
+          crit:[['Stack LLM / agents','coince','surtout du ML classique (XGBoost), un peu de NLP'],['Séniorité','colle','junior accepté'],['Secteur','colle','santé, impact']] },
+    o4: { titre:'LLM Engineer', ent:'Nuvola', lieu:'Full remote (siège Lyon)', source:'WTTJ', score:74, verdict:'à condition', cond:'que le full remote soit réel et non « 2 j/semaine à Lyon »', statut:'évaluée', digest:true,
+          crit:[['Stack LLM / agents','colle','fine-tuning, serving vLLM'],['Lieu','inconnu','« remote friendly »'],['Séniorité','colle','2 ans et +']] },
+    o3: { titre:'Ingénieur IA générative', ent:'Cartenay Conseil (ESN)', lieu:'La Défense', source:'Indeed', score:67, verdict:'à condition', cond:'que le client final soit nommé et la mission longue', statut:'évaluée', digest:true,
+          crit:[['Produit vs ESN','coince','ESN, client final « grand compte bancaire »'],['Stack LLM / agents','colle','chatbots RAG, Azure OpenAI'],['Lieu','colle','La Défense']] },
+    o5: { titre:'Data Scientist NLP', ent:'Mistelle Assurances', lieu:'Paris 8e', source:'APEC', score:61, verdict:'à condition', cond:'que le poste touche aux LLM et pas seulement au reporting', statut:'évaluée', digest:true,
+          crit:[['Stack LLM / agents','inconnu','« NLP », sans précision'],['Séniorité','colle','0–3 ans'],['Nature du poste','coince','beaucoup de tableaux de bord']] },
+  },
+  golden: [
+    { id:'g1', titre:'Consultant IA générative', ent:'Sopraxis (ESN)', lieu:'Paris 17e', source:'LinkedIn', extrait:'Au sein de notre practice Data & IA, vous interviendrez chez nos clients grands comptes…' },
+    { id:'g2', titre:'Senior ML Engineer', ent:'Vireo', lieu:'Paris 10e', source:'WTTJ', extrait:'3 à 5 ans d\'expérience en ML en production. Stack : PyTorch, Ray, Kubernetes…' },
+    { id:'g3', titre:'AI Engineer (full remote)', ent:'Talpa', lieu:'Bordeaux · full remote', source:'WTTJ', extrait:'Équipe 100 % remote, séminaire trimestriel à Bordeaux. Agents LLM pour le support client…' },
+    { id:'g4', titre:'Ingénieur LLM', ent:'Orque Systems', lieu:'Paris 11e', source:'HelloWork', extrait:'CDI, junior bienvenu. Vous industrialiserez nos assistants internes (RAG, évaluation)…' },
+  ],
+  goldenTotal: 60, goldenDone: 23,
+  cands: {
+    c1: { ent:'Lumen Robotics', titre:'AI Engineer', etat:'envoyée', j:[['14 nov.','Envoi par Théo · WTTJ · cv_ai_engineer'],['14 nov.','Accusé de réception (email)']] },
+    c2: { ent:'Atelier Vectoriel', titre:'ML Engineer', etat:'en entretien', next:'Entretien technique jeu. 4 déc. 14:00', j:[['10 nov.','Envoi par l\'assistant · LinkedIn · cv_ml'],['24 nov.','Entretien RH (visio)'],['26 nov.','Entretien technique planifié le 4 déc.']] },
+    c3: { ent:'Prisme Data', titre:'AI Engineer', etat:'envoyée', j:[['18 nov.','Envoi par Théo · HelloWork · cv_ai_engineer']] },
+    c4: { ent:'Halcyon Health', titre:'LLM Engineer', etat:'prête', j:[['27 nov.','Je postule (depuis le Digest)'],['30 nov.','Dossier de candidature validé (lettre + cv_llm)']] },
+    c5: { ent:'Ferronnerie Numérique', titre:'Applied AI Engineer', etat:'en préparation', j:[['1 déc.','Je postule (création manuelle, URL collée)'],['1 déc.','Brouillon de lettre généré, à relire']] },
+    c6: { ent:'Opaline Énergie', titre:'Data Scientist IA', etat:'envoyée', imp:true, j:[['~ nov.','Envoi (importée, données approximatives)'],['26 nov.','Profil transmis au recruteur']] },
+    c7: { ent:'Corvus Bank', titre:'ML Engineer', etat:'envoyée', j:[['31 oct.','Envoi par Théo · LinkedIn · cv_ml']] },
+    i1: { ent:'Accenture-like (importée)', titre:'Consultant IA', etat:'refusée', imp:true, j:[['~ oct.','Envoi (importée)'],['~ oct.','Refus']] },
+    i2: { ent:'16 autres importées', titre:'—', etat:'sans réponse', imp:true, j:[['','Importées, sans réponse depuis plus de 30 jours']] },
+  },
+  actions: [
+    { id:'a1', type:'transition', cid:'c3', titre:'Refus détecté', detail:'Email de Prisme Data (aujourd\'hui 7:58) : « …nous avons le regret de ne pas donner suite à votre candidature… »', vers:'refusée' },
+    { id:'a2', type:'relance', cid:'c1', titre:'Relance à envoyer (J+10 ouvrés)', detail:'Sans réponse depuis le 14 nov. Contact : Claire Ménard (talent@lumen-robotics.example).',
+      draft:'Bonjour Claire,\n\nJe me permets de revenir vers vous au sujet de ma candidature au poste d\'AI Engineer envoyée le 14 novembre. Le projet de planification par agents décrit dans l\'offre me motive toujours autant ; je reste disponible pour en discuter.\n\nBien cordialement,\nThéo' },
+    { id:'a3', type:'transition', cid:'c7', titre:'Sans réponse depuis 30 jours', detail:'Envoi le 31 oct., aucun email reçu depuis.', vers:'sans réponse' },
+    { id:'a4', type:'envoi', cid:'c4', titre:'Dossier prêt depuis hier', detail:'Lettre et cv_llm validés le 30 nov. Envoi par email possible (adresse dans l\'Offre).' },
+  ],
+};
+let S, ui;
+function reset() { S = JSON.parse(JSON.stringify(SEED)); S.labels = []; S.events = []; ui = { stack:[], tab:'tri', seg:'todo', filter:'tout', sheet:null, trimode:null }; }
+
+// ---------------------------------------------------------------- mutations (communes à toutes les variantes)
+const O = id => S.offres[id] || S.golden.find(g => g.id === id);
+const ev = (t) => S.events.unshift(t);
+function addLabel(id, label, motif, set) { S.labels.push({ offre:id, ent:O(id).ent, label, motif:motif||null, set }); }
+function nogo(id, motif, set='live') { addLabel(id, 'no-go', motif, set); if (S.offres[id]) S.offres[id].statut = 'écartée'; ev(`${O(id).ent} : no-go${motif ? ' (' + motif + ')' : ''} [${set}]`); toast('No-go enregistré'); }
+function goOnly(id, set='live') { addLabel(id, 'go', null, set); if (S.offres[id]) S.offres[id].statut = 'go'; ev(`${O(id).ent} : go [${set}]`); toast('Go enregistré'); }
+function postuler(id) {
+  const o = S.offres[id];
+  if (!S.labels.find(l => l.offre === id)) addLabel(id, 'go', null, 'live (implicite)');
+  o.statut = 'retenue';
+  S.cands['n' + id] = { ent:o.ent, titre:o.titre, etat:'en préparation', j:[['1 déc.', 'Je postule'], ['1 déc.', 'Rédaction de la lettre et de la Variante CV lancée…']] };
+  ev(`${o.ent} : je postule → Candidature « en préparation »`); toast('Candidature créée');
+}
+function resolve(aid, choice) {
+  const a = S.actions.find(x => x.id === aid), c = S.cands[a.cid];
+  a.done = true;
+  if (choice === 'ignore') { c.j.push(['1 déc.', `Proposition écartée : ${a.titre}`]); ev(`${c.ent} : proposition écartée`); toast('Écarté'); return; }
+  if (a.type === 'transition') { c.j.push(['1 déc.', `${c.etat} → ${a.vers} (confirmé)`]); ev(`${c.ent} : ${c.etat} → ${a.vers}`); c.etat = a.vers; toast('Transition confirmée'); }
+  if (a.type === 'relance') { const t = choice === 'send' ? 'Relance envoyée par l\'assistant' : 'Relance mise en brouillon (Proton)'; c.j.push(['1 déc.', t]); ev(`${c.ent} : ${t}`); toast(t); }
+  if (a.type === 'envoi') {
+    if (choice === 'send') { c.j.push(['1 déc.', 'Envoi par l\'assistant · date, Source, cv_llm capturées']); c.etat = 'envoyée'; }
+    if (choice === 'self') { c.j.push(['1 déc.', 'Envoi par Théo · date, Source, cv_llm capturées']); c.etat = 'envoyée'; }
+    if (choice === 'draft') { c.j.push(['1 déc.', 'Email de candidature mis en brouillon']); S.actions.push({ id:'a5', type:'envoi', cid:a.cid, titre:'Brouillon créé : l\'as-tu envoyé ?', detail:'Le brouillon est dans Proton.', draftDone:true }); }
+    ev(`${c.ent} : ${choice === 'draft' ? 'brouillon' : 'prête → envoyée'}`); toast(choice === 'draft' ? 'Brouillon créé' : 'Envoi enregistré');
+  }
+}
+const pendingOffres = () => Object.entries(S.offres).filter(([, o]) => o.statut === 'évaluée').sort((a, b) => (b[1].alerte ? 1 : 0) - (a[1].alerte ? 1 : 0) || b[1].score - a[1].score);
+const digestOffres = () => Object.entries(S.offres).filter(([, o]) => o.digest);
+const pendingActions = () => S.actions.filter(a => !a.done);
+const goOffres = () => Object.entries(S.offres).filter(([, o]) => o.statut === 'go');
+const goldenLeft = () => S.golden.filter(g => !S.labels.find(l => l.offre === g.id));
+const ETATS = ['en préparation', 'prête', 'envoyée', 'en entretien', 'offre reçue'];
+const ISSUES = ['acceptée', 'refusée', 'déclinée', 'abandonnée', 'sans réponse'];
+
+// ---------------------------------------------------------------- briques d'affichage partagées (pas de layout)
+const sc = s => `<span class="score ${s >= 80 ? 's-hi' : s >= 65 ? 's-mid' : 's-lo'}">${s}</span>`;
+const vchip = o => o.verdict === 'postuler' ? '<span class="chip ok">postuler</span>' : o.verdict === 'à condition' ? '<span class="chip warn">à condition</span>' : '<span class="chip">passer</span>';
+const cchip = v => `<span class="chip ${v === 'colle' ? 'ok' : v === 'coince' ? 'bad' : ''} v">${v}</span>`;
+const crits = o => o.crit.map(([n, v, q]) => `<div class="crit">${cchip(v)}<b>${n}</b><q>${q}</q></div>`).join('');
+const etatChip = e => `<span class="chip ${e === 'en entretien' || e === 'offre reçue' || e === 'acceptée' ? 'ok' : ISSUES.includes(e) ? '' : e === 'prête' ? 'warn' : 'blue'}">${e}</span>`;
+const journal = c => `<div class="journal">${c.j.map(([d, t], i) => `<div class="ev ${i === c.j.length - 1 ? 'now' : ''}"><div class="d">${d}</div>${t}</div>`).join('')}</div>`;
+const B = (a, id, label, cls = '') => `<button class="btn ${cls}" data-a="${a}" data-id="${id ?? ''}">${label}</button>`;
+const hdr = (title, right = '') => `<div class="hdr"><button class="back" data-a="back">‹ Retour</button><h2>${title}</h2><span class="ico">${right}</span></div>`;
+function actionBody(a) {
+  const c = S.cands[a.cid];
+  let btns;
+  if (a.type === 'transition') btns = `<div class="btns">${B('resolve', a.id + ':ignore', 'Ce n\'est pas ça', 'no')}${B('resolve', a.id + ':ok', 'Confirmer : ' + a.vers, 'pri')}</div>`;
+  if (a.type === 'relance') btns = `<textarea>${a.draft}</textarea><div class="btns" style="margin-top:8px">${B('resolve', a.id + ':draft', 'Brouillon')}${B('resolve', a.id + ':send', 'Envoyer', 'pri')}</div><div style="margin-top:6px">${B('resolve', a.id + ':ignore', 'Pas de Relance', 'ghost sm')}</div>`;
+  if (a.type === 'envoi') btns = a.draftDone
+    ? `<div class="btns">${B('resolve', a.id + ':ignore', 'Pas encore')}${B('resolve', a.id + ':self', 'Oui, envoyé', 'pri')}</div>`
+    : `<div class="btns">${B('resolve', a.id + ':draft', 'Brouillon')}${B('resolve', a.id + ':send', 'Envoyer', 'pri')}</div><div style="margin-top:6px">${B('resolve', a.id + ':self', 'Je l\'ai envoyé moi-même (via la Source)', 'ghost sm')}</div>`;
+  return `<div class="s" style="color:var(--muted);font-size:12px">${c.ent} · ${c.titre} · ${etatChip(c.etat)}</div><div style="font-weight:700;margin:4px 0">${a.titre}</div><div style="font-size:13px;margin-bottom:10px">${a.detail}</div>${btns}`;
+}
+function motifSheet(id, set) {
+  ui.sheet = { id, set };
+}
+function renderSheet() {
+  const el = document.getElementById('sheet');
+  if (!ui.sheet) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="sheet"><div><h3>No-go : ${O(ui.sheet.id).ent}</h3><p>Motif (facultatif), utile pour le Protocole d'évaluation</p><div class="chips">${MOTIFS.map(m => `<button data-a="motif" data-id="${m}">${m}</button>`).join('')}</div><div class="btns">${B('sheetCancel', '', 'Annuler')}${B('motif', '', 'Sans motif', 'no')}</div></div></div>`;
+}
+
+// ---------------------------------------------------------------- Variante A : Boîte « À faire »
+const VA = {
+  key:'A', name:'Boîte « À faire »',
+  desc:`<b>Structure :</b> un seul flux, « À faire », qui contient tout ce qui attend un geste (Alerte, actions à confirmer, Offres du Digest), et un second segment « Candidatures » (pipeline groupé par état). La labellisation aveugle se trouve derrière le menu ⋯.<br><br><b>go / je postule : un seul geste.</b> « Je postule » enregistre le Label go et crée la Candidature. « Pas pour moi » enregistre le no-go. Il n'y a pas de « go sans postuler ».<br><br><b>À juger :</b> le flux reste-t-il lisible quand tout s'y mélange ? Le geste unique fausse-t-il le live set (un go « pas maintenant » devient-il no-go) ?`,
+  open(t, id) {
+    if (t === 'digest') { ui.stack = [{ s:'home' }]; ui.seg = 'todo'; }
+    if (t === 'offre') ui.stack = [{ s:'home' }, { s:'offre', id }];
+    if (t === 'action') ui.stack = [{ s:'home' }, { s:'action', id }];
+  },
+  render(top) {
+    const r = this['s_' + top.s]; return r ? r.call(this, top) : '';
+  },
+  s_home() {
+    if (ui.seg === 'cands') return this.cands();
+    const offs = pendingOffres(), acts = pendingActions();
+    const alerte = offs.filter(([, o]) => o.alerte), dig = offs.filter(([, o]) => !o.alerte);
+    let h = `<div class="hdr"><h1>À faire</h1><button class="ico" data-a="A_menu">⋯</button></div>
+      <div class="seg"><button class="on">À faire · ${offs.length + acts.length}</button><button data-a="A_seg" data-id="cands">Candidatures</button></div>`;
+    if (ui.menu) h += `<div class="card">${B('A_label', '', '🎯 Labellisation aveugle (golden set) · ' + S.goldenDone + '/' + S.goldenTotal, 'ghost')}</div>`;
+    if (alerte.length) h += `<div class="sec">Alerte immédiate</div>` + alerte.map(([id, o]) => this.offRow(id, o, true)).join('');
+    if (acts.length) h += `<div class="sec">À confirmer · ${acts.length}</div>` + acts.map(a => `<div class="card"><div class="row" data-a="push" data-id="action:${a.id}"><div class="main"><div class="t">${a.titre}</div><div class="s">${S.cands[a.cid].ent} · ${S.cands[a.cid].titre}</div></div><span>›</span></div></div>`).join('');
+    h += `<div class="sec"><span>Digest du 1 déc. · ${dig.length} à trancher</span></div>`;
+    h += dig.length ? dig.map(([id, o]) => this.offRow(id, o)).join('') : `<div class="card" style="color:var(--muted)">Tout est trié.</div>`;
+    h += `<div class="sec"><span>Hors Digest : 12 passer · 9 éliminées</span><a style="color:var(--blue)">voir</a></div><div style="height:30px"></div>`;
+    return h;
+  },
+  offRow(id, o, alert) {
+    return `<div class="card ${alert ? 'alert' : ''}"><div class="row" data-a="push" data-id="offre:${id}">${sc(o.score)}<div class="main"><div class="t">${o.titre}</div><div class="s">${o.ent} · ${o.lieu}</div></div>${vchip(o)}</div>
+      <div class="btns" style="margin-top:8px">${B('nogo', id, 'Pas pour moi', 'no sm')}${B('postuler', id, 'Je postule', 'go sm')}</div></div>`;
+  },
+  s_offre(t) {
+    const o = S.offres[t.id];
+    const bar = o.statut === 'évaluée' ? `<div class="bar"><div class="btns">${B('nogo', t.id, 'Pas pour moi', 'no')}${B('postuler', t.id, 'Je postule', 'go')}</div></div>` : `<div class="bar" style="text-align:center;color:var(--muted)">${o.statut === 'retenue' ? 'Candidature créée' : 'Écartée'}</div>`;
+    return hdr(o.source) + `<div class="card ${o.alerte ? 'alert' : ''}"><div class="row">${sc(o.score)}<div class="main"><div style="font-weight:700;font-size:17px">${o.titre}</div><div class="s">${o.ent} · ${o.lieu} · CDI</div></div></div>
+      <div style="margin-top:8px">${vchip(o)} ${o.cond ? `<span style="font-size:12px">à condition ${o.cond}</span>` : ''}</div></div>
+      <div class="sec">Adéquation</div><div class="card">${crits(o)}</div><div class="card"><a style="color:var(--blue)">Voir l'annonce complète ›</a></div><div style="height:20px"></div>` + bar;
+  },
+  s_action(t) { const a = S.actions.find(x => x.id === t.id); return hdr('À confirmer') + `<div class="card">${a.done ? '<div style="color:var(--muted)">Traité ✓</div>' : actionBody(a)}</div><div class="sec">Journal</div><div class="card">${journal(S.cands[a.cid])}</div>`; },
+  cands() {
+    let h = `<div class="hdr"><h1>Candidatures</h1><button class="ico" data-a="A_menu">⋯</button></div><div class="seg"><button data-a="A_seg" data-id="todo">À faire · ${pendingOffres().length + pendingActions().length}</button><button class="on">Candidatures</button></div>`;
+    for (const e of [...ETATS, 'Issues']) {
+      const cs = Object.entries(S.cands).filter(([, c]) => e === 'Issues' ? ISSUES.includes(c.etat) : c.etat === e);
+      if (!cs.length) continue;
+      h += `<div class="sec">${e} · ${cs.length}</div><div class="list">` + cs.map(([id, c]) => `<div class="card"><div class="row" data-a="push" data-id="cand:${id}"><div class="main"><div class="t">${c.ent}</div><div class="s">${c.titre} · ${c.next || c.j[c.j.length - 1][1]}</div></div>${S.actions.find(a => a.cid === id && !a.done) ? '<span class="chip warn">à confirmer</span>' : ''}${e === 'Issues' ? etatChip(c.etat) : ''}</div></div>`).join('') + '</div>';
+    }
+    return h + '<div style="height:30px"></div>';
+  },
+  s_cand(t) {
+    const c = S.cands[t.id], a = S.actions.find(x => x.cid === t.id && !x.done);
+    return hdr(c.ent) + `<div class="card"><div style="font-weight:700;font-size:17px">${c.titre}</div><div>${etatChip(c.etat)} ${c.imp ? '<span class="chip">importée</span>' : ''}</div></div>` + (a ? `<div class="sec">À confirmer</div><div class="card">${actionBody(a)}</div>` : '') + `<div class="sec">Journal</div><div class="card">${journal(c)}</div>`;
+  },
+  s_label() {
+    const g = goldenLeft()[0];
+    const body = g ? `<div class="blind">Mode aveugle : ni score ni Verdict · golden set ${S.goldenDone + S.labels.filter(l => l.set === 'golden').length}/${S.goldenTotal}</div>
+      <div class="card"><div style="font-weight:700;font-size:17px">${g.titre}</div><div class="s" style="color:var(--muted)">${g.ent} · ${g.lieu} · ${g.source}</div><p style="font-size:13px">${g.extrait}</p><a style="color:var(--blue)">Annonce complète ›</a></div>
+      <div class="bar"><div class="btns">${B('nogoG', g.id, 'No-go', 'no')}${B('goG', g.id, 'Go', 'go')}</div></div>` : '<div class="empty">Session terminée.</div>';
+    return hdr('Labellisation') + body;
+  },
+};
+
+// ---------------------------------------------------------------- Variante B : onglets + pile de tri
+const VB = {
+  key:'B', name:'Onglets + pile de tri', tabs:true,
+  desc:`<b>Structure :</b> quatre onglets en bas : <b>Tri</b> (une Offre à la fois, plein écran, Adéquation dépliée), <b>Candidatures</b> (Retenues en tête, puis pipeline en colonnes défilant à l'horizontale), <b>À confirmer</b>, et <b>Labels</b> (même pile, en aveugle).<br><br><b>go / je postule : deux gestes.</b> Le tri ne donne que le Label (✓ go / ✕ no-go). Les go s'empilent dans « Retenues », où « Je postule » est un second geste. Une Offre go peut donc rester sans Candidature.<br><br><b>À juger :</b> la pile une par une rend-elle le tri du Digest rapide ? Le second geste est-il de la friction, ou une respiration utile (go ≠ « j'ai le temps de postuler maintenant ») ?`,
+  open(t, id) {
+    ui.stack = [];
+    if (t === 'digest') ui.tab = 'tri';
+    if (t === 'offre') { ui.tab = 'tri'; ui.stack = [{ s:'offre', id }]; }
+    if (t === 'action') { ui.tab = 'conf'; ui.stack = [{ s:'action', id }]; }
+  },
+  tabbar() {
+    const T = [['tri', '⇅', 'Tri', pendingOffres().length], ['cands', '▤', 'Candidatures', goOffres().length], ['conf', '✓', 'À confirmer', pendingActions().length], ['labels', '◎', 'Labels', 0]];
+    return `<div class="tabbar">${T.map(([k, i, l, n]) => `<button class="${ui.tab === k && !ui.stack.length ? 'on' : ''}" data-a="B_tab" data-id="${k}"><b>${i}</b>${l}${n ? `<span class="badge">${n}</span>` : ''}</button>`).join('')}</div>`;
+  },
+  render(top) {
+    if (top) return this['s_' + top.s](top);
+    return this['t_' + ui.tab]();
+  },
+  stack(o, id, blind) {
+    return `<div class="bigcard ${o.alerte ? 'alert' : ''}">${o.alerte ? '<div class="chip ok" style="margin-bottom:6px">⚡ Alerte immédiate</div>' : ''}
+      <div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1"><h3>${o.titre}</h3><div class="s">${o.ent}</div><div class="s">${o.lieu} · CDI · ${o.source}</div></div>${blind ? '' : sc(o.score)}</div>
+      ${blind ? `<p style="font-size:14px">${o.extrait}</p><a style="color:var(--blue)">Annonce complète ›</a>` : `<div style="margin:10px 0 6px">${vchip(o)} ${o.cond ? `<span style="font-size:12px">${o.cond}</span>` : ''}</div>${crits(o)}`}</div>`;
+  },
+  t_tri() {
+    const offs = pendingOffres(), total = digestOffres().length + 1, done = total - offs.length;
+    let h = `<div class="hdr"><h1>Tri</h1><span style="color:var(--muted);font-size:13px">${done}/${total}</span></div><div class="progress"><i style="width:${done / total * 100}%"></i></div>`;
+    if (!offs.length) return h + `<div class="empty"><div style="font-size:40px">✓</div><b>Digest trié</b><br>${goOffres().length} go en attente dans Candidatures › Retenues<br><br><span style="font-size:12px">12 passer · 9 éliminées, non montrées</span></div>`;
+    const [id, o] = offs[0];
+    return h + this.stack(o, id) + `<div class="round"><div><button class="x" data-a="nogo" data-id="${id}">✕</button><small>no-go</small></div><div><button class="v" data-a="goOnly" data-id="${id}">✓</button><small>go</small></div></div>`;
+  },
+  s_offre(t) {
+    const o = S.offres[t.id];
+    let act;
+    if (o.statut === 'évaluée') act = `<div class="round"><div><button class="x" data-a="nogo" data-id="${t.id}">✕</button><small>no-go</small></div><div><button class="v" data-a="goOnly" data-id="${t.id}">✓</button><small>go</small></div></div>`;
+    else if (o.statut === 'go') act = `<div class="bar">${B('postuler', t.id, 'Je postule', 'go')}<div style="text-align:center;font-size:12px;color:var(--muted);margin-top:4px">Label go enregistré : l'Offre attend dans Retenues</div></div>`;
+    else act = `<div class="empty" style="padding:10px">${o.statut === 'retenue' ? 'Candidature créée' : 'Écartée'}</div>`;
+    return hdr('Offre') + this.stack(o, t.id) + act;
+  },
+  t_cands() {
+    const gos = goOffres();
+    let h = `<div class="hdr"><h1>Candidatures</h1></div>`;
+    if (gos.length) h += `<div class="sec">Retenues : go, pas encore postulé · ${gos.length}</div>` + gos.map(([id, o]) => `<div class="card"><div class="row" data-a="push" data-id="offre:${id}">${sc(o.score)}<div class="main"><div class="t">${o.titre}</div><div class="s">${o.ent}</div></div>${B('postuler', id, 'Je postule', 'go sm')}</div></div>`).join('');
+    h += `<div class="sec">Pipeline <span>glisser →</span></div><div class="kanban">`;
+    for (const e of [...ETATS, 'Issues']) {
+      const cs = Object.entries(S.cands).filter(([, c]) => e === 'Issues' ? ISSUES.includes(c.etat) : c.etat === e);
+      h += `<div class="col"><h4><span>${e}</span><span>${cs.length}</span></h4>` + (cs.map(([id, c]) => `<div class="card" data-a="push" data-id="cand:${id}" style="cursor:pointer"><div style="font-weight:600">${c.ent}</div><div style="font-size:12px;color:var(--muted)">${c.titre}</div><div style="font-size:11px;margin-top:4px">${c.next || c.j[c.j.length - 1][1]}</div>${S.actions.find(a => a.cid === id && !a.done) ? '<span class="chip warn">à confirmer</span>' : ''}${e === 'Issues' ? etatChip(c.etat) : ''}</div>`).join('') || '<div style="color:var(--muted);font-size:12px;padding:4px">vide</div>') + '</div>';
+    }
+    return h + '</div>';
+  },
+  t_conf() {
+    const acts = pendingActions();
+    return `<div class="hdr"><h1>À confirmer</h1></div>` + (acts.length ? acts.map(a => `<div class="card">${actionBody(a)}</div>`).join('') : '<div class="empty">Rien à confirmer.</div>');
+  },
+  s_action(t) { const a = S.actions.find(x => x.id === t.id); return hdr('À confirmer') + `<div class="card">${a.done ? 'Traité ✓' : actionBody(a)}</div><div class="sec">Journal</div><div class="card">${journal(S.cands[a.cid])}</div>`; },
+  s_cand(t) { const c = S.cands[t.id], a = S.actions.find(x => x.cid === t.id && !x.done); return hdr(c.ent) + `<div class="card"><b style="font-size:17px">${c.titre}</b><div>${etatChip(c.etat)}</div></div>` + (a ? `<div class="card">${actionBody(a)}</div>` : '') + `<div class="sec">Journal</div><div class="card">${journal(c)}</div>`; },
+  t_labels() {
+    const g = goldenLeft()[0], n = S.goldenDone + S.labels.filter(l => l.set === 'golden').length;
+    let h = `<div class="hdr"><h1>Labels</h1><span style="color:var(--muted);font-size:13px">${n}/${S.goldenTotal}</span></div><div class="progress"><i style="width:${n / S.goldenTotal * 100}%"></i></div><div class="blind">Mode aveugle (golden set) : ni score ni Verdict</div>`;
+    if (!g) return h + '<div class="empty">Plus d\'Offre à labelliser pour l\'instant.<br><br><span style="font-size:12px">Relabellisation de cohérence (10 Offres) proposée le 22 déc.</span></div>';
+    return h + this.stack(g, g.id, true) + `<div class="round"><div><button class="x" data-a="nogoG" data-id="${g.id}">✕</button><small>no-go</small></div><div><button class="v" data-a="goG" data-id="${g.id}">✓</button><small>go</small></div></div>`;
+  },
+};
+
+// ---------------------------------------------------------------- Variante C : fils
+const COLORS = ['#5b8def', '#e0784b', '#3aa676', '#a35bd6', '#d6455b', '#2fa3b5', '#c49a1d'];
+const VC = {
+  key:'C', name:'Fils (une Offre ou une Candidature = un fil)',
+  desc:`<b>Structure :</b> l'accueil est une seule liste de fils, comme une messagerie. Chaque Offre et chaque Candidature est un fil chronologique (découverte, Adéquation, emails, Envoi, Entretiens), et la décision en attente est épinglée en bas comme un « composer ». Des filtres (À trier / À confirmer / En cours / Clos) remplacent les onglets. Le Digest ouvre un parcours fil par fil (« suivant › »).<br><br><b>go / je postule : trois boutons.</b> Postuler (go et Candidature), Go plus tard (Label go seul) ou No-go. Le fil d'une Offre devient celui de sa Candidature : il n'y a qu'un seul historique, de la découverte jusqu'à l'Issue.<br><br><b>À juger :</b> le fil unique Offre → Candidature est-il le bon modèle mental ? Trois boutons, est-ce un de trop ?`,
+  open(t, id) {
+    if (t === 'digest') { ui.trimode = 'digest'; const p = pendingOffres().filter(([, o]) => !o.alerte); ui.stack = [{ s:'home' }]; if (p.length) ui.stack.push({ s:'thread', id:'o:' + p[0][0] }); }
+    if (t === 'offre') { ui.trimode = null; ui.stack = [{ s:'home' }, { s:'thread', id:'o:' + id }]; }
+    if (t === 'action') { ui.trimode = null; const a = S.actions.find(x => x.id === id); ui.stack = [{ s:'home' }, { s:'thread', id:'c:' + a.cid }]; }
+  },
+  render(top) { return this['s_' + top.s](top); },
+  threads() {
+    const th = [];
+    for (const [id, o] of Object.entries(S.offres)) if (o.statut !== 'retenue') th.push({ id:'o:' + id, ent:o.ent, sub:o.titre, last:o.statut === 'évaluée' ? `Adéquation ${o.score} · ${o.verdict}` : o.statut === 'go' ? 'Go · pas encore postulé' : 'No-go', chip:o.statut === 'évaluée' ? '<span class="chip blue">à trier</span>' : o.statut === 'go' ? '<span class="chip ok">go</span>' : '', f:o.statut === 'évaluée' ? 'trier' : o.statut === 'go' ? 'cours' : 'clos', when:o.alerte ? '8:12' : '7:00', hot:o.alerte });
+    for (const [id, c] of Object.entries(S.cands)) {
+      const a = S.actions.find(x => x.cid === id && !x.done);
+      th.push({ id:'c:' + id, ent:c.ent, sub:c.titre, last:a ? a.titre : (c.next || c.j[c.j.length - 1][1]), chip:a ? '<span class="chip warn">à confirmer</span>' : etatChip(c.etat), f:a ? 'conf' : ISSUES.includes(c.etat) ? 'clos' : 'cours', when:a ? '7:58' : c.j[c.j.length - 1][0] });
+    }
+    return th;
+  },
+  s_home() {
+    const th = this.threads(), F = [['tout', 'Tout'], ['trier', 'À trier'], ['conf', 'À confirmer'], ['cours', 'En cours'], ['clos', 'Clos']];
+    const cnt = k => th.filter(t => t.f === k).length;
+    const vis = th.filter(t => ui.filter === 'tout' ? t.f !== 'clos' : t.f === ui.filter).sort((a, b) => (b.hot ? 2 : 0) + (b.f === 'conf' ? 1 : 0) - (a.hot ? 2 : 0) - (a.f === 'conf' ? 1 : 0));
+    return `<div class="hdr"><h1>Suivi</h1><button class="ico" data-a="C_label">🎯</button></div>
+      <div class="filters">${F.map(([k, l]) => `<button class="${ui.filter === k ? 'on' : ''}" data-a="C_filter" data-id="${k}">${l}${k !== 'tout' && cnt(k) ? ' ' + cnt(k) : ''}</button>`).join('')}</div>
+      ${cnt('trier') ? `<div class="banner-digest"><span>Digest du 1 déc. · ${cnt('trier')} à trier</span>${B('C_digest', '', 'Parcourir ›', 'sm pri')}</div>` : ''}
+      <div class="list">${vis.map((t, i) => `<div class="card"><div class="row" data-a="push" data-id="thread:${t.id}"><div class="avatar" style="background:${COLORS[t.ent.length % COLORS.length]}">${t.ent[0]}</div><div class="main"><div class="t">${t.hot ? '⚡ ' : ''}${t.ent}</div><div class="s">${t.sub}</div><div class="s" style="color:#333">${t.last}</div></div><div style="text-align:right"><div class="s" style="font-size:11px;color:var(--muted)">${t.when}</div>${t.chip}</div></div></div>`).join('') || '<div class="empty">Rien ici.</div>'}</div><div style="height:30px"></div>`;
+  },
+  s_thread(t) {
+    const [k, id] = t.id.split(':');
+    if (k === 'o') {
+      const o = S.offres[id];
+      if (o.statut === 'retenue') return this.s_thread({ id:'c:n' + id });
+      return this.offreThread(id, o);
+    }
+    return this.candThread(id, S.cands[id]);
+  },
+  digestBanner(id) {
+    if (ui.trimode !== 'digest') return '';
+    const p = pendingOffres().filter(([, o]) => !o.alerte), all = digestOffres().length, i = all - p.length + 1;
+    return `<div class="banner-digest"><span>Digest · ${Math.min(i, all)}/${all}</span>${B('C_next', '', 'suivant ›', 'sm ghost')}</div>`;
+  },
+  offreThread(id, o) {
+    const bubs = [
+      `<div class="bub sys">${o.alerte ? 'aujourd\'hui 8:12' : 'aujourd\'hui 7:00 · Digest'}</div>`,
+      `<div class="bub"><div class="d">${o.source}</div>Offre découverte : <b>${o.titre}</b><br>${o.lieu} · CDI<br><a style="color:var(--blue)">Annonce complète ›</a></div>`,
+      `<div class="bub"><div class="d">Adéquation</div>${sc(o.score)} ${vchip(o)} ${o.alerte ? '<span class="chip ok">⚡ Alerte immédiate</span>' : ''}${o.cond ? `<div style="margin-top:4px">à condition ${o.cond}</div>` : ''}<div style="margin-top:6px">${crits(o)}</div></div>`,
+    ];
+    if (o.statut === 'go') bubs.push(`<div class="bub me"><div class="d">Théo</div>Go, plus tard</div>`);
+    if (o.statut === 'écartée') bubs.push(`<div class="bub me"><div class="d">Théo</div>No-go${(S.labels.find(l => l.offre === id) || {}).motif ? ' · ' + S.labels.find(l => l.offre === id).motif : ''}</div>`);
+    const comp = o.statut === 'écartée' ? '' : `<div class="composer"><div class="q">${o.statut === 'go' ? 'Tu as dit go. Postuler maintenant ?' : 'Ta décision ?'}</div><div class="btns">${o.statut === 'évaluée' ? B('nogo', id, 'No-go', 'no') + B('goOnly', id, 'Go, plus tard') : ''}${B('postuler', id, 'Postuler', 'go')}</div></div>`;
+    return hdr(o.ent) + this.digestBanner(id) + `<div class="thread">${bubs.join('')}</div>` + comp;
+  },
+  candThread(id, c) {
+    const a = S.actions.find(x => x.cid === id && !x.done);
+    const bubs = c.j.map(([d, t]) => /Je postule|Envoi par Théo|confirmé|écartée|Envoi \(/.test(t) ? `<div class="bub me"><div class="d">${d}</div>${t}</div>` : `<div class="bub"><div class="d">${d}</div>${t}</div>`);
+    return hdr(c.ent, etatChip(c.etat)) + `<div class="thread"><div class="bub sys">${c.titre}${c.imp ? ' · importée' : ''}</div>${bubs.join('')}${a ? `<div class="bub prop"><div class="d">Proposition de l'assistant</div>${a.titre}<br><span style="font-size:12px">${a.detail}</span></div>` : ''}</div>` + (a ? `<div class="composer">${actionBody(a)}</div>` : '');
+  },
+  s_label() {
+    const g = goldenLeft()[0], n = S.goldenDone + S.labels.filter(l => l.set === 'golden').length;
+    if (!g) return hdr('Labellisation') + '<div class="empty">Session terminée.</div>';
+    return hdr('Labellisation') + `<div class="blind">Fil en aveugle : l'Adéquation est masquée · ${n}/${S.goldenTotal}</div><div class="thread"><div class="bub"><div class="d">${g.source}</div><b>${g.titre}</b> · ${g.ent}<br>${g.lieu}<p style="margin:6px 0 0">${g.extrait}</p></div><div class="bub sys">Adéquation masquée</div></div><div class="composer"><div class="btns">${B('nogoG', g.id, 'No-go', 'no')}${B('goG', g.id, 'Go', 'go')}</div></div>`;
+  },
+};
+
+// ---------------------------------------------------------------- moteur
+const VARIANTS = { A:VA, B:VB, C:VC };
+const KEYS = Object.keys(VARIANTS);
+let vk = new URLSearchParams(location.search).get('variant') || 'A';
+if (!VARIANTS[vk]) vk = 'A';
+const V = () => VARIANTS[vk];
+function home() { ui.stack = vk === 'B' ? [] : [{ s:'home' }]; ui.trimode = null; ui.menu = false; }
+function render() {
+  const v = V(), top = ui.stack[ui.stack.length - 1];
+  document.getElementById('screen').innerHTML = v.render(top);
+  document.getElementById('tabbar').innerHTML = v.tabs ? v.tabbar() : '';
+  renderSheet();
+  document.getElementById('vlabel').textContent = `${vk} (${v.name})`;
+  document.getElementById('vtitle').textContent = `Variante ${vk} : ${v.name}`;
+  document.getElementById('vdesc').innerHTML = v.desc;
+  const st = {
+    labels: S.labels,
+    offres: Object.fromEntries(Object.entries(S.offres).map(([k, o]) => [o.ent, o.statut])),
+    candidatures: Object.fromEntries(Object.entries(S.cands).filter(([k]) => !k.startsWith('i')).map(([k, c]) => [c.ent, c.etat])),
+    a_confirmer: pendingActions().map(a => `${S.cands[a.cid].ent} : ${a.titre}`),
+    evenements: S.events,
+  };
+  document.getElementById('state').textContent = JSON.stringify(st, null, 1);
+}
+function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 1300); }
+const NOTIFS = {
+  digest: () => { const p = pendingOffres().filter(([, o]) => !o.alerte); return [`${p.length} Offres à regarder`, p.slice(0, 3).map(([, o]) => `${o.score} · ${o.titre} · ${o.ent}`).join('\n'), 'digest']; },
+  alerte: () => { const o = S.offres.k1; return [`${o.score} · ${o.titre} · ${o.ent}`, `${o.lieu} · CDI · ${o.crit[0][2]}`, 'offre', 'k1']; },
+  refus: () => ['Refus détecté : Prisme Data', 'Confirmer « envoyée → refusée » ?', 'action', 'a1'],
+  relance: () => ['Relance à envoyer : Lumen Robotics', 'Sans réponse depuis 10 jours ouvrés', 'action', 'a2'],
+};
+function notif(k) {
+  const [t, b, target, id] = NOTIFS[k]();
+  const el = document.getElementById('notif');
+  el.innerHTML = `<div class="app">Suivi · maintenant</div><b>${t}</b><div style="white-space:pre-line">${b}</div>`;
+  el.classList.add('show');
+  setTimeout(() => { el.classList.remove('show'); ui.sheet = null; V().open(target, id); render(); document.getElementById('screen').scrollTop = 0; }, 1400);
+}
+function afterDecision() {
+  // dans les parcours (pile B, Digest C, fiche A), on avance ou on revient
+  const top = ui.stack[ui.stack.length - 1];
+  if (vk === 'C' && ui.trimode === 'digest') { const p = pendingOffres().filter(([, o]) => !o.alerte); ui.stack = [{ s:'home' }]; if (p.length) ui.stack.push({ s:'thread', id:'o:' + p[0][0] }); else { ui.trimode = null; toast('Digest trié'); } }
+  else if (vk === 'A' && top && top.s === 'offre') ui.stack.pop();
+}
+const H = {
+  prevV() { switchV(-1); }, nextV() { switchV(1); },
+  reset() { reset(); home(); },
+  notif(id) { notif(id); },
+  back() { ui.stack.pop(); if (vk !== 'B' && !ui.stack.length) home(); },
+  push(id) { const [s, x] = id.split(/:(.*)/s); ui.stack.push({ s, id:x }); },
+  postuler(id) { postuler(id); afterDecision(); if (vk === 'B' && ui.stack.length) ui.stack.pop(); },
+  goOnly(id) { goOnly(id); afterDecision(); if (vk === 'B' && ui.stack.length) ui.stack.pop(); },
+  nogo(id) { motifSheet(id, 'live'); },
+  nogoG(id) { motifSheet(id, 'golden'); },
+  goG(id) { goOnly(id, 'golden'); },
+  motif(m) { const { id, set } = ui.sheet; ui.sheet = null; nogo(id, m || null, set); if (set === 'live') { afterDecision(); if (vk === 'B' && ui.stack.length) ui.stack.pop(); } },
+  sheetCancel() { ui.sheet = null; },
+  resolve(x) { const [aid, c] = x.split(':'); resolve(aid, c); },
+  A_seg(s) { ui.seg = s; }, A_menu() { ui.menu = !ui.menu; }, A_label() { ui.menu = false; ui.stack.push({ s:'label' }); },
+  B_tab(k) { ui.tab = k; ui.stack = []; },
+  C_filter(k) { ui.filter = k; }, C_label() { ui.stack.push({ s:'label' }); }, C_digest() { VC.open('digest'); },
+  C_next() { const p = pendingOffres().filter(([, o]) => !o.alerte); const cur = ui.stack[ui.stack.length - 1].id.slice(2); const i = p.findIndex(([k]) => k === cur); const nx = p[(i + 1) % p.length]; if (nx) ui.stack[ui.stack.length - 1] = { s:'thread', id:'o:' + nx[0] }; },
+};
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-a]'); if (!el) return;
+  const f = H[el.dataset.a]; if (!f) return;
+  f(el.dataset.id);
+  if (el.dataset.a !== 'notif') render();
+});
+function switchV(d) { vk = KEYS[(KEYS.indexOf(vk) + d + KEYS.length) % KEYS.length]; const u = new URL(location); u.searchParams.set('variant', vk); history.replaceState(null, '', u); home(); render(); }
+document.addEventListener('keydown', e => {
+  if (e.target.closest('input, textarea, [contenteditable]')) return;
+  if (e.key === 'ArrowLeft') switchV(-1); if (e.key === 'ArrowRight') switchV(1);
+});
+reset(); home(); render();
+</script>
+</body>
+</html>
