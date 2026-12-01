@@ -1,0 +1,338 @@
+<!doctype html>
+<!--
+  PROTOTYPE JETABLE — ticket « Forme des notifications Telegram » (#12, map #1).
+  Quatre variantes du Digest et de l'Alerte immédiate, switchables via ?variant=A|B|C|D
+  (barre en bas, ou flèches ← →). Scénarios via ?scenario=digest|charge|alerte.
+  Aucune persistance, aucun appel réseau : les boutons simulent callback_query → editMessageText.
+  Les messages sont générés dans le sous-ensemble HTML de l'API Bot Telegram ; le panneau de droite
+  affiche les appels API simulés, la longueur réelle de chaque message (limite 4096) et la taille du callback_data (limite 64 octets).
+  Offres et entreprises : inventées.
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE — Notifications Telegram</title>
+<style>
+  :root { --bg:#0e1621; --panel:#17212b; --bubble:#182533; --btn:#2b5278; --txt:#e9eef3; --muted:#8a9bab; --link:#6ab3f3; --ok:#4fbf67; --warn:#e5a83b; --bad:#e5534b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.4 system-ui, sans-serif; background:#0b0f14; color:var(--txt); display:flex; gap:24px; padding:20px 20px 90px; flex-wrap:wrap; justify-content:center; }
+  .phone { width:390px; height:780px; background:var(--bg); border-radius:28px; border:8px solid #222; display:flex; flex-direction:column; overflow:hidden; position:relative; flex-shrink:0; }
+  .topbar { background:var(--panel); padding:10px 14px; display:flex; align-items:center; gap:10px; border-bottom:1px solid #0a0f14; }
+  .avatar { width:36px; height:36px; border-radius:50%; background:linear-gradient(135deg,#5b8def,#7a5af8); display:grid; place-items:center; font-weight:700; }
+  .topbar small { color:var(--muted); display:block; }
+  .chat { flex:1; overflow-y:auto; padding:10px 8px; display:flex; flex-direction:column; gap:8px; }
+  .msg { max-width:94%; align-self:flex-start; }
+  .bubble { background:var(--bubble); border-radius:12px 12px 12px 4px; padding:8px 10px; white-space:pre-wrap; word-wrap:break-word; }
+  .bubble a { color:var(--link); text-decoration:none; }
+  .bubble .bq { border-left:3px solid var(--link); background:#1f3247; padding:4px 8px; margin:4px 0; border-radius:4px; white-space:pre-wrap; }
+  .bubble .bq.exp.closed { max-height:3.9em; overflow:hidden; position:relative; cursor:pointer; }
+  .bubble .bq.exp.closed::after { content:"▾ déplier"; position:absolute; right:6px; bottom:0; background:#1f3247; color:var(--link); font-size:12px; padding-left:6px; }
+  .bubble .bq.exp:not(.closed) { cursor:pointer; }
+  .meta { font-size:11px; color:var(--muted); text-align:right; margin-top:2px; }
+  .meta.over { color:var(--bad); font-weight:700; }
+  .kb { display:flex; flex-direction:column; gap:3px; margin-top:3px; }
+  .kb .row { display:flex; gap:3px; }
+  .kb button { flex:1; background:var(--btn); color:#fff; border:0; border-radius:8px; padding:7px 4px; font-size:13px; cursor:pointer; }
+  .kb button:hover { filter:brightness(1.15); }
+  .kb button.url::after { content:" ↗"; opacity:.7; }
+  .kb button.webapp { background:#3a6ea5; font-weight:600; }
+  .toast { position:absolute; top:64px; left:50%; transform:translateX(-50%); background:rgba(0,0,0,.85); padding:6px 12px; border-radius:8px; font-size:13px; opacity:0; transition:opacity .2s; pointer-events:none; }
+  .toast.show { opacity:1; }
+  .inputbar { background:var(--panel); padding:10px 14px; color:var(--muted); font-size:13px; }
+  /* Mini App simulée */
+  .miniapp { position:absolute; inset:0; background:#fff; color:#111; display:none; flex-direction:column; z-index:5; }
+  .miniapp.open { display:flex; }
+  .miniapp header { background:#f2f2f7; padding:10px 14px; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #ddd; }
+  .miniapp header button { border:0; background:none; color:#2481cc; font-size:15px; cursor:pointer; }
+  .miniapp .list { overflow-y:auto; flex:1; padding:10px; display:flex; flex-direction:column; gap:10px; }
+  .mcard { border:1px solid #ddd; border-radius:12px; padding:10px; }
+  .mcard h4 { margin:0 0 4px; font-size:15px; }
+  .mcard .sub { color:#666; font-size:12px; }
+  .mcard .crit { font-size:12px; margin:6px 0; display:none; }
+  .mcard.open .crit { display:block; }
+  .mcard .acts { display:flex; gap:6px; margin-top:8px; }
+  .mcard .acts button { flex:1; border:0; border-radius:8px; padding:8px; cursor:pointer; font-weight:600; }
+  .mcard .go { background:#d9f5e0; } .mcard .nogo { background:#fde2e0; } .mcard .more { background:#eee; flex:.6 !important; }
+  .mcard.done { opacity:.45; }
+  .motifs { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
+  .motifs button { border:1px solid #ccc; background:#fafafa; border-radius:14px; padding:4px 8px; font-size:12px; cursor:pointer; }
+  .score { display:inline-block; min-width:34px; text-align:center; border-radius:6px; font-weight:700; padding:1px 4px; }
+  /* panneau */
+  .side { width:min(620px, 100%); display:flex; flex-direction:column; gap:14px; }
+  .card { background:var(--panel); border-radius:12px; padding:12px 14px; }
+  .card h3 { margin:0 0 8px; font-size:14px; color:var(--link); }
+  .scen button { background:#223; color:var(--txt); border:1px solid #345; border-radius:8px; padding:6px 10px; cursor:pointer; margin-right:6px; }
+  .scen button.on { background:var(--btn); border-color:var(--link); }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  td, th { text-align:left; padding:3px 6px; border-bottom:1px solid #243140; }
+  .log { font-family:ui-monospace, monospace; font-size:11.5px; max-height:220px; overflow-y:auto; white-space:pre-wrap; color:#b9c6d2; }
+  .log .err { color:var(--bad); }
+  .notes { font-size:13px; } .notes ul { margin:4px 0; padding-left:18px; }
+  /* switcher */
+  .switcher { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:#fff; color:#000; border-radius:999px; padding:6px 10px; display:flex; align-items:center; gap:10px; box-shadow:0 6px 24px rgba(0,0,0,.5); z-index:99; font-weight:600; }
+  .switcher button { border:0; background:#000; color:#fff; border-radius:50%; width:32px; height:32px; cursor:pointer; font-size:16px; }
+</style>
+</head>
+<body>
+
+<div class="phone">
+  <div class="topbar"><div class="avatar">AE</div><div><b>Assistant emploi</b><small>bot</small></div></div>
+  <div class="chat" id="chat"></div>
+  <div class="inputbar">Message…</div>
+  <div class="toast" id="toast"></div>
+  <div class="miniapp" id="miniapp"></div>
+</div>
+
+<div class="side">
+  <div class="card scen">
+    <h3>Scénario</h3>
+    <button data-s="digest">Digest normal (7 Offres)</button>
+    <button data-s="charge">Digest chargé (25 Offres)</button>
+    <button data-s="alerte">Alerte immédiate</button>
+    <button id="reset">↺ Réinitialiser</button>
+  </div>
+  <div class="card notes" id="notes"></div>
+  <div class="card">
+    <h3>État : retours de tri</h3>
+    <table id="state"></table>
+  </div>
+  <div class="card">
+    <h3>Appels API Bot simulés</h3>
+    <div class="log" id="log"></div>
+  </div>
+</div>
+
+<div class="switcher" id="switcher">
+  <button id="prev">←</button><span id="vlabel"></span><button id="next">→</button>
+</div>
+
+<script>
+// ---------- Données inventées ----------
+const C = ['Nature','Ambition','Stack','Séniorité','Contrat','Employeur','Trajet','Langue'];
+const BASE = [
+  { titre:'AI Engineer', ent:'Lumen Labs', lieu:'Paris 10e', contrat:'CDI', lang:'FR', score:88, verdict:'postuler', sources:['LinkedIn','WTTJ'],
+    crit:[['c','Agents LLM en production pour le support client'],['c','produit cœur, équipe IA de 6'],['c','Python, FastAPI, pgvector, évals : recouvre tes projets RAG'],['c','« 0 à 3 ans »'],['c','CDI'],['c','éditeur SaaS'],['c','25 min'],['c','annonce en FR']] },
+  { titre:'LLM Engineer', ent:'Quaternion Santé', lieu:'Paris 13e', contrat:'CDI', lang:'FR', score:82, verdict:'postuler', sources:['HelloWork'],
+    crit:[['c','fine-tuning et RAG sur des comptes rendus médicaux'],['c','plateforme en lancement'],['c','PyTorch, vLLM ; le fil de l\'optimisation est un bonus'],['i','expérience non précisée'],['c','CDI'],['c','startup'],['c','35 min'],['c','FR']] },
+  { titre:'Machine Learning Engineer', ent:'Orbis Logistique', lieu:'Saint-Denis', contrat:'CDI', lang:'FR', score:74, verdict:'condition', condition:'le poste touche aux LLM, pas seulement à la prévision', sources:['Indeed','LinkedIn'],
+    crit:[['i','forecasting en priorité, « GenAI » cité une fois'],['c','refonte de la plateforme ML'],['c','Python, MLflow, Airflow'],['c','junior accepté'],['c','CDI'],['c','grand compte'],['c','40 min'],['c','FR']] },
+  { titre:'Ingénieur IA générative', ent:'Neovia Conseil', lieu:'Paris 8e', contrat:'CDI', lang:'FR', score:61, verdict:'condition', condition:'le client final soit nommé et que la mission soit du build', sources:['WTTJ'],
+    crit:[['i','missions RAG, client non nommé'],['i','dépend de la mission'],['c','LangChain, Azure OpenAI'],['c','1 à 3 ans'],['c','CDI'],['x','ESN, client final non nommé'],['c','20 min'],['c','FR']] },
+  { titre:'AI Engineer', ent:'Driftwood AI', lieu:'Full remote France', contrat:'CDI', lang:'EN', score:69, verdict:'postuler', sources:['LinkedIn'],
+    crit:[['c','agents et évaluation'],['c','produit dev tools'],['c','Python, TypeScript, évals'],['i','« mid-level »'],['c','CDI'],['c','startup'],['c','remote'],['x','annonce et équipe en anglais']] },
+  { titre:'Data Scientist GenAI', ent:'Pellucid', lieu:'La Défense', contrat:'CDI', lang:'FR', score:58, verdict:'condition', condition:'ce soit du vrai build, pas du reporting', sources:['APEC'],
+    crit:[['x','tableaux de bord « augmentés par l\'IA »'],['i','vague'],['c','Python, SQL, OpenAI'],['c','2 ans'],['c','CDI'],['c','grand compte'],['x','55 min'],['c','FR']] },
+  { titre:'AI Engineer', ent:'Halcyon Robotics', lieu:'Massy', contrat:'CDD 18 mois', lang:'FR', score:55, verdict:'condition', condition:'le CDD soit convertible en CDI', sources:['France Travail'],
+    crit:[['c','VLM pour la robotique'],['c','R&D ambitieuse'],['i','ROS, C++ ; peu de recouvrement'],['c','junior'],['i','CDD'],['c','industriel'],['x','50 min'],['c','FR']] },
+];
+const ALERT = { titre:'AI Engineer — agents & évals', ent:'Sémaphore', lieu:'Paris 2e', contrat:'CDI', lang:'FR', score:91, verdict:'postuler', sources:['WTTJ'],
+  crit:[['c','agents outillés et pipeline d\'évaluation : ton fil rouge'],['c','produit cœur, série A'],['c','PydanticAI, Postgres, Langfuse'],['c','« 0 à 2 ans »'],['c','CDI'],['c','startup'],['c','20 min'],['c','FR']] };
+const COUNTS = { passer:12, elim:31, alerte:1 };
+
+function offersFor(scen){
+  if (scen==='alerte') return [ALERT];
+  if (scen==='digest') return BASE;
+  const out=[]; for(let i=0;i<25;i++){ const b=BASE[i%7]; out.push({...b, ent: i<7? b.ent : b.ent+' '+String.fromCharCode(65+Math.floor(i/7)), score: Math.max(50, b.score - Math.floor(i/7)*3)}); }
+  return out.sort((a,b)=>b.score-a.score);
+}
+
+// ---------- Rendu Telegram ----------
+const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const dot = s => s>=80?'🟢':s>=60?'🟡':'🟠';
+const vlab = o => o.verdict==='postuler'?'✅ postuler':o.verdict==='condition'?'🤔 à condition':'⏭ passer';
+const tag = t => t==='c'?'✅':t==='i'?'❔':'❌';
+const critLines = o => o.crit.map((c,i)=>`${tag(c[0])} <b>${C[i]}</b> : ${esc(c[1])}`).join('\n');
+const link = o => `https://suivi.tailnet/offres/${o.id}`;
+
+function cardText(o, {alert=false, withCrit=true}={}) {
+  let t = alert ? '🔔 <b>Alerte immédiate</b>\n\n' : '';
+  t += `<b>${esc(o.titre)}</b> · ${esc(o.ent)}\n📍 ${esc(o.lieu)} · ${esc(o.contrat)} · ${o.lang}\n${dot(o.score)} <b>${o.score}</b>/100 · ${vlab(o)}`;
+  if (o.condition) t += `\n<i>À condition que ${esc(o.condition)}</i>`;
+  if (withCrit) t += `\n<blockquote expandable>${critLines(o)}</blockquote>`;
+  t += `\nVue sur ${o.sources.join(', ')} · <a href="${link(o)}">suivi</a>`;
+  return t;
+}
+function oneLiner(o, i) {
+  const why = o.condition ? `à condition que ${o.condition}` : o.crit.filter(c=>c[0]==='c').slice(0,1).map(c=>c[1])[0];
+  return `${i+1}. ${dot(o.score)} <b>${o.score}</b> · <b>${esc(o.titre)}</b> · ${esc(o.ent)}\n    ${esc(o.lieu)} · ${esc(o.contrat)}${o.lang==='EN'?' · EN':''}\n    <i>${esc(why)}</i>`;
+}
+const header = n => `📬 <b>Digest du mardi 1er décembre</b>\n<b>${n}</b> Offres à regarder · ${COUNTS.passer} jugées passer · ${COUNTS.elim} éliminées · ${COUNTS.alerte} Alerte immédiate envoyée`;
+
+function textLen(html){ const d=document.createElement('div'); d.innerHTML=html; return d.textContent.length; }
+function toDisplay(html){
+  return html.replace(/<blockquote expandable>([\s\S]*?)<\/blockquote>/g,'<div class="bq exp closed">$1</div>')
+             .replace(/<blockquote>([\s\S]*?)<\/blockquote>/g,'<div class="bq">$1</div>');
+}
+
+// ---------- Moteur de chat simulé ----------
+let S, msgs, mid;
+const chat = document.getElementById('chat'), logEl = document.getElementById('log');
+function log(s, cls){ const d=document.createElement('div'); if(cls) d.className=cls; d.textContent=s; logEl.prepend(d); }
+function toast(s){ const t=document.getElementById('toast'); t.textContent=s; t.classList.add('show'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),1400); }
+
+function send(text, kb, {silent=false}={}) {
+  const m = { id:++mid, text, kb }; msgs.push(m); draw(m, true);
+  log(`sendMessage #${m.id} (${textLen(text)} car.${silent?', disable_notification':''})`);
+  checkLimits(m); return m;
+}
+function edit(m, text, kb) {
+  if (text!=null) m.text=text; if (kb!==undefined) m.kb=kb; draw(m);
+  log(`editMessage${text!=null?'Text':'ReplyMarkup'} #${m.id} (${textLen(m.text)} car.)`); checkLimits(m);
+}
+function checkLimits(m){
+  if (textLen(m.text)>4096) log(`  ⚠ #${m.id} dépasse 4096 caractères : il faut découper`, 'err');
+  (m.kb||[]).flat().forEach(b=>{ if(b.cb && new TextEncoder().encode(b.cb).length>64) log(`  ⚠ callback_data trop long : ${b.cb}`,'err'); });
+  const nb=(m.kb||[]).flat().length; if(nb>100) log(`  ⚠ ${nb} boutons (max 100)`,'err');
+}
+function draw(m, fresh) {
+  let el = document.getElementById('m'+m.id);
+  if (!el) { el=document.createElement('div'); el.className='msg'; el.id='m'+m.id; chat.appendChild(el); }
+  const len=textLen(m.text);
+  el.innerHTML = `<div class="bubble">${toDisplay(m.text)}<div class="meta ${len>4096?'over':''}">${len} car. · 08:00</div></div>`;
+  if (m.kb && m.kb.length) {
+    const kb=document.createElement('div'); kb.className='kb';
+    m.kb.forEach(r=>{ const row=document.createElement('div'); row.className='row';
+      r.forEach(b=>{ const bt=document.createElement('button'); bt.textContent=b.t;
+        if(b.url){ bt.className='url'; bt.onclick=()=>toast('Ouvre '+b.url); }
+        else if(b.webapp){ bt.className='webapp'; bt.onclick=()=>openMiniApp(m); }
+        else bt.onclick=()=>{ log(`callback_query "${b.cb}" (${new TextEncoder().encode(b.cb).length} o)`); V[S.variant].onCb(b.cb.split(':'), m); };
+        row.appendChild(bt); });
+      kb.appendChild(row); });
+    el.appendChild(kb);
+  }
+  el.querySelectorAll('.bq.exp').forEach(q=>q.onclick=()=>q.classList.toggle('closed'));
+  if (fresh) chat.scrollTop = chat.scrollHeight;
+}
+
+// ---------- État de tri ----------
+const MOTIFS = [['st','Stage/alternance'],['idf','Hors IDF'],['xp','≥ 4 ans'],['ld','Lead/Staff'],['au','Autre…'],['0','Sans motif']];
+const motifName = k => (MOTIFS.find(m=>m[0]===k)||[,'?'])[1];
+function setLabel(id, label, extra={}) { S.st[id] = {...S.st[id], label, ...extra}; renderState(); }
+function renderState(){
+  const rows = S.offers.map(o=>{ const s=S.st[o.id]||{};
+    return `<tr><td>${o.score}</td><td>${esc(o.titre)} · ${esc(o.ent)}</td><td>${s.label||'—'}${s.motif?' ('+motifName(s.motif)+')':''}</td><td>${s.cand||'—'}</td></tr>`; }).join('');
+  document.getElementById('state').innerHTML = `<tr><th>Score</th><th>Offre</th><th>Label (live set)</th><th>Candidature</th></tr>${rows}`;
+}
+const byId = id => S.offers.find(o=>o.id===id);
+
+// Clavier « carte » commun (A, B, Alerte) : Je postule = Label go + Candidature en préparation
+const cardKb = o => [[{t:'✅ Je postule', cb:`p:${o.id}`},{t:'⏭ Passer', cb:`n:${o.id}`}],[{t:'Annonce', url:`https://source/${o.id}`},{t:'Suivi', url:link(o)}]];
+const motifKb = (o, pfx='m') => [...[0,2,4].map(i=>MOTIFS.slice(i,i+2).map(m=>({t:m[1], cb:`${pfx}:${o.id}:${m[0]}`}))), [{t:'↩︎ Retour', cb:`u:${o.id}`}]];
+function cardCb([a,id,arg], m, opts={}) {
+  const o=byId(id), base = cardText(o, opts);
+  if (a==='p') { setLabel(id,'go',{cand:'en préparation'}); toast('Candidature créée');
+    edit(m, base+`\n\n✅ <b>Candidature créée</b> (en préparation) · Label go`, [[{t:'📝 Rédiger le dossier', cb:`r:${id}`}],[{t:'↩︎ Annuler', cb:`u:${id}`}]]); }
+  if (a==='n') edit(m, null, motifKb(o));
+  if (a==='m') { setLabel(id,'no-go',{motif:arg}); toast('Passée');
+    edit(m, base+`\n\n⏭ <b>Passée</b> · Label no-go${arg!=='0'?' ('+motifName(arg)+')':''}`, [[{t:'↩︎ Annuler', cb:`u:${id}`}]]);
+    if (arg==='au') send(`✏️ Motif pour <b>${esc(o.ent)}</b> ? Réponds à ce message (ForceReply).`); }
+  if (a==='u') { delete S.st[id]; renderState(); edit(m, base, cardKb(o)); }
+  if (a==='r') { setLabel(id,'go',{cand:'en préparation · rédaction lancée'}); send(`📝 Rédaction lancée pour <b>${esc(o.ent)}</b>. Brouillon de la Variante CV et de la lettre dans environ 3 min ; je t'envoie le PDF et le diff ici.`); }
+}
+
+// ---------- Variantes ----------
+const V = {
+  A: { name:'Liste numérotée',
+    notes:`<b>A — Un seul message, liste numérotée.</b> Le Digest tient dans un message : une ligne par Offre, puis une rangée de boutons numérotés. Taper un numéro envoie la carte détaillée en réponse, avec les boutons de tri.
+      <ul><li>+ un seul message par jour, lisible en un coup d'œil</li><li>− deux taps avant de trier ; le chat se remplit de cartes</li><li>Chargé : environ 3 300 caractères pour 25 Offres ; la limite de 4096 tombe vers 30 Offres → plafonner (à 15 ?) et renvoyer le reste vers le suivi</li></ul>`,
+    start(offers){
+      if (S.scen==='alerte') return send(cardText(offers[0],{alert:true}), cardKb(offers[0]));
+      const shown=offers, nums=shown.map((o,i)=>({t:String(i+1), cb:`o:${o.id}`}));
+      const rows=[]; for(let i=0;i<nums.length;i+=7) rows.push(nums.slice(i,i+7));
+      rows.push([{t:'Trier dans le suivi', url:'https://suivi.tailnet/tri'}]);
+      send(header(shown.length)+'\n\n'+shown.map(oneLiner).join('\n\n'), rows, {silent:true});
+    },
+    onCb(p, m){ if (p[0]==='o') { const o=byId(p[1]); return send(cardText(o), cardKb(o)); } cardCb(p, m, {alert:S.scen==='alerte'}); } },
+
+  B: { name:'Une carte par Offre',
+    notes:`<b>B — Une carte par Offre.</b> Un en-tête, puis un message par Offre, avec les critères dans une citation repliable et deux boutons. « Je postule » vaut Label go <i>et</i> crée la Candidature ; « Passer » demande un motif facultatif.
+      <ul><li>+ tri en un tap, chaque carte garde la trace de la décision</li><li>− 8 messages par jour, 26 un jour chargé (spam, et limite d'environ 30 messages/s)</li><li>Question : « go » et « je postule » sont-ils le même geste ?</li></ul>`,
+    start(offers){
+      if (S.scen==='alerte') return send(cardText(offers[0],{alert:true}), cardKb(offers[0]));
+      send(header(offers.length), [[{t:'Trier dans le suivi', url:'https://suivi.tailnet/tri'}]], {silent:true});
+      offers.forEach(o=>send(cardText(o), cardKb(o), {silent:true}));
+    },
+    onCb(p, m){ cardCb(p, m, {alert:S.scen==='alerte'}); } },
+
+  C: { name:'Pile éditée en place',
+    notes:`<b>C — Une pile dans un seul message.</b> Le message montre une Offre à la fois (« 3/7 ») et se réécrit après chaque geste : Go, No-go ou Plus tard. Ici, Go n'est qu'un Label, et la Candidature se crée plus tard, depuis le suivi ou le récapitulatif final.
+      <ul><li>+ chat propre quel que soit le volume ; même geste que l'écran de labellisation (Ticket « Protocole d'évaluation du matching »)</li><li>− impossible de comparer deux Offres d'un coup d'œil ; l'historique du chat ne garde que le récapitulatif</li></ul>`,
+    start(offers){
+      S.idx=0; if (S.scen==='alerte') return send(cardText(offers[0],{alert:true}), cardKb(offers[0]));
+      S.pile = send(this.render(), this.kb(), {silent:true});
+    },
+    render(){ const o=S.offers[S.idx], n=S.offers.length, done=Object.keys(S.st).length;
+      return header(n)+`\n\n<b>${S.idx+1}/${n}</b> · trié ${done}/${n}\n\n`+cardText(o); },
+    kb(){ const o=S.offers[S.idx]; return [[{t:'👍 Go', cb:`g:${o.id}`},{t:'👎 No-go', cb:`n:${o.id}`},{t:'⏸ Plus tard', cb:`l:${o.id}`}],[{t:'◀', cb:'v:-1'},{t:'▶', cb:'v:1'}],[{t:'Annonce', url:`https://source/${o.id}`}]]; },
+    advance(m){ const n=S.offers.length;
+      for(let k=1;k<=n;k++){ const j=(S.idx+k)%n; if(!S.st[S.offers[j].id]){ S.idx=j; return edit(m, this.render(), this.kb()); } }
+      const go=S.offers.filter(o=>S.st[o.id].label==='go');
+      edit(m, header(n)+`\n\n✔️ <b>Tri terminé</b> : ${go.length} go · ${S.offers.filter(o=>S.st[o.id].label==='no-go').length} no-go · ${S.offers.filter(o=>S.st[o.id].label==='plus tard').length} plus tard\n\n`+go.map((o,i)=>`${dot(o.score)} ${o.score} · ${esc(o.titre)} · ${esc(o.ent)}`).join('\n'),
+        go.length? [[{t:`📝 Postuler aux ${go.length} go`, cb:'pa:x'}],[{t:'Ouvrir le suivi', url:'https://suivi.tailnet/tri'}]] : []); },
+    onCb([a,id,arg], m){
+      if (S.scen==='alerte') return cardCb([a,id,arg], m, {alert:true});
+      if (a==='v'){ S.idx=(S.idx+Number(id)+S.offers.length)%S.offers.length; return edit(m, this.render(), this.kb()); }
+      if (a==='g'){ setLabel(id,'go'); return this.advance(m); }
+      if (a==='l'){ setLabel(id,'plus tard'); return this.advance(m); }
+      if (a==='n') return edit(m, null, motifKb(byId(id), 'mc'));
+      if (a==='mc'){ setLabel(id,'no-go',{motif:arg}); return this.advance(m); }
+      if (a==='u') return edit(m, this.render(), this.kb());
+      if (a==='pa'){ S.offers.filter(o=>S.st[o.id].label==='go').forEach(o=>S.st[o.id].cand='en préparation'); renderState(); send('✅ Candidatures créées (en préparation). Rédaction à lancer depuis le suivi.'); }
+    } },
+
+  D: { name:'Résumé + Mini App',
+    notes:`<b>D — Résumé court et Mini App.</b> Le message ne donne que les 3 meilleures Offres ; le tri se fait dans une Mini App Telegram, qui est l'écran de tri de l'app de suivi, ouvert dans Telegram. À la fermeture, le bot réécrit le message avec le bilan.
+      <ul><li>+ une seule UI de tri (la même que pour la labellisation à l'aveugle) ; aucune limite de taille</li><li>− dépend de l'Interface de suivi (ticket encore bloqué) ; la Mini App exige HTTPS, donc <code>tailscale serve</code>, et un téléphone sur le tailnet</li><li>Hors ligne ou hors du tailnet, plus aucun geste n'est possible</li></ul>`,
+    start(offers){
+      if (S.scen==='alerte') return send(cardText(offers[0],{alert:true}), [[{t:'✅ Je postule', cb:`p:${offers[0].id}`},{t:'⏭ Passer', cb:`n:${offers[0].id}`}],[{t:'Ouvrir dans le suivi', webapp:true}]]);
+      S.dmsg = send(this.render(offers), [[{t:`🗂 Trier les ${offers.length} Offres`, webapp:true}]], {silent:true});
+    },
+    render(offers){ const done=Object.keys(S.st).length;
+      return header(offers.length)+'\n\n<b>Top 3</b>\n'+offers.slice(0,3).map((o,i)=>`${dot(o.score)} <b>${o.score}</b> · ${esc(o.titre)} · ${esc(o.ent)}`).join('\n')
+        +(done?`\n\n✔️ Trié ${done}/${offers.length} : ${Object.values(S.st).filter(s=>s.label==='go').length} go`:''); },
+    onCb(p, m){ cardCb(p, m, {alert:true}); } },
+};
+
+// ---------- Mini App (variante D) ----------
+function openMiniApp(m){
+  log('web_app ouverte (https://suivi.tailnet/tri)'); const ma=document.getElementById('miniapp'); ma.classList.add('open');
+  const draw=()=>{ ma.innerHTML = `<header><b>Tri du Digest</b><button id="maClose">Fermer</button></header><div class="list">${S.offers.map(o=>{ const s=S.st[o.id];
+    const col=o.score>=80?'#d9f5e0':o.score>=60?'#fbefc9':'#fde5cf';
+    return `<div class="mcard ${s?'done':''}" data-id="${o.id}"><h4><span class="score" style="background:${col}">${o.score}</span> ${esc(o.titre)}</h4>
+      <div class="sub">${esc(o.ent)} · ${esc(o.lieu)} · ${esc(o.contrat)} · ${vlab(o)}</div>${o.condition?`<div class="sub"><i>À condition que ${esc(o.condition)}</i></div>`:''}
+      <div class="crit">${o.crit.map((c,i)=>`${tag(c[0])} <b>${C[i]}</b> : ${esc(c[1])}`).join('<br>')}</div>
+      ${s?`<div class="sub"><b>${s.label}${s.motif?' ('+motifName(s.motif)+')':''}</b></div>`:`<div class="acts"><button class="go">👍 Go</button><button class="nogo">👎 No-go</button><button class="more">Détail</button></div><div class="motifs" hidden>${MOTIFS.map(x=>`<button data-k="${x[0]}">${x[1]}</button>`).join('')}</div>`}</div>`; }).join('')}</div>`;
+    ma.querySelector('#maClose').onclick=()=>{ ma.classList.remove('open'); log('web_app fermée → le bot réécrit le résumé'); if(S.dmsg) edit(S.dmsg, V.D.render(S.offers), S.dmsg.kb); };
+    ma.querySelectorAll('.mcard').forEach(c=>{ const id=c.dataset.id;
+      c.querySelector('.more')?.addEventListener('click',()=>c.classList.toggle('open'));
+      c.querySelector('.go')?.addEventListener('click',()=>{ setLabel(id,'go'); log(`POST /api/labels ${id} go`); draw(); });
+      c.querySelector('.nogo')?.addEventListener('click',()=>{ c.querySelector('.motifs').hidden=false; });
+      c.querySelectorAll('.motifs button').forEach(b=>b.addEventListener('click',()=>{ setLabel(id,'no-go',{motif:b.dataset.k}); log(`POST /api/labels ${id} no-go ${b.dataset.k}`); draw(); }));
+    }); };
+  draw();
+}
+
+// ---------- Câblage ----------
+const KEYS = Object.keys(V);
+const params = new URLSearchParams(location.search);
+function boot(){
+  const variant = KEYS.includes(params.get('variant')) ? params.get('variant') : 'A';
+  const scen = ['digest','charge','alerte'].includes(params.get('scenario')) ? params.get('scenario') : 'digest';
+  const offers = offersFor(scen).map((o,i)=>({...o, id:'o'+(1000+i)}));
+  S = { variant, scen, offers, st:{} }; msgs=[]; mid=0; chat.innerHTML=''; logEl.innerHTML='';
+  document.getElementById('miniapp').classList.remove('open');
+  document.getElementById('vlabel').textContent = `${variant} (${V[variant].name})`;
+  document.getElementById('notes').innerHTML = `<h3>Variante</h3>${V[variant].notes}`;
+  document.querySelectorAll('.scen [data-s]').forEach(b=>b.classList.toggle('on', b.dataset.s===scen));
+  renderState(); V[variant].start(offers);
+}
+function go(dir){ const i=KEYS.indexOf(S.variant); params.set('variant', KEYS[(i+dir+KEYS.length)%KEYS.length]); history.replaceState(null,'','?'+params); boot(); }
+document.getElementById('prev').onclick=()=>go(-1); document.getElementById('next').onclick=()=>go(1);
+document.addEventListener('keydown',e=>{ if(e.target.closest('input,textarea,[contenteditable]')) return; if(e.key==='ArrowLeft') go(-1); if(e.key==='ArrowRight') go(1); });
+document.querySelectorAll('.scen [data-s]').forEach(b=>b.onclick=()=>{ params.set('scenario', b.dataset.s); history.replaceState(null,'','?'+params); boot(); });
+document.getElementById('reset').onclick=boot;
+boot();
+</script>
+</body>
+</html>
