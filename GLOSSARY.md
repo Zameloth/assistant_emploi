@@ -38,6 +38,18 @@ _Avoid_: décision (la décision de postuler appartient à Théo)
 **Pré-tri**:
 La première passe de l'Adéquation, sur les seules informations résumées d'une Offre (intitulé, entreprise, lieu), avant d'en récupérer le texte complet.
 
+**Label**:
+Le jugement de Théo sur une Offre : go (il irait plus loin) ou no-go, avec un motif facultatif ; c'est la vérité terrain de l'évaluation, distincte du Verdict produit par l'assistant.
+_Avoid_: étiquette, annotation
+
+**Golden set**:
+L'ensemble figé d'Offres labellisées à l'aveugle par Théo, qui sert à mesurer l'Adéquation à chaque changement de prompt ou de modèle.
+_Avoid_: jeu doré, dataset, jeu de test
+
+**Live set**:
+Les Labels donnés par Théo en triant les Offres après le Digest ; biaisé par ce que l'assistant a laissé passer, il sert à repérer une dérive, pas à mesurer.
+_Avoid_: jeu vivant, feedback
+
 **Profil**:
 Ce que Théo sait faire et a fait : expériences, projets, compétences, tels que décrits dans le Dépôt emploi.
 _Avoid_: CV (le CV est un rendu du Profil)
