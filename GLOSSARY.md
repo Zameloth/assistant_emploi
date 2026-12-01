@@ -42,6 +42,10 @@ La première passe de l'Adéquation, sur les seules informations résumées d'un
 Ce que Théo sait faire et a fait : expériences, projets, compétences, tels que décrits dans le Dépôt emploi.
 _Avoid_: CV (le CV est un rendu du Profil)
 
+**Fiche projet**:
+La description factuelle d'un projet ou d'une expérience dans le Dépôt emploi, qui fait référence pour ce que Théo peut affirmer et ce qu'il ne faut pas survendre.
+_Avoid_: fiche, note projet
+
 **Attentes**:
 Ce que Théo cherche : type de contrat, lieu, nature du poste, priorités.
 _Avoid_: préférences, critères (ambigu avec les critères d'Adéquation)
