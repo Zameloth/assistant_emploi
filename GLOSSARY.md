@@ -12,9 +12,31 @@ _Avoid_: annonce (sauf pour le fichier `annonce.md`), job, poste (désigne l'int
 Un endroit d'où proviennent les Offres (LinkedIn, WTTJ, HelloWork, Indeed, France Travail…).
 _Avoid_: site, plateforme, job board (trop restrictif)
 
+**Apparition**:
+La présence d'une Offre sur une Source donnée ; une même Offre peut avoir plusieurs Apparitions.
+_Avoid_: doublon, listing
+
+**Entreprise cible**:
+Une entreprise dont l'assistant surveille directement les Offres, via son ATS.
+_Avoid_: watchlist
+
 **Adéquation**:
 L'évaluation d'une Offre au regard du Profil et des Attentes, critère par critère, avec un avis franc (postuler ou non).
 _Avoid_: match, score (le score n'est qu'une partie de l'Adéquation)
+
+**Critère éliminatoire**:
+Une règle certaine qui écarte une Offre avant toute évaluation détaillée (stage, alternance, hors Île-de-France…).
+_Avoid_: filtre dur, deal-breaker
+
+**Critère pondéré**:
+Un aspect de l'Offre jugé colle / coince / inconnu, qui pèse dans l'Adéquation sans l'écarter à lui seul.
+
+**Verdict**:
+La conclusion de l'Adéquation : postuler, postuler à condition que…, ou passer.
+_Avoid_: décision (la décision de postuler appartient à Théo)
+
+**Pré-tri**:
+La première passe de l'Adéquation, sur les seules informations résumées d'une Offre (intitulé, entreprise, lieu), avant d'en récupérer le texte complet.
 
 **Profil**:
 Ce que Théo sait faire et a fait : expériences, projets, compétences, tels que décrits dans le Dépôt emploi.
