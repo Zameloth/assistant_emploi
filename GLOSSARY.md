@@ -62,6 +62,10 @@ _Avoid_: lettre corrompue, adversarial
 Le choix de Théo entre deux rédactions pour une même Offre, sans savoir quelle version de l'assistant a produit laquelle ; c'est la vérité terrain de la qualité de rédaction.
 _Avoid_: A/B test, duel
 
+**Régression**:
+La dégradation d'une métrique d'évaluation (matching ou rédaction), au-delà du bruit, par rapport à la version de référence de l'assistant ; chacune est consignée avec sa cause et sa correction.
+_Avoid_: bug, dérive (désigne un changement des Offres, pas de l'assistant)
+
 **Profil**:
 Ce que Théo sait faire et a fait : expériences, projets, compétences, tels que décrits dans le Dépôt emploi.
 _Avoid_: CV (le CV est un rendu du Profil)
