@@ -88,6 +88,18 @@ _Avoid_: application, dossier
 L'ensemble des pièces préparées pour une Candidature (CV adapté, lettre, réponses aux questions types), prêt à être soumis.
 _Avoid_: kit, package
 
+**Question de formulaire**:
+Une question posée par le formulaire de candidature d'une Offre, au-delà des champs usuels (identité, liens, disponibilité, prétentions).
+_Avoid_: question type, champ libre
+
+**Réponse**:
+Le texte rédigé pour une Question de formulaire ; elle fait partie du Dossier de candidature et passe par la Passe de vérification.
+_Avoid_: réponse type
+
+**Tour de relecture**:
+Un retour libre de Théo sur le Dossier de candidature, suivi d'une régénération ; le nombre de tours mesure la qualité de la rédaction.
+_Avoid_: itération, round
+
 **Variante CV**:
 Une déclinaison du CV LaTeX (fichier `cv_*.tex`) orientée vers un type de poste ou une Offre.
 
