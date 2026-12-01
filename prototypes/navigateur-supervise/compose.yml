@@ -1,0 +1,42 @@
+# PROTOTYPE jetable — navigateur supervisé (ticket « Prototype du navigateur supervisé (Neko) »).
+# Pas de code de production : à jeter une fois la question tranchée.
+#
+#   TS_IP=$(tailscale ip -4) docker compose up -d neko
+#   docker compose run --rm remplir <url>          # pré-remplit, s'arrête avant l'envoi
+#   docker compose run --rm remplir --detection     # ouvre les pages de test anti-bot
+#
+# Puis ouvrir http://<TS_IP>:8090 (téléphone ou PC), mot de passe : neko
+services:
+  neko:
+    image: ghcr.io/m1k1o/neko/chromium:latest
+    shm_size: 2gb
+    cap_add: [SYS_ADMIN]
+    ports:
+      - "${TS_IP:?TS_IP manquant}:8090:8080"
+      - "${TS_IP}:52000-52020:52000-52020/udp"
+    environment:
+      NEKO_DESKTOP_SCREEN: 1280x720@30
+      NEKO_MEMBER_PROVIDER: multiuser
+      NEKO_MEMBER_MULTIUSER_USER_PASSWORD: neko
+      NEKO_MEMBER_MULTIUSER_ADMIN_PASSWORD: admin
+      NEKO_WEBRTC_EPR: 52000-52020
+      NEKO_WEBRTC_ICELITE: "1"
+      NEKO_WEBRTC_NAT1TO1: ${TS_IP}
+    volumes:
+      - ./chromium.conf:/etc/neko/supervisord/chromium.conf:ro
+      - ./policies.json:/etc/chromium/policies/managed/policies.json:ro  # CDP autorisé
+      - profil:/home/neko/.config/chromium     # profil persistant (sessions, cookies)
+      - ./dossiers:/dossiers:ro                # PDF du Dossier de candidature
+
+  # L'agent : partage le réseau de neko, donc le CDP sur localhost:9222 n'est jamais exposé.
+  remplir:
+    profiles: [outil]
+    build: .
+    network_mode: service:neko
+    working_dir: /app
+    volumes:
+      - ./remplir.py:/app/remplir.py:ro
+      - ./dossiers:/dossiers:ro                # même chemin que dans neko, pour l'upload
+
+volumes:
+  profil:
