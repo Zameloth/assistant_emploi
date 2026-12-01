@@ -63,6 +63,18 @@ _Avoid_: kit, package
 **Variante CV**:
 Une déclinaison du CV LaTeX (fichier `cv_*.tex`) orientée vers un type de poste ou une Offre.
 
+**Envoi**:
+Le moment où Théo soumet lui-même le Dossier de candidature au recruteur ; l'assistant ne soumet jamais.
+_Avoid_: soumission automatique, postuler (désigne la décision, pas l'acte)
+
+**Entretien**:
+Un échange planifié avec le recruteur (RH, technique, cas pratique…) au sein d'une Candidature ; chacun est un événement daté, pas un état.
+_Avoid_: call, rendez-vous
+
+**Issue**:
+La fin d'une Candidature : acceptée, refusée (par l'employeur), déclinée (par Théo), abandonnée (avant l'Envoi) ou sans réponse.
+_Avoid_: résultat, statut (l'état couvre aussi les étapes en cours)
+
 **Relance**:
 Un message de suivi envoyé à un recruteur quand une Candidature reste sans réponse.
 
