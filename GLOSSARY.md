@@ -80,7 +80,7 @@ _Avoid_: kit, package
 Une déclinaison du CV LaTeX (fichier `cv_*.tex`) orientée vers un type de poste ou une Offre.
 
 **Envoi**:
-Le moment où Théo soumet lui-même le Dossier de candidature au recruteur ; l'assistant ne soumet jamais.
+Le moment où le Dossier de candidature est soumis au recruteur, par Théo lui-même ou par l'assistant sur son geste explicite ; l'assistant ne soumet jamais de son propre chef.
 _Avoid_: soumission automatique, postuler (désigne la décision, pas l'acte)
 
 **Entretien**:
