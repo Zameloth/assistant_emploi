@@ -3,6 +3,7 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+from assistant_emploi import models  # noqa: F401  (enregistre les tables sur Base.metadata)
 from assistant_emploi.config import Settings
 from assistant_emploi.db import Base
 

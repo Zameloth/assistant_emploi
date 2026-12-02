@@ -1,0 +1,162 @@
+import pytest
+
+from assistant_emploi.collecte.url import ReferenceUrl, analyser_url, normaliser_url
+
+
+def test_url_greenhouse_donne_un_id_ats():
+    reference = analyser_url("https://boards.greenhouse.io/acme/jobs/4012345006")
+
+    assert reference == ReferenceUrl(source="greenhouse", cle_ats="greenhouse:acme:4012345006")
+
+
+@pytest.mark.parametrize(
+    ("url", "source", "cle_ats"),
+    [
+        (
+            "https://job-boards.greenhouse.io/acme/jobs/4012345006?gh_src=abc",
+            "greenhouse",
+            "greenhouse:acme:4012345006",
+        ),
+        (
+            "https://jobs.lever.co/acme/5f1c2a7e-8b3d-4c6e-9a10-2d7e4b9c1f33",
+            "lever",
+            "lever:acme:5f1c2a7e-8b3d-4c6e-9a10-2d7e4b9c1f33",
+        ),
+        (
+            "https://jobs.eu.lever.co/acme/5f1c2a7e-8b3d-4c6e-9a10-2d7e4b9c1f33/apply",
+            "lever",
+            "lever:acme:5f1c2a7e-8b3d-4c6e-9a10-2d7e4b9c1f33",
+        ),
+        (
+            "https://jobs.ashbyhq.com/acme/0a1b2c3d-4e5f-6789-abcd-ef0123456789",
+            "ashby",
+            "ashby:acme:0a1b2c3d-4e5f-6789-abcd-ef0123456789",
+        ),
+        (
+            "https://jobs.smartrecruiters.com/AcmeCorp/743999912345678-data-engineer",
+            "smartrecruiters",
+            "smartrecruiters:acmecorp:743999912345678",
+        ),
+        (
+            "https://apply.workable.com/acme/j/A1B2C3D4E5/",
+            "workable",
+            "workable:acme:A1B2C3D4E5",
+        ),
+        (
+            "https://acme.teamtailor.com/jobs/5551234-ingenieur-data",
+            "teamtailor",
+            "teamtailor:acme:5551234",
+        ),
+        (
+            "https://acme.teamtailor.com/fr/jobs/5551234-ingenieur-data",
+            "teamtailor",
+            "teamtailor:acme:5551234",
+        ),
+        (
+            "https://acme.recruitee.com/o/ingenieur-data-h-f",
+            "recruitee",
+            "recruitee:acme:ingenieur-data-h-f",
+        ),
+        (
+            "https://acme.wd3.myworkdayjobs.com/en-US/External/job/Paris/Data-Engineer_R-102345",
+            "workday",
+            "workday:acme:R-102345",
+        ),
+        (
+            "https://acme.wd3.myworkdayjobs.com/External/job/Paris-La-Defense/Data-Engineer_JR0012345-1",
+            "workday",
+            "workday:acme:JR0012345-1",
+        ),
+    ],
+)
+def test_url_ats_supportes_donnent_un_id_ats(url, source, cle_ats):
+    assert analyser_url(url) == ReferenceUrl(source=source, cle_ats=cle_ats)
+
+
+@pytest.mark.parametrize(
+    ("url", "source", "cle_source"),
+    [
+        ("https://www.linkedin.com/jobs/view/3912345678/", "linkedin", "linkedin:3912345678"),
+        (
+            "https://fr.linkedin.com/jobs/view/data-engineer-at-acme-3912345678?trk=x",
+            "linkedin",
+            "linkedin:3912345678",
+        ),
+        (
+            "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=3912345678",
+            "linkedin",
+            "linkedin:3912345678",
+        ),
+        ("https://fr.indeed.com/viewjob?jk=a1b2c3d4e5f60718", "indeed", "indeed:a1b2c3d4e5f60718"),
+        (
+            "https://www.indeed.com/jobs?q=data&vjk=a1b2c3d4e5f60718",
+            "indeed",
+            "indeed:a1b2c3d4e5f60718",
+        ),
+    ],
+)
+def test_url_de_source_donne_un_id_source(url, source, cle_source):
+    assert analyser_url(url) == ReferenceUrl(source=source, cle_source=cle_source)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.example.com/careers/data-engineer",
+        "https://www.linkedin.com/company/acme/",
+        "https://boards.greenhouse.io/acme",
+        "pas une url",
+        "",
+    ],
+)
+def test_url_non_reconnue_donne_none(url):
+    assert analyser_url(url) is None
+
+
+def test_deux_ats_au_meme_slug_et_au_meme_id_ne_collisionnent_pas():
+    greenhouse = analyser_url("https://boards.greenhouse.io/acme/jobs/5551234")
+    smartrecruiters = analyser_url("https://jobs.smartrecruiters.com/acme/5551234-data-engineer")
+    teamtailor = analyser_url("https://acme.teamtailor.com/jobs/5551234-data-engineer")
+
+    cles = {greenhouse.cle_ats, smartrecruiters.cle_ats, teamtailor.cle_ats}
+
+    assert len(cles) == 3
+
+
+def test_url_linkedin_des_emails_dalerte_est_reconnue():
+    reference = analyser_url("https://www.linkedin.com/comm/jobs/view/3912345678/?trackingId=x")
+
+    assert reference == ReferenceUrl(source="linkedin", cle_source="linkedin:3912345678")
+
+
+def test_url_workday_de_candidature_garde_lid_complet():
+    base = "https://acme.wd3.myworkdayjobs.com/en-US/External/job/Paris/Data-Engineer_REQ_12345"
+
+    assert analyser_url(base) == ReferenceUrl(source="workday", cle_ats="workday:acme:REQ_12345")
+    assert analyser_url(base + "/apply") == analyser_url(base)
+
+
+def test_url_greenhouse_embarquee_est_reconnue():
+    reference = analyser_url("https://boards.greenhouse.io/embed/job_app?for=Acme&token=4012345006")
+
+    assert reference == ReferenceUrl(source="greenhouse", cle_ats="greenhouse:acme:4012345006")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://jobs.lever.co/acme/5F1C2A7E-8B3D-4C6E-9A10-2D7E4B9C1F33",
+        "https://jobs.ashbyhq.com/acme/5F1C2A7E-8B3D-4C6E-9A10-2D7E4B9C1F33",
+    ],
+)
+def test_luuid_des_ats_est_normalise_en_minuscules(url):
+    reference = analyser_url(url)
+
+    assert reference.cle_ats.endswith(":5f1c2a7e-8b3d-4c6e-9a10-2d7e4b9c1f33")
+
+
+def test_normaliser_url_ignore_fragment_tracking_et_casse_de_lhote():
+    brute = "https://Example.com/careers/1/?utm_source=x&id=7&utm_medium=y&gclid=z#apply"
+
+    assert normaliser_url(brute) == "https://example.com/careers/1?id=7"
+    assert normaliser_url(brute) == normaliser_url("https://example.com/careers/1?id=7")

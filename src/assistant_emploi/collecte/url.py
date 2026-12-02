@@ -1,0 +1,116 @@
+"""Analyseur d'URL : reconnaît les ATS supportés et les IDs des Sources."""
+
+import re
+from dataclasses import dataclass
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlparse, urlunparse
+
+
+@dataclass(frozen=True)
+class ReferenceUrl:
+    """Ce qu'une URL d'Offre permet d'identifier.
+
+    `source` nomme la Source de l'Apparition (`greenhouse`, `linkedin`…).
+    `cle_ats` vaut `<ats>:<slug>:<id>` pour un ATS supporté (le nom de l'ATS évite les
+    collisions entre deux ATS au même slug et au même ID), `cle_source` vaut `<source>:<id>`
+    pour une Source (LinkedIn, Indeed).
+    """
+
+    source: str
+    cle_ats: str | None = None
+    cle_source: str | None = None
+
+
+_UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+_OFFRE_UUID = rf"/(?P<slug>[^/]+)/(?P<id>{_UUID})(?:/|$)"
+
+# (ATS, regex sur `host + path`) ; les groupes `slug` et `id` font la clé `<ats>:<slug>:<id>`.
+_ATS: list[tuple[str, str]] = [
+    ("greenhouse", r"^(?:[\w-]+\.)*greenhouse\.io/(?P<slug>[^/]+)/jobs/(?P<id>\d+)"),
+    ("lever", rf"^jobs(?:\.eu)?\.lever\.co{_OFFRE_UUID}"),
+    ("ashby", rf"^jobs\.ashbyhq\.com{_OFFRE_UUID}"),
+    ("smartrecruiters", r"^(?:[\w-]+\.)*smartrecruiters\.com/(?P<slug>[^/]+)/(?P<id>\d+)"),
+    ("workable", r"^apply\.workable\.com/(?P<slug>[^/]+)/j/(?P<id>[A-Za-z0-9]+)"),
+    (
+        "teamtailor",
+        r"^(?P<slug>[^./]+)\.teamtailor\.com(?:/[a-z]{2}(?:-[a-z]{2})?)?/jobs/(?P<id>\d+)",
+    ),
+    ("recruitee", r"^(?P<slug>[^./]+)\.recruitee\.com/o/(?P<id>[^/]+)"),
+    (
+        "workday",
+        # `Titre_REQ_12345` : le titre n'a pas de `_`, l'ID est tout ce qui suit le premier.
+        r"^(?P<slug>[^./]+)\.(?:[\w-]+\.)?myworkdayjobs\.com/(?:.+/)?job/(?:[^/]+/)+"
+        r"[^/_]*_(?P<id>[^/]+?)(?:/apply)?/?$",
+    ),
+]
+
+# Les UUID de ces ATS sont insensibles à la casse.
+_ID_EN_MINUSCULES = {"lever", "ashby"}
+
+# Chemin des URL LinkedIn ; sinon l'ID vient du paramètre `currentJobId`.
+_LINKEDIN_CHEMIN = re.compile(r"^/(?:comm/)?jobs/view/(?:[^/?]*-)?(\d+)/?$")
+
+
+def _ats(host: str, path: str) -> ReferenceUrl | None:
+    cible = host + path
+    for ats, motif in _ATS:
+        m = re.match(motif, cible, re.IGNORECASE)
+        if m:
+            identifiant = m["id"].lower() if ats in _ID_EN_MINUSCULES else m["id"]
+            return ReferenceUrl(source=ats, cle_ats=f"{ats}:{m['slug'].lower()}:{identifiant}")
+    return None
+
+
+def _est_domaine(host: str, domaine: str) -> bool:
+    return host == domaine or host.endswith("." + domaine)
+
+
+def analyser_url(url: str) -> ReferenceUrl | None:
+    """Reconnaît l'ATS ou la Source d'une URL d'Offre ; `None` si elle est inconnue."""
+    parsed = urlparse(url.strip())
+    host = (parsed.hostname or "").lower()
+    path = parsed.path
+    query = parse_qs(parsed.query)
+
+    if _est_domaine(host, "greenhouse.io") and path == "/embed/job_app":
+        # Offre embarquée : `?for=<slug>&token=<id>`.
+        slug, token = query.get("for", [""])[0], query.get("token", [""])[0]
+        path = f"/{slug}/jobs/{token}"
+
+    if (reference := _ats(host, path)) is not None:
+        return reference
+
+    if _est_domaine(host, "linkedin.com"):
+        m = _LINKEDIN_CHEMIN.match(path)
+        identifiant = m[1] if m else next(iter(query.get("currentJobId", [])), None)
+        if identifiant and identifiant.isdigit():
+            return ReferenceUrl(source="linkedin", cle_source=f"linkedin:{identifiant}")
+    if _est_domaine(host, "indeed.com"):
+        identifiant = next(iter(query.get("jk", []) or query.get("vjk", [])), None)
+        if identifiant:
+            return ReferenceUrl(source="indeed", cle_source=f"indeed:{identifiant}")
+    return None
+
+
+_PARAMETRES_DE_SUIVI = ("utm_",)
+_PARAMETRES_DE_SUIVI_EXACTS = {"gclid", "fbclid", "trk", "trackingid"}
+
+
+def normaliser_url(url: str) -> str:
+    """URL comparable : sans fragment ni paramètres de suivi, hôte en minuscules."""
+    parsed = urlparse(url.strip())
+    parametres = [
+        (cle, valeur)
+        for cle, valeur in parse_qsl(parsed.query, keep_blank_values=True)
+        if not cle.lower().startswith(_PARAMETRES_DE_SUIVI)
+        and cle.lower() not in _PARAMETRES_DE_SUIVI_EXACTS
+    ]
+    return urlunparse(
+        (
+            parsed.scheme.lower(),
+            parsed.netloc.lower(),
+            parsed.path.rstrip("/"),
+            "",
+            urlencode(sorted(parametres)),
+            "",
+        )
+    )
