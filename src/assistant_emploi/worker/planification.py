@@ -1,0 +1,62 @@
+"""Les tâches planifiées (cron, Europe/Paris) et la garde de la fenêtre de sauvegarde."""
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import datetime, time, timedelta
+
+from croniter import croniter
+from procrastinate import App
+
+from assistant_emploi.horloge import PARIS, Horloge, HorlogeReelle
+from assistant_emploi.worker.reprise import reprendre_travaux_abandonnes
+
+# Aucune tâche planifiée ne se déclenche pendant la sauvegarde de la base.
+DEBUT_FENETRE_SAUVEGARDE = time(3, 45)
+FIN_FENETRE_SAUVEGARDE = time(4, 15)
+
+
+class FenetreDeSauvegardeError(ValueError):
+    """Une tâche planifiée se déclencherait pendant la fenêtre de sauvegarde."""
+
+
+def verifier_hors_fenetre_de_sauvegarde(cron: str, horloge: Horloge | None = None) -> None:
+    """Parcourt l'année courante et la suivante en heure de Paris (changements d'heure
+    compris), d'après l'horloge."""
+    annee = (horloge or HorlogeReelle()).aujourd_hui().year
+    debut = datetime(annee, 1, 1, tzinfo=PARIS)
+    fin = datetime(annee + 2, 1, 1, tzinfo=PARIS)
+    iterateur = croniter(cron, debut - timedelta(seconds=1))
+    while (instant := iterateur.get_next(datetime)) < fin:
+        if DEBUT_FENETRE_SAUVEGARDE <= instant.astimezone(PARIS).time() <= FIN_FENETRE_SAUVEGARDE:
+            raise FenetreDeSauvegardeError(f"{cron!r} se déclenche à {instant:%d/%m %H:%M}")
+
+
+@dataclass(frozen=True)
+class TachePlanifiee:
+    """Une tâche cron ; son heartbeat n'est mis à jour que si `executer` réussit."""
+
+    nom: str
+    cron: str
+    executer: Callable[[App], Awaitable[object]]
+    delai_max: float = 600.0  # secondes ; au-delà, la tâche échoue
+
+    def __post_init__(self) -> None:
+        verifier_hors_fenetre_de_sauvegarde(self.cron)
+
+
+async def _demo(app: App) -> None:
+    """Tâche de démonstration : prouve la chaîne planification, worker, heartbeat."""
+
+
+TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (
+    TachePlanifiee(nom="demo", cron="0,30 8-20 * * *", executer=_demo),
+    # Reprise toutes les 5 minutes, sauf de 3 h 43 à 4 h 16 : les trois crons se complètent
+    # autour de la fenêtre de sauvegarde. Le worker reprend aussi les travaux à son démarrage.
+    TachePlanifiee(
+        "reprise_travaux_abandonnes", "2-57/5 0-2,5-23 * * *", reprendre_travaux_abandonnes
+    ),
+    TachePlanifiee("reprise_travaux_abandonnes_3h", "2-42/5 3 * * *", reprendre_travaux_abandonnes),
+    TachePlanifiee(
+        "reprise_travaux_abandonnes_4h", "17-57/5 4 * * *", reprendre_travaux_abandonnes
+    ),
+)

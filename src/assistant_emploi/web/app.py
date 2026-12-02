@@ -1,10 +1,28 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
+from procrastinate import App
+
+from assistant_emploi.config import Settings
+from assistant_emploi.travaux import job_queue_depuis_url
+from assistant_emploi.web import travaux
 
 from assistant_emploi.web.offres import router as offres_router
 
 
-def create_app() -> FastAPI:
-    app = FastAPI(title="Assistant emploi")
+def create_app(job_queue: App | None = None) -> FastAPI:
+    """`job_queue` : l'application procrastinate où web met les travaux en file ; par défaut,
+    celle du Postgres de l'environnement. Sa connexion est ouverte au démarrage de l'app."""
+    queue = job_queue or job_queue_depuis_url(Settings().database_url)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        async with queue.open_async():
+            yield
+
+    app = FastAPI(title="Assistant emploi", lifespan=lifespan)
+    app.include_router(travaux.router(queue))
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
