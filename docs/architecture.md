@@ -2,7 +2,7 @@
 
 Cette spec rassemble les décisions de la [carte de conception](https://github.com/Zameloth/assistant_emploi/issues/1) en une vue d'implémentation. Elle ne les redit pas en détail : chaque section renvoie au ticket qui fait foi. Le vocabulaire est celui de `GLOSSARY.md`, et les décisions structurantes sont dans `docs/adr/`.
 
-Le backlog d'implémentation est l'issue [Backlog v1](#backlog) et ses sous-issues `ready-for-agent` et `ready-for-human`.
+Le backlog d'implémentation est l'issue [Backlog v1 de l'assistant](https://github.com/Zameloth/assistant_emploi/issues/30) et ses sous-issues `ready-for-agent` et `ready-for-human`.
 
 ## Vue d'ensemble
 
