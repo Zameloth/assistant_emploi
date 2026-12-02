@@ -1,0 +1,31 @@
+{
+  "additional": "",
+  "additionalPlain": "",
+  "categories": {
+    "commitment": "CDI",
+    "location": "Paris",
+    "team": "R&D",
+    "allLocations": [
+      "Paris"
+    ]
+  },
+  "createdAt": 1793632575969,
+  "descriptionPlain": "Rejoignez l'équipe IA de Lumen Exemple pour construire des modèles de perception.\n- Entraîner des modèles\n- Déployer en production\n\nTélétravail hybride : deux jours par semaine à distance.",
+  "description": "<p>Rejoignez l'équipe IA de Lumen Exemple pour construire des modèles de perception.</p><ul><li>Entraîner des modèles</li><li>Déployer en production</li></ul><p>Télétravail hybride : deux jours par semaine à distance.</p>",
+  "id": "12009b46-8dbf-5ead-89be-81f1e57b1f04",
+  "lists": [
+    {
+      "text": "Vos missions",
+      "content": "<div>\n\n<li>\n<p>Automatiser les déploiements</p>\n</li>\n<li>\n<p>Superviser les modèles</p>\n</li>\n</div>"
+    }
+  ],
+  "text": "Ingénieur MLOps",
+  "country": "FR",
+  "workplaceType": "onsite",
+  "opening": "",
+  "openingPlain": "",
+  "descriptionBody": "<p>Rejoignez l'équipe IA de Lumen Exemple pour construire des modèles de perception.</p><ul><li>Entraîner des modèles</li><li>Déployer en production</li></ul><p>Télétravail hybride : deux jours par semaine à distance.</p>",
+  "descriptionBodyPlain": "Rejoignez l'équipe IA de Lumen Exemple pour construire des modèles de perception.\n- Entraîner des modèles\n- Déployer en production\n\nTélétravail hybride : deux jours par semaine à distance.",
+  "hostedUrl": "https://jobs.lever.co/lumen-exemple/12009b46-8dbf-5ead-89be-81f1e57b1f04",
+  "applyUrl": "https://jobs.lever.co/lumen-exemple/12009b46-8dbf-5ead-89be-81f1e57b1f04/apply"
+}

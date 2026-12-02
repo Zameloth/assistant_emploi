@@ -1,0 +1,123 @@
+{
+  "offset": 0,
+  "limit": 100,
+  "totalFound": 2,
+  "content": [
+    {
+      "id": "602465370084639",
+      "name": "Chargé de services généraux (H/F)",
+      "uuid": "a7f41008-b7c9-55db-ac2b-d7780b987c64",
+      "jobAdId": "1981a781-c8f4-5184-a139-c5935f9069fd",
+      "defaultJobAd": true,
+      "refNumber": "REF0001",
+      "company": {
+        "identifier": "ConseilExemple",
+        "name": "Conseil Exemple"
+      },
+      "releasedDate": "2026-12-02T17:35:28.727Z",
+      "location": {
+        "city": "Paris",
+        "region": "IDF",
+        "country": "fr",
+        "remote": false,
+        "hybrid": false,
+        "latitude": "48.0000000",
+        "longitude": "2.0000000",
+        "fullLocation": "Paris, IDF, France"
+      },
+      "industry": {
+        "id": "information_technology",
+        "label": "Information Technology"
+      },
+      "department": {
+        "id": "10000001",
+        "label": "Direction Exemple"
+      },
+      "function": {
+        "id": "administrative",
+        "label": "Administrative"
+      },
+      "typeOfEmployment": {
+        "id": "permanent",
+        "label": "Full-time"
+      },
+      "experienceLevel": {
+        "id": "mid_senior_level",
+        "label": "Mid-Senior Level"
+      },
+      "customField": [
+        {
+          "fieldId": "56c253c2e4b0cabf01d19d37",
+          "fieldLabel": "Organizational Unit",
+          "valueId": "f3fb8cb8-6bab-523c-8c2e-5f9ca6483973",
+          "valueLabel": "Unité Exemple"
+        }
+      ],
+      "visibility": "PUBLIC",
+      "ref": "https://api.smartrecruiters.com/v1/companies/conseilexemple/postings/602465370084639",
+      "language": {
+        "code": "fr",
+        "label": "French",
+        "labelNative": "français"
+      }
+    },
+    {
+      "id": "115242772632578",
+      "name": "Ingénieur Données Senior (H/F)",
+      "uuid": "c7cd18c4-446e-5f35-8fdb-a46cba402b3b",
+      "jobAdId": "bbfa57f5-e85e-5c05-8f07-fb38dc9d271c",
+      "defaultJobAd": false,
+      "refNumber": "REF0002",
+      "company": {
+        "identifier": "ConseilExemple",
+        "name": "Conseil Exemple"
+      },
+      "releasedDate": "2026-12-02T18:18:32.527Z",
+      "location": {
+        "city": "Lyon",
+        "region": "ARA",
+        "country": "fr",
+        "remote": false,
+        "hybrid": false,
+        "latitude": "48.0000000",
+        "longitude": "2.0000000",
+        "fullLocation": "Lyon, ARA, France"
+      },
+      "industry": {
+        "id": "information_technology",
+        "label": "Information Technology"
+      },
+      "department": {
+        "id": "10000001",
+        "label": "Direction Exemple"
+      },
+      "function": {
+        "id": "marketing",
+        "label": "Marketing"
+      },
+      "typeOfEmployment": {
+        "id": "permanent",
+        "label": "Full-time"
+      },
+      "experienceLevel": {
+        "id": "mid_senior_level",
+        "label": "Mid-Senior Level"
+      },
+      "customField": [
+        {
+          "fieldId": "56c253c2e4b0cabf01d19d37",
+          "fieldLabel": "Organizational Unit",
+          "valueId": "f3fb8cb8-6bab-523c-8c2e-5f9ca6483973",
+          "valueLabel": "Unité Exemple"
+        }
+      ],
+      "visibility": "PUBLIC",
+      "ref": "https://api.smartrecruiters.com/v1/companies/conseilexemple/postings/115242772632578",
+      "language": {
+        "code": "fr",
+        "label": "French",
+        "labelNative": "français"
+      }
+    }
+  ]
+}

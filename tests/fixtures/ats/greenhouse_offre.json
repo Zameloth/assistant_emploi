@@ -1,0 +1,48 @@
+{
+  "absolute_url": "https://job-boards.greenhouse.io/exemple-robotique/jobs/2106255280",
+  "data_compliance": [
+    {
+      "type": "gdpr",
+      "requires_consent": false,
+      "requires_processing_consent": false,
+      "requires_retention_consent": false,
+      "retention_period": null,
+      "demographic_data_consent_applies": false
+    }
+  ],
+  "education": "education_optional",
+  "internal_job_id": 1966911654,
+  "location": {
+    "name": "Paris, France"
+  },
+  "metadata": null,
+  "id": 2106255280,
+  "updated_at": "2026-11-10T12:05:32-05:00",
+  "requisition_id": "REQ-0001",
+  "title": "Ingénieur IA (H/F)",
+  "company_name": "Exemple Robotique",
+  "first_published": "2026-09-16T05:59:52-04:00",
+  "language": "fr",
+  "application_deadline": null,
+  "content": "&lt;p&gt;Rejoignez l&#x27;équipe IA de Exemple Robotique pour construire des modèles de perception.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Entraîner des modèles&lt;/li&gt;&lt;li&gt;Déployer en production&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;Télétravail hybride : deux jours par semaine à distance.&lt;/p&gt;",
+  "departments": [
+    {
+      "id": 9628057659,
+      "name": "Recherche",
+      "child_ids": [],
+      "parent_id": null
+    }
+  ],
+  "offices": [
+    {
+      "id": 4028854712,
+      "name": "Paris",
+      "location": "Paris, France",
+      "child_ids": [],
+      "parent_id": null
+    }
+  ],
+  "ai_disclaimer": "<p>We use Greenhouse’s AI-powered Talent Matching tool to compare your application against our job requirements.</p>",
+  "include_ai_disclaimer": false,
+  "ai_opt_out_request_url": "http://app4.greenhouse.io/ai_opt_out_request/job_post/2106255280/ai_opt_out"
+}

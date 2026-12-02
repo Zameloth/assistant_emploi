@@ -1,0 +1,96 @@
+{
+  "name": "Laboratoire Exemple",
+  "description": "Chez Laboratoire Exemple, nous démocratisons l'accès aux outils d'IA.",
+  "jobs": [
+    {
+      "title": "Machine Learning Engineer - Remote",
+      "shortcode": "F68B5276CA",
+      "code": "",
+      "employment_type": "Full-time",
+      "telecommuting": true,
+      "department": "Recherche",
+      "url": "https://apply.workable.com/j/F68B5276CA",
+      "shortlink": "https://apply.workable.com/j/F68B5276CA",
+      "application_url": "https://apply.workable.com/j/F68B5276CA/apply",
+      "published_on": "2026-05-29",
+      "created_at": "2026-05-29",
+      "country": "France",
+      "city": "Paris",
+      "state": "Île-de-France",
+      "education": "",
+      "experience": "",
+      "function": "Engineering",
+      "industry": "Computer Software",
+      "locations": [
+        {
+          "country": "France",
+          "countryCode": "FR",
+          "city": "Paris",
+          "region": "Île-de-France",
+          "hidden": false
+        }
+      ],
+      "description": "<p>Laboratoire Exemple is looking for an engineer to join our team and train forecasting models.</p><ul><li>Build pipelines</li><li>Evaluate models</li></ul>"
+    },
+    {
+      "title": "Responsable communauté (H/F) - Remote",
+      "shortcode": "C648C355BF",
+      "code": "",
+      "employment_type": "Full-time",
+      "telecommuting": true,
+      "department": "Recherche",
+      "url": "https://apply.workable.com/j/C648C355BF",
+      "shortlink": "https://apply.workable.com/j/C648C355BF",
+      "application_url": "https://apply.workable.com/j/C648C355BF/apply",
+      "published_on": "2026-09-21",
+      "created_at": "2026-09-21",
+      "country": "France",
+      "city": "",
+      "state": "",
+      "education": "Master's Degree",
+      "experience": "Mid-Senior level",
+      "function": "Engineering",
+      "industry": "Computer Software",
+      "locations": [
+        {
+          "country": "France",
+          "countryCode": "FR",
+          "city": "",
+          "region": null,
+          "hidden": true
+        }
+      ],
+      "description": "<p>Laboratoire Exemple réunit des équipes passionnées. Nous organisons des webinaires à distance et des séminaires annuels sur site.</p><p>Vous participez à la conception de nos outils avec l'équipe.</p>"
+    },
+    {
+      "title": "Data Analyst",
+      "shortcode": "E75F81F2C5",
+      "code": "",
+      "employment_type": "Full-time",
+      "telecommuting": true,
+      "department": "Recherche",
+      "url": "https://apply.workable.com/j/E75F81F2C5",
+      "shortlink": "https://apply.workable.com/j/E75F81F2C5",
+      "application_url": "https://apply.workable.com/j/E75F81F2C5/apply",
+      "published_on": "2026-11-20",
+      "created_at": "2026-11-20",
+      "country": "France",
+      "city": "Lyon",
+      "state": "Auvergne-Rhône-Alpes",
+      "education": "Master's Degree",
+      "experience": "Mid-Senior level",
+      "function": "Engineering",
+      "industry": "Computer Software",
+      "locations": [
+        {
+          "country": "France",
+          "countryCode": "FR",
+          "city": "Lyon",
+          "region": "Auvergne-Rhône-Alpes",
+          "hidden": true
+        }
+      ],
+      "description": "<p>Laboratoire Exemple is looking for an engineer to join our team and train forecasting models.</p><ul><li>Build pipelines</li><li>Evaluate models</li></ul>"
+    }
+  ]
+}

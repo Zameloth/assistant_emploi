@@ -1,0 +1,132 @@
+"""Texte, langue, contrat, télétravail et ville d'une Offre d'ATS."""
+
+import pytest
+
+from assistant_emploi.collecte.ats.texte import (
+    deduire_teletravail,
+    detecter_langue,
+    extraire_ville,
+    html_en_texte,
+    normaliser_contrat,
+    teletravail_depuis_drapeaux,
+    teletravail_depuis_libelle,
+)
+
+
+@pytest.mark.parametrize(
+    ("libelle", "attendu"),
+    [
+        ("CDI", "cdi"),
+        ("Permanent", "cdi"),
+        ("fulltime_permanent", "cdi"),
+        ("CDD", "cdd"),
+        ("Fixed-term", "cdd"),
+        ("Internship", "stage"),
+        ("INTERN", "stage"),
+        ("Stage de 6 mois", "stage"),
+        ("Alternance", "alternance"),
+        ("Contrat d'apprentissage", "alternance"),
+        ("Contrat de professionnalisation", "contrat_pro"),
+        ("CONTRACTOR", "freelance"),
+        ("Freelance", "freelance"),
+        ("Intérim", "interim"),
+        ("Volunteer", "autre"),
+        ("International", "autre"),
+        ("Internal Tools", "autre"),
+        ("Contract", "autre"),
+    ],
+)
+def test_le_contrat_prend_le_vocabulaire_du_critere_eliminatoire(libelle, attendu):
+    assert normaliser_contrat(libelle) == attendu
+
+
+@pytest.mark.parametrize(
+    "libelle",
+    ["Full-time", "FULL_TIME", "Part-time", "PartTime", "temps plein", "temps partiel", "", None],
+)
+def test_un_temps_de_travail_n_est_pas_un_contrat(libelle):
+    assert normaliser_contrat(libelle) is None
+
+
+def test_la_langue_ignore_l_article_a_et_lit_les_elisions_francaises():
+    assert detecter_langue("We need a data engineer with a good eye for a clean design.") == "en"
+    assert (
+        detecter_langue("L'équipe d'ingénierie n'attend que vous : qu'est-ce qui vous retient ?")
+        == "fr"
+    )
+    assert detecter_langue("MLOps") is None
+
+
+def test_le_html_est_converti_en_texte_sans_script_ni_style():
+    html = (
+        "<style>.a{color:red}</style><p>Bonjour</p><script>alert('x')</script>"
+        "<ul><li>Un</li><li>Deux</li></ul>"
+    )
+
+    assert html_en_texte(html) == "Bonjour\n\n- Un\n- Deux"
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "attendu"),
+    [
+        ({"lieu": "Remote - France"}, "complet"),
+        ({"intitule": "Data Engineer (Hybrid)"}, "hybride"),
+        ({"texte": "Télétravail hybride : deux jours par semaine à distance."}, "hybride"),
+        ({"texte": "This is a full remote position."}, "complet"),
+        (
+            {
+                "lieu": "Paris",
+                "texte": "Nous organisons des webinaires à distance et des séminaires.",
+            },
+            None,
+        ),
+        ({"texte": "Pas de remote possible pour ce poste."}, None),
+        ({"texte": "Formation à distance de deux jours, puis poste au bureau."}, None),
+        ({"lieu": "Paris", "intitule": "Stagiaire formation à distance"}, None),
+    ],
+)
+def test_le_teletravail_se_deduit_du_lieu_de_l_intitule_ou_d_une_phrase_explicite(kwargs, attendu):
+    assert deduire_teletravail(**kwargs) == attendu
+
+
+def test_le_teletravail_se_lit_aussi_dans_un_libelle_ou_des_drapeaux():
+    assert [
+        teletravail_depuis_libelle(x) for x in ("Remote", "hybrid", "onsite", "OnSite", None, "x")
+    ] == [
+        "complet",
+        "hybride",
+        "sur_site",
+        "sur_site",
+        None,
+        None,
+    ]
+    assert teletravail_depuis_drapeaux(remote=True, hybrid=True) == "complet"
+    assert teletravail_depuis_drapeaux(remote=False, hybrid=True) == "hybride"
+    assert teletravail_depuis_drapeaux(remote=False, hybrid=False, on_site=True) == "sur_site"
+    assert teletravail_depuis_drapeaux(remote=False, hybrid=False) is None
+
+
+@pytest.mark.parametrize(
+    ("lieu", "ville"),
+    [
+        ("Paris", "Paris"),
+        ("Paris, France", "Paris"),
+        ("Paris, Île-de-France, France", "Paris"),
+        ("Paris, IDF, France", "Paris"),
+        ("Paris, FR", "Paris"),
+        ("Paris, Île-de-France, France ; Lyon", None),
+        ("Paris / Lyon", None),
+        ("PARIS OFFICE or REMOTE FROM FRANCE", None),
+        ("Remote - France", None),
+        ("United States Remote", None),
+        ("", None),
+    ],
+)
+def test_la_ville_n_est_extraite_que_d_un_lieu_non_ambigu(lieu, ville):
+    assert extraire_ville(lieu) == ville
+
+
+def test_les_listes_html_de_lever_n_ont_ni_tiret_orphelin_ni_ligne_vide():
+    html = "<div>\n\n<li>\n<p>Premier</p>\n</li>\n<li>\n<p>Second</p>\n</li>\n</div>"
+
+    assert html_en_texte(html) == "- Premier\n- Second"

@@ -1,0 +1,113 @@
+{
+  "offer": {
+    "translations": {
+      "fr": {
+        "description": "<p>Rejoignez l'équipe IA de Atelier Fictif pour construire des modèles de perception.</p><ul><li>Entraîner des modèles</li><li>Déployer en production</li></ul><p>Télétravail hybride : deux jours par semaine à distance.</p>",
+        "title": "Ingénieur données (stage)",
+        "highlight": "<p>Rejoignez Atelier Fictif.</p>",
+        "requirements": "<p>Vous maîtrisez SQL et Python.</p>",
+        "sharing_image": "https://images.example.com/offers/3779763/sharing.jpg",
+        "sharing_title": "Ingénieur données (stage)",
+        "sharing_description": "Rejoignez l'équipe IA de Atelier Fictif pour construire des modèles de perception.\n- Entraîner des modèles\n- Déployer en production\n\nTélétravail hybride : deux jours par semaine à distance.",
+        "locations_question": "À partir de quel endroit aimeriez-vous travailler ?"
+      }
+    },
+    "company_name": "Atelier Fictif",
+    "position": 69,
+    "sharing_title": "Ingénieur données (stage)",
+    "min_hours_per_week": null,
+    "min_hours": null,
+    "education_code": "bachelor_degree",
+    "max_hours_per_week": null,
+    "locations_question_type": "multiple_choice",
+    "requirements": "<p>Vous maîtrisez SQL et Python.</p>",
+    "careers_apply_url": "https://carrieres.atelier-fictif.example/o/ingenieur-donnees-stage/c/new",
+    "sharing_description": "Rejoignez l'équipe IA de Atelier Fictif pour construire des modèles de perception.\n- Entraîner des modèles\n- Déployer en production\n\nTélétravail hybride : deux jours par semaine à distance.",
+    "salary": {
+      "max": null,
+      "min": "1000",
+      "period": "month",
+      "currency": "EUR"
+    },
+    "slug": "ingenieur-donnees-stage",
+    "country_code": "FR",
+    "on_site": false,
+    "department": "Données",
+    "options_cover_letter": "optional",
+    "locations_question_required": true,
+    "state_code": "IDF",
+    "max_hours": null,
+    "options_photo": "off",
+    "open_questions": [
+      {
+        "id": 8536009,
+        "position": 1,
+        "options": {},
+        "required": false,
+        "body": "Date de démarrage ?",
+        "kind": "text",
+        "translations": {
+          "fr": {
+            "body": "Date de démarrage ?"
+          }
+        },
+        "open_question_options": []
+      }
+    ],
+    "dynamic_fields": [],
+    "category_code": "finance",
+    "updated_at": "2026-11-17 15:16:17 UTC",
+    "location": "Paris, Île-de-France, France",
+    "country": "France",
+    "sharing_image": "https://images.example.com/offers/3779763/sharing.jpg",
+    "guid": "e21bf",
+    "options_phone": "required",
+    "state_name": "Île-de-France",
+    "careers_url": "https://carrieres.atelier-fictif.example/o/ingenieur-donnees-stage",
+    "description": "<p>Rejoignez l'équipe IA de Atelier Fictif pour construire des modèles de perception.</p><ul><li>Entraîner des modèles</li><li>Déployer en production</li></ul><p>Télétravail hybride : deux jours par semaine à distance.</p>",
+    "experience_code": "student_college",
+    "hybrid": true,
+    "locations_question": "À partir de quel endroit aimeriez-vous travailler ?",
+    "locations": [
+      {
+        "id": 730773,
+        "name": "Paris, 75000",
+        "state": "Île-de-France",
+        "country": "France",
+        "city": "Paris",
+        "translations": {
+          "fr": {
+            "name": "Paris, 75000",
+            "city": "Paris",
+            "postal_code": "75000",
+            "street": "10 rue de l'Exemple",
+            "note": null
+          }
+        },
+        "country_code": "FR",
+        "state_code": "IDF",
+        "postal_code": "75000",
+        "street": "10 rue de l'Exemple",
+        "note": null
+      }
+    ],
+    "postal_code": "75000",
+    "options_salutation": "off",
+    "remote": false,
+    "highlight": "<p>Rejoignez Atelier Fictif.</p>",
+    "tags": [],
+    "location_question_visible": false,
+    "city": "Paris",
+    "employment_type_code": "internship",
+    "id": 3779763,
+    "created_at": "2026-11-17 10:23:04 UTC",
+    "mailbox_email": "job.e21bf@example.com",
+    "title": "Ingénieur données (stage)",
+    "published_at": "2026-11-17 15:16:17 UTC",
+    "close_at": null,
+    "status": "published",
+    "options_cv": "required",
+    "options_title": "off",
+    "cover_image": null
+  }
+}

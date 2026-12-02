@@ -1,0 +1,88 @@
+"""Enrichissement par lien : une Offre dont l'URL révèle un ATS supporté reçoit son texte complet.
+
+Il vaut pour toute Offre, qu'elle vienne d'une Entreprise cible ou d'un email d'alerte.
+
+L'enrichissement se fait en deux temps, pour ne pas tenir une transaction ouverte pendant un
+appel HTTP : `recuperer_par_lien` (réseau, sans base) puis `appliquer_enrichissement` (base,
+sans réseau). `enrichir_par_lien` les enchaîne et n'écrit en session qu'une fois l'ATS interrogé.
+"""
+
+from collections.abc import Mapping
+from datetime import datetime
+
+from sqlalchemy.orm import Session
+
+from assistant_emploi.collecte.ats.port import Ats, OffreAts
+from assistant_emploi.collecte.ats.texte import extraire_ville
+from assistant_emploi.collecte.models import Apparition, OffreCanonique
+from assistant_emploi.collecte.service import en_utc
+from assistant_emploi.collecte.url import analyser_url, normaliser_url
+
+
+def recuperer_par_lien(
+    url: str, registre: Mapping[str, Ats], *, entreprise: str | None = None
+) -> OffreAts | None:
+    """L'Offre que l'ATS publie pour cette URL ; `None` si l'URL ne révèle pas un ATS du `registre`
+    ou si l'ATS ne connaît plus l'Offre. Les erreurs de l'ATS (`ErreurAts`) remontent."""
+    reference = analyser_url(url)
+    if reference is None or reference.cle_ats is None or reference.source not in registre:
+        return None
+    return registre[reference.source].recuperer(
+        reference.slug, reference.id_offre, entreprise=entreprise
+    )
+
+
+def appliquer_enrichissement(
+    session: Session, offre: OffreCanonique, url: str, trouvee: OffreAts, *, vue_le: datetime
+) -> Apparition:
+    """Pose le texte complet sur l'Apparition de l'ATS de `url` (créée si l'Offre n'avait été vue
+    qu'ailleurs, réutilisée sinon) et reprend la ville si elle manquait et n'est pas ambiguë."""
+    reference = analyser_url(url)
+    assert reference is not None  # `trouvee` vient de cette URL
+    apparition = next(
+        (
+            a
+            for a in offre.apparitions
+            if a.source == reference.source
+            and a.url
+            and (autre := analyser_url(a.url)) is not None
+            and autre.cle_ats == reference.cle_ats
+        ),
+        None,
+    )
+    if apparition is None:
+        apparition = Apparition(
+            offre=offre,
+            source=reference.source,
+            url=url,
+            url_normalisee=normaliser_url(url),
+            vue_le=en_utc(vue_le),
+        )
+        session.add(apparition)
+    apparition.texte = trouvee.texte
+    if not offre.ville and (ville := extraire_ville(trouvee.lieu)):
+        offre.ville = ville
+    session.flush()
+    return apparition
+
+
+def enrichir_par_lien(
+    session: Session,
+    offre: OffreCanonique,
+    registre: Mapping[str, Ats],
+    *,
+    vue_le: datetime,
+) -> OffreAts | None:
+    """Interroge l'ATS de la première Apparition dont l'URL en révèle un supporté.
+
+    Renvoie l'`OffreAts` complète (contrat, télétravail et langue pour l'appelant), ou `None`.
+    Idempotent : une seconde passe met à jour la même Apparition. Les `ErreurAts` remontent
+    sans que rien ait été écrit.
+    """
+    urls = [a.url for a in offre.apparitions if a.url]
+    for url in urls:
+        trouvee = recuperer_par_lien(url, registre, entreprise=offre.entreprise)
+        if trouvee is not None:
+            appliquer_enrichissement(session, offre, url, trouvee, vue_le=vue_le)
+            return trouvee
+    return None

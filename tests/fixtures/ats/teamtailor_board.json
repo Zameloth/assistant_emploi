@@ -1,0 +1,128 @@
+{
+  "version": "https://jsonfeed.org/version/1.1",
+  "title": "Studio Exemple ",
+  "home_page_url": "https://studio-exemple.teamtailor.com/jobs",
+  "feed_url": "https://studio-exemple.teamtailor.com/jobs.json",
+  "items": [
+    {
+      "id": "b78976e7-6acf-5128-b4b3-e4d8f45ad0aa",
+      "title": "Directeur·rice des Opérations - [CDI]",
+      "url": "https://studio-exemple.teamtailor.com/jobs/3549640-directeur-rice-des-operations-cdi",
+      "date_published": "2026-12-02T14:51:51+01:00",
+      "content_html": "<p>Rejoignez l'équipe IA de Studio Exemple pour construire des modèles de perception.</p><ul><li>Entraîner des modèles</li><li>Déployer en production</li></ul><p>Télétravail hybride : deux jours par semaine à distance.</p>",
+      "_jobposting": {
+        "@context": "http://schema.org/",
+        "@type": "JobPosting",
+        "title": "Directeur·rice des Opérations - [CDI]",
+        "description": "<p>Rejoignez l'équipe IA de Studio Exemple pour construire des modèles de perception.</p><ul><li>Entraîner des modèles</li><li>Déployer en production</li></ul><p>Télétravail hybride : deux jours par semaine à distance.</p>",
+        "identifier": {
+          "@type": "PropertyValue",
+          "name": "Studio Exemple ",
+          "value": "3549640"
+        },
+        "datePosted": "2026-12-02T14:51:51+01:00",
+        "employmentType": "FULL_TIME",
+        "directApply": true,
+        "hiringOrganization": {
+          "@type": "Organization",
+          "name": "Studio Exemple ",
+          "sameAs": "https://carrieres.example.com",
+          "logo": "https://images.example.com/studio-exemple/logo.png"
+        },
+        "jobLocation": [
+          {
+            "@type": "Place",
+            "address": {
+              "streetAddress": "10 rue de l'Exemple",
+              "addressLocality": "Paris",
+              "postalCode": "75000",
+              "addressCountry": "FR",
+              "addressRegion": "France",
+              "@type": "PostalAddress"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "9869afd2-0fca-5561-8e38-6717e396b57b",
+      "title": "Chargé de recouvrement (H/F) - CDD",
+      "url": "https://studio-exemple.teamtailor.com/jobs/3490389-charge-de-recouvrement-h-f-cdd",
+      "date_published": "2026-11-27T09:43:17+01:00",
+      "content_html": "<p>Studio Exemple réunit des équipes passionnées. Nous organisons des webinaires à distance et des séminaires annuels sur site.</p><p>Vous participez à la conception de nos outils avec l'équipe.</p>",
+      "_jobposting": {
+        "@context": "http://schema.org/",
+        "@type": "JobPosting",
+        "title": "Chargé de recouvrement (H/F) - CDD",
+        "description": "<p>Studio Exemple réunit des équipes passionnées. Nous organisons des webinaires à distance et des séminaires annuels sur site.</p><p>Vous participez à la conception de nos outils avec l'équipe.</p>",
+        "identifier": {
+          "@type": "PropertyValue",
+          "name": "Studio Exemple ",
+          "value": "3490389"
+        },
+        "datePosted": "2026-11-27T09:43:17+01:00",
+        "employmentType": "CONTRACTOR",
+        "directApply": true,
+        "hiringOrganization": {
+          "@type": "Organization",
+          "name": "Studio Exemple ",
+          "sameAs": "https://carrieres.example.com",
+          "logo": "https://images.example.com/studio-exemple/logo.png"
+        },
+        "jobLocation": [
+          {
+            "@type": "Place",
+            "address": {
+              "streetAddress": "10 rue de l'Exemple",
+              "addressLocality": "Paris",
+              "postalCode": "75000",
+              "addressCountry": "FR",
+              "addressRegion": null,
+              "@type": "PostalAddress"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "0b8e3ce0-898f-5f08-9d27-c77c825323a8",
+      "title": "Software Engineer Intern",
+      "url": "https://studio-exemple.teamtailor.com/jobs/4544162-software-engineer-intern",
+      "date_published": "2026-10-23T10:41:45+02:00",
+      "content_html": "<p>You will help the customers of Studio Exemple with the product. This is a full remote position.</p>",
+      "_jobposting": {
+        "@context": "http://schema.org/",
+        "@type": "JobPosting",
+        "title": "Software Engineer Intern",
+        "description": "<p>You will help the customers of Studio Exemple with the product. This is a full remote position.</p>",
+        "identifier": {
+          "@type": "PropertyValue",
+          "name": "Studio Exemple ",
+          "value": "4544162"
+        },
+        "datePosted": "2026-10-23T10:41:45+02:00",
+        "employmentType": "INTERN",
+        "directApply": true,
+        "hiringOrganization": {
+          "@type": "Organization",
+          "name": "Studio Exemple ",
+          "sameAs": "https://carrieres.example.com",
+          "logo": "https://images.example.com/studio-exemple/logo.png"
+        },
+        "jobLocation": [
+          {
+            "@type": "Place",
+            "address": {
+              "streetAddress": "10 rue de l'Exemple",
+              "addressLocality": "Paris",
+              "postalCode": "75000",
+              "addressCountry": "FR",
+              "addressRegion": null,
+              "@type": "PostalAddress"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

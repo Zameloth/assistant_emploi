@@ -1,0 +1,86 @@
+{
+  "id": "602465370084639",
+  "name": "Chargé de services généraux (H/F)",
+  "uuid": "a7f41008-b7c9-55db-ac2b-d7780b987c64",
+  "jobId": "178a2efd-2f22-5e0e-8878-dad252f0fa84",
+  "jobAdId": "1981a781-c8f4-5184-a139-c5935f9069fd",
+  "defaultJobAd": false,
+  "refNumber": "REF0001",
+  "company": {
+    "name": "Conseil Exemple",
+    "identifier": "ConseilExemple"
+  },
+  "location": {
+    "city": "Paris",
+    "region": "IDF",
+    "country": "fr",
+    "remote": false,
+    "hybrid": false,
+    "latitude": "48.0000000",
+    "longitude": "2.0000000",
+    "fullLocation": "Paris, IDF, France"
+  },
+  "customField": [
+    {
+      "fieldId": "56c253c2e4b0cabf01d19d37",
+      "fieldLabel": "Organizational Unit",
+      "valueId": "f3fb8cb8-6bab-523c-8c2e-5f9ca6483973",
+      "valueLabel": "Unité Exemple"
+    }
+  ],
+  "releasedDate": "2026-12-02T17:35:28.727Z",
+  "creator": {
+    "name": "",
+    "avatarUrl": ""
+  },
+  "postingUrl": "https://jobs.smartrecruiters.com/ConseilExemple/602465370084639-charge-de-services-generaux-h-f",
+  "applyUrl": "https://jobs.smartrecruiters.com/ConseilExemple/602465370084639-charge-de-services-generaux-h-f?oga=true",
+  "referralUrl": "https://jobs.smartrecruiters.com/external-referrals/company/ConseilExemple/publication/a7f41008-b7c9-55db-ac2b-d7780b987c64?dcr_ci=ConseilExemple",
+  "jobAd": {
+    "sections": {
+      "companyDescription": {
+        "title": "Description de l'entreprise",
+        "text": "<p>Conseil Exemple accompagne ses clients dans leurs projets de données.</p>"
+      },
+      "jobDescription": {
+        "title": "Description du poste",
+        "text": "<p>Rejoignez l'équipe IA de Conseil Exemple pour construire des modèles de perception.</p><ul><li>Entraîner des modèles</li><li>Déployer en production</li></ul><p>Télétravail hybride : deux jours par semaine à distance.</p>"
+      },
+      "qualifications": {
+        "title": "Qualifications",
+        "text": "<p><strong>CE QUE VOUS APPORTEREZ</strong></p><ul><li>Une première expérience</li><li>Le goût du travail en équipe</li></ul>"
+      },
+      "additionalInformation": {
+        "title": "Informations complémentaires",
+        "text": ""
+      }
+    }
+  },
+  "active": true,
+  "visibility": "PUBLIC",
+  "industry": {
+    "id": "information_technology",
+    "label": "Information Technology"
+  },
+  "function": {
+    "id": "marketing",
+    "label": "Marketing"
+  },
+  "department": {
+    "id": 10000001,
+    "label": "Direction Exemple"
+  },
+  "experienceLevel": {
+    "id": "mid_senior_level",
+    "label": "Mid-Senior Level"
+  },
+  "typeOfEmployment": {
+    "id": "permanent",
+    "label": "Full-time"
+  },
+  "language": {
+    "code": "fr",
+    "label": "French",
+    "labelNative": "français"
+  }
+}
