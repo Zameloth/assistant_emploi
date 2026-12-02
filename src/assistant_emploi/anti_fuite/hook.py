@@ -46,6 +46,14 @@ def _lignes_ajoutees(cwd: Path) -> list[tuple[str, int, str]]:
     return resultat
 
 
+def _url_remote(cwd: Path) -> str | None:
+    """URL du remote `origin`, ou None s'il n'y en a pas."""
+    resultat = subprocess.run(
+        ["git", "remote", "get-url", "origin"], cwd=cwd, capture_output=True, text=True
+    )
+    return resultat.stdout.strip() if resultat.returncode == 0 else None
+
+
 def main(env: Mapping[str, str] | None = None, cwd: Path | None = None) -> int:
     env = os.environ if env is None else env
     cwd = Path.cwd() if cwd is None else cwd
@@ -58,6 +66,9 @@ def main(env: Mapping[str, str] | None = None, cwd: Path | None = None) -> int:
         )
         return 0
     interdites = liste_interdite.generer(depot)
+    remote = _url_remote(cwd)
+    if remote:
+        interdites.tolerer(remote)
     for avertissement in interdites.avertissements:
         print(f"Avertissement : {avertissement}.", file=sys.stderr)
     chemin_liste = chemin_liste_interdite(env)

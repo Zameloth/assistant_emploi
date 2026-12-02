@@ -1,6 +1,6 @@
 ---
 intitule: Machine Learning Engineer
-entreprise: Marées Énergie
+entreprise: Marées Océanes
 lieu: Bordeaux (full remote France)
 source: Indeed
 label:

@@ -3,8 +3,8 @@
 La liste contient des données personnelles : elle n'est écrite que hors du dépôt.
 
 Trois sortes d'entrées, normalisées (minuscules, sans accents) :
-- `mots` : noms, entreprises, ville ; comparés par frontières de mots (« alten » n'est pas
-  dans « alternance ») ;
+- `mots` : noms, entreprises, ville ; comparés par frontières de mots (« forma » ne correspond pas à
+  « formation ») ;
 - `compacts` : emails, URL ; comparés sur le texte compacté (sans séparateurs) ;
 - `telephones` : chiffres au format national, reconnus aussi en `+33` / `0033`.
 """
@@ -75,6 +75,15 @@ class ListeInterdite:
             return False
         self.telephones.add(national)
         return True
+
+    def tolerer(self, identite_publique: str) -> None:
+        """Retire les entrées compactes contenues dans une identité déjà publique.
+
+        Typiquement l'URL du remote du dépôt public : le compte GitHub du Profil le possède,
+        donc ses liens (`github.com/<compte>/<dépôt>/issues/…`) ne révèlent rien.
+        """
+        publique = compacter(identite_publique)
+        self.compacts = {e for e in self.compacts if e not in publique}
 
     def lignes(self) -> list[str]:
         return (

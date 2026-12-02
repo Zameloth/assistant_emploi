@@ -28,8 +28,8 @@ Entreprise : texte libre qui n'est pas une entrée.
 | Entreprise | Date | Statut |
 |---|---|---|
 | Zorglub Industries (groupe, filiale) | 2026-01-05 | refus |
-| Alten | 2026-02-10 | sans réponse |
-| BanqueDeFrance | 2026-03-01 | entretien |
+| Alterna | 2026-02-10 | sans réponse |
+| BanqueDesBrumes | 2026-03-01 | entretien |
 
 - **Machin SA** : sans réponse
 """
@@ -38,8 +38,8 @@ Entreprise : texte libre qui n'est pas une entrée.
 @pytest.fixture
 def depot(tmp_path):
     depot = tmp_path / "emploi"
-    (depot / "Candidatures" / "BanqueDeFrance_2026-03-01").mkdir(parents=True)
-    (depot / "Candidatures" / "Alten_2026-02-10").mkdir(parents=True)
+    (depot / "Candidatures" / "BanqueDesBrumes_2026-03-01").mkdir(parents=True)
+    (depot / "Candidatures" / "Alterna_2026-02-10").mkdir(parents=True)
     (depot / "Candidatures" / "INVENTAIRE.md").write_text(INVENTAIRE_MD, encoding="utf-8")
     (depot / "lettre_motivation").mkdir()
     (depot / "lettre_motivation" / "profil.tex").write_text(PROFIL_TEX, encoding="utf-8")
@@ -128,7 +128,7 @@ def test_refuse_un_telephone_quel_que_soit_son_format(repo, depot, cache, numero
 
 
 def test_refuse_une_entreprise_dune_candidature_ou_de_linventaire(repo, depot, cache):
-    assert _refuse(repo, depot, cache, "lettre pour la Banque de France\n")
+    assert _refuse(repo, depot, cache, "lettre pour la Banque des Brumes\n")
     assert _refuse(repo, depot, cache, "chez ZORGLUB industries\n")
     assert _refuse(repo, depot, cache, "j'ai postulé chez machin sa\n")
 
@@ -139,28 +139,28 @@ def test_en_tete_du_tableau_et_precisions_ne_sont_pas_des_entrees(repo, depot, c
 
 
 def test_pas_de_faux_positif_sur_une_sous_chaine(repo, depot, cache):
-    assert not _refuse(repo, depot, cache, "alternance, altenative, penalten\n")
+    assert not _refuse(repo, depot, cache, "alternance, alternatives, palterna\n")
 
 
 def test_refuse_un_recruteur_dun_suivi_yaml(repo, depot, cache):
-    dossier = depot / "Candidatures" / "Alten_2026-02-10"
+    dossier = depot / "Candidatures" / "Alterna_2026-02-10"
     (dossier / "suivi.yaml").write_text(
-        "contacts:\n  - nom: Marie Curieux\n    email: marie.curieux@alten.example\n    vu: true\n",
+        "contacts:\n  - nom: Marie Curieux\n    email: marie.c@alterna.example\n    vu: true\n",
         encoding="utf-8",
     )
-    assert _refuse(repo, depot, cache, "contact: marie.curieux@alten.example\n")
+    assert _refuse(repo, depot, cache, "contact: marie.c@alterna.example\n")
     assert _refuse(repo, depot, cache, "Marie Curieux\n")
 
 
 def test_un_booleen_de_suivi_yaml_nest_pas_une_entree(repo, depot, cache):
-    dossier = depot / "Candidatures" / "Alten_2026-02-10"
+    dossier = depot / "Candidatures" / "Alterna_2026-02-10"
     (dossier / "suivi.yaml").write_text("contacts:\n  - nom: Marie Curieux\n    vu: true\n")
 
     assert not _refuse(repo, depot, cache, "c'est true\n")
 
 
 def test_suivi_yaml_sans_contacts_ne_casse_rien(repo, depot, cache):
-    dossier = depot / "Candidatures" / "Alten_2026-02-10"
+    dossier = depot / "Candidatures" / "Alterna_2026-02-10"
     (dossier / "suivi.yaml").write_text("etat: envoyee\n", encoding="utf-8")
 
     assert not _refuse(repo, depot, cache, "rien\n")
@@ -171,7 +171,7 @@ def test_une_ligne_ajoutee_qui_commence_par_deux_plus_est_controlee(repo, depot,
 
 
 def test_ne_regarde_que_les_lignes_ajoutees(repo, depot, cache):
-    (repo / "ancien.md").write_text("Alten\n", encoding="utf-8")
+    (repo / "ancien.md").write_text("Alterna\n", encoding="utf-8")
     _git(repo, "add", "ancien.md")
     _git(repo, "commit", "-q", "-m", "ancien")
     _indexer(repo, "rien à signaler\n", nom="autre.md")
@@ -230,3 +230,17 @@ def test_chemin_par_defaut_hors_du_depot_du_code():
 
     assert liste.is_relative_to(Path.home() / ".cache" / "assistant-emploi")
     assert not liste.is_relative_to(RACINE)
+
+
+def test_l_url_du_depot_public_lui_meme_n_est_pas_une_fuite(repo, depot, cache):
+    # Le compte GitHub du profil possède le dépôt public : ses liens d'issues sont publics.
+    _git(repo, "remote", "add", "origin", "git@github.com:jfictive42/assistant.git")
+
+    assert not _refuse(
+        repo, depot, cache, "voir https://github.com/jfictive42/assistant/issues/3\n"
+    )
+    assert _refuse(repo, depot, cache, "écrire à jeanne.dupont@gmail.com\n")
+
+
+def test_sans_remote_le_profil_github_reste_interdit(repo, depot, cache):
+    assert _refuse(repo, depot, cache, "https://github.com/jfictive42\n")
