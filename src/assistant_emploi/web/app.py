@@ -9,20 +9,23 @@ from assistant_emploi.llm.traces import traces_du_processus
 from assistant_emploi.travaux import job_queue_depuis_url
 from assistant_emploi.web import travaux
 from assistant_emploi.web.offres import router as offres_router
+from assistant_emploi.web.securite import installer_securite
 
 
-def create_app(job_queue: App | None = None) -> FastAPI:
+def create_app(job_queue: App | None = None, settings: Settings | None = None) -> FastAPI:
     """`job_queue` : l'application procrastinate où web met les travaux en file ; par défaut,
     celle du Postgres de l'environnement. Sa connexion est ouverte au démarrage de l'app."""
-    queue = job_queue or job_queue_depuis_url(Settings().database_url)
+    settings = settings or Settings()
+    queue = job_queue or job_queue_depuis_url(settings.database_url)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        with traces_du_processus(Settings()):
+        with traces_du_processus(settings):
             async with queue.open_async():
                 yield
 
     app = FastAPI(title="Assistant emploi", lifespan=lifespan)
+    installer_securite(app, settings)
     app.include_router(travaux.router(queue))
 
     @app.get("/healthz")

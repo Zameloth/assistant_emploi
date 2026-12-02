@@ -15,14 +15,14 @@ from assistant_emploi.web.offres import get_settings
 
 @pytest.fixture
 def client(engine):
-    app = create_app()
+    app = create_app(settings=Settings(_env_file=None, auth_mode="dev"))
 
     def session_de_test():
         with Session(engine) as session:
             yield session
 
     app.dependency_overrides[get_session] = session_de_test
-    return TestClient(app)
+    return TestClient(app, headers={"Sec-Fetch-Site": "same-origin"})
 
 
 def test_creer_une_offre_depuis_une_url_inconnue(client, engine, compter):

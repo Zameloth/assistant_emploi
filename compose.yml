@@ -6,6 +6,9 @@ x-app: &app
   image: assistant-emploi:local
   environment:
     DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-assistant}:${POSTGRES_PASSWORD:-assistant}@postgres:5432/${POSTGRES_DB:-assistant_emploi}
+    # Jamais `dev` par défaut : il ne s'active que par le .env local (ADR 0003).
+    AUTH_MODE: ${AUTH_MODE:-tailscale}
+    TAILSCALE_LOGIN: ${TAILSCALE_LOGIN:-}
   depends_on:
     postgres:
       condition: service_healthy

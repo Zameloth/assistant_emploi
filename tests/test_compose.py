@@ -28,3 +28,27 @@ def test_aucun_service_par_defaut_ne_lance_les_migrations():
     for nom, service in par_defaut.items():
         assert "alembic" not in _commande(service), nom
         assert "migrate" not in service.get("depends_on", {}), nom
+
+
+def test_compose_ne_fixe_jamais_auth_mode_dev():
+    for nom, service in _services().items():
+        env = service.get("environment") or {}
+        env = dict(e.split("=", 1) for e in env) if isinstance(env, list) else env
+        valeur = str(env.get("AUTH_MODE", ""))
+        # Ni en dur, ni comme valeur par défaut d'une interpolation `${AUTH_MODE:-dev}`.
+        assert "dev" not in valeur, nom
+
+
+def test_web_recoit_le_mode_dauth_et_le_login_sans_defaut_dev():
+    env = _services()["web"]["environment"]
+
+    assert env["AUTH_MODE"] == "${AUTH_MODE:-tailscale}"
+    assert "TAILSCALE_LOGIN" in env
+
+
+def test_port_de_web_publie_sur_127_0_0_1_seulement():
+    ports = _services()["web"]["ports"]
+
+    assert ports
+    for port in ports:
+        assert str(port).startswith("127.0.0.1:"), port

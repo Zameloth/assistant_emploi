@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     # Fenêtre glissante de la déduplication floue, depuis la dernière vue de l'Offre.
     fenetre_deduplication_jours: int = Field(default=30, ge=30, le=45)
 
+    # Authentification (ADR 0003). `tailscale` par défaut : sans configuration, tout est refusé.
+    auth_mode: Literal["tailscale", "dev", "demo"] = "tailscale"
+    tailscale_login: str | None = None
+
     # Socle LLM. `cassette` par défaut : sans configuration, aucun appel payant n'est possible.
     llm_mode: Literal["reel", "cassette", "enregistrement"] = "cassette"
     # Absolu : le package est installé hors du dépôt dans l'image, le répertoire courant varie.
