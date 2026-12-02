@@ -5,6 +5,7 @@ from html import unescape
 from html.parser import HTMLParser
 
 from assistant_emploi.collecte.ats.port import Langue, Teletravail
+from assistant_emploi.collecte.vocabulaire import Contrat
 
 _BLOCS = {"p", "div", "br", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "section"}
 _IGNORES = {"script", "style"}
@@ -127,7 +128,7 @@ def deduire_teletravail(
     if _LIEU_HYBRIDE.search(court) or _TEXTE_HYBRIDE.search(long):
         return "hybride"
     if _LIEU_COMPLET.search(court) or _TEXTE_COMPLET.search(long):
-        return "complet"
+        return "full_remote"
     if _LIEU_SUR_SITE.search(court):
         return "sur_site"
     return None
@@ -136,7 +137,7 @@ def deduire_teletravail(
 def teletravail_depuis_libelle(libelle: str | None) -> Teletravail | None:
     """`remote`, `hybrid`, `onsite`… (Lever, Ashby) ; `None` pour toute autre valeur."""
     normalise = re.sub(r"[^a-z]", "", (libelle or "").lower())
-    return {"remote": "complet", "hybrid": "hybride", "onsite": "sur_site"}.get(normalise)
+    return {"remote": "full_remote", "hybrid": "hybride", "onsite": "sur_site"}.get(normalise)
 
 
 def teletravail_depuis_drapeaux(
@@ -144,7 +145,7 @@ def teletravail_depuis_drapeaux(
 ) -> Teletravail | None:
     """Les drapeaux booléens de SmartRecruiters et Recruitee ; le plus ouvert l'emporte."""
     if remote:
-        return "complet"
+        return "full_remote"
     if hybrid:
         return "hybride"
     return "sur_site" if on_site else None
@@ -152,7 +153,7 @@ def teletravail_depuis_drapeaux(
 
 _TEMPS_DE_TRAVAIL = {"full", "part", "time", "fulltime", "parttime", "temps", "plein", "partiel"}
 # Dans l'ordre : le premier motif trouvé l'emporte (« stage alternance » est un stage).
-_CONTRATS: list[tuple[str, set[str]]] = [
+_CONTRATS: list[tuple[Contrat, set[str]]] = [
     ("contrat_pro", {"professionnalisation", "professionalization", "pro"}),
     ("alternance", {"alternance", "alternant", "alternante", "apprentissage", "apprenti",
                     "apprentice", "apprenticeship"}),
@@ -164,7 +165,7 @@ _CONTRATS: list[tuple[str, set[str]]] = [
 ]  # fmt: skip
 
 
-def normaliser_contrat(libelle: str | None) -> str | None:
+def normaliser_contrat(libelle: str | None) -> Contrat | None:
     """Contrat canonique (vocabulaire des Critères éliminatoires) ; `None` si ce n'en est pas un.
 
     Les mots sont comparés entiers (« International » n'est pas un stage). Un temps de travail

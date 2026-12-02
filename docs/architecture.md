@@ -35,7 +35,7 @@ Un **monolithe modulaire Python** : un package, une image, plusieurs commandes (
 | Container | Rôle | Dépend de |
 |---|---|---|
 | `postgres` | Offres, Apparitions, Adéquations, Labels du live set, file de travaux, cache du suivi, abonnements push, heartbeats, coûts LLM | – |
-| `depot` | **service Dépôt** : seul détenteur du clone du Dépôt emploi, avec TeX Live ; façade MCP et API HTTP interne (ADR 0001) | postgres |
+| `depot` | **service Dépôt** : seul détenteur du clone du Dépôt emploi, avec TeX Live ; façade MCP et API HTTP interne (ADR 0001), non publiée hors du réseau du Projet | – |
 | `web` | FastAPI : API de l'app, SPA React servie en statique, `/metrics`, `/healthz` | postgres, depot |
 | `worker` | tâches planifiées et file de travaux (`procrastinate`) : collecte, Pré-tri, Adéquation, Digest, relève IMAP, rédaction, Fiches d'entretien | postgres, depot |
 | `migrate` | `alembic upgrade head`, derrière `profiles: [migrate]`, jamais au démarrage de web ou worker | postgres |
@@ -43,7 +43,7 @@ Un **monolithe modulaire Python** : un package, une image, plusieurs commandes (
 | `neko` | Chromium persistant streamé en WebRTC (navigateur supervisé) | – |
 | `pilote` | même image que worker ; pilote le CDP de neko sur `localhost:9222` (`network_mode: service:neko`) | postgres, neko |
 
-Ordre de démarrage par `depends_on: condition: service_healthy` : postgres, puis depot (clone au premier démarrage), puis web et worker. Exposition par `tailscale serve` uniquement : 8444 (web), 8445 (neko), 8446 (Langfuse, hors Projet). Rien de public.
+Ordre de démarrage par `depends_on: condition: service_healthy` : postgres et depot (clone au premier démarrage), puis web et worker. Le `/healthz` de depot ne mesure que la vivacité (processus en marche, clone valide) : un conflit au rebase ne l'affecte pas, pour ne pas empêcher web et worker de démarrer. Exposition par `tailscale serve` uniquement : 8444 (web), 8445 (neko), 8446 (Langfuse, hors Projet). Rien de public.
 
 ## Stack
 
@@ -79,13 +79,19 @@ Chaque port a un adaptateur réel et un adaptateur factice. Les tests, la CI et 
 
 | Port | Réel | Factice |
 |---|---|---|
-| `Depot` (API interne) | client HTTP du service Dépôt | Dépôt emploi du persona dans un dossier temporaire |
+| `Depot` (API interne) | `ClientDepot`, client HTTP du service Dépôt | `depot_factice` : le persona poussé dans un dépôt git nu temporaire, servi par le vrai cœur |
 | `Messagerie` | IMAP/SMTP via Bridge | boîte en mémoire alimentée par les fixtures `.eml` |
 | `Push` | Web Push (VAPID) | journal en mémoire |
 | `SourceModeles` (LLM) | `OpenRouter` via PydanticAI | `Cassettes` JSON (clé : hash de la forme canonique de la requête, soit modèle, réglages, messages et outils), erreur explicite nommant le prompt sur un cache miss ; mode enregistrement |
 | `RechercheWeb` | plugin web d'OpenRouter | résultats figés |
 | `Ats` / `SiteCarriere` | HTTP vers les API publiques et les endpoints de front | réponses enregistrées |
 | `Horloge` | temps réel, Europe/Paris | horloge réglable, pour les délais en jours ouvrés |
+
+### Service Dépôt : synchronisation et conflits
+
+Un verrou unique sérialise toutes les opérations sur le clone : lectures, pulls, écritures. Le service tire le Dépôt emploi toutes les 5 minutes et avant chaque écriture (`fetch` puis rebase des commits locaux non poussés), commite seulement les chemins que l'écriture désigne et pousse. Un push doublé par Théo est rebasé et repoussé aussitôt ; un autre refus (authentification, réseau) laisse le commit en attente de la synchronisation suivante. Chaque commande git a un délai (`DEPOT_TIMEOUT_GIT`) et ssh vérifie strictement l'hôte (`DEPOT_KNOWN_HOSTS`).
+
+Sur un conflit au rebase, rien n'est forcé ni perdu : le rebase est abandonné, les commits locaux sont sauvés sur une nouvelle branche `assistant/conflit-<sha court>` poussée au distant, puis la branche principale du clone revient sur l'amont, pour que les lectures suivent Théo. Les écritures restent bloquées tant que cette branche existe sur le distant sans être fusionnée : Théo la fusionne ou la supprime, et la synchronisation suivante lève le blocage. Si la branche ne peut pas être poussée, le clone garde ses commits locaux et reste bloqué. Le blocage se lit dans `/etat` (API interne) et dans les jauges `depot_ecritures_bloquees` et `depot_commits_en_attente` de `/metrics`, jamais dans `/healthz`, qui n'expose aucun chemin.
 
 Les ports transverses vivent à la racine du package : `horloge.py` (port `Horloge` et ses deux adaptateurs) et `jours_ouvres.py` (calcul des jours ouvrés français, fériés compris). Les ports propres à un module restent dans ce module.
 

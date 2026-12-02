@@ -12,6 +12,7 @@ from assistant_emploi.depot.fichiers import (
     DepotFileError,
     NomCritereEliminatoire,
     load_attentes,
+    load_coordonnees,
     load_entreprises_cibles,
     load_golden_set,
     load_suivi,
@@ -410,3 +411,17 @@ def test_attentes_refuse_un_titre_exclu_vide(mot, tmp_path):
 
     with pytest.raises(DepotFileError, match="titre"):
         load_attentes(_ecrire(tmp_path, "attentes.yaml", contenu))
+
+
+def test_des_coordonnees_sans_ville_laissent_le_champ_vide(tmp_path):
+    chemin = _ecrire(
+        tmp_path,
+        "profil.tex",
+        "\\newcommand{\\nom}{Camille Martin}\n\\newcommand{\\signature}{C. M.}\n",
+    )
+
+    coordonnees = load_coordonnees(chemin)
+
+    assert coordonnees.nom == "Camille Martin"
+    assert coordonnees.ville is None
+    assert coordonnees.macros == {"nom": "Camille Martin", "signature": "C. M."}

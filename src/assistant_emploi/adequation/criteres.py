@@ -2,22 +2,17 @@
 
 import re
 from dataclasses import dataclass
-from typing import Annotated, Literal
+from typing import Annotated
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict
 
 from assistant_emploi.collecte.models import OffreCanonique
+from assistant_emploi.collecte.vocabulaire import Contrat, Teletravail
 from assistant_emploi.depot.fichiers import CriteresEliminatoires, NomCritereEliminatoire
 from assistant_emploi.texte import sans_accents_minuscules
 
-Contrat = Literal[
-    "cdi", "cdd", "contrat_pro", "freelance", "interim", "stage", "alternance", "autre"
-]
-"""Le vocabulaire fermé des contrats ; `alternance` couvre aussi l'apprentissage."""
-
 _ALIAS_CONTRAT = {"apprentissage": "alternance", "contrat_apprentissage": "alternance"}
 
-Teletravail = Literal["sur_site", "hybride", "full_remote"]
 
 REGIONS = frozenset(
     {

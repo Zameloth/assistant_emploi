@@ -189,7 +189,7 @@ class Ashby(_Adaptateur):
         )
         teletravail = teletravail_depuis_libelle(offre_brute.get("workplaceType"))
         if teletravail is None and offre_brute.get("isRemote"):
-            teletravail = "complet"
+            teletravail = "full_remote"
         return self._offre(
             slug,
             offre_brute["id"],
@@ -298,7 +298,7 @@ class Workable(_Adaptateur):
                 p for p in (offre_brute.get(c) for c in ("city", "state", "country")) if p
             ),
             contrat_brut=offre_brute.get("employment_type"),
-            teletravail="complet" if offre_brute.get("telecommuting") else None,
+            teletravail="full_remote" if offre_brute.get("telecommuting") else None,
             texte=html_en_texte(offre_brute.get("description") or ""),
             url_candidature=offre_brute.get("application_url") or offre_brute["url"],
         )
@@ -345,7 +345,7 @@ class Teamtailor(_Adaptateur):
                 for a in adresses
             ),
             contrat_brut=type_emploi,
-            teletravail="complet" if schema.get("jobLocationType") == "TELECOMMUTE" else None,
+            teletravail="full_remote" if schema.get("jobLocationType") == "TELECOMMUTE" else None,
             texte=html_en_texte(offre_brute.get("content_html") or ""),
             url_candidature=offre_brute["url"],
         )

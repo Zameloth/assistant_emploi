@@ -3,7 +3,8 @@
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
-Teletravail = Literal["complet", "hybride", "sur_site"]
+from assistant_emploi.collecte.vocabulaire import Contrat, Teletravail
+
 Langue = Literal["fr", "en"]
 
 
@@ -27,7 +28,7 @@ class OffreAts:
     intitule: str
     entreprise: str
     lieu: str
-    contrat: str | None
+    contrat: Contrat | None
     teletravail: Teletravail | None
     texte: str
     langue: Langue | None

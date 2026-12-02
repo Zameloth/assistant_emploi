@@ -66,7 +66,7 @@ def test_greenhouse_deduit_le_teletravail_du_lieu_ou_d_une_phrase_explicite_seul
     offres = Greenhouse(client).lister("exemple-robotique")
 
     # Phrase explicite ; « Remote » dans le lieu ; texte d'entreprise qui parle de « à distance ».
-    assert [o.teletravail for o in offres] == ["hybride", "complet", None]
+    assert [o.teletravail for o in offres] == ["hybride", "full_remote", None]
 
 
 def test_greenhouse_lit_le_contrat_dans_les_metadonnees_quand_il_y_en_a():
@@ -162,7 +162,7 @@ def test_lever_essaie_l_instance_ue_quand_le_slug_est_inconnu_aux_etats_unis():
 
     assert offre.url_candidature.startswith("https://jobs.eu.lever.co/cadence-exemple/")
     assert (offre.contrat, offre.teletravail) == (None, "hybride")
-    assert [o.teletravail for o in board] == ["hybride", "complet", "hybride"]
+    assert [o.teletravail for o in board] == ["hybride", "full_remote", "hybride"]
     assert board[2].contrat is None  # pas de `commitment` dans cette Offre
     with pytest.raises(BoardInconnu):
         lever.lister("absent")
@@ -195,7 +195,11 @@ def test_ashby_liste_un_board_et_retrouve_une_offre_par_son_id():
     assert hybride.url_candidature.endswith("/application")
     assert retrouvee == hybride
     # `workplaceType` : Remote, Hybrid ; `null` sans `isRemote` : texte générique, rien d'explicite.
-    assert [o.teletravail for o in (distant, hybride, sans_mode)] == ["complet", "hybride", None]
+    assert [o.teletravail for o in (distant, hybride, sans_mode)] == [
+        "full_remote",
+        "hybride",
+        None,
+    ]
     assert ashby.recuperer("atelier-exemple", "absent") is None
 
 
@@ -332,7 +336,7 @@ def test_workable_liste_le_board_et_retrouve_une_offre_par_son_shortcode():
     assert premiere.entreprise == "Laboratoire Exemple"
     assert premiere.lieu == "Paris, Île-de-France, France"
     assert premiere.contrat is None  # « Full-time » est un temps de travail
-    assert premiere.teletravail == "complet"  # `telecommuting`
+    assert premiere.teletravail == "full_remote"  # `telecommuting`
     assert premiere.langue == "en"
     assert "- Build pipelines" in premiere.texte
     assert premiere.url_candidature.endswith("/apply")
@@ -370,7 +374,7 @@ def test_teamtailor_liste_le_flux_et_prend_l_id_numerique_des_urls():
         "https://studio-exemple.teamtailor.com/jobs/3549640-directeur-rice-des-operations-cdi"
     )
     assert [o.contrat for o in (cdi, contractor, stage)] == [None, "freelance", "stage"]
-    assert [o.teletravail for o in (contractor, stage)] == [None, "complet"]
+    assert [o.teletravail for o in (contractor, stage)] == [None, "full_remote"]
     with pytest.raises(BoardInconnu):
         teamtailor.lister("absent")
 

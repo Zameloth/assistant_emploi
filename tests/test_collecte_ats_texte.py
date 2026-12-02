@@ -69,10 +69,10 @@ def test_le_html_est_converti_en_texte_sans_script_ni_style():
 @pytest.mark.parametrize(
     ("kwargs", "attendu"),
     [
-        ({"lieu": "Remote - France"}, "complet"),
+        ({"lieu": "Remote - France"}, "full_remote"),
         ({"intitule": "Data Engineer (Hybrid)"}, "hybride"),
         ({"texte": "Télétravail hybride : deux jours par semaine à distance."}, "hybride"),
-        ({"texte": "This is a full remote position."}, "complet"),
+        ({"texte": "This is a full remote position."}, "full_remote"),
         (
             {
                 "lieu": "Paris",
@@ -93,14 +93,14 @@ def test_le_teletravail_se_lit_aussi_dans_un_libelle_ou_des_drapeaux():
     assert [
         teletravail_depuis_libelle(x) for x in ("Remote", "hybrid", "onsite", "OnSite", None, "x")
     ] == [
-        "complet",
+        "full_remote",
         "hybride",
         "sur_site",
         "sur_site",
         None,
         None,
     ]
-    assert teletravail_depuis_drapeaux(remote=True, hybrid=True) == "complet"
+    assert teletravail_depuis_drapeaux(remote=True, hybrid=True) == "full_remote"
     assert teletravail_depuis_drapeaux(remote=False, hybrid=True) == "hybride"
     assert teletravail_depuis_drapeaux(remote=False, hybrid=False, on_site=True) == "sur_site"
     assert teletravail_depuis_drapeaux(remote=False, hybrid=False) is None
@@ -130,3 +130,16 @@ def test_les_listes_html_de_lever_n_ont_ni_tiret_orphelin_ni_ligne_vide():
     html = "<div>\n\n<li>\n<p>Premier</p>\n</li>\n<li>\n<p>Second</p>\n</li>\n</div>"
 
     assert html_en_texte(html) == "- Premier\n- Second"
+
+
+def test_les_contrats_normalises_par_les_ats_sont_ceux_des_criteres_eliminatoires():
+    from typing import get_args
+
+    from assistant_emploi.adequation import ChampsOffre
+    from assistant_emploi.collecte.ats.texte import _CONTRATS
+    from assistant_emploi.collecte.vocabulaire import Contrat
+
+    for contrat, _ in _CONTRATS:
+        assert contrat in get_args(Contrat)
+        assert ChampsOffre(contrat=contrat).contrat == contrat
+    assert normaliser_contrat("Unknown label") in get_args(Contrat)

@@ -6,6 +6,7 @@ x-app: &app
   image: assistant-emploi:local
   environment: &app-env
     DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-assistant}:${POSTGRES_PASSWORD:-assistant}@postgres:5432/${POSTGRES_DB:-assistant_emploi}
+    DEPOT_API_URL: http://depot:8000
   depends_on:
     postgres:
       condition: service_healthy
@@ -25,6 +26,32 @@ services:
       timeout: 3s
       retries: 10
 
+  # Seul détenteur du clone du Dépôt emploi (ADR 0001). Son API n'est pas publiée sur l'hôte :
+  # seuls les services du Projet la joignent, sur le réseau par défaut du compose.
+  depot:
+    build: .
+    image: assistant-emploi:local
+    command: ["python", "-m", "assistant_emploi.depot"]
+    environment:
+      DEPOT_CLONE: /depot
+      DEPOT_DISTANT: ${DEPOT_DISTANT:-}
+      DEPOT_DEPLOY_KEY: ${DEPOT_DEPLOY_KEY:-}
+      DEPOT_KNOWN_HOSTS: ${DEPOT_KNOWN_HOSTS:-}
+    volumes:
+      - depot-clone:/depot
+    expose:
+      - "8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+
   web:
     <<: *app
     environment:
@@ -35,6 +62,11 @@ services:
       # Origine vue par le navigateur derrière `tailscale serve` (ex. https://aspire.example.ts.net:8444),
       # pour le repli CSRF sur `Origin`. Vide : `scheme://host` de la requête.
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      depot:
+        condition: service_healthy
     ports:
       - "127.0.0.1:${WEB_PORT:-8000}:8000"
     healthcheck:
@@ -50,6 +82,11 @@ services:
 
   worker:
     <<: *app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      depot:
+        condition: service_healthy
     command: ["python", "-m", "assistant_emploi.worker"]
 
   migrate:
@@ -59,3 +96,4 @@ services:
 
 volumes:
   postgres-data:
+  depot-clone:

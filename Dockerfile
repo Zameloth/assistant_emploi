@@ -19,7 +19,12 @@ RUN uv sync --frozen --no-dev --no-editable
 
 # Image d'exécution : une image, plusieurs commandes (web, migrate, puis worker...).
 FROM python:3.13-slim AS runtime
-RUN useradd --system --uid 10001 --home-dir /app assistant
+# git et ssh pour le service Dépôt, seul détenteur du clone du Dépôt emploi (ADR 0001).
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends git openssh-client \
+    && rm -rf /var/lib/apt/lists/*
+RUN useradd --system --uid 10001 --home-dir /app assistant \
+    && mkdir /depot && chown assistant /depot
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 COPY --from=frontend /frontend/dist /app/frontend/dist
