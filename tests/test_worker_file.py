@@ -21,6 +21,7 @@ from assistant_emploi.exploitation.heartbeats import Heartbeats
 from assistant_emploi.horloge import PARIS, HorlogeReglable
 from assistant_emploi.worker.app import construire_app, demarrer_worker
 from assistant_emploi.worker.planification import TachePlanifiee
+from assistant_emploi.worker.reprise import reprendre_travaux_abandonnes
 
 RACINE = Path(__file__).resolve().parents[1]
 URL_ADMIN = os.environ.get("TEST_DATABASE_URL")
@@ -220,3 +221,66 @@ def test_une_tache_planifiee_qui_depasse_son_delai_echoue_sans_heartbeat(base):
 
     assert asyncio.run(scenario()) == {"planifiee.lente": "failed"}
     assert heartbeats.derniere_reussite("lente") is None
+
+
+def test_un_worker_silencieux_depuis_moins_de_cinq_minutes_n_est_pas_considere_mort(base):
+    app, _ = _app(base)
+    executes = []
+
+    @app.task(name="test.bloque")
+    async def bloque() -> None:
+        executes.append("fait")
+
+    async def scenario():
+        async with app.open_async():
+            await bloque.defer_async()
+            lent = await app.job_manager.register_worker()
+            await app.job_manager.fetch_job(queues=None, worker_id=lent)
+            await app.connector.execute_query_async(
+                "UPDATE procrastinate_workers SET last_heartbeat = now() - interval '2 minutes'"
+            )
+            await demarrer_worker(
+                app, wait=False, install_signal_handlers=False, listen_notify=False
+            )
+            return await _statuts(app)
+
+    assert asyncio.run(scenario()) == {"test.bloque": "doing"}
+    assert executes == []
+
+
+def test_une_reprise_en_echec_sur_un_travail_n_empeche_pas_de_reprendre_les_autres(
+    base, monkeypatch, caplog
+):
+    app, _ = _app(base)
+
+    @app.task(name="test.repris")
+    async def repris(numero: int) -> None:
+        return None
+
+    async def scenario():
+        async with app.open_async():
+            for numero in range(2):
+                await repris.defer_async(numero=numero)
+            mort = await app.job_manager.register_worker()
+            while await app.job_manager.fetch_job(queues=None, worker_id=mort):
+                pass
+            await app.connector.execute_query_async(
+                "UPDATE procrastinate_workers SET last_heartbeat = now() - interval '1 hour'"
+            )
+            retry = app.job_manager.retry_job
+            appels = []
+
+            async def retry_qui_echoue_une_fois(job, *args, **kwargs):
+                appels.append(job.id)
+                if len(appels) == 1:  # un autre processus a repris ce travail entre-temps
+                    raise RuntimeError("le travail n'est plus à l'état doing")
+                await retry(job, *args, **kwargs)
+
+            monkeypatch.setattr(app.job_manager, "retry_job", retry_qui_echoue_une_fois)
+            repris_ok = await reprendre_travaux_abandonnes(app)
+            return repris_ok, len(appels)
+
+    repris_ok, tentatives = asyncio.run(scenario())
+
+    assert (repris_ok, tentatives) == (1, 2)
+    assert "n'est plus à l'état doing" in caplog.text

@@ -3,7 +3,7 @@ from datetime import datetime, time, timedelta
 import pytest
 from croniter import croniter
 
-from assistant_emploi.horloge import PARIS
+from assistant_emploi.horloge import PARIS, HorlogeReglable
 from assistant_emploi.worker.planification import (
     TACHES_PLANIFIEES,
     FenetreDeSauvegardeError,
@@ -52,3 +52,28 @@ def test_une_tache_hors_de_la_fenetre_est_acceptee():
     verifier_hors_fenetre_de_sauvegarde("44 3 * * *")
     verifier_hors_fenetre_de_sauvegarde("16 4 * * *")
     verifier_hors_fenetre_de_sauvegarde("0 8-20/2 * * *")
+
+
+def test_la_verification_couvre_l_annee_courante_et_la_suivante():
+    # Le 29 février n'existe qu'en 2028 : visible depuis 2027 (2027 et 2028), pas depuis 2025.
+    cron = "45 3 29 2 *"
+
+    verifier_hors_fenetre_de_sauvegarde(cron, HorlogeReglable(datetime(2025, 6, 1, tzinfo=PARIS)))
+    with pytest.raises(FenetreDeSauvegardeError):
+        verifier_hors_fenetre_de_sauvegarde(
+            cron, HorlogeReglable(datetime(2027, 6, 1, tzinfo=PARIS))
+        )
+
+
+def test_la_reprise_des_travaux_n_est_coupee_qu_autour_de_la_sauvegarde():
+    crons = [t.cron for t in TACHES_PLANIFIEES if t.nom.startswith("reprise_travaux_abandonnes")]
+    jour = datetime(2026, 12, 2, tzinfo=PARIS)
+
+    heures = {
+        i.strftime("%H:%M")
+        for cron in crons
+        for i in _declenchements(cron, jour, jour + timedelta(days=1))
+    }
+
+    assert {"03:42", "04:17", "02:57", "05:02"} <= heures
+    assert not {"03:47", "04:02", "04:12"} & heures

@@ -2,19 +2,20 @@
 
 import asyncio
 import logging
+from typing import Unpack
 
-from procrastinate import App, BaseConnector, PsycopgConnector
+from procrastinate import App, BaseConnector
+from procrastinate.app import WorkerOptions
 from sqlalchemy import create_engine
 
 from assistant_emploi.config import Settings
 from assistant_emploi.exploitation.heartbeats import Heartbeats
 from assistant_emploi.horloge import PARIS, HorlogeReelle
+from assistant_emploi.travaux import NOM_TRAVAIL_DEMO, connector_depuis_url
 from assistant_emploi.worker.planification import TACHES_PLANIFIEES, TachePlanifiee
 from assistant_emploi.worker.reprise import reprendre_travaux_abandonnes
 
 logger = logging.getLogger(__name__)
-
-NOM_TRAVAIL_DEMO = "demo.saluer"
 
 
 def construire_app(
@@ -45,14 +46,20 @@ def _enregistrer_planifiee(app: App, heartbeats: Heartbeats, tache: TachePlanifi
 
 def construire_app_depuis_l_environnement() -> App:
     url = Settings().database_url
-    engine = create_engine(url)
-    conninfo = engine.url.set(drivername="postgresql").render_as_string(hide_password=False)
-    return construire_app(PsycopgConnector(conninfo=conninfo), Heartbeats(engine, HorlogeReelle()))
+    return construire_app(
+        connector_depuis_url(url), Heartbeats(create_engine(url), HorlogeReelle())
+    )
 
 
-async def demarrer_worker(app: App, **options) -> None:
-    """Reprend d'abord les travaux laissés par un worker mort, puis travaille."""
-    await reprendre_travaux_abandonnes(app)
+async def demarrer_worker(app: App, **options: Unpack[WorkerOptions]) -> None:
+    """Reprend d'abord les travaux laissés par un worker mort, puis travaille.
+
+    Un worker n'est supprimé de la base qu'après le même délai sans heartbeat que celui de la
+    reprise : sinon un worker bloqué un instant verrait ses travaux repris trop tôt.
+    """
+    delai = Settings().delai_worker_mort
+    await reprendre_travaux_abandonnes(app, delai)
+    options.setdefault("stalled_worker_timeout", delai)
     await app.run_worker_async(**options)
 
 

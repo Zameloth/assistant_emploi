@@ -7,7 +7,7 @@ from datetime import datetime, time, timedelta
 from croniter import croniter
 from procrastinate import App
 
-from assistant_emploi.horloge import PARIS
+from assistant_emploi.horloge import PARIS, Horloge, HorlogeReelle
 from assistant_emploi.worker.reprise import reprendre_travaux_abandonnes
 
 # Aucune tâche planifiée ne se déclenche pendant la sauvegarde de la base.
@@ -19,10 +19,12 @@ class FenetreDeSauvegardeError(ValueError):
     """Une tâche planifiée se déclencherait pendant la fenêtre de sauvegarde."""
 
 
-def verifier_hors_fenetre_de_sauvegarde(cron: str) -> None:
-    """Parcourt une année en heure de Paris (changements d'heure compris)."""
-    debut = datetime(2026, 1, 1, tzinfo=PARIS)
-    fin = datetime(2027, 1, 1, tzinfo=PARIS)
+def verifier_hors_fenetre_de_sauvegarde(cron: str, horloge: Horloge | None = None) -> None:
+    """Parcourt l'année courante et la suivante en heure de Paris (changements d'heure
+    compris), d'après l'horloge."""
+    annee = (horloge or HorlogeReelle()).aujourd_hui().year
+    debut = datetime(annee, 1, 1, tzinfo=PARIS)
+    fin = datetime(annee + 2, 1, 1, tzinfo=PARIS)
     iterateur = croniter(cron, debut - timedelta(seconds=1))
     while (instant := iterateur.get_next(datetime)) < fin:
         if DEBUT_FENETRE_SAUVEGARDE <= instant.astimezone(PARIS).time() <= FIN_FENETRE_SAUVEGARDE:
@@ -48,10 +50,13 @@ async def _demo(app: App) -> None:
 
 TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (
     TachePlanifiee(nom="demo", cron="0,30 8-20 * * *", executer=_demo),
-    # Hors de la fenêtre de sauvegarde ; le worker reprend aussi les travaux à son démarrage.
+    # Reprise toutes les 5 minutes, sauf de 3 h 43 à 4 h 16 : les trois crons se complètent
+    # autour de la fenêtre de sauvegarde. Le worker reprend aussi les travaux à son démarrage.
     TachePlanifiee(
-        nom="reprise_travaux_abandonnes",
-        cron="2-57/5 5-23,0-2 * * *",
-        executer=reprendre_travaux_abandonnes,
+        "reprise_travaux_abandonnes", "2-57/5 0-2,5-23 * * *", reprendre_travaux_abandonnes
+    ),
+    TachePlanifiee("reprise_travaux_abandonnes_3h", "2-42/5 3 * * *", reprendre_travaux_abandonnes),
+    TachePlanifiee(
+        "reprise_travaux_abandonnes_4h", "17-57/5 4 * * *", reprendre_travaux_abandonnes
     ),
 )

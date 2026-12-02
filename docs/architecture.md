@@ -67,6 +67,7 @@ Les modules sont des frontières de code dans `src/assistant_emploi/`, pas des s
 | `notifications` | Digest, Alerte immédiate, autres pushs, abonnements Web Push | [#12](https://github.com/Zameloth/assistant_emploi/issues/12) |
 | `navigateur` | commandes du `pilote` : ouvrir un onglet, lire les Questions de formulaire du DOM, pré-remplir | [#3](https://github.com/Zameloth/assistant_emploi/issues/3), [#18](https://github.com/Zameloth/assistant_emploi/issues/18) |
 | `evaluation` | golden set, campagnes `make eval` et `make eval-redaction`, Lettres piégées, Comparaison à l'aveugle | [#9](https://github.com/Zameloth/assistant_emploi/issues/9), [#14](https://github.com/Zameloth/assistant_emploi/issues/14) |
+| `worker` | application `procrastinate`, tâches planifiées (cron Europe/Paris, hors fenêtre de sauvegarde 3 h 45 à 4 h 15), reprise des travaux abandonnés ; chaque tâche planifiée réussie met à jour son heartbeat | [#10](https://github.com/Zameloth/assistant_emploi/issues/10) |
 | `exploitation` | heartbeats, métriques `/metrics`, rapport mensuel | [#21](https://github.com/Zameloth/assistant_emploi/issues/21) |
 | `web` | routes FastAPI, auth, CSRF | ADR 0003, [#16](https://github.com/Zameloth/assistant_emploi/issues/16) |
 
@@ -83,6 +84,8 @@ Chaque port a un adaptateur réel et un adaptateur factice. Les tests, la CI et 
 | `RechercheWeb` | plugin web d'OpenRouter | résultats figés |
 | `Ats` / `SiteCarriere` | HTTP vers les API publiques et les endpoints de front | réponses enregistrées |
 | `Horloge` | temps réel, Europe/Paris | horloge réglable, pour les délais en jours ouvrés |
+
+Les ports transverses vivent à la racine du package : `horloge.py` (port `Horloge` et ses deux adaptateurs) et `jours_ouvres.py` (calcul des jours ouvrés français, fériés compris). Les ports propres à un module restent dans ce module.
 
 ## Données
 
