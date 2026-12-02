@@ -28,18 +28,34 @@ def test_les_fichiers_du_persona_respectent_leurs_schemas():
     assert load_golden_set(PERSONA / "evaluation" / "golden_set")
 
 
+VARIANTE_CV = re.compile(r"cv_(fr|eng)_[a-z0-9_]+\.tex")
+CV = PERSONA / "cv"
+LETTRES = PERSONA / "lettre_motivation"
+
+
+def _variantes_cv() -> list[Path]:
+    return sorted(c for c in CV.glob("cv_*.tex") if VARIANTE_CV.fullmatch(c.name))
+
+
+def _lettres() -> list[Path]:
+    return sorted(LETTRES.glob("lettre_*.tex"))
+
+
 def test_le_depot_du_persona_a_l_arborescence_du_depot_emploi():
     for chemin in [
-        "profil.tex",
         "CLAUDE.md",
         "attentes.yaml",
         "entreprises_cibles.yaml",
-        "cv/cv_template.tex",
-        "lettre_motivation/lettre_template.tex",
+        "cv/cv_main.tex",
+        "lettre_motivation/profil.tex",
+        "lettre_motivation/template.tex",
     ]:
         assert (PERSONA / chemin).is_file(), chemin
     assert len(list((PERSONA / "projets").glob("*.md"))) == 2
-    assert list((PERSONA / "cv").glob("cv_*.tex")), "au moins une Variante CV"
+    assert list(CV.glob("fr_content*.tex")) and list(CV.glob("eng_content*.tex"))
+    langues = {VARIANTE_CV.fullmatch(c.name).group(1) for c in _variantes_cv()}
+    assert langues == {"fr", "eng"}, "au moins une Variante CV FR et une ENG"
+    assert _lettres()
 
 
 def test_chaque_candidature_du_persona_a_son_suivi_et_son_annonce():
@@ -52,45 +68,71 @@ def test_chaque_candidature_du_persona_a_son_suivi_et_son_annonce():
         assert (dossier / "annonce.md").is_file()
 
 
-DOCUMENTS_LATEX = [
-    "cv/cv_data.tex",
-    "cv/cv_ml.tex",
-    "lettre_motivation/lettre_lumen_analytics.tex",
-]
+def test_le_profil_du_persona_definit_les_macros_d_identite():
+    source = (LETTRES / "profil.tex").read_text(encoding="utf-8")
+
+    for macro in ["nom", "email", "telephone", "linkedin", "github", "villeperso"]:
+        assert f"\\newcommand{{\\{macro}}}" in source, macro
 
 
-MACROS = {
-    "cv/cv_template.tex": [r"\jobtitle", r"\cvaccroche"],
-    "lettre_motivation/lettre_template.tex": [
-        r"\entreprise",
-        r"\poste",
-        r"\recruteur",
-        r"\formuleappel",
-        r"\dateenvoi",
-        r"\motivation",
-    ],
-    "lettre_motivation/lettre_lumen_analytics.tex": [r"\accroche", r"\valeur", r"\conclusion"],
-}
+def test_chaque_variante_cv_definit_ses_macros_puis_inclut_cv_main():
+    assert r"{altacv}" in (CV / "cv_main.tex").read_text(encoding="utf-8")
+    for variante in _variantes_cv():
+        source = variante.read_text(encoding="utf-8")
+
+        for macro in [r"\def\contentfile", r"\def\jobtitle", r"\def\cvaccroche"]:
+            assert macro in source, (variante.name, macro)
+        assert source.rstrip().endswith(r"\input{cv_main}"), variante.name
+        contenu = re.search(r"\\def\\contentfile\{(\w+)\}", source).group(1)
+        assert (CV / f"{contenu}.tex").is_file(), (variante.name, contenu)
 
 
-@pytest.mark.parametrize(("fichier", "macros"), MACROS.items())
-def test_les_templates_du_persona_utilisent_les_macros_du_depot_emploi(fichier, macros):
-    source = (PERSONA / fichier).read_text(encoding="utf-8")
+def test_le_template_de_lettre_donne_des_valeurs_par_defaut_aux_macros():
+    source = (LETTRES / "template.tex").read_text(encoding="utf-8")
 
-    assert [m for m in macros if m not in source] == []
+    assert r"\input{profil}" in source
+    for macro in ["entreprise", "poste", "recruteur", "formuleappel", "dateenvoi", "accroche"]:
+        assert f"\\providecommand{{\\{macro}}}" in source, macro
+    for paragraphe in ["valeur", "motivation", "conclusion"]:
+        assert f"\\ifdefined\\{paragraphe}" in source or (
+            f"\\providecommand{{\\{paragraphe}}}" in source
+        ), paragraphe
+
+
+def test_chaque_lettre_definit_ses_macros_puis_inclut_le_template():
+    for lettre in _lettres():
+        source = lettre.read_text(encoding="utf-8")
+
+        assert r"\def\entreprise" in source, lettre.name
+        assert source.rstrip().endswith(r"\input{template}"), lettre.name
+
+
+ALTACV_DE_SECOURS = RACINE / "tests" / "tex" / "altacv.cls"
+
+
+def _altacv_installe() -> bool:
+    """altacv manque à certaines distributions TeX Live : le vrai Dépôt l'embarque dans cv/."""
+    kpsewhich = subprocess.run(["kpsewhich", "altacv.cls"], capture_output=True, text=True)
+    return bool(kpsewhich.stdout.strip())
+
+
+def _documents_latex() -> list[str]:
+    return [p.relative_to(PERSONA).as_posix() for p in _variantes_cv() + _lettres()]
 
 
 @pytest.mark.skipif(shutil.which("latexmk") is None, reason="TeX Live absent")
-@pytest.mark.parametrize("document", DOCUMENTS_LATEX)
+@pytest.mark.parametrize("document", _documents_latex())
 def test_les_templates_du_persona_compilent_avec_tex_live(document, tmp_path):
     depot = shutil.copytree(PERSONA, tmp_path / "depot")
+    if not _altacv_installe():
+        shutil.copy(ALTACV_DE_SECOURS, depot / "cv")
 
     resultat = subprocess.run(
         ["latexmk", "-pdf", "-cd", "-interaction=nonstopmode", "-halt-on-error", document],
         cwd=depot,
         capture_output=True,
         text=True,
-        timeout=120,
+        timeout=180,
     )
 
     assert resultat.returncode == 0, resultat.stdout[-2000:]

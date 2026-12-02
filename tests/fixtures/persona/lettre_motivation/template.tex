@@ -1,0 +1,85 @@
+%  Template de lettre de motivation du persona.
+%  Définir via \def dans lettre_*.tex AVANT \input{template}. Chaque macro a une valeur
+%  par défaut : \accroche, \valeur, \motivation et \conclusion sont quatre paragraphes
+%  frères, chacun surchargeable.
+\documentclass[11pt,a4paper]{extarticle}
+
+\usepackage[left=1.8cm,right=1.8cm,top=1.2cm,bottom=1.2cm]{geometry}
+\usepackage{xcolor}
+\usepackage[fixed]{fontawesome5}
+\usepackage{parskip}
+\usepackage[hidelinks]{hyperref}
+\usepackage[T1]{fontenc}
+
+\definecolor{LightGrey}{HTML}{666666}
+\definecolor{DarkColor}{HTML}{1A2744}
+\definecolor{MidColor}{HTML}{2E3F6F}
+
+\input{profil}
+
+\providecommand{\entreprise}{[Entreprise]}
+\providecommand{\poste}{[Poste]}
+\providecommand{\recruteur}{}  % vide par défaut : masque « À l'attention de »
+\providecommand{\formuleappel}{Madame, Monsieur}
+\providecommand{\ville}{\villeperso}
+\providecommand{\dateenvoi}{\today}
+\providecommand{\accroche}{%
+  C'est avec intérêt que je vous adresse ma candidature au poste de \poste{} chez
+  \entreprise{}.%
+}
+\providecommand{\motivation}{%
+  Votre équipe et le projet décrit dans l'offre correspondent à ce que je cherche.%
+}
+
+\begin{document}
+
+{\color{DarkColor}\fontsize{20}{24}\selectfont\bfseries \nom}\par
+{\color{MidColor}\large\bfseries \poste}\par
+\smallskip
+{\small\color{LightGrey}%
+  \faEnvelope\enspace\href{mailto:\email}{\email}\quad
+  \faPhone\enspace\telephone\quad
+  \faLinkedin\enspace\linkedin\quad
+  \faGithub\enspace\github\quad
+  \faMapMarker\enspace\villeperso, France}
+
+\bigskip
+
+\begin{minipage}[t]{0.52\linewidth}
+  {\color{LightGrey}\small À \ville, le \dateenvoi}
+\end{minipage}%
+\hfill
+\begin{minipage}[t]{0.44\linewidth}
+  {\color{DarkColor}\bfseries\entreprise}%
+  \ifx\recruteur\empty\else
+    \\[0.15em]{\color{LightGrey}\small À l'attention de\,: \recruteur}%
+  \fi
+\end{minipage}
+
+\bigskip
+
+{\color{MidColor}\bfseries Candidature au poste de \poste{} chez \entreprise{}}
+
+\textcolor{LightGrey}{\formuleappel{},}
+
+\accroche{}
+
+\ifdefined\valeur
+  \valeur{}
+\else
+  Mes projets, décrits dans mon CV, m'ont appris à évaluer un modèle avant de le livrer.
+\fi
+
+\motivation{}
+
+\ifdefined\conclusion
+  \conclusion{}
+\else
+  Je serais heureuse d'échanger avec vous sur ce poste.
+\fi
+
+Je vous prie d'agréer l'expression de mes salutations distinguées.
+
+{\color{DarkColor}\bfseries \nom}
+
+\end{document}

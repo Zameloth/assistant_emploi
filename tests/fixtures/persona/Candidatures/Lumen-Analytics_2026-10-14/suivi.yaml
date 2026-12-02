@@ -4,7 +4,7 @@ offre:
   entreprise: Lumen Analytics
   url: https://boards.greenhouse.io/lumenanalytics/jobs/1000001
   source: Welcome to the Jungle
-variante_cv: cv_data.tex
+variante_cv: cv_fr_data.tex
 drapeaux: []
 envoi:
   date: 2026-10-14
