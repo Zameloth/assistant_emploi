@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 
-from assistant_emploi.collecte.api import router as collecte_router
+from assistant_emploi.web.offres import router as offres_router
 
 
 def create_app() -> FastAPI:
@@ -10,6 +10,6 @@ def create_app() -> FastAPI:
     def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
-    app.include_router(collecte_router)
+    app.include_router(offres_router)
 
     return app

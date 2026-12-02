@@ -1,7 +1,9 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import func, select
+from conftest import en_utc
+from sqlalchemy import event
+from sqlalchemy.orm import Session
 
 from assistant_emploi.collecte.models import Apparition, OffreCanonique
 from assistant_emploi.collecte.service import InformationsManquantes, enregistrer_offre
@@ -9,12 +11,8 @@ from assistant_emploi.collecte.service import InformationsManquantes, enregistre
 T0 = datetime(2026, 12, 2, 9, 0, tzinfo=UTC)
 
 
-def compter(session, modele) -> int:
-    return session.scalar(select(func.count()).select_from(modele))
-
-
-def test_une_offre_inconnue_cree_une_offre_canonique_et_une_apparition(session):
-    resultat = enregistrer_offre(
+def test_une_offre_inconnue_cree_une_offre_canonique_et_une_apparition(session, compter):
+    result = enregistrer_offre(
         session,
         source="welcome-to-the-jungle",
         entreprise="Acme",
@@ -25,14 +23,14 @@ def test_une_offre_inconnue_cree_une_offre_canonique_et_une_apparition(session):
     )
     session.commit()
 
-    assert resultat.creee is True
-    assert compter(session, OffreCanonique) == 1
-    assert compter(session, Apparition) == 1
-    assert resultat.apparition.source == "welcome-to-the-jungle"
-    assert resultat.apparition.offre_id == resultat.offre.id
+    assert result.creee is True
+    assert compter(OffreCanonique) == 1
+    assert compter(Apparition) == 1
+    assert result.apparition.source == "welcome-to-the-jungle"
+    assert result.apparition.offre_id == result.offre.id
 
 
-def test_la_meme_offre_sur_une_autre_source_ajoute_une_apparition(session):
+def test_la_meme_offre_sur_une_autre_source_ajoute_une_apparition(session, compter):
     premiere = enregistrer_offre(
         session,
         source="linkedin",
@@ -53,13 +51,12 @@ def test_la_meme_offre_sur_une_autre_source_ajoute_une_apparition(session):
 
     assert seconde.creee is False
     assert seconde.offre.id == premiere.offre.id
-    assert compter(session, OffreCanonique) == 1
-    assert compter(session, Apparition) == 2
-    # SQLite rend des datetimes naïfs.
-    assert seconde.offre.derniere_vue_le.replace(tzinfo=UTC) == T0 + timedelta(days=2)
+    assert compter(OffreCanonique) == 1
+    assert compter(Apparition) == 2
+    assert en_utc(seconde.offre.derniere_vue_le) == T0 + timedelta(days=2)
 
 
-def test_une_offre_hors_fenetre_est_une_nouvelle_offre_canonique(session):
+def test_une_offre_hors_fenetre_est_une_nouvelle_offre_canonique(session, compter):
     enregistrer_offre(
         session,
         source="linkedin",
@@ -78,10 +75,10 @@ def test_une_offre_hors_fenetre_est_une_nouvelle_offre_canonique(session):
     )
     session.commit()
 
-    assert compter(session, OffreCanonique) == 2
+    assert compter(OffreCanonique) == 2
 
 
-def test_un_id_ats_vu_par_deux_sources_est_dedoublonne_meme_si_le_titre_differe(session):
+def test_un_id_ats_vu_par_deux_sources_est_dedoublonne_meme_si_le_titre_differe(session, compter):
     enregistrer_offre(
         session,
         source="linkedin",
@@ -90,7 +87,7 @@ def test_un_id_ats_vu_par_deux_sources_est_dedoublonne_meme_si_le_titre_differe(
         vue_le=T0,
         url="https://boards.greenhouse.io/acme/jobs/4012345006",
     )
-    resultat = enregistrer_offre(
+    result = enregistrer_offre(
         session,
         source="indeed",
         entreprise="Acme SAS",
@@ -100,12 +97,12 @@ def test_un_id_ats_vu_par_deux_sources_est_dedoublonne_meme_si_le_titre_differe(
     )
     session.commit()
 
-    assert resultat.creee is False
-    assert compter(session, OffreCanonique) == 1
-    assert compter(session, Apparition) == 2
+    assert result.creee is False
+    assert compter(OffreCanonique) == 1
+    assert compter(Apparition) == 2
 
 
-def test_une_url_connue_sans_autres_informations_ajoute_une_apparition(session):
+def test_une_url_connue_sans_autres_informations_ajoute_une_apparition(session, compter):
     premiere = enregistrer_offre(
         session,
         source="linkedin",
@@ -115,7 +112,7 @@ def test_une_url_connue_sans_autres_informations_ajoute_une_apparition(session):
         url="https://www.linkedin.com/jobs/view/3912345678/",
     )
 
-    resultat = enregistrer_offre(
+    result = enregistrer_offre(
         session,
         source="manuel",
         url="https://fr.linkedin.com/jobs/view/3912345678?trk=x",
@@ -123,14 +120,106 @@ def test_une_url_connue_sans_autres_informations_ajoute_une_apparition(session):
     )
     session.commit()
 
-    assert resultat.creee is False
-    assert resultat.offre.id == premiere.offre.id
-    assert compter(session, OffreCanonique) == 1
-    assert compter(session, Apparition) == 2
+    assert result.creee is False
+    assert result.offre.id == premiere.offre.id
+    assert compter(OffreCanonique) == 1
+    assert compter(Apparition) == 2
 
 
-def test_une_url_inconnue_sans_entreprise_ni_titre_est_refusee(session):
+def test_une_url_inconnue_sans_entreprise_ni_titre_est_refusee(session, compter):
     with pytest.raises(InformationsManquantes):
         enregistrer_offre(
             session, source="manuel", url="https://www.example.com/careers/1", vue_le=T0
         )
+
+
+def test_la_meme_url_dun_site_inconnu_ajoute_une_apparition(session, compter):
+    url = "https://www.example.com/careers/1"
+    first = enregistrer_offre(
+        session, source="manuel", url=url, entreprise="Acme", titre="Data Engineer", vue_le=T0
+    )
+
+    second = enregistrer_offre(
+        session, source="manuel", url=url + "?utm_source=mail#postuler", vue_le=T0
+    )
+    session.commit()
+
+    assert second.creee is False
+    assert second.offre.id == first.offre.id
+    assert compter(Apparition) == 2
+
+
+def test_un_vue_le_naif_est_refuse(session):
+    with pytest.raises(ValueError, match="fuseau"):
+        enregistrer_offre(
+            session,
+            source="linkedin",
+            entreprise="Acme",
+            titre="Data Engineer",
+            vue_le=datetime(2026, 12, 2, 9, 0),
+        )
+
+
+def test_une_insertion_concurrente_du_meme_id_ats_ajoute_une_apparition(session, engine, compter):
+    url = "https://boards.greenhouse.io/acme/jobs/4012345006"
+
+    deja_insere = []
+
+    def concurrent(session_, *_):
+        # Un autre worker insère la même Offre entre notre lecture et notre écriture.
+        if deja_insere:
+            return
+        deja_insere.append(True)
+        with Session(engine) as autre:
+            autre.add(
+                OffreCanonique(
+                    entreprise="Acme",
+                    titre="Data Engineer",
+                    cle_ats="greenhouse:acme:4012345006",
+                    creee_le=T0,
+                    derniere_vue_le=T0,
+                )
+            )
+            autre.commit()
+
+    event.listen(session, "before_flush", concurrent)
+
+    result = enregistrer_offre(
+        session, source="linkedin", entreprise="Acme", titre="Data Engineer", url=url, vue_le=T0
+    )
+    session.commit()
+
+    assert result.creee is False
+    assert compter(OffreCanonique) == 1
+    assert compter(Apparition) == 1
+
+
+def test_la_deduplication_ne_charge_pas_toutes_les_offres(session, engine):
+    for numero in range(20):
+        enregistrer_offre(
+            session,
+            source="linkedin",
+            entreprise=f"Entreprise {numero}",
+            titre="Data Engineer",
+            ville="Paris",
+            url=f"https://www.linkedin.com/jobs/view/{1000 + numero}/",
+            vue_le=T0,
+        )
+    session.commit()
+    requetes: list[str] = []
+
+    def espionner(_conn, _cursor, statement, *_):
+        requetes.append(statement)
+
+    event.listen(engine, "before_cursor_execute", espionner)
+    enregistrer_offre(
+        session,
+        source="indeed",
+        entreprise="Entreprise 3",
+        titre="Data Engineer",
+        ville="Paris",
+        vue_le=T0,
+    )
+
+    selects = [r for r in requetes if r.lstrip().upper().startswith("SELECT")]
+    assert len(selects) <= 3

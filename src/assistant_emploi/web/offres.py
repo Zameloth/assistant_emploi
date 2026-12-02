@@ -1,28 +1,21 @@
 """API de création manuelle d'une Offre (URL ou texte collé)."""
 
-from collections.abc import Iterator
-from functools import lru_cache
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, model_validator
-from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session
 
 from assistant_emploi.collecte.service import InformationsManquantes, enregistrer_offre
 from assistant_emploi.config import Settings
+from assistant_emploi.db import get_session
 
 router = APIRouter()
 
 
-@lru_cache
-def _engine() -> Engine:
-    return create_engine(Settings().database_url)
-
-
-def get_session() -> Iterator[Session]:
-    with Session(_engine()) as session:
-        yield session
+def get_settings() -> Settings:
+    return Settings()
 
 
 class OffreManuelle(BaseModel):
@@ -47,25 +40,28 @@ class OffreEnregistree(BaseModel):
 
 @router.post("/offres", response_model=OffreEnregistree, status_code=201)
 def creer_offre(
-    corps: OffreManuelle,
-    reponse: Response,
+    body: OffreManuelle,
+    response: Response,
     session: Annotated[Session, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> OffreEnregistree:
     """Crée une Offre à la main ; si elle est déjà connue, ajoute une Apparition (200)."""
     try:
-        resultat = enregistrer_offre(
+        result = enregistrer_offre(
             session,
-            entreprise=corps.entreprise,
-            titre=corps.titre,
-            ville=corps.ville,
-            url=corps.url,
-            texte=corps.texte,
+            entreprise=body.entreprise,
+            titre=body.titre,
+            ville=body.ville,
+            url=body.url,
+            texte=body.texte,
+            vue_le=datetime.now(UTC),
+            fenetre=timedelta(days=settings.fenetre_deduplication_jours),
         )
-    except InformationsManquantes as erreur:
-        raise HTTPException(status_code=422, detail=str(erreur)) from erreur
+    except InformationsManquantes as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
     session.commit()
-    if not resultat.creee:
-        reponse.status_code = 200
+    if not result.creee:
+        response.status_code = 200
     return OffreEnregistree(
-        offre_id=resultat.offre.id, apparition_id=resultat.apparition.id, creee=resultat.creee
+        offre_id=result.offre.id, apparition_id=result.apparition.id, creee=result.creee
     )

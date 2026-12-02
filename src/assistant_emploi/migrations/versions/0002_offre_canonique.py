@@ -24,7 +24,6 @@ def upgrade() -> None:
         sa.Column("titre", sa.String(), nullable=False),
         sa.Column("ville", sa.String(), nullable=False),
         sa.Column("cle_ats", sa.String(), nullable=True),
-        sa.Column("description", sa.Text(), nullable=True),
         sa.Column("creee_le", sa.DateTime(timezone=True), nullable=False),
         sa.Column("derniere_vue_le", sa.DateTime(timezone=True), nullable=False),
         sa.PrimaryKeyConstraint("id", name="pk_offre_canonique"),
@@ -37,6 +36,7 @@ def upgrade() -> None:
         sa.Column("source", sa.String(), nullable=False),
         sa.Column("cle_source", sa.String(), nullable=True),
         sa.Column("url", sa.Text(), nullable=True),
+        sa.Column("url_normalisee", sa.String(), nullable=True),
         sa.Column("texte", sa.Text(), nullable=True),
         sa.Column("vue_le", sa.DateTime(timezone=True), nullable=False),
         sa.ForeignKeyConstraint(
@@ -45,9 +45,11 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id", name="pk_apparition"),
     )
     op.create_index("ix_apparition_cle_source", "apparition", ["cle_source"])
+    op.create_index("ix_apparition_url_normalisee", "apparition", ["url_normalisee"])
 
 
 def downgrade() -> None:
+    op.drop_index("ix_apparition_url_normalisee", table_name="apparition")
     op.drop_index("ix_apparition_cle_source", table_name="apparition")
     op.drop_table("apparition")
     op.drop_table("offre_canonique")

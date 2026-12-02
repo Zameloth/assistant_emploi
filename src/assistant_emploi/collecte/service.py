@@ -3,18 +3,18 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, selectinload
 
 from assistant_emploi.collecte.dedup import (
     FENETRE_PAR_DEFAUT,
-    Candidat,
-    Confirmeur,
     OffreConnue,
+    OffreEntrante,
     dedupliquer,
 )
 from assistant_emploi.collecte.models import Apparition, OffreCanonique
-from assistant_emploi.collecte.url import analyser_url
+from assistant_emploi.collecte.url import analyser_url, normaliser_url
 
 
 class InformationsManquantes(ValueError):
@@ -22,13 +22,40 @@ class InformationsManquantes(ValueError):
 
 
 @dataclass(frozen=True)
-class Resultat:
+class Result:
     offre: OffreCanonique
     apparition: Apparition
     creee: bool
 
 
-def _offres_connues(session: Session) -> list[OffreConnue]:
+def _utc(moment: datetime) -> datetime:
+    # SQLite rend des datetimes naïfs ; on les relit comme de l'UTC.
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
+def _offres_connues(
+    session: Session, entrante: OffreEntrante, fenetre: timedelta
+) -> list[OffreConnue]:
+    """Les seules Offres qui peuvent correspondre : même ID, même URL, ou vues dans la fenêtre."""
+    deja_vue = select(Apparition.offre_id).where(
+        or_(
+            Apparition.cle_source == entrante.cle_source if entrante.cle_source else False,
+            Apparition.url_normalisee == entrante.url if entrante.url else False,
+        )
+    )
+    conditions = [
+        OffreCanonique.id.in_(deja_vue),
+        OffreCanonique.derniere_vue_le.between(
+            entrante.vue_le - fenetre, entrante.vue_le + fenetre
+        ),
+    ]
+    if entrante.cle_ats:
+        conditions.append(OffreCanonique.cle_ats == entrante.cle_ats)
+    offres = session.scalars(
+        select(OffreCanonique)
+        .where(or_(*conditions))
+        .options(selectinload(OffreCanonique.apparitions))
+    )
     return [
         OffreConnue(
             id=offre.id,
@@ -38,77 +65,94 @@ def _offres_connues(session: Session) -> list[OffreConnue]:
             derniere_vue_le=_utc(offre.derniere_vue_le),
             cle_ats=offre.cle_ats,
             cles_source=frozenset(a.cle_source for a in offre.apparitions if a.cle_source),
+            urls=frozenset(a.url_normalisee for a in offre.apparitions if a.url_normalisee),
         )
-        for offre in session.scalars(select(OffreCanonique))
+        for offre in offres
     ]
-
-
-def _utc(moment: datetime) -> datetime:
-    # SQLite rend des datetimes naïfs ; on les relit comme de l'UTC.
-    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
 def enregistrer_offre(
     session: Session,
     *,
+    vue_le: datetime,
     source: str | None = None,
     entreprise: str = "",
     titre: str = "",
     ville: str = "",
     url: str | None = None,
     texte: str | None = None,
-    vue_le: datetime | None = None,
     fenetre: timedelta = FENETRE_PAR_DEFAUT,
-    confirmer: Confirmeur | None = None,
-) -> Resultat:
+) -> Result:
     """Rattache une Offre vue à son Offre canonique, qu'elle crée si elle est inconnue.
 
-    Lève `InformationsManquantes` si l'Offre est inconnue sans entreprise ou sans titre.
+    `vue_le` est fourni par l'appelant et doit porter un fuseau. Lève `InformationsManquantes`
+    si l'Offre est inconnue sans entreprise ou sans titre.
+
+    Si un autre worker insère la même Offre entre la lecture et l'écriture (contrainte unique
+    sur `cle_ats`), la création est annulée et la déduplication rejouée une seule fois.
     """
-    vue_le = vue_le or datetime.now(UTC)
+    if vue_le.tzinfo is None:
+        raise ValueError("vue_le doit porter un fuseau horaire")
     reference = analyser_url(url) if url else None
+    entrante = OffreEntrante(
+        entreprise=entreprise,
+        titre=titre,
+        ville=ville,
+        vue_le=vue_le,
+        cle_ats=reference.cle_ats if reference else None,
+        cle_source=reference.cle_source if reference else None,
+        url=normaliser_url(url) if url else None,
+    )
     source = source or (reference.source if reference else "manuel")
-    cle_ats = reference.cle_ats if reference else None
-    cle_source = reference.cle_source if reference else None
+    try:
+        return _enregistrer(session, entrante, source, url, texte, fenetre)
+    except IntegrityError:
+        return _enregistrer(session, entrante, source, url, texte, fenetre)
 
+
+def _enregistrer(
+    session: Session,
+    entrante: OffreEntrante,
+    source: str,
+    url: str | None,
+    texte: str | None,
+    fenetre: timedelta,
+) -> Result:
     correspondance = dedupliquer(
-        Candidat(
-            entreprise=entreprise,
-            titre=titre,
-            ville=ville,
-            vue_le=vue_le,
-            cle_ats=cle_ats,
-            cle_source=cle_source,
-        ),
-        _offres_connues(session),
-        fenetre=fenetre,
-        confirmer=confirmer,
+        entrante, _offres_connues(session, entrante, fenetre), fenetre=fenetre
     )
-
-    if correspondance is not None:
-        offre = session.get(OffreCanonique, correspondance.offre_id)
-        assert offre is not None
-        offre.derniere_vue_le = max(_utc(offre.derniere_vue_le), vue_le)
-        if offre.cle_ats is None:
-            offre.cle_ats = cle_ats
-        creee = False
-    else:
-        if not entreprise.strip() or not titre.strip():
-            raise InformationsManquantes("entreprise et titre sont requis pour une Offre inconnue")
-        offre = OffreCanonique(
-            entreprise=entreprise,
-            titre=titre,
-            ville=ville,
-            cle_ats=cle_ats,
-            creee_le=vue_le,
-            derniere_vue_le=vue_le,
+    with session.begin_nested():  # un conflit n'annule que cette écriture
+        if correspondance is not None:
+            offre = session.get(OffreCanonique, correspondance.offre_id)
+            assert offre is not None
+            offre.derniere_vue_le = max(_utc(offre.derniere_vue_le), entrante.vue_le)
+            if offre.cle_ats is None:
+                offre.cle_ats = entrante.cle_ats
+            creee = False
+        else:
+            if not entrante.entreprise.strip() or not entrante.titre.strip():
+                raise InformationsManquantes(
+                    "entreprise et titre sont requis pour une Offre inconnue"
+                )
+            offre = OffreCanonique(
+                entreprise=entrante.entreprise,
+                titre=entrante.titre,
+                ville=entrante.ville,
+                cle_ats=entrante.cle_ats,
+                creee_le=entrante.vue_le,
+                derniere_vue_le=entrante.vue_le,
+            )
+            session.add(offre)
+            creee = True
+        apparition = Apparition(
+            offre=offre,
+            source=source,
+            cle_source=entrante.cle_source,
+            url=url,
+            url_normalisee=entrante.url,
+            texte=texte,
+            vue_le=entrante.vue_le,
         )
-        session.add(offre)
-        creee = True
-
-    apparition = Apparition(
-        offre=offre, source=source, cle_source=cle_source, url=url, texte=texte, vue_le=vue_le
-    )
-    session.add(apparition)
-    session.flush()
-    return Resultat(offre=offre, apparition=apparition, creee=creee)
+        session.add(apparition)
+        session.flush()
+    return Result(offre=offre, apparition=apparition, creee=creee)

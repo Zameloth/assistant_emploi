@@ -1,5 +1,10 @@
-from sqlalchemy import MetaData
-from sqlalchemy.orm import DeclarativeBase
+from collections.abc import Iterator
+from functools import lru_cache
+
+from sqlalchemy import Engine, MetaData, create_engine
+from sqlalchemy.orm import DeclarativeBase, Session
+
+from assistant_emploi.config import Settings
 
 # Noms de contraintes stables, pour que l'autogénération d'Alembic soit déterministe.
 NAMING_CONVENTION = {
@@ -13,3 +18,14 @@ NAMING_CONVENTION = {
 
 class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
+
+
+@lru_cache
+def get_engine() -> Engine:
+    return create_engine(Settings().database_url)
+
+
+def get_session() -> Iterator[Session]:
+    """Dépendance FastAPI : une session par requête."""
+    with Session(get_engine()) as session:
+        yield session

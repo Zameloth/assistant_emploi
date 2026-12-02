@@ -1,11 +1,16 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from assistant_emploi.collecte.api import get_session
 from assistant_emploi.collecte.models import Apparition, OffreCanonique
+from assistant_emploi.collecte.service import enregistrer_offre
+from assistant_emploi.config import Settings
+from assistant_emploi.db import get_session
 from assistant_emploi.web.app import create_app
+from assistant_emploi.web.offres import get_settings
 
 
 @pytest.fixture
@@ -20,13 +25,8 @@ def client(engine):
     return TestClient(app)
 
 
-def compter(engine, modele) -> int:
-    with Session(engine) as session:
-        return session.scalar(select(func.count()).select_from(modele))
-
-
-def test_creer_une_offre_depuis_une_url_inconnue(client, engine):
-    reponse = client.post(
+def test_creer_une_offre_depuis_une_url_inconnue(client, engine, compter):
+    response = client.post(
         "/offres",
         json={
             "url": "https://jobs.lever.co/acme/5f1c2a7e-8b3d-4c6e-9a10-2d7e4b9c1f33",
@@ -35,15 +35,15 @@ def test_creer_une_offre_depuis_une_url_inconnue(client, engine):
         },
     )
 
-    assert reponse.status_code == 201
-    assert reponse.json()["creee"] is True
-    assert compter(engine, OffreCanonique) == 1
-    assert compter(engine, Apparition) == 1
+    assert response.status_code == 201
+    assert response.json()["creee"] is True
+    assert compter(OffreCanonique) == 1
+    assert compter(Apparition) == 1
 
 
-def test_une_url_deja_connue_ajoute_une_apparition_au_lieu_dun_doublon(client, engine):
+def test_une_url_deja_connue_ajoute_une_apparition_au_lieu_dun_doublon(client, engine, compter):
     url = "https://www.linkedin.com/jobs/view/3912345678/"
-    premiere = client.post(
+    first = client.post(
         "/offres", json={"url": url, "entreprise": "Acme", "titre": "Data Engineer"}
     )
 
@@ -51,13 +51,13 @@ def test_une_url_deja_connue_ajoute_une_apparition_au_lieu_dun_doublon(client, e
 
     assert seconde.status_code == 200
     assert seconde.json()["creee"] is False
-    assert seconde.json()["offre_id"] == premiere.json()["offre_id"]
-    assert compter(engine, OffreCanonique) == 1
-    assert compter(engine, Apparition) == 2
+    assert seconde.json()["offre_id"] == first.json()["offre_id"]
+    assert compter(OffreCanonique) == 1
+    assert compter(Apparition) == 2
 
 
-def test_creer_une_offre_depuis_un_texte_colle(client, engine):
-    reponse = client.post(
+def test_creer_une_offre_depuis_un_texte_colle(client, engine, compter):
+    response = client.post(
         "/offres",
         json={
             "texte": "Acme recrute un Data Engineer à Paris. Python, SQL.",
@@ -67,21 +67,44 @@ def test_creer_une_offre_depuis_un_texte_colle(client, engine):
         },
     )
 
-    assert reponse.status_code == 201
+    assert response.status_code == 201
     with Session(engine) as session:
         apparition = session.scalars(select(Apparition)).one()
         assert apparition.source == "manuel"
         assert apparition.texte.startswith("Acme recrute")
 
 
-def test_une_offre_inconnue_sans_titre_est_refusee(client, engine):
-    reponse = client.post("/offres", json={"url": "https://www.example.com/careers/1"})
+def test_une_offre_inconnue_sans_titre_est_refusee(client, engine, compter):
+    response = client.post("/offres", json={"url": "https://www.example.com/careers/1"})
 
-    assert reponse.status_code == 422
-    assert compter(engine, OffreCanonique) == 0
+    assert response.status_code == 422
+    assert compter(OffreCanonique) == 0
 
 
 def test_ni_url_ni_texte_est_refuse(client):
-    reponse = client.post("/offres", json={"entreprise": "Acme", "titre": "Data Engineer"})
+    response = client.post("/offres", json={"entreprise": "Acme", "titre": "Data Engineer"})
 
-    assert reponse.status_code == 422
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize(("fenetre_jours", "status"), [(30, 201), (45, 200)])
+def test_lapi_applique_la_fenetre_configuree(client, session, fenetre_jours, status):
+    enregistrer_offre(
+        session,
+        source="linkedin",
+        entreprise="Acme",
+        titre="Data Engineer",
+        ville="Paris",
+        vue_le=datetime.now(UTC) - timedelta(days=40),
+    )
+    session.commit()
+    client.app.dependency_overrides[get_settings] = lambda: Settings(
+        fenetre_deduplication_jours=fenetre_jours
+    )
+
+    response = client.post(
+        "/offres",
+        json={"texte": "Annonce", "entreprise": "Acme", "titre": "Data Engineer", "ville": "Paris"},
+    )
+
+    assert response.status_code == status

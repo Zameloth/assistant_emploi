@@ -2,7 +2,7 @@
 
 import re
 from dataclasses import dataclass
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlparse, urlunparse
 
 
 @dataclass(frozen=True)
@@ -10,8 +10,9 @@ class ReferenceUrl:
     """Ce qu'une URL d'Offre permet d'identifier.
 
     `source` nomme la Source de l'Apparition (`greenhouse`, `linkedin`…).
-    `cle_ats` vaut `ats:slug:id` pour un ATS supporté, `cle_source` vaut `source:id` pour
-    une Source (LinkedIn, Indeed).
+    `cle_ats` vaut `<ats>:<slug>:<id>` pour un ATS supporté (le nom de l'ATS évite les
+    collisions entre deux ATS au même slug et au même ID), `cle_source` vaut `<source>:<id>`
+    pour une Source (LinkedIn, Indeed).
     """
 
     source: str
@@ -19,63 +20,97 @@ class ReferenceUrl:
     cle_source: str | None = None
 
 
-def _ats(source: str, slug: str, identifiant: str) -> ReferenceUrl:
-    return ReferenceUrl(source=source, cle_ats=f"ats:{slug.lower()}:{identifiant}")
+_UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+_OFFRE_UUID = rf"/(?P<slug>[^/]+)/(?P<id>{_UUID})(?:/|$)"
+
+# (ATS, regex sur `host + path`) ; les groupes `slug` et `id` font la clé `<ats>:<slug>:<id>`.
+_ATS: list[tuple[str, str]] = [
+    ("greenhouse", r"^(?:[\w-]+\.)*greenhouse\.io/(?P<slug>[^/]+)/jobs/(?P<id>\d+)"),
+    ("lever", rf"^jobs(?:\.eu)?\.lever\.co{_OFFRE_UUID}"),
+    ("ashby", rf"^jobs\.ashbyhq\.com{_OFFRE_UUID}"),
+    ("smartrecruiters", r"^(?:[\w-]+\.)*smartrecruiters\.com/(?P<slug>[^/]+)/(?P<id>\d+)"),
+    ("workable", r"^apply\.workable\.com/(?P<slug>[^/]+)/j/(?P<id>[A-Za-z0-9]+)"),
+    (
+        "teamtailor",
+        r"^(?P<slug>[^./]+)\.teamtailor\.com(?:/[a-z]{2}(?:-[a-z]{2})?)?/jobs/(?P<id>\d+)",
+    ),
+    ("recruitee", r"^(?P<slug>[^./]+)\.recruitee\.com/o/(?P<id>[^/]+)"),
+    (
+        "workday",
+        # `Titre_REQ_12345` : le titre n'a pas de `_`, l'ID est tout ce qui suit le premier.
+        r"^(?P<slug>[^./]+)\.(?:[\w-]+\.)?myworkdayjobs\.com/(?:.+/)?job/(?:[^/]+/)+"
+        r"[^/_]*_(?P<id>[^/]+?)(?:/apply)?/?$",
+    ),
+]
+
+# Les UUID de ces ATS sont insensibles à la casse.
+_ID_EN_MINUSCULES = {"lever", "ashby"}
+
+# Chemin des URL LinkedIn ; sinon l'ID vient du paramètre `currentJobId`.
+_LINKEDIN_CHEMIN = re.compile(r"^/(?:comm/)?jobs/view/(?:[^/?]*-)?(\d+)/?$")
 
 
-def _sous_domaine(hote: str, suffixe: str) -> str | None:
-    """Premier label devant `suffixe` (`acme.teamtailor.com` donne `acme`)."""
-    if not hote.endswith("." + suffixe):
-        return None
-    return hote.removesuffix("." + suffixe).split(".")[0]
+def _ats(host: str, path: str) -> ReferenceUrl | None:
+    cible = host + path
+    for ats, motif in _ATS:
+        m = re.match(motif, cible, re.IGNORECASE)
+        if m:
+            identifiant = m["id"].lower() if ats in _ID_EN_MINUSCULES else m["id"]
+            return ReferenceUrl(source=ats, cle_ats=f"{ats}:{m['slug'].lower()}:{identifiant}")
+    return None
 
 
-def _est_domaine(hote: str, domaine: str) -> bool:
-    return hote == domaine or hote.endswith("." + domaine)
+def _est_domaine(host: str, domaine: str) -> bool:
+    return host == domaine or host.endswith("." + domaine)
 
 
 def analyser_url(url: str) -> ReferenceUrl | None:
     """Reconnaît l'ATS ou la Source d'une URL d'Offre ; `None` si elle est inconnue."""
     parsed = urlparse(url.strip())
-    hote = (parsed.hostname or "").lower()
-    chemin = parsed.path
-    requete = parse_qs(parsed.query)
+    host = (parsed.hostname or "").lower()
+    path = parsed.path
+    query = parse_qs(parsed.query)
 
-    if _est_domaine(hote, "greenhouse.io"):
-        m = re.match(r"^/([^/]+)/jobs/(\d+)", chemin)
-        return _ats("greenhouse", m[1], m[2]) if m else None
-    if _est_domaine(hote, "lever.co"):
-        m = re.match(r"^/([^/]+)/([0-9a-f-]{36})(?:/|$)", chemin, re.IGNORECASE)
-        return _ats("lever", m[1], m[2]) if m else None
-    if hote == "jobs.ashbyhq.com":
-        m = re.match(r"^/([^/]+)/([0-9a-f-]{36})(?:/|$)", chemin, re.IGNORECASE)
-        return _ats("ashby", m[1], m[2]) if m else None
-    if _est_domaine(hote, "smartrecruiters.com"):
-        m = re.match(r"^/([^/]+)/(\d+)", chemin)
-        return _ats("smartrecruiters", m[1], m[2]) if m else None
-    if hote == "apply.workable.com":
-        m = re.match(r"^/([^/]+)/j/([A-Za-z0-9]+)", chemin)
-        return _ats("workable", m[1], m[2]) if m else None
-    if (slug := _sous_domaine(hote, "teamtailor.com")) is not None:
-        m = re.match(r"^(?:/[a-z]{2}(?:-[A-Za-z]{2})?)?/jobs/(\d+)", chemin)
-        return _ats("teamtailor", slug, m[1]) if m else None
-    if (slug := _sous_domaine(hote, "recruitee.com")) is not None:
-        m = re.match(r"^/o/([^/]+)", chemin)
-        return _ats("recruitee", slug, m[1]) if m else None
-    if (slug := _sous_domaine(hote, "myworkdayjobs.com")) is not None:
-        # Le dernier segment est `Titre_R-102345` ; l'ID est ce qui suit le dernier `_`.
-        m = re.search(r"/job/.+/[^/]*_([^/_]+)/?$", chemin)
-        return _ats("workday", slug, m[1]) if m else None
+    if _est_domaine(host, "greenhouse.io") and path == "/embed/job_app":
+        # Offre embarquée : `?for=<slug>&token=<id>`.
+        slug, token = query.get("for", [""])[0], query.get("token", [""])[0]
+        path = f"/{slug}/jobs/{token}"
 
-    if _est_domaine(hote, "linkedin.com"):
-        m = re.match(r"^/jobs/view/(?:[^/?]*-)?(\d+)/?$", chemin)
-        identifiant = m[1] if m else next(iter(requete.get("currentJobId", [])), None)
+    if (reference := _ats(host, path)) is not None:
+        return reference
+
+    if _est_domaine(host, "linkedin.com"):
+        m = _LINKEDIN_CHEMIN.match(path)
+        identifiant = m[1] if m else next(iter(query.get("currentJobId", [])), None)
         if identifiant and identifiant.isdigit():
             return ReferenceUrl(source="linkedin", cle_source=f"linkedin:{identifiant}")
-        return None
-    if _est_domaine(hote, "indeed.com"):
-        identifiant = next(iter(requete.get("jk", []) or requete.get("vjk", [])), None)
+    if _est_domaine(host, "indeed.com"):
+        identifiant = next(iter(query.get("jk", []) or query.get("vjk", [])), None)
         if identifiant:
             return ReferenceUrl(source="indeed", cle_source=f"indeed:{identifiant}")
-        return None
     return None
+
+
+_PARAMETRES_DE_SUIVI = ("utm_",)
+_PARAMETRES_DE_SUIVI_EXACTS = {"gclid", "fbclid", "trk", "trackingid"}
+
+
+def normaliser_url(url: str) -> str:
+    """URL comparable : sans fragment ni paramètres de suivi, hôte en minuscules."""
+    parsed = urlparse(url.strip())
+    parametres = [
+        (cle, valeur)
+        for cle, valeur in parse_qsl(parsed.query, keep_blank_values=True)
+        if not cle.lower().startswith(_PARAMETRES_DE_SUIVI)
+        and cle.lower() not in _PARAMETRES_DE_SUIVI_EXACTS
+    ]
+    return urlunparse(
+        (
+            parsed.scheme.lower(),
+            parsed.netloc.lower(),
+            parsed.path.rstrip("/"),
+            "",
+            urlencode(sorted(parametres)),
+            "",
+        )
+    )
