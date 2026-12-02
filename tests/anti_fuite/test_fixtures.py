@@ -23,7 +23,9 @@ def test_refuse_un_email_hors_allowlist(tmp_path):
 
     trouvailles = scan_fixtures(tmp_path)
 
-    assert [(t.fichier, t.ligne, t.motif) for t in trouvailles] == [("alerte.eml", 1, "email")]
+    assert [(t.fichier, t.numero_ligne, t.type_fuite) for t in trouvailles] == [
+        ("alerte.eml", 1, "email")
+    ]
 
 
 def test_accepte_les_emails_de_lallowlist(tmp_path):
@@ -37,7 +39,7 @@ def test_refuse_un_telephone(tmp_path):
     for numero in ("06 12 34 56 78", "+33 6 12 34 56 78", "01.23.45.67.89", "0612345678"):
         _ecrire(tmp_path, f"Appelez-moi au {numero}\n")
 
-        assert [t.motif for t in scan_fixtures(tmp_path)] == ["téléphone"], numero
+        assert [t.type_fuite for t in scan_fixtures(tmp_path)] == ["téléphone"], numero
 
 
 def test_ne_prend_pas_une_date_ou_un_identifiant_pour_un_telephone(tmp_path):
@@ -54,7 +56,7 @@ def test_refuse_un_parametre_durl_de_type_jeton(tmp_path):
     ):
         _ecrire(tmp_path, f"Voir <{url}>\n")
 
-        assert [t.motif for t in scan_fixtures(tmp_path)] == ["jeton"], url
+        assert [t.type_fuite for t in scan_fixtures(tmp_path)] == ["jeton"], url
 
 
 def test_accepte_un_jeton_masque_et_les_parametres_inoffensifs(tmp_path):

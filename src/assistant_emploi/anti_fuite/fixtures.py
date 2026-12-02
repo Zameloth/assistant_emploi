@@ -27,8 +27,8 @@ JETON = re.compile(
 @dataclass(frozen=True)
 class Trouvaille:
     fichier: str
-    ligne: int
-    motif: str
+    numero_ligne: int
+    type_fuite: str
 
 
 def _domaines_autorises(dossier: Path) -> frozenset[str]:

@@ -29,15 +29,20 @@ def _lignes_ajoutees(cwd: Path) -> list[tuple[str, int, str]]:
         errors="replace",
     ).stdout
     resultat: list[tuple[str, int, str]] = []
-    fichier, numero = "", 0
+    fichier, numero, dans_hunk = "", 0, False
     for ligne in diff.splitlines():
-        if ligne.startswith("+++ b/"):
-            fichier = ligne[6:]
-        elif ligne.startswith("@@"):
-            numero = int(ligne.split("+")[1].split(" ")[0].split(",")[0])
-        elif ligne.startswith("+") and not ligne.startswith("+++"):
+        if ligne.startswith("diff --git "):
+            dans_hunk = False
+        elif dans_hunk and ligne.startswith("+"):
             resultat.append((fichier, numero, ligne[1:]))
             numero += 1
+        elif dans_hunk and ligne.startswith(("-", "\\")):
+            continue
+        elif ligne.startswith("@@"):
+            numero = int(ligne.split("+")[1].split(" ")[0].split(",")[0])
+            dans_hunk = True
+        elif ligne.startswith("+++ b/"):
+            fichier = ligne[6:]
     return resultat
 
 
@@ -53,14 +58,15 @@ def main(env: Mapping[str, str] | None = None, cwd: Path | None = None) -> int:
         )
         return 0
     interdites = liste_interdite.generer(depot)
-    liste = chemin_liste_interdite(env)
-    liste.parent.mkdir(parents=True, exist_ok=True)
-    liste.write_text("\n".join(interdites) + "\n", encoding="utf-8")
-    liste.chmod(0o600)
+    for avertissement in interdites.avertissements:
+        print(f"Avertissement : {avertissement}.", file=sys.stderr)
+    chemin_liste = chemin_liste_interdite(env)
+    chemin_liste.parent.mkdir(parents=True, exist_ok=True)
+    chemin_liste.write_text("\n".join(interdites.lignes()) + "\n", encoding="utf-8")
+    chemin_liste.chmod(0o600)
     bloque = False
     for fichier, numero, ligne in _lignes_ajoutees(cwd):
-        normalisee = liste_interdite.normaliser(ligne)
-        if any(entree in normalisee for entree in interdites):
+        if interdites.contient(ligne):
             print(f"{fichier}:{numero}: contient une entrée de la liste interdite", file=sys.stderr)
             bloque = True
     return 1 if bloque else 0
