@@ -1,15 +1,16 @@
-from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
-from zoneinfo import ZoneInfo
+from datetime import date, datetime
+from decimal import Decimal
 
-from sqlalchemy import Date, DateTime, Engine, Float, Integer, String, func, select
+from sqlalchemy import Date, DateTime, Engine, Integer, Numeric, String, func, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from assistant_emploi.db import Base
-from assistant_emploi.llm.ports import Etage
+from assistant_emploi.horloge import PARIS, Horloge, HorlogeReelle
+from assistant_emploi.llm.ports import Appel, Etage
 
-PARIS = ZoneInfo("Europe/Paris")
+COUT = Numeric(12, 6)
+"""Coût en dollars, au micro-dollar près."""
 
 
 class AppelLLM(Base):
@@ -24,45 +25,42 @@ class AppelLLM(Base):
     tache: Mapped[str] = mapped_column(String(128))
     version_prompt: Mapped[str] = mapped_column(String(32))
     modele: Mapped[str] = mapped_column(String(256))
-    cout: Mapped[float | None] = mapped_column(Float)
-    """En dollars, tel que renvoyé par OpenRouter ; vide quand le fournisseur n'en donne pas."""
+    cout: Mapped[Decimal | None] = mapped_column(COUT)
+    """Tel que renvoyé par OpenRouter ; vide quand le fournisseur n'en donne pas (rejeu…)."""
 
 
 @dataclass(frozen=True)
 class TotalJournalier:
     jour: date
     etage: Etage
-    cout: float
+    cout: Decimal
     appels: int
-
-
-def _maintenant() -> datetime:
-    return datetime.now(UTC)
+    appels_sans_cout: int = 0
+    """Appels dont le coût est inconnu, non comptés dans `cout` (rejeu de cassette…)."""
 
 
 class JournalCouts:
     """Enregistre le coût de chaque appel LLM dans Postgres, par étage et par tâche.
 
-    Le jour d'un appel est celui d'Europe/Paris.
+    Le jour d'un appel est celui d'Europe/Paris. Les méthodes sont synchrones : depuis du code
+    asynchrone, les appeler via `asyncio.to_thread`.
     """
 
-    def __init__(self, engine: Engine, maintenant: Callable[[], datetime] = _maintenant):
+    def __init__(self, engine: Engine, horloge: Horloge | None = None):
         self._engine = engine
-        self._maintenant = maintenant
+        self._horloge = horloge or HorlogeReelle()
 
-    def enregistrer(
-        self, *, etage: Etage, tache: str, version_prompt: str, modele: str, cout: float | None
-    ) -> None:
-        instant = self._maintenant()
+    def enregistrer(self, appel: Appel, cout: Decimal | None) -> None:
+        instant = self._horloge.maintenant()
         with Session(self._engine) as session, session.begin():
             session.add(
                 AppelLLM(
                     horodatage=instant,
                     jour=instant.astimezone(PARIS).date(),
-                    etage=str(etage),
-                    tache=tache,
-                    version_prompt=version_prompt,
-                    modele=modele,
+                    etage=str(appel.etage),
+                    tache=appel.tache,
+                    version_prompt=appel.version_prompt,
+                    modele=appel.modele,
                     cout=cout,
                 )
             )
@@ -72,14 +70,15 @@ class JournalCouts:
             select(
                 AppelLLM.jour,
                 AppelLLM.etage,
-                func.coalesce(func.sum(AppelLLM.cout), 0.0),
+                func.coalesce(func.sum(AppelLLM.cout), Decimal(0), type_=COUT),
                 func.count(),
+                func.count() - func.count(AppelLLM.cout),
             )
             .group_by(AppelLLM.jour, AppelLLM.etage)
             .order_by(AppelLLM.jour, AppelLLM.etage)
         )
         with Session(self._engine) as session:
             return [
-                TotalJournalier(jour=jour, etage=Etage(etage), cout=cout or 0.0, appels=appels)
-                for jour, etage, cout, appels in session.execute(requete)
+                TotalJournalier(jour, Etage(etage), Decimal(cout or 0), appels, sans_cout)
+                for jour, etage, cout, appels, sans_cout in session.execute(requete)
             ]

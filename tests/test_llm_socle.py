@@ -1,29 +1,30 @@
-import json
+import asyncio
+import threading
+from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from alembic import command
-from alembic.config import Config
 from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from pydantic import BaseModel
-from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic import BaseModel, ValidationError
+from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart, ToolReturnPart
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
-from sqlalchemy import create_engine
 
+from assistant_emploi.config import Settings
+from assistant_emploi.horloge import HorlogeReglable
 from assistant_emploi.llm import (
     CassetteManquante,
     Cassettes,
     Etage,
     JournalCouts,
     Prompt,
-    ReglagesLLM,
     SocleLLM,
     TotalJournalier,
     configurer_traces,
+    traces_du_processus,
 )
 
 RACINE = Path(__file__).resolve().parents[1]
@@ -37,7 +38,11 @@ PROMPT = Prompt(nom="pre_tri", version="v1", template="Attentes du persona : $at
 
 
 class FauxModeles:
-    """Source de modèles factice : un FunctionModel par étage, qui répond « non éliminé »."""
+    """Source de modèles factice : un FunctionModel par étage, qui répond « non éliminé ».
+
+    Si l'agent a des outils, le premier tour appelle le premier outil, comme un agent qui lit
+    une Fiche projet par MCP avant de conclure.
+    """
 
     def __init__(self, cout: float | None = None):
         self.cout = cout
@@ -47,29 +52,20 @@ class FauxModeles:
         def repondre(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
             self.instructions_recues.append(info.instructions)
             details = {"cost": self.cout} if self.cout is not None else None
+            deja_appele = any(
+                isinstance(partie, ToolReturnPart)
+                for message in messages
+                for partie in message.parts
+            )
+            if info.function_tools and not deja_appele:
+                appel = ToolCallPart(info.function_tools[0].name, {"reference": "fiche-1"})
+            else:
+                appel = ToolCallPart(info.output_tools[0].name, {"elimine": False})
             return ModelResponse(
-                parts=[ToolCallPart(info.output_tools[0].name, {"elimine": False})],
-                model_name=f"faux/{etage}",
-                provider_details=details,
+                parts=[appel], model_name=f"faux/{etage}", provider_details=details
             )
 
         return FunctionModel(repondre, model_name=f"faux/{etage}")
-
-
-class Horloge:
-    def __init__(self, instant: datetime):
-        self.instant = instant
-
-    def __call__(self) -> datetime:
-        return self.instant
-
-
-@pytest.fixture
-def engine(tmp_path, monkeypatch):
-    url = f"sqlite:///{tmp_path / 'socle.db'}"
-    monkeypatch.setenv("DATABASE_URL", url)
-    command.upgrade(Config(str(RACINE / "alembic.ini")), "head")
-    return create_engine(url)
 
 
 def test_un_agent_rend_une_sortie_typee_avec_le_prompt_rendu(engine):
@@ -85,25 +81,125 @@ def test_un_agent_rend_une_sortie_typee_avec_le_prompt_rendu(engine):
     assert modeles.instructions_recues == ["Attentes du persona : CDI"]
 
 
-def test_le_cout_de_chaque_appel_est_somme_par_etage_et_par_jour_de_paris(engine):
-    horloge = Horloge(datetime(2026, 12, 1, 10, 0, tzinfo=UTC))
-    socle = SocleLLM(modeles=FauxModeles(cout=0.002), couts=JournalCouts(engine, horloge))
+def test_le_cout_de_chaque_appel_est_somme_en_decimal_par_etage_et_par_jour_de_paris(engine):
+    horloge = HorlogeReglable(datetime(2026, 12, 1, 10, 0, tzinfo=UTC))
+    modeles = FauxModeles(cout=0.1)
+    socle = SocleLLM(modeles=modeles, couts=JournalCouts(engine, horloge))
     triage = socle.agent(PROMPT, etage=Etage.TRIAGE, output_type=PreTri, variables={"attentes": ""})
     redaction = socle.agent(
         PROMPT, etage=Etage.REDACTION, output_type=PreTri, variables={"attentes": ""}
     )
 
     triage.run_sync("Offre 1")
+    modeles.cout = 0.2
     triage.run_sync("Offre 2")
     redaction.run_sync("Offre 1")
-    horloge.instant = datetime(2026, 12, 1, 23, 30, tzinfo=UTC)  # déjà le 2 à Paris
+    horloge.regler(datetime(2026, 12, 1, 23, 30, tzinfo=UTC))  # déjà le 2 à Paris
     triage.run_sync("Offre 3")
 
     assert JournalCouts(engine).totaux_par_etage_et_jour() == [
-        TotalJournalier(jour=date(2026, 12, 1), etage=Etage.REDACTION, cout=0.002, appels=1),
-        TotalJournalier(jour=date(2026, 12, 1), etage=Etage.TRIAGE, cout=0.004, appels=2),
-        TotalJournalier(jour=date(2026, 12, 2), etage=Etage.TRIAGE, cout=0.002, appels=1),
+        TotalJournalier(date(2026, 12, 1), Etage.REDACTION, Decimal("0.2"), appels=1),
+        TotalJournalier(date(2026, 12, 1), Etage.TRIAGE, Decimal("0.3"), appels=2),
+        TotalJournalier(date(2026, 12, 2), Etage.TRIAGE, Decimal("0.2"), appels=1),
     ]
+
+
+PREFIXE_SEUL = {"messages": False}
+
+
+@pytest.mark.parametrize(
+    ("etage", "cache_prefixe", "cache_attendu"),
+    [
+        (Etage.TRIAGE, None, PREFIXE_SEUL),
+        (Etage.REDACTION, None, None),
+        (Etage.REDACTION, True, PREFIXE_SEUL),
+        (Etage.TRIAGE, False, None),
+    ],
+)
+def test_le_prefixe_d_instructions_est_mis_en_cache_par_defaut_au_triage(
+    engine, etage, cache_prefixe, cache_attendu
+):
+    socle = SocleLLM(FauxModeles(), JournalCouts(engine))
+
+    agent = socle.agent(
+        PROMPT,
+        etage=etage,
+        output_type=PreTri,
+        variables={"attentes": "CDI"},
+        cache_prefixe=cache_prefixe,
+        model_settings={"temperature": 0.0},
+    )
+
+    # Lu sur l'agent : les modèles qui ne cachent pas (dont le faux) écartent ce réglage.
+    reglages = dict(agent.model_settings or {})  # type: ignore[arg-type]
+    assert reglages.get("cache") == cache_attendu
+    assert reglages["temperature"] == 0.0
+
+
+class JournalEspion(JournalCouts):
+    """Journal réel qui note le thread de chaque écriture."""
+
+    def __init__(self, engine):
+        super().__init__(engine)
+        self.threads: list[threading.Thread] = []
+
+    def enregistrer(self, appel, cout):
+        self.threads.append(threading.current_thread())
+        super().enregistrer(appel, cout)
+
+
+def test_l_ecriture_du_cout_ne_bloque_pas_la_boucle_d_evenements(engine):
+    journal = JournalEspion(engine)
+
+    _pre_tri(SocleLLM(FauxModeles(cout=0.1), journal))
+
+    assert journal.threads and threading.main_thread() not in journal.threads
+
+
+class FauxModelesEnStreaming:
+    def modele(self, etage: Etage, prompt: Prompt) -> Model:
+        async def diffuser(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
+            yield "Verdict : "
+            yield "postuler"
+
+        return FunctionModel(stream_function=diffuser, model_name=f"faux/{etage}")
+
+
+def test_un_appel_en_streaming_est_journalise(engine):
+    socle = SocleLLM(FauxModelesEnStreaming(), JournalCouts(engine))
+    agent = socle.agent(PROMPT, etage=Etage.REDACTION, variables={"attentes": ""})
+
+    async def diffuser() -> str:
+        async with agent.run_stream("Offre 1") as resultat:
+            return await resultat.get_output()
+
+    assert asyncio.run(diffuser()) == "Verdict : postuler"
+    [total] = JournalCouts(engine).totaux_par_etage_et_jour()
+    assert (total.etage, total.appels) == (Etage.REDACTION, 1)
+
+
+def test_les_cassettes_refusent_explicitement_le_streaming(engine, tmp_path):
+    socle = SocleLLM(Cassettes(tmp_path, NOMS_MODELES), JournalCouts(engine))
+    agent = socle.agent(PROMPT, etage=Etage.REDACTION, variables={"attentes": ""})
+
+    async def diffuser() -> None:
+        async with agent.run_stream("Offre 1") as resultat:
+            await resultat.get_output()
+
+    with pytest.raises(NotImplementedError, match="cassettes ne rejouent pas le streaming"):
+        asyncio.run(diffuser())
+
+
+def test_un_cout_nul_reste_nul_et_un_cout_inconnu_est_compte_a_part(engine):
+    modeles = FauxModeles(cout=0.0)
+    socle = SocleLLM(modeles=modeles, couts=JournalCouts(engine))
+
+    _pre_tri(socle)
+    modeles.cout = None
+    _pre_tri(socle)
+
+    [total] = JournalCouts(engine).totaux_par_etage_et_jour()
+    assert (total.cout, total.appels, total.appels_sans_cout) == (Decimal("0"), 2, 1)
 
 
 NOMS_MODELES = {Etage.TRIAGE: "faux/triage", Etage.REDACTION: "faux/redaction"}
@@ -131,6 +227,32 @@ def test_une_reponse_enregistree_en_cassette_est_rejouee_sans_le_fournisseur(eng
     assert len(reel.instructions_recues) == 1
 
 
+def test_un_run_a_plusieurs_tours_avec_outil_est_rejoue_en_entier(engine, tmp_path):
+    def lire_fiche(reference: str) -> str:
+        """Lit une Fiche projet du persona."""
+        return f"Fiche {reference} : API FastAPI, run_id et timestamp journalisés."
+
+    def lancer(socle: SocleLLM) -> PreTri:
+        agent = socle.agent(
+            PROMPT,
+            etage=Etage.TRIAGE,
+            output_type=PreTri,
+            variables={"attentes": "CDI"},
+            tools=[lire_fiche],
+        )
+        return agent.run_sync("Offre : développeur Python, Paris").output
+
+    reel = FauxModeles(cout=0.002)
+    cassettes = tmp_path / "cassettes"
+    journal = JournalCouts(engine)
+
+    assert lancer(SocleLLM(Cassettes(cassettes, NOMS_MODELES, enregistreur=reel), journal)) == (
+        PreTri(elimine=False)
+    )
+    assert lancer(SocleLLM(Cassettes(cassettes, NOMS_MODELES), journal)) == PreTri(elimine=False)
+    assert len(reel.instructions_recues) == 2
+
+
 def test_un_cache_miss_nomme_le_prompt_manquant(engine, tmp_path):
     socle = SocleLLM(
         modeles=Cassettes(tmp_path / "cassettes", NOMS_MODELES), couts=JournalCouts(engine)
@@ -141,7 +263,7 @@ def test_un_cache_miss_nomme_le_prompt_manquant(engine, tmp_path):
 
 
 def test_rejouer_une_cassette_ne_coute_rien(engine, tmp_path):
-    journal = JournalCouts(engine, Horloge(datetime(2026, 12, 1, 10, 0, tzinfo=UTC)))
+    journal = JournalCouts(engine, HorlogeReglable(datetime(2026, 12, 1, 10, 0, tzinfo=UTC)))
     cassettes = tmp_path / "cassettes"
     reel = FauxModeles(cout=0.002)
     _pre_tri(SocleLLM(Cassettes(cassettes, NOMS_MODELES, enregistreur=reel), journal))
@@ -149,7 +271,9 @@ def test_rejouer_une_cassette_ne_coute_rien(engine, tmp_path):
     _pre_tri(SocleLLM(Cassettes(cassettes, NOMS_MODELES), journal))
 
     assert journal.totaux_par_etage_et_jour() == [
-        TotalJournalier(jour=date(2026, 12, 1), etage=Etage.TRIAGE, cout=0.002, appels=2)
+        TotalJournalier(
+            date(2026, 12, 1), Etage.TRIAGE, Decimal("0.002"), appels=2, appels_sans_cout=1
+        )
     ]
 
 
@@ -165,21 +289,34 @@ def test_une_autre_offre_ou_un_autre_modele_ne_rejoue_pas_la_cassette(engine, tm
         _pre_tri(SocleLLM(Cassettes(cassettes, autre_modele), journal))
 
 
-def test_la_trace_d_un_agent_porte_la_version_du_prompt_et_le_modele(engine):
+def test_la_trace_porte_pour_langfuse_la_version_du_prompt_et_le_modele(engine):
     exporteur = InMemorySpanExporter()
-    traces = TracerProvider()
-    traces.add_span_processor(SimpleSpanProcessor(exporteur))
 
-    _pre_tri(SocleLLM(FauxModeles(), JournalCouts(engine), traces=traces))
+    # Lu après la sortie : les spans d'un processus court sont vidés à la fermeture.
+    with traces_du_processus(Settings(_env_file=None), exporteur=exporteur):
+        _pre_tri(SocleLLM(FauxModeles(), JournalCouts(engine)))
 
-    metadonnees = [
-        json.loads(str(span.attributes["metadata"]))
-        for span in exporteur.get_finished_spans()
-        if span.attributes and "metadata" in span.attributes
-    ]
-    assert metadonnees == [
-        {"tache": "pre_tri", "version_prompt": "v1", "etage": "triage", "modele": "faux/triage"}
-    ]
+    attendus = {"langfuse.version": "v1"}
+    for cle, valeur in {
+        "tache": "pre_tri",
+        "version_prompt": "v1",
+        "etage": "triage",
+        "modele": "faux/triage",
+    }.items():
+        attendus[f"langfuse.observation.metadata.{cle}"] = valeur
+        attendus[f"langfuse.trace.metadata.{cle}"] = valeur
+    attributs = [dict(span.attributes or {}) for span in exporteur.get_finished_spans()]
+    assert any(attendus.items() <= span.items() for span in attributs), attributs
+
+
+def test_hors_du_processus_trace_les_agents_ne_sont_plus_instrumentes(engine):
+    exporteur = InMemorySpanExporter()
+    with traces_du_processus(Settings(_env_file=None), exporteur=exporteur):
+        pass
+
+    _pre_tri(SocleLLM(FauxModeles(), JournalCouts(engine)))
+
+    assert exporteur.get_finished_spans() == ()
 
 
 class AccuseReception(BaseModel):
@@ -194,7 +331,7 @@ def test_l_agent_de_test_tourne_sur_cassette_sans_cle(engine, monkeypatch):
     monkeypatch.setenv("LLM_MODE", "cassette")
     monkeypatch.setenv("LLM_CASSETTES", str(FIXTURES / "cassettes"))
     monkeypatch.setenv("LLM_MODELE_TRIAGE", "fournisseur/modele-triage")
-    socle = SocleLLM.depuis_reglages(ReglagesLLM(_env_file=None), engine)
+    socle = SocleLLM.depuis_reglages(Settings(_env_file=None), engine)
 
     agent = socle.agent(
         Prompt.charger(FIXTURES / "prompts" / "agent_de_test.v1.md"),
@@ -217,14 +354,37 @@ def test_un_mode_payant_sans_cle_openrouter_echoue_au_demarrage(engine, monkeypa
     monkeypatch.setenv("LLM_MODE", mode)
 
     with pytest.raises(ValueError, match="OPENROUTER_API_KEY"):
-        SocleLLM.depuis_reglages(ReglagesLLM(_env_file=None), engine)
+        SocleLLM.depuis_reglages(Settings(_env_file=None), engine)
+
+
+def test_un_dossier_de_cassettes_vide_vaut_non_renseigne(monkeypatch):
+    monkeypatch.setenv("LLM_CASSETTES", "")
+
+    assert Settings(_env_file=None).llm_cassettes is None
+
+
+def test_le_dossier_des_cassettes_doit_etre_absolu(monkeypatch):
+    monkeypatch.setenv("LLM_CASSETTES", "cassettes")
+
+    with pytest.raises(ValidationError, match="LLM_CASSETTES"):
+        Settings(_env_file=None)
+
+
+@pytest.mark.parametrize("mode", ["cassette", "enregistrement"])
+def test_un_mode_a_cassettes_sans_dossier_echoue_au_demarrage(engine, monkeypatch, mode):
+    monkeypatch.delenv("LLM_CASSETTES", raising=False)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    monkeypatch.setenv("LLM_MODE", mode)
+
+    with pytest.raises(ValueError, match="LLM_CASSETTES"):
+        SocleLLM.depuis_reglages(Settings(_env_file=None), engine)
 
 
 def test_en_mode_reel_l_agent_vise_le_modele_openrouter_de_l_etage(engine, monkeypatch):
     monkeypatch.setenv("LLM_MODE", "reel")
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
     monkeypatch.setenv("LLM_MODELE_REDACTION", "fournisseur/modele-redaction")
-    socle = SocleLLM.depuis_reglages(ReglagesLLM(_env_file=None), engine)
+    socle = SocleLLM.depuis_reglages(Settings(_env_file=None), engine)
 
     agent = socle.agent(PROMPT, etage=Etage.REDACTION, variables={"attentes": ""})
 
@@ -237,7 +397,7 @@ def test_sans_langfuse_les_traces_ne_sont_pas_exportees(monkeypatch):
     for variable in ("LANGFUSE_HOST", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
         monkeypatch.delenv(variable, raising=False)
 
-    assert configurer_traces(ReglagesLLM(_env_file=None)) is None
+    assert configurer_traces(Settings(_env_file=None)) is None
 
 
 def test_avec_langfuse_les_traces_sont_exportees(monkeypatch):
@@ -245,7 +405,7 @@ def test_avec_langfuse_les_traces_sont_exportees(monkeypatch):
     monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-lf-test")
     monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-lf-test")
 
-    traces = configurer_traces(ReglagesLLM(_env_file=None))
+    traces = configurer_traces(Settings(_env_file=None))
 
     assert isinstance(traces, TracerProvider)
     traces.shutdown()

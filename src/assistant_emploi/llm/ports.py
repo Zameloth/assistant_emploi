@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
@@ -13,10 +14,25 @@ class Etage(StrEnum):
     REDACTION = "redaction"
 
 
+@dataclass(frozen=True)
+class Appel:
+    """Ce qui identifie un appel LLM partout où il est tracé : journal des coûts, traces,
+    cassettes. La tâche est le nom du prompt."""
+
+    tache: str
+    version_prompt: str
+    etage: Etage
+    modele: str
+
+
 class SourceModeles(Protocol):
-    """Port `LLM` : fournit le modèle PydanticAI d'un étage pour une tâche (un prompt).
+    """Port `SourceModeles` : fournit le modèle PydanticAI d'un étage pour une tâche.
 
     Adaptateurs : `OpenRouter` (réel), `Cassettes` (rejeu et enregistrement), faux en test.
+
+    Le `prompt` ne sert pas à choisir le modèle, qui ne dépend que de l'étage : il est passé
+    pour les cassettes, qui rangent leurs fichiers par tâche et nomment le prompt (et sa
+    version) dans l'erreur d'un cache miss.
     """
 
     def modele(self, etage: Etage, prompt: Prompt) -> Model: ...

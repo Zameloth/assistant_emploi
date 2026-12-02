@@ -1,21 +1,27 @@
 {
-  "prompt": "agent_de_test",
-  "version_prompt": "v1",
-  "etage": "triage",
+  "appel": {
+    "tache": "agent_de_test",
+    "version_prompt": "v1",
+    "etage": "triage",
+    "modele": "fournisseur/modele-triage"
+  },
   "requete": {
     "modele": "fournisseur/modele-triage",
+    "reglages": {
+      "cache": {
+        "messages": false
+      }
+    },
     "messages": [
       {
-        "parts": [
-          {
-            "content": "Nous avons bien reçu votre candidature et revenons vers vous.",
-            "part_kind": "user-prompt"
-          }
-        ],
+        "role": "requete",
         "instructions": "Tu lis un email reçu au sujet d'une Candidature. Dis seulement s'il s'agit d'un accusé de réception automatique de l'entreprise Exemple SA.",
-        "kind": "request",
-        "metadata": null,
-        "state": "complete"
+        "parties": [
+          {
+            "type": "utilisateur",
+            "contenu": "Nous avons bien reçu votre candidature et revenons vers vous."
+          }
+        ]
       }
     ],
     "outils": [
@@ -69,7 +75,7 @@
     },
     "model_name": "fournisseur/modele-triage",
     "model_id": null,
-    "timestamp": "2026-12-02T15:46:32.557994Z",
+    "timestamp": "2026-12-02T16:06:00.125359Z",
     "kind": "response",
     "provider_name": "openrouter",
     "provider_url": null,

@@ -26,7 +26,7 @@ def upgrade() -> None:
         sa.Column("tache", sa.String(length=128), nullable=False),
         sa.Column("version_prompt", sa.String(length=32), nullable=False),
         sa.Column("modele", sa.String(length=256), nullable=False),
-        sa.Column("cout", sa.Float(), nullable=True),
+        sa.Column("cout", sa.Numeric(precision=12, scale=6), nullable=True),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_appels_llm")),
     )
     op.create_index(op.f("ix_appels_llm_jour"), "appels_llm", ["jour"])

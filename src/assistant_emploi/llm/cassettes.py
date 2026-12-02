@@ -1,19 +1,32 @@
+import asyncio
 import hashlib
 import json
-from collections.abc import Mapping
-from contextlib import AbstractAsyncContextManager, nullcontext
+from collections.abc import AsyncGenerator, Mapping
+from contextlib import asynccontextmanager
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter, ModelResponse
-from pydantic_ai.models import Model, ModelRequestParameters
+from pydantic_ai import RunContext
+from pydantic_ai.messages import (
+    BaseToolCallPart,
+    BaseToolReturnPart,
+    ModelMessage,
+    ModelMessagesTypeAdapter,
+    ModelRequest,
+    ModelResponse,
+    RetryFeedbackPart,
+    RetryPromptPart,
+    SystemPromptPart,
+    TextPart,
+    ThinkingPart,
+    UserPromptPart,
+)
+from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
 from pydantic_ai.settings import ModelSettings
 
-from assistant_emploi.llm.ports import Etage, SourceModeles
+from assistant_emploi.llm.ports import Appel, Etage, SourceModeles
 from assistant_emploi.llm.prompts import Prompt
-
-# Champs qui changent d'une exécution à l'autre sans changer ce qui est demandé au modèle.
-_CHAMPS_VOLATILS = frozenset({"timestamp", "run_id", "conversation_id"})
 
 
 class CassetteManquante(LookupError):
@@ -21,13 +34,14 @@ class CassetteManquante(LookupError):
 
 
 class Cassettes:
-    """Adaptateur du port `LLM` qui rejoue des réponses enregistrées en JSON.
+    """Adaptateur du port `SourceModeles` qui rejoue des réponses enregistrées en JSON.
 
-    Une cassette par requête, dans `<dossier>/<nom du prompt>/<clé>.json`, où la clé est le hash
-    du modèle de l'étage, des messages et des outils de la requête. Sans `enregistreur`, une
-    requête inconnue lève `CassetteManquante` ; avec, elle est envoyée à l'enregistreur (le vrai
-    fournisseur) et sa réponse est écrite. Le coût d'une réponse rejouée n'est pas repris : rejouer
-    ne coûte rien.
+    Une cassette par requête, dans `<dossier>/<nom du prompt>/<clé>.json`. La clé est le hash
+    de la forme canonique de la requête (voir `_requete`) : modèle de l'étage, réglages du
+    modèle, messages et définitions des outils. Sans `enregistreur`, une requête inconnue lève
+    `CassetteManquante` ; avec, elle est envoyée à l'enregistreur (le vrai fournisseur) et sa
+    réponse est écrite. Le coût d'une réponse rejouée n'est pas repris : rejouer ne coûte rien.
+    Le streaming n'est pas rejoué.
     """
 
     def __init__(
@@ -42,25 +56,35 @@ class Cassettes:
 
     def modele(self, etage: Etage, prompt: Prompt) -> Model:
         reel = self._enregistreur.modele(etage, prompt) if self._enregistreur else None
-        return _ModeleCassette(
-            self._modeles[etage], etage=etage, prompt=prompt, dossier=self._dossier, reel=reel
+        appel = Appel(
+            tache=prompt.nom,
+            version_prompt=prompt.version,
+            etage=etage,
+            modele=self._modeles[etage],
         )
+        return _ModeleCassette(appel, dossier=self._dossier, reel=reel)
 
 
 class _ModeleCassette(Model):
-    def __init__(
-        self, nom: str, *, etage: Etage, prompt: Prompt, dossier: Path, reel: Model | None
-    ):
+    """Rejoue ou enregistre ; présente à l'agent le profil par défaut de pydantic-ai.
+
+    Ce n'est volontairement pas un `WrapperModel` : celui-ci délègue au modèle enveloppé son
+    profil, ses réglages et la préparation des requêtes. L'agent préparerait alors la requête
+    selon le profil d'OpenRouter à l'enregistrement et selon un autre au rejeu, ce qui
+    changerait la clé de cassette entre les deux. Seul le cycle de vie public du vrai modèle
+    (`__aenter__`, `__aexit__`) est délégué, en mode enregistrement ; le vrai modèle prépare
+    lui-même sa requête dans son `request`.
+    """
+
+    def __init__(self, appel: Appel, *, dossier: Path, reel: Model | None):
         super().__init__()
-        self._nom = nom
-        self._etage = etage
-        self._prompt = prompt
+        self._appel = appel
         self._dossier = dossier
         self._reel = reel
 
     @property
     def model_name(self) -> str:
-        return self._nom
+        return self._appel.modele
 
     @property
     def system(self) -> str:
@@ -76,64 +100,87 @@ class _ModeleCassette(Model):
             return await self._reel.__aexit__(*exc_info)
         return None
 
-    def _run_scope(self) -> AbstractAsyncContextManager[None]:
-        return self._reel._run_scope() if self._reel is not None else nullcontext()
-
     async def request(
         self,
         messages: list[ModelMessage],
         model_settings: ModelSettings | None,
         model_request_parameters: ModelRequestParameters,
     ) -> ModelResponse:
-        requete = _requete(self._nom, messages, model_request_parameters)
+        requete = _requete(self._appel.modele, messages, model_settings, model_request_parameters)
         cle = hashlib.sha256(json.dumps(requete, sort_keys=True).encode()).hexdigest()[:16]
-        chemin = self._dossier / self._prompt.nom / f"{cle}.json"
+        chemin = self._dossier / self._appel.tache / f"{cle}.json"
 
-        if chemin.exists():
-            contenu = json.loads(chemin.read_text(encoding="utf-8"))
-            reponse = ModelMessagesTypeAdapter.validate_python([contenu["reponse"]])[0]
-            assert isinstance(reponse, ModelResponse)
-            details = {k: v for k, v in (reponse.provider_details or {}).items() if k != "cost"}
-            reponse.provider_details = details or None
+        reponse = await asyncio.to_thread(_lire, chemin)
+        if reponse is not None:
             return reponse
 
         if self._reel is None:
             raise CassetteManquante(
-                f"Cassette manquante pour le prompt « {self._prompt.nom} » "
-                f"(version {self._prompt.version}, étage {self._etage}, modèle {self._nom}) : "
-                f"{chemin} introuvable. Enregistrez-la avec LLM_MODE=enregistrement."
+                f"Cassette manquante pour le prompt « {self._appel.tache} » "
+                f"(version {self._appel.version_prompt}, étage {self._appel.etage}, "
+                f"modèle {self._appel.modele}) : {chemin} introuvable. "
+                "Enregistrez-la avec LLM_MODE=enregistrement."
             )
 
         reponse = await self._reel.request(messages, model_settings, model_request_parameters)
-        chemin.parent.mkdir(parents=True, exist_ok=True)
-        chemin.write_text(
-            json.dumps(
-                {
-                    "prompt": self._prompt.nom,
-                    "version_prompt": self._prompt.version,
-                    "etage": str(self._etage),
-                    "requete": requete,
-                    "reponse": ModelMessagesTypeAdapter.dump_python([reponse], mode="json")[0],
-                },
-                ensure_ascii=False,
-                indent=2,
-            )
-            + "\n",
-            encoding="utf-8",
-        )
+        await asyncio.to_thread(_ecrire, chemin, self._appel, requete, reponse)
         return reponse
+
+    @asynccontextmanager
+    async def request_stream(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+        run_context: RunContext[Any] | None = None,
+    ) -> AsyncGenerator[StreamedResponse]:
+        raise NotImplementedError(
+            f"Les cassettes ne rejouent pas le streaming (prompt « {self._appel.tache} ») : "
+            "utiliser `run` plutôt que `run_stream`."
+        )
+        yield  # pragma: no cover
+
+
+def _lire(chemin: Path) -> ModelResponse | None:
+    if not chemin.exists():
+        return None
+    contenu = json.loads(chemin.read_text(encoding="utf-8"))
+    reponse = ModelMessagesTypeAdapter.validate_python([contenu["reponse"]])[0]
+    assert isinstance(reponse, ModelResponse)
+    details = {k: v for k, v in (reponse.provider_details or {}).items() if k != "cost"}
+    reponse.provider_details = details or None
+    return reponse
+
+
+def _ecrire(chemin: Path, appel: Appel, requete: dict[str, Any], reponse: ModelResponse) -> None:
+    chemin.parent.mkdir(parents=True, exist_ok=True)
+    contenu = {
+        "appel": {**asdict(appel), "etage": str(appel.etage)},
+        "requete": requete,
+        "reponse": ModelMessagesTypeAdapter.dump_python([reponse], mode="json")[0],
+    }
+    chemin.write_text(json.dumps(contenu, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 def _requete(
-    modele: str, messages: list[ModelMessage], parametres: ModelRequestParameters
+    modele: str,
+    messages: list[ModelMessage],
+    reglages: ModelSettings | None,
+    parametres: ModelRequestParameters,
 ) -> dict[str, Any]:
-    """Ce qui est demandé au modèle, sans les champs volatils : la base de la clé de cassette."""
+    """Forme canonique de ce qui est demandé au modèle : la base de la clé de cassette.
+
+    Elle est construite champ par champ plutôt que par sérialisation des messages de
+    pydantic-ai : un champ ajouté par une nouvelle version de pydantic-ai, des métadonnées
+    (`provider_details`, coût, `state`, horodatages, identifiants de run ou d'appel d'outil)
+    ne changent pas la clé. Les arguments et retours d'outils sont gardés tels quels : ce sont
+    des données métier.
+    """
     outils = [*parametres.function_tools, *parametres.output_tools]
     return {
         "modele": modele,
-        "messages": _sans_champs_volatils(
-            ModelMessagesTypeAdapter.dump_python(messages, mode="json")
-        ),
+        "reglages": json.loads(json.dumps(dict(reglages or {}), sort_keys=True, default=str)),
+        "messages": [_message_canonique(message) for message in messages],
         "outils": [
             {
                 "nom": outil.name,
@@ -145,13 +192,43 @@ def _requete(
     }
 
 
-def _sans_champs_volatils(valeur: Any) -> Any:
-    if isinstance(valeur, dict):
+def _message_canonique(message: ModelMessage) -> dict[str, Any]:
+    if isinstance(message, ModelRequest):
         return {
-            cle: _sans_champs_volatils(v)
-            for cle, v in valeur.items()
-            if cle not in _CHAMPS_VOLATILS
+            "role": "requete",
+            "instructions": message.instructions,
+            "parties": [_partie_canonique(partie) for partie in message.parts],
         }
-    if isinstance(valeur, list):
-        return [_sans_champs_volatils(v) for v in valeur]
-    return valeur
+    return {"role": "reponse", "parties": [_partie_canonique(partie) for partie in message.parts]}
+
+
+def _partie_canonique(partie: Any) -> dict[str, Any]:
+    if isinstance(partie, SystemPromptPart):
+        return {"type": "systeme", "contenu": partie.content}
+    if isinstance(partie, UserPromptPart):
+        return {"type": "utilisateur", "contenu": _contenu_utilisateur(partie.content)}
+    if isinstance(partie, TextPart):
+        return {"type": "texte", "contenu": partie.content}
+    if isinstance(partie, ThinkingPart):
+        return {"type": "reflexion", "contenu": partie.content}
+    if isinstance(partie, BaseToolCallPart):
+        return {
+            "type": "appel_outil",
+            "outil": partie.tool_name,
+            "arguments": partie.args_as_dict(),
+        }
+    if isinstance(partie, BaseToolReturnPart):
+        return {
+            "type": "retour_outil",
+            "outil": partie.tool_name,
+            "contenu": partie.model_response_str(),
+        }
+    if isinstance(partie, RetryPromptPart | RetryFeedbackPart):
+        return {"type": "relance", "contenu": partie.model_response()}
+    return {"type": getattr(partie, "part_kind", type(partie).__name__)}
+
+
+def _contenu_utilisateur(contenu: Any) -> Any:
+    if isinstance(contenu, str):
+        return contenu
+    return [element if isinstance(element, str) else repr(element) for element in contenu]

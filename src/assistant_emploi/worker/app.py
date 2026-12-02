@@ -11,6 +11,7 @@ from sqlalchemy import create_engine
 from assistant_emploi.config import Settings
 from assistant_emploi.exploitation.heartbeats import Heartbeats
 from assistant_emploi.horloge import PARIS, HorlogeReelle
+from assistant_emploi.llm.traces import traces_du_processus
 from assistant_emploi.travaux import NOM_TRAVAIL_DEMO, connector_depuis_url
 from assistant_emploi.worker.planification import TACHES_PLANIFIEES, TachePlanifiee
 from assistant_emploi.worker.reprise import reprendre_travaux_abandonnes
@@ -65,5 +66,6 @@ async def demarrer_worker(app: App, **options: Unpack[WorkerOptions]) -> None:
 
 async def lancer() -> None:
     app = construire_app_depuis_l_environnement()
-    async with app.open_async():
-        await demarrer_worker(app)
+    with traces_du_processus(Settings()):
+        async with app.open_async():
+            await demarrer_worker(app)
