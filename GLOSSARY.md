@@ -9,7 +9,7 @@ Une annonce de poste publiée par un recruteur sur une source (job board, page c
 _Avoid_: annonce (sauf pour le fichier `annonce.md`), job, poste (désigne l'intitulé, pas l'offre)
 
 **Source**:
-Un endroit d'où proviennent les Offres (LinkedIn, WTTJ, HelloWork, Indeed, France Travail…).
+Un endroit d'où proviennent les Offres (LinkedIn, WTTJ, HelloWork, Indeed, France Travail, l'alerte du site carrière d'une entreprise…).
 _Avoid_: site, plateforme, job board (trop restrictif)
 
 **Apparition**:
@@ -17,7 +17,7 @@ La présence d'une Offre sur une Source donnée ; une même Offre peut avoir plu
 _Avoid_: doublon, listing
 
 **Entreprise cible**:
-Une entreprise dont l'assistant surveille directement les Offres, via son ATS.
+Une entreprise dont l'assistant va chercher lui-même les Offres, via l'API de son ATS ou un endpoint de son site carrière. Une entreprise dont on ne reçoit que l'alerte email n'en est pas une : cette alerte est une Source.
 _Avoid_: watchlist
 
 **Adéquation**:
