@@ -68,6 +68,7 @@ Les modules sont des frontières de code dans `src/assistant_emploi/`, pas des s
 | `navigateur` | commandes du `pilote` : ouvrir un onglet, lire les Questions de formulaire du DOM, pré-remplir | [#3](https://github.com/Zameloth/assistant_emploi/issues/3), [#18](https://github.com/Zameloth/assistant_emploi/issues/18) |
 | `evaluation` | golden set, campagnes `make eval` et `make eval-redaction`, Lettres piégées, Comparaison à l'aveugle | [#9](https://github.com/Zameloth/assistant_emploi/issues/9), [#14](https://github.com/Zameloth/assistant_emploi/issues/14) |
 | `exploitation` | heartbeats, métriques `/metrics`, rapport mensuel | [#21](https://github.com/Zameloth/assistant_emploi/issues/21) |
+| `anti_fuite` | outillage de dev : hook pre-commit à liste interdite et scan des fixtures | [#32](https://github.com/Zameloth/assistant_emploi/issues/32) |
 | `web` | routes FastAPI, auth, CSRF | ADR 0003, [#16](https://github.com/Zameloth/assistant_emploi/issues/16) |
 
 ### Ports et adaptateurs
