@@ -1,0 +1,120 @@
+"""Critères éliminatoires : règles de code sur les champs extraits d'une Offre (#43)."""
+
+from pathlib import Path
+
+import pytest
+
+from assistant_emploi.adequation import ChampsOffre, evaluer_criteres_eliminatoires
+from assistant_emploi.collecte.models import OffreCanonique
+from assistant_emploi.depot.fichiers import load_attentes
+
+PERSONA = Path(__file__).resolve().parent / "fixtures" / "persona"
+
+
+@pytest.fixture(scope="module")
+def criteres():
+    return load_attentes(PERSONA / "attentes.yaml").criteres_eliminatoires
+
+
+@pytest.mark.parametrize("contrat", ["stage", "alternance"])
+def test_stage_et_alternance_eliminent(contrat, criteres):
+    eliminations = evaluer_criteres_eliminatoires(ChampsOffre(contrat=contrat), criteres)
+
+    assert [e.critere for e in eliminations] == ["contrat"]
+
+
+def test_le_contrat_pro_est_garde(criteres):
+    assert evaluer_criteres_eliminatoires(ChampsOffre(contrat="contrat_pro"), criteres) == []
+
+
+@pytest.mark.parametrize("annees", [4, 5, 10])
+def test_une_experience_minimale_au_seuil_elimine(annees, criteres):
+    eliminations = evaluer_criteres_eliminatoires(ChampsOffre(experience_min_ans=annees), criteres)
+
+    assert [e.critere for e in eliminations] == ["experience"]
+
+
+def test_une_fourchette_se_juge_sur_son_minimum(criteres):
+    # « 3 à 5 ans » : minimum 3, sous le seuil de 4, l'Offre est gardée.
+    assert evaluer_criteres_eliminatoires(ChampsOffre(experience_min_ans=3), criteres) == []
+
+
+def test_senior_sans_chiffre_n_elimine_pas(criteres):
+    offre = ChampsOffre(titre="Senior Machine Learning Engineer", experience_min_ans=None)
+
+    assert evaluer_criteres_eliminatoires(offre, criteres) == []
+
+
+@pytest.mark.parametrize(
+    "titre", ["Lead Data Scientist", "Staff ML Engineer", "principal engineer"]
+)
+def test_les_titres_lead_staff_principal_eliminent(titre, criteres):
+    eliminations = evaluer_criteres_eliminatoires(ChampsOffre(titre=titre), criteres)
+
+    assert [e.critere for e in eliminations] == ["titre"]
+
+
+def test_un_titre_ordinaire_est_garde(criteres):
+    offre = ChampsOffre(titre="Ingénieur IA, équipe Leadership Produit")
+
+    assert evaluer_criteres_eliminatoires(offre, criteres) == []
+
+
+@pytest.mark.parametrize("teletravail", ["sur_site", "hybride"])
+def test_sur_site_ou_hybride_hors_ile_de_france_elimine(teletravail, criteres):
+    offre = ChampsOffre(teletravail=teletravail, region="Auvergne-Rhône-Alpes")
+
+    eliminations = evaluer_criteres_eliminatoires(offre, criteres)
+
+    assert [e.critere for e in eliminations] == ["lieu"]
+
+
+def test_sur_site_en_ile_de_france_est_garde(criteres):
+    offre = ChampsOffre(teletravail="hybride", region="île-de-france")
+
+    assert evaluer_criteres_eliminatoires(offre, criteres) == []
+
+
+def test_full_remote_hors_ile_de_france_est_garde(criteres):
+    offre = ChampsOffre(teletravail="full_remote", region="Bretagne")
+
+    assert evaluer_criteres_eliminatoires(offre, criteres) == []
+
+
+@pytest.mark.parametrize(
+    "offre",
+    [
+        ChampsOffre(teletravail="hybride", region=None),
+        ChampsOffre(teletravail=None, region="Bretagne"),
+        ChampsOffre(),
+    ],
+)
+def test_un_lieu_ou_un_mode_inconnu_n_elimine_jamais(offre, criteres):
+    assert evaluer_criteres_eliminatoires(offre, criteres) == []
+
+
+def test_le_full_remote_est_elimine_si_les_attentes_ne_l_admettent_plus(criteres):
+    strict = criteres.model_copy(
+        update={"lieu": criteres.lieu.model_copy(update={"full_remote_admis": False})}
+    )
+    offre = ChampsOffre(teletravail="full_remote", region="Bretagne")
+
+    assert [e.critere for e in evaluer_criteres_eliminatoires(offre, strict)] == ["lieu"]
+
+
+def test_une_offre_cumulant_deux_motifs_les_signale_tous(criteres):
+    offre = ChampsOffre(titre="Lead ML", contrat="stage", experience_min_ans=6)
+
+    eliminations = evaluer_criteres_eliminatoires(offre, criteres)
+
+    assert {e.critere for e in eliminations} == {"contrat", "experience", "titre"}
+
+
+def test_l_offre_canonique_de_la_collecte_fournit_le_titre(criteres):
+    offre = OffreCanonique(entreprise="Vectorielle Santé", titre="Staff Data Scientist")
+
+    champs = ChampsOffre.depuis_offre_canonique(offre, contrat="cdi")
+
+    assert champs.titre == "Staff Data Scientist"
+    assert champs.contrat == "cdi"
+    assert [e.critere for e in evaluer_criteres_eliminatoires(champs, criteres)] == ["titre"]
