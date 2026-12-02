@@ -284,3 +284,7 @@ def test_une_reprise_en_echec_sur_un_travail_n_empeche_pas_de_reprendre_les_autr
 
     assert (repris_ok, tentatives) == (1, 2)
     assert "n'est plus à l'état doing" in caplog.text
+
+
+def test_alembic_check_ne_voit_aucune_derive_apres_upgrade_head(base):
+    command.check(Config(str(RACINE / "alembic.ini")))
