@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from procrastinate import App
 
 from assistant_emploi.config import Settings
+from assistant_emploi.llm.traces import traces_du_processus
 from assistant_emploi.travaux import job_queue_depuis_url
 from assistant_emploi.web import travaux
 from assistant_emploi.web.offres import router as offres_router
@@ -17,8 +18,9 @@ def create_app(job_queue: App | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        async with queue.open_async():
-            yield
+        with traces_du_processus(Settings()):
+            async with queue.open_async():
+                yield
 
     app = FastAPI(title="Assistant emploi", lifespan=lifespan)
     app.include_router(travaux.router(queue))

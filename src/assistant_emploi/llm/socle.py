@@ -1,0 +1,143 @@
+import asyncio
+from collections.abc import AsyncGenerator, Mapping
+from contextlib import asynccontextmanager
+from dataclasses import asdict
+from decimal import Decimal
+from typing import Any
+
+from pydantic_ai import Agent, RunContext
+from pydantic_ai.messages import ModelMessage, ModelResponse
+from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
+from pydantic_ai.models.wrapper import WrapperModel
+from pydantic_ai.settings import ModelSettings
+from sqlalchemy import Engine
+
+from assistant_emploi.config import Settings
+from assistant_emploi.llm.cassettes import Cassettes
+from assistant_emploi.llm.couts import JournalCouts
+from assistant_emploi.llm.openrouter import OpenRouter
+from assistant_emploi.llm.ports import Appel, Etage, SourceModeles
+from assistant_emploi.llm.prompts import Prompt
+from assistant_emploi.llm.traces import annoter_span_courant
+
+
+class _ModeleJournalise(WrapperModel):
+    """Enregistre le coût de chaque réponse du modèle enveloppé."""
+
+    def __init__(self, modele: Model, *, appel: Appel, couts: JournalCouts):
+        super().__init__(modele)
+        self._appel = appel
+        self._couts = couts
+
+    async def request(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+    ) -> ModelResponse:
+        annoter_span_courant(self._appel)
+        reponse = await super().request(messages, model_settings, model_request_parameters)
+        await self._journaliser(reponse)
+        return reponse
+
+    @asynccontextmanager
+    async def request_stream(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+        run_context: RunContext[Any] | None = None,
+    ) -> AsyncGenerator[StreamedResponse]:
+        annoter_span_courant(self._appel)
+        async with super().request_stream(
+            messages, model_settings, model_request_parameters, run_context
+        ) as flux:
+            yield flux
+        # Le coût n'est connu qu'à la fin du flux, dans sa réponse finale.
+        await self._journaliser(flux.get())
+
+    async def _journaliser(self, reponse: ModelResponse) -> None:
+        await asyncio.to_thread(self._couts.enregistrer, self._appel, _cout(reponse))
+
+
+def _cout(reponse: ModelResponse) -> Decimal | None:
+    """Le coût renvoyé par OpenRouter, en `Decimal` exact depuis sa forme décimale JSON."""
+    cout = (reponse.provider_details or {}).get("cost")
+    return None if cout is None else Decimal(str(cout))
+
+
+class SocleLLM:
+    """Point d'entrée unique des agents : construit un agent PydanticAI sur le modèle d'un étage.
+
+    Chaque appel du modèle est journalisé avec son coût, par étage et par tâche (le nom du
+    prompt). Chaque trace porte la tâche, la version du prompt, l'étage et le modèle ; l'export
+    des traces se règle une fois par processus (`traces_du_processus`).
+    """
+
+    def __init__(self, modeles: SourceModeles, couts: JournalCouts):
+        self._modeles = modeles
+        self._couts = couts
+
+    @classmethod
+    def depuis_reglages(cls, reglages: Settings, engine: Engine) -> "SocleLLM":
+        """Assemble le socle selon `LLM_MODE` : `reel`, `cassette` (sans clé), `enregistrement`."""
+        return cls(modeles=_source_modeles(reglages), couts=JournalCouts(engine))
+
+    def agent[SortieT](
+        self,
+        prompt: Prompt,
+        *,
+        etage: Etage,
+        output_type: type[SortieT] = str,
+        variables: Mapping[str, str] | None = None,
+        cache_prefixe: bool | None = None,
+        model_settings: ModelSettings | None = None,
+        **options: Any,
+    ) -> Agent[Any, SortieT]:
+        """Un agent dont les instructions sont le `prompt` rendu avec ses `variables`.
+
+        Préfixe mis en cache : les instructions rendues (Profil, Attentes, Fiches projet…) et
+        les définitions d'outils forment le préfixe stable des requêtes. Le contenu qui varie
+        d'un appel à l'autre (l'Offre, l'email) ne va pas dans `variables` : il est passé à
+        `agent.run(...)`, après le préfixe. Avec `cache_prefixe`, ce préfixe est mis en cache
+        chez le fournisseur (lecture à ~0,1× du prix d'entrée), mais pas la conversation, qui
+        n'est jamais relue. Par défaut, le cache est actif à l'étage `triage`, où le même
+        préfixe sert à des centaines d'Offres, et inactif à `redaction`.
+
+        `model_settings` (température…) et `options` (outils, `deps_type`, toolsets…) sont
+        transmis à `pydantic_ai.Agent`.
+        """
+        source = self._modeles.modele(etage, prompt)
+        appel = Appel(
+            tache=prompt.nom, version_prompt=prompt.version, etage=etage, modele=source.model_name
+        )
+        modele = _ModeleJournalise(source, appel=appel, couts=self._couts)
+        reglages = ModelSettings(**(model_settings or {}))
+        if cache_prefixe if cache_prefixe is not None else etage == Etage.TRIAGE:
+            reglages["cache"] = {"messages": False}
+        return Agent(
+            modele,
+            output_type=output_type,
+            instructions=prompt.rendre(**(variables or {})),
+            metadata=asdict(appel),
+            model_settings=reglages or None,
+            **options,
+        )
+
+
+def _source_modeles(reglages: Settings) -> SourceModeles:
+    modeles = {
+        Etage.TRIAGE: reglages.llm_modele_triage,
+        Etage.REDACTION: reglages.llm_modele_redaction,
+    }
+    reel = None
+    if reglages.llm_mode != "cassette":
+        cle = reglages.openrouter_api_key.get_secret_value() if reglages.openrouter_api_key else ""
+        if not cle:
+            raise ValueError(f"LLM_MODE={reglages.llm_mode} exige OPENROUTER_API_KEY")
+        reel = OpenRouter(cle, modeles)
+        if reglages.llm_mode == "reel":
+            return reel
+    if reglages.llm_cassettes is None:
+        raise ValueError(f"LLM_MODE={reglages.llm_mode} exige LLM_CASSETTES (chemin absolu)")
+    return Cassettes(reglages.llm_cassettes, modeles, enregistreur=reel)

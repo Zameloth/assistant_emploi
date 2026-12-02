@@ -70,6 +70,7 @@ Les modules sont des frontières de code dans `src/assistant_emploi/`, pas des s
 | `worker` | application `procrastinate`, tâches planifiées (cron Europe/Paris, hors fenêtre de sauvegarde 3 h 45 à 4 h 15), reprise des travaux abandonnés ; chaque tâche planifiée réussie met à jour son heartbeat | [#10](https://github.com/Zameloth/assistant_emploi/issues/10) |
 | `exploitation` | heartbeats, métriques `/metrics`, rapport mensuel | [#21](https://github.com/Zameloth/assistant_emploi/issues/21) |
 | `anti_fuite` | outillage de dev : hook pre-commit à liste interdite et scan des fixtures | [#32](https://github.com/Zameloth/assistant_emploi/issues/32) |
+| `llm` | socle des agents PydanticAI : étages `triage` et `redaction`, prompts versionnés, préfixe mis en cache, journal des coûts par étage et par tâche, traces vers Langfuse, cassettes | [#4](https://github.com/Zameloth/assistant_emploi/issues/4), [#37](https://github.com/Zameloth/assistant_emploi/issues/37) |
 | `web` | routes FastAPI, auth, CSRF | ADR 0003, [#16](https://github.com/Zameloth/assistant_emploi/issues/16) |
 
 ### Ports et adaptateurs
@@ -81,7 +82,7 @@ Chaque port a un adaptateur réel et un adaptateur factice. Les tests, la CI et 
 | `Depot` (API interne) | client HTTP du service Dépôt | Dépôt emploi du persona dans un dossier temporaire |
 | `Messagerie` | IMAP/SMTP via Bridge | boîte en mémoire alimentée par les fixtures `.eml` |
 | `Push` | Web Push (VAPID) | journal en mémoire |
-| `LLM` | OpenRouter via PydanticAI | cassettes JSON (clé : hash du prompt et du modèle), erreur explicite sur un cache miss |
+| `SourceModeles` (LLM) | `OpenRouter` via PydanticAI | `Cassettes` JSON (clé : hash de la forme canonique de la requête, soit modèle, réglages, messages et outils), erreur explicite nommant le prompt sur un cache miss ; mode enregistrement |
 | `RechercheWeb` | plugin web d'OpenRouter | résultats figés |
 | `Ats` / `SiteCarriere` | HTTP vers les API publiques et les endpoints de front | réponses enregistrées |
 | `Horloge` | temps réel, Europe/Paris | horloge réglable, pour les délais en jours ouvrés |
