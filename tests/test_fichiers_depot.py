@@ -1,12 +1,15 @@
 import datetime as dt
 from pathlib import Path
+from typing import get_args
 
 import pytest
 
 from assistant_emploi.depot.fichiers import (
     AccesAts,
     AccesSiteCarriere,
+    CriteresEliminatoires,
     DepotFileError,
+    NomCritereEliminatoire,
     load_attentes,
     load_entreprises_cibles,
     load_golden_set,
@@ -172,7 +175,7 @@ def test_l_instance_regionale_n_existe_que_pour_lever(tmp_path):
 
 
 SUIVI = """\
-etat: en_entretien
+etat: envoyee
 offre:
   intitule: Data Scientist junior
   entreprise: Lumen Analytics
@@ -202,7 +205,7 @@ evenements:
 def test_suivi_lu_avec_son_journal_d_evenements(tmp_path):
     suivi = load_suivi(_ecrire(tmp_path, "suivi.yaml", SUIVI))
 
-    assert suivi.etat == "en_entretien"
+    assert suivi.etat == "envoyee"
     assert suivi.issue is None
     assert suivi.offre.entreprise == "Lumen Analytics"
     assert suivi.variante_cv == "cv_data.tex"
@@ -221,7 +224,7 @@ def test_un_entretien_sans_type_est_refuse(tmp_path):
 
 
 def test_une_candidature_refusee_a_pour_issue_refusee(tmp_path):
-    contenu = SUIVI.replace("etat: en_entretien", "etat: refusee")
+    contenu = SUIVI.replace("etat: envoyee", "etat: refusee")
 
     suivi = load_suivi(_ecrire(tmp_path, "suivi.yaml", contenu))
 
@@ -236,10 +239,42 @@ def test_une_candidature_envoyee_sans_envoi_est_refusee(tmp_path):
 
 
 def test_une_candidature_en_preparation_n_a_pas_d_envoi(tmp_path):
-    contenu = SUIVI.replace("etat: en_entretien", "etat: en_preparation")
+    contenu = SUIVI.replace("etat: envoyee", "etat: en_preparation")
 
     with pytest.raises(DepotFileError, match="envoi"):
         load_suivi(_ecrire(tmp_path, "suivi.yaml", contenu))
+
+
+@pytest.mark.parametrize("etat", ["en_entretien", "offre_recue"])
+def test_un_etat_hors_du_glossaire_est_refuse(etat, tmp_path):
+    contenu = SUIVI.replace("etat: envoyee", f"etat: {etat}")
+
+    with pytest.raises(DepotFileError, match="etat"):
+        load_suivi(_ecrire(tmp_path, "suivi.yaml", contenu))
+
+
+def test_une_candidature_abandonnee_avant_l_envoi_n_a_pas_d_envoi(tmp_path):
+    contenu = SUIVI.replace("etat: envoyee", "etat: abandonnee")
+
+    with pytest.raises(DepotFileError, match="envoi"):
+        load_suivi(_ecrire(tmp_path, "suivi.yaml", contenu))
+
+
+def test_un_changement_d_etat_dit_vers_quel_etat(tmp_path):
+    contenu = SUIVI + "  - date: 2026-11-02\n    type: changement_etat\n"
+
+    with pytest.raises(DepotFileError, match="vers"):
+        load_suivi(_ecrire(tmp_path, "suivi.yaml", contenu))
+
+
+def test_le_journal_retrace_les_changements_d_etat(tmp_path):
+    contenu = SUIVI + "  - date: 2026-11-02\n    type: changement_etat\n    vers: refusee\n"
+
+    suivi = load_suivi(
+        _ecrire(tmp_path, "suivi.yaml", contenu.replace("etat: envoyee", "etat: refusee"))
+    )
+
+    assert [e.vers for e in suivi.evenements if e.type == "changement_etat"] == ["refusee"]
 
 
 OFFRE_GO = """\
@@ -334,3 +369,25 @@ def test_un_fichier_absent_signale_son_chemin(tmp_path):
         load_suivi(chemin)
 
     assert erreur.value.chemin == chemin
+
+
+def test_une_offre_au_front_matter_vide_signale_son_fichier(tmp_path):
+    chemin = _ecrire(tmp_path, "01_vide.md", "---\n---\nTexte de l'Offre.\n")
+
+    with pytest.raises(DepotFileError) as erreur:
+        load_golden_set(tmp_path)
+
+    assert erreur.value.chemin == chemin
+
+
+def test_un_golden_set_absent_signale_son_dossier(tmp_path):
+    dossier = tmp_path / "golden_set"
+
+    with pytest.raises(DepotFileError) as erreur:
+        load_golden_set(dossier)
+
+    assert erreur.value.chemin == dossier
+
+
+def test_les_motifs_de_no_go_nomment_les_criteres_eliminatoires_d_attentes():
+    assert set(get_args(NomCritereEliminatoire)) == set(CriteresEliminatoires.model_fields)

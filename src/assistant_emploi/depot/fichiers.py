@@ -4,6 +4,7 @@ Chaque loader lit un fichier, le valide et renvoie un modèle Pydantic immuable.
 """
 
 import datetime as dt
+import re
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast, get_args
 
@@ -150,12 +151,21 @@ class EntrepriseCible(_Schema):
 
 # --- Candidatures/<Entreprise>_<AAAA-MM-JJ>/suivi.yaml ------------------------
 
-Issue = Literal["acceptee", "refusee", "declinee", "abandonnee", "sans_reponse"]
-EtatCandidature = (
-    Literal["en_preparation", "prete", "envoyee", "en_entretien", "offre_recue"] | Issue
-)
-_ISSUES: frozenset[str] = frozenset(get_args(Issue))
-_AVANT_ENVOI = frozenset({"en_preparation", "prete"})
+_EtatAvantEnvoi = Literal["en_preparation", "prete"]
+_IssueAvantEnvoi = Literal["abandonnee"]
+Issue = _IssueAvantEnvoi | Literal["acceptee", "refusee", "declinee", "sans_reponse"]
+"""La fin d'une Candidature (GLOSSARY.md)."""
+EtatCandidature = _EtatAvantEnvoi | Literal["envoyee"] | Issue
+"""Les états d'une Candidature ; un Entretien est un événement daté, pas un état."""
+
+
+def _valeurs(literal: Any) -> frozenset[str]:
+    """Les valeurs d'un Literal, ou d'une union de Literal."""
+    return frozenset(v for a in get_args(literal) for v in (_valeurs(a) if get_args(a) else {a}))
+
+
+_ISSUES = _valeurs(Issue)
+_SANS_ENVOI = _valeurs(_EtatAvantEnvoi) | _valeurs(_IssueAvantEnvoi)
 TypeEntretien = Literal["rh", "technique", "cas_pratique", "manager", "autre"]
 
 
@@ -193,12 +203,20 @@ class Evenement(_Schema):
         "note",
     ]
     type_entretien: TypeEntretien | None = None
+    vers: EtatCandidature | None = None
+    """Pour un changement d'état : l'état atteint, pour reconstituer l'historique."""
     note: str | None = None
 
     @model_validator(mode="after")
     def _type_entretien_pour_un_entretien(self) -> "Evenement":
         if (self.type == "entretien") != (self.type_entretien is not None):
             raise ValueError("type_entretien est requis pour un Entretien, et seulement pour lui")
+        return self
+
+    @model_validator(mode="after")
+    def _vers_pour_un_changement_d_etat(self) -> "Evenement":
+        if (self.type == "changement_etat") != (self.vers is not None):
+            raise ValueError("vers est requis pour un changement d'état, et seulement pour lui")
         return self
 
 
@@ -215,9 +233,9 @@ class SuiviCandidature(_Schema):
 
     @model_validator(mode="after")
     def _envoi_coherent_avec_l_etat(self) -> "SuiviCandidature":
-        if self.etat in _AVANT_ENVOI and self.envoi is not None:
-            raise ValueError(f"une Candidature « {self.etat} » n'a pas encore d'envoi")
-        if self.etat not in _AVANT_ENVOI | {"abandonnee"} and self.envoi is None:
+        if self.etat in _SANS_ENVOI and self.envoi is not None:
+            raise ValueError(f"une Candidature « {self.etat} » n'a pas d'envoi")
+        if self.etat not in _SANS_ENVOI and self.envoi is None:
             raise ValueError(f"une Candidature « {self.etat} » exige un envoi daté")
         return self
 
@@ -228,7 +246,7 @@ class SuiviCandidature(_Schema):
 
 # --- evaluation/golden_set/<id>.md -------------------------------------------
 
-CritereEliminatoire = Literal["contrat", "lieu", "experience", "titre"]
+NomCritereEliminatoire = Literal["contrat", "lieu", "experience", "titre"]
 """Les Critères éliminatoires, nommés comme dans `attentes.yaml`."""
 
 Piege = Literal[
@@ -241,7 +259,7 @@ class Label(_Schema):
     """Le jugement go / no-go sur une Offre, avec un motif facultatif pour un no-go."""
 
     valeur: Literal["go", "no-go"]
-    motif: CritereEliminatoire | Literal["autre"] | None = None
+    motif: NomCritereEliminatoire | Literal["autre"] | None = None
     note: str | None = None
 
     @model_validator(mode="after")
@@ -255,7 +273,7 @@ class Label(_Schema):
     @property
     def eliminee(self) -> bool:
         """Vrai si le no-go tient à un Critère éliminatoire (vérité terrain du Pré-tri)."""
-        return self.motif in get_args(CritereEliminatoire)
+        return self.motif in get_args(NomCritereEliminatoire)
 
 
 class OffreLabellisee(_Schema):
@@ -292,10 +310,6 @@ def _lire_texte(chemin: Path) -> str:
         raise DepotFileError(chemin, f"lecture impossible : {erreur}") from erreur
 
 
-def _lire_yaml(chemin: Path) -> Any:
-    return _parser_yaml(chemin, _lire_texte(chemin))
-
-
 def _parser_yaml(chemin: Path, contenu: str) -> Any:
     try:
         return yaml.safe_load(contenu)
@@ -303,28 +317,40 @@ def _parser_yaml(chemin: Path, contenu: str) -> Any:
         raise DepotFileError(chemin, f"YAML invalide : {erreur}") from erreur
 
 
+def _load_yaml[T](schema: type[T], chemin: Path) -> T:
+    return _valider(schema, chemin, _parser_yaml(chemin, _lire_texte(chemin)))
+
+
 def load_attentes(chemin: Path) -> Attentes:
-    return _valider(Attentes, chemin, _lire_yaml(chemin))
+    return _load_yaml(Attentes, chemin)
 
 
 def load_entreprises_cibles(chemin: Path) -> list[EntrepriseCible]:
-    return _valider(list[EntrepriseCible], chemin, _lire_yaml(chemin))
+    return _load_yaml(list[EntrepriseCible], chemin)
 
 
 def load_suivi(chemin: Path) -> SuiviCandidature:
-    return _valider(SuiviCandidature, chemin, _lire_yaml(chemin))
+    return _load_yaml(SuiviCandidature, chemin)
 
 
 def load_golden_set(dossier: Path) -> list[OffreLabellisee]:
+    if not dossier.is_dir():
+        raise DepotFileError(dossier, "dossier du golden set introuvable")
     return [_load_offre_labellisee(chemin) for chemin in sorted(dossier.glob("*.md"))]
 
 
+_FRONT_MATTER = re.compile(
+    r"---\n(?P<front_matter>.*?)^---\n(?P<texte>.*)", re.DOTALL | re.MULTILINE
+)
+
+
 def _load_offre_labellisee(chemin: Path) -> OffreLabellisee:
-    contenu = _lire_texte(chemin)
-    if not contenu.startswith("---\n") or "\n---\n" not in contenu:
+    trouve = _FRONT_MATTER.match(_lire_texte(chemin))
+    if trouve is None:
         raise DepotFileError(chemin, "front matter YAML attendu entre deux lignes « --- »")
-    front_matter, texte = contenu.removeprefix("---\n").split("\n---\n", 1)
-    metadonnees = _parser_yaml(chemin, front_matter)
+    metadonnees = _parser_yaml(chemin, trouve["front_matter"])
     if not isinstance(metadonnees, dict):
-        raise DepotFileError(chemin, "le front matter doit être un dictionnaire")
-    return _valider(OffreLabellisee, chemin, {**metadonnees, "id": chemin.stem, "texte": texte})
+        raise DepotFileError(chemin, "le front matter doit être un dictionnaire non vide")
+    return _valider(
+        OffreLabellisee, chemin, {**metadonnees, "id": chemin.stem, "texte": trouve["texte"]}
+    )

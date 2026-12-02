@@ -10,7 +10,9 @@ contacts: []
 evenements:
   - date: 2026-11-03
     type: changement_etat
+    vers: en_preparation
     note: Candidature créée depuis le Digest.
   - date: 2026-11-05
     type: changement_etat
+    vers: prete
     note: Dossier de candidature validé.
