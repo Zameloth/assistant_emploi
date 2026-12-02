@@ -1,0 +1,14 @@
+# Contrôle anti-fuite (ADR 0004). Installation : voir « Contrôle anti-fuite » dans le README.
+repos:
+  - repo: local
+    hooks:
+      - id: liste-interdite
+        name: liste interdite (données personnelles du Dépôt emploi)
+        entry: uv run python -m assistant_emploi.anti_fuite.hook
+        language: system
+        pass_filenames: false
+        always_run: true
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.21.2
+    hooks:
+      - id: gitleaks

@@ -35,6 +35,22 @@ Créer une migration après avoir modifié les modèles SQLAlchemy :
 uv run alembic revision --autogenerate -m "description"
 ```
 
+## Contrôle anti-fuite
+
+Le dépôt est public : aucune donnée personnelle ne doit y entrer (ADR 0004). Une fois par clone, installer le framework [pre-commit](https://pre-commit.com/) puis ses hooks :
+
+```sh
+uv tool install pre-commit
+pre-commit install
+```
+
+Chaque commit lance alors :
+
+- `liste-interdite` : génère depuis le Dépôt emploi (`DEPOT_EMPLOI_PATH`, par défaut `~/Documents/emploi`) la liste des noms et coordonnées de `profil.tex`, des entreprises (dossiers de `Candidatures/`, `INVENTAIRE.md`) et des contacts des `suivi.yaml`, puis refuse tout diff indexé qui en contient une entrée, sans tenir compte de la casse ni des accents. La liste est écrite dans `~/.cache/assistant-emploi/` (`ASSISTANT_EMPLOI_CACHE_DIR` pour changer le dossier), jamais dans le dépôt. Sans Dépôt emploi, le hook passe avec un avertissement : il ne protège alors pas.
+- `gitleaks` : détecte les secrets. Il tourne aussi en CI, sur tout l'historique.
+
+En CI, `tests/anti_fuite/` vérifie en plus `tests/fixtures/` : email hors allowlist (`example.com` ; domaines supplémentaires, un par ligne, dans `tests/fixtures/allowlist.txt`), numéro de téléphone, paramètre d'URL de type jeton (`token=`, `sig=`, etc.).
+
 ## Licence
 
 MIT

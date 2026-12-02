@@ -1,0 +1,45 @@
+from pathlib import Path
+
+import yaml
+
+RACINE = Path(__file__).resolve().parents[2]
+
+
+def _yaml(chemin: str) -> dict:
+    return yaml.safe_load((RACINE / chemin).read_text(encoding="utf-8"))
+
+
+def test_pre_commit_lance_le_hook_de_liste_interdite_et_gitleaks():
+    depots = _yaml(".pre-commit-config.yaml")["repos"]
+
+    locaux = [h for d in depots if d["repo"] == "local" for h in d["hooks"]]
+    hook = next(h for h in locaux if "assistant_emploi.anti_fuite.hook" in h["entry"])
+    assert hook["pass_filenames"] is False
+    assert hook["always_run"] is True
+
+    gitleaks = [d for d in depots if "gitleaks" in d["repo"]]
+    assert gitleaks
+    assert gitleaks[0]["rev"].startswith("v")
+    assert {h["id"] for h in gitleaks[0]["hooks"]} == {"gitleaks"}
+
+
+def test_gitleaks_tourne_en_ci_sur_tout_lhistorique():
+    jobs = _yaml(".github/workflows/ci.yml")["jobs"]
+
+    etapes = [e for job in jobs.values() for e in job["steps"]]
+    assert any("gitleaks" in e.get("uses", "") for e in etapes)
+    checkout = next(
+        e
+        for job in jobs.values()
+        if any("gitleaks" in s.get("uses", "") for s in job["steps"])
+        for e in job["steps"]
+        if "actions/checkout" in e.get("uses", "")
+    )
+    assert checkout["with"]["fetch-depth"] == 0
+
+
+def test_la_procedure_dinstallation_est_documentee():
+    readme = (RACINE / "README.md").read_text(encoding="utf-8")
+
+    assert "pre-commit install" in readme
+    assert "DEPOT_EMPLOI_PATH" in readme
