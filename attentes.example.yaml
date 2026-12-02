@@ -1,0 +1,49 @@
+# Attentes du persona inventé « Camille Martin » (profil data/ML junior).
+# Sert d'exemple : le vrai fichier vit dans le Dépôt emploi.
+
+# Critères éliminatoires : appliqués dès le Pré-tri quand les données le permettent.
+criteres_eliminatoires:
+  contrat:
+    # Le contrat pro reste admis : seuls le stage et l'alternance écartent l'Offre.
+    exclus: [stage, alternance]
+  lieu:
+    # Sur site ou hybride hors de cette région : éliminée. Le full remote France reste admis.
+    region: Île-de-France
+    full_remote_admis: true
+  experience:
+    # Éliminée si l'expérience minimale exigée atteint ce seuil ; « 3 à 5 ans » se juge sur 3.
+    minimum_eliminatoire_ans: 4
+  titre:
+    exclus: [Lead, Staff, Principal]
+
+# Poids des Critères pondérés (colle = 1, inconnu = 0,5, coince = 0) ; score normalisé sur 0–100.
+poids:
+  nature_technique: 30
+  ambition: 25
+  stack: 20
+  seniorite: 10
+  contrat: 5
+  type_employeur: 5
+  trajet: 5
+  langue: 2.5
+
+# Score minimal d'un Verdict « postuler » pour déclencher l'Alerte immédiate.
+seuil_alerte_immediate: 80
+
+delais:
+  relance_jours_ouvres: 10   # Relance proposée après l'Envoi, sans réponse
+  sans_reponse_jours: 30     # passage à l'Issue « sans réponse » proposé
+  ignoree_jours: 14          # Offre ignorée sans décision après le Digest
+
+# Prétentions salariales, en euros bruts annuels.
+pretentions:
+  plancher: 38000
+  cible: 43000
+
+disponibilite: Immédiate
+
+mobilite:
+  domicile: Paris 20e
+  trajet_max_minutes: 60
+
+heure_rappel_entretien: "19:00"

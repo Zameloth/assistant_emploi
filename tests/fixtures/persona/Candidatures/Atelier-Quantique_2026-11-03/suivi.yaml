@@ -1,0 +1,16 @@
+etat: prete
+offre:
+  intitule: Ingénieur Machine Learning junior
+  entreprise: Atelier Quantique
+  url: https://jobs.eu.lever.co/atelier-quantique/0000-ingenieur-ml-junior
+  source: LinkedIn
+variante_cv: cv_ml.tex
+drapeaux: []
+contacts: []
+evenements:
+  - date: 2026-11-03
+    type: changement_etat
+    note: Candidature créée depuis le Digest.
+  - date: 2026-11-05
+    type: changement_etat
+    note: Dossier de candidature validé.
