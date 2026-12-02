@@ -1,9 +1,11 @@
 import logging
 
 import pytest
+from fastapi import WebSocket
 from fastapi.testclient import TestClient
 from procrastinate import App
 from procrastinate.testing import InMemoryConnector
+from starlette.websockets import WebSocketDisconnect
 
 from assistant_emploi.config import Settings
 from assistant_emploi.web.app import create_app
@@ -136,3 +138,112 @@ def test_texte_brut_non_json_refuse():
     )
 
     assert reponse.status_code == 415
+
+
+@pytest.mark.parametrize("valeur", ["tailscale_typo", ""])
+def test_auth_mode_errone_ou_vide_donne_le_mode_strict_avec_un_log_derreur(valeur, caplog):
+    with caplog.at_level(logging.ERROR):
+        client = _client(auth_mode=valeur, tailscale_login=LOGIN)
+
+    assert client.get("/inconnu").status_code == 403
+    assert client.get("/inconnu", headers=AUTH).status_code == 404
+    assert any("AUTH_MODE" in m for m in caplog.messages)
+
+
+ORIGINE_PUBLIQUE = "https://aspire.example.test:8444"
+
+
+def test_origin_publique_https_derriere_un_proxy_http_est_acceptee():
+    # Derrière `tailscale serve`, uvicorn voit du http : seul PUBLIC_ORIGIN fait foi.
+    client = _client(auth_mode="tailscale", tailscale_login=LOGIN, public_origin=ORIGINE_PUBLIQUE)
+
+    reponse = _post(client, headers={"Origin": ORIGINE_PUBLIQUE})
+
+    assert reponse.status_code == 202
+
+
+def test_sans_public_origin_origin_https_derriere_proxy_http_est_refusee():
+    reponse = _post(_strict(), headers={"Origin": ORIGINE_PUBLIQUE})
+
+    assert reponse.status_code == 403
+
+
+def test_avec_public_origin_lorigine_du_host_nest_plus_acceptee():
+    client = _client(auth_mode="tailscale", tailscale_login=LOGIN, public_origin=ORIGINE_PUBLIQUE)
+
+    assert _post(client, headers={"Origin": "http://testserver"}).status_code == 403
+
+
+def test_post_daction_sans_corps_passe_le_controle_de_type_mais_pas_le_csrf():
+    client = _strict()
+
+    ok = client.post("/travaux/inconnu", headers={**AUTH, "Sec-Fetch-Site": "same-origin"})
+    cross = client.post("/travaux/inconnu", headers={**AUTH, "Sec-Fetch-Site": "cross-site"})
+
+    assert ok.status_code == 404  # ni 415 ni 403 : la route n'existe simplement pas
+    assert cross.status_code == 403
+
+
+def test_delete_sans_corps_passe_le_controle_de_type_mais_pas_le_csrf():
+    client = _strict()
+
+    ok = client.delete("/travaux/demo", headers={**AUTH, "Sec-Fetch-Site": "same-origin"})
+    cross = client.delete("/travaux/demo", headers={**AUTH, "Sec-Fetch-Site": "cross-site"})
+
+    assert ok.status_code == 405
+    assert cross.status_code == 403
+
+
+def test_options_cross_site_est_refuse():
+    reponse = _strict().options("/offres", headers={**AUTH, "Sec-Fetch-Site": "cross-site"})
+
+    assert reponse.status_code == 403
+
+
+def test_head_nest_pas_soumis_au_controle_cross_site():
+    reponse = _strict().head("/healthz")
+
+    assert reponse.status_code in (200, 405)  # exempté et sans CSRF
+
+
+def _client_ws(**config) -> TestClient:
+    client = _client(**config)
+
+    @client.app.websocket("/ws")
+    async def ws(websocket: WebSocket) -> None:
+        await websocket.accept()
+        await websocket.send_text("ok")
+        await websocket.close()
+
+    return client
+
+
+def test_websocket_sans_en_tete_est_refusee():
+    client = _client_ws(auth_mode="tailscale", tailscale_login=LOGIN)
+
+    with (
+        pytest.raises(WebSocketDisconnect) as erreur,
+        client.websocket_connect("/ws", headers={"Sec-Fetch-Site": "same-origin"}),
+    ):
+        pass
+
+    assert erreur.value.code == 1008
+
+
+def test_websocket_authentifiee_same_origin_est_acceptee():
+    client = _client_ws(auth_mode="tailscale", tailscale_login=LOGIN)
+
+    with client.websocket_connect("/ws", headers={**AUTH, "Sec-Fetch-Site": "same-origin"}) as ws:
+        assert ws.receive_text() == "ok"
+
+
+def test_websocket_cross_site_est_refusee():
+    client = _client_ws(auth_mode="tailscale", tailscale_login=LOGIN)
+
+    with (
+        pytest.raises(WebSocketDisconnect) as erreur,
+        client.websocket_connect("/ws", headers={**AUTH, "Sec-Fetch-Site": "cross-site"}),
+    ):
+        pass
+
+    assert erreur.value.code == 1008

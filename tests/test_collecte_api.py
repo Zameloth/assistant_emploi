@@ -1,28 +1,25 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.collecte.models import Apparition, OffreCanonique
 from assistant_emploi.collecte.service import enregistrer_offre
-from assistant_emploi.config import Settings
 from assistant_emploi.db import get_session
-from assistant_emploi.web.app import create_app
-from assistant_emploi.web.offres import get_settings
 
 
 @pytest.fixture
-def client(engine):
-    app = create_app(settings=Settings(_env_file=None, auth_mode="dev"))
+def client(engine, client_web):
+    client = client_web()
+    app = client.app
 
     def session_de_test():
         with Session(engine) as session:
             yield session
 
     app.dependency_overrides[get_session] = session_de_test
-    return TestClient(app, headers={"Sec-Fetch-Site": "same-origin"})
+    return client
 
 
 def test_creer_une_offre_depuis_une_url_inconnue(client, engine, compter):
@@ -98,8 +95,8 @@ def test_lapi_applique_la_fenetre_configuree(client, session, fenetre_jours, sta
         vue_le=datetime.now(UTC) - timedelta(days=40),
     )
     session.commit()
-    client.app.dependency_overrides[get_settings] = lambda: Settings(
-        fenetre_deduplication_jours=fenetre_jours
+    client.app.state.settings = client.app.state.settings.model_copy(
+        update={"fenetre_deduplication_jours": fenetre_jours}
     )
 
     response = client.post(

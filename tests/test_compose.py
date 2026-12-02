@@ -39,11 +39,28 @@ def test_compose_ne_fixe_jamais_auth_mode_dev():
         assert "dev" not in valeur, nom
 
 
-def test_web_recoit_le_mode_dauth_et_le_login_sans_defaut_dev():
+def test_web_recoit_le_mode_dauth_le_login_et_lorigine_publique():
     env = _services()["web"]["environment"]
 
     assert env["AUTH_MODE"] == "${AUTH_MODE:-tailscale}"
     assert "TAILSCALE_LOGIN" in env
+    assert "PUBLIC_ORIGIN" in env
+    assert "DATABASE_URL" in env
+
+
+def test_worker_et_migrate_ne_recoivent_aucune_variable_dauth():
+    for nom in ("worker", "migrate"):
+        env = _services()[nom]["environment"]
+
+        assert not {"AUTH_MODE", "TAILSCALE_LOGIN", "PUBLIC_ORIGIN"} & set(env), nom
+        assert "DATABASE_URL" in env
+
+
+def test_env_example_ne_fixe_jamais_auth_mode_dev_actif():
+    lignes = (RACINE / ".env.example").read_text().splitlines()
+    actives = [ligne.strip() for ligne in lignes if ligne.strip().startswith("AUTH_MODE")]
+
+    assert actives == ["AUTH_MODE="]
 
 
 def test_port_de_web_publie_sur_127_0_0_1_seulement():

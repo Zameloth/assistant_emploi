@@ -1,8 +1,11 @@
+import logging
 from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+logger = logging.getLogger(__name__)
 
 
 class Settings(BaseSettings):
@@ -22,6 +25,9 @@ class Settings(BaseSettings):
     # Authentification (ADR 0003). `tailscale` par défaut : sans configuration, tout est refusé.
     auth_mode: Literal["tailscale", "dev", "demo"] = "tailscale"
     tailscale_login: str | None = None
+    # Origine publique vue par le navigateur (ex. `https://aspire.example.ts.net:8444`), pour le
+    # repli CSRF sur `Origin` derrière `tailscale serve` (uvicorn y voit `http`).
+    public_origin: str | None = None
 
     # Socle LLM. `cassette` par défaut : sans configuration, aucun appel payant n'est possible.
     llm_mode: Literal["reel", "cassette", "enregistrement"] = "cassette"
@@ -35,6 +41,20 @@ class Settings(BaseSettings):
     langfuse_host: str | None = None
     langfuse_public_key: str | None = None
     langfuse_secret_key: SecretStr | None = None
+
+    @field_validator("auth_mode", mode="before")
+    @classmethod
+    def _auth_mode_errone_donne_strict(cls, valeur: object) -> object:
+        """ADR 0003 : toute config absente ou erronée donne le mode strict."""
+        if valeur in ("tailscale", "dev", "demo"):
+            return valeur
+        logger.error("AUTH_MODE=%r inconnu : repli sur le mode strict `tailscale`", valeur)
+        return "tailscale"
+
+    @field_validator("public_origin", mode="before")
+    @classmethod
+    def _origine_vide(cls, valeur: object) -> object:
+        return None if valeur == "" else valeur
 
     @field_validator("llm_cassettes", mode="before")
     @classmethod
