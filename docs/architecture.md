@@ -1,0 +1,137 @@
+# Spec d'architecture
+
+Cette spec rassemble les décisions de la [carte de conception](https://github.com/Zameloth/assistant_emploi/issues/1) en une vue d'implémentation. Elle ne les redit pas en détail : chaque section renvoie au ticket qui fait foi. Le vocabulaire est celui de `GLOSSARY.md`, et les décisions structurantes sont dans `docs/adr/`.
+
+Le backlog d'implémentation est l'issue [Backlog v1](#backlog) et ses sous-issues `ready-for-agent` et `ready-for-human`.
+
+## Vue d'ensemble
+
+L'assistant découvre les Offres, évalue leur Adéquation, prépare le Dossier de candidature, suit chaque Candidature et prépare les Entretiens. Théo valide chaque étape : l'assistant propose, il ne décide ni ne soumet jamais.
+
+```
+ Sources (emails d'alerte)        Entreprises cibles (API ATS, endpoints de site carrière)
+            │ IMAP (Bridge)                         │ polling 2 h, 8 h–20 h
+            └──────────────┬────────────────────────┘
+                           ▼
+                 collecte : Offre canonique + Apparitions (déduplication en cascade)
+                           ▼
+                 adequation : Pré-tri ──► texte complet ──► Adéquation complète
+                           ▼
+          notifications : Digest quotidien, Alerte immédiate (Web Push)
+                           ▼
+          app de suivi : Tri ──► « Je postule » ──► Candidature « en préparation »
+                           ▼
+          redaction : Variante CV, \motivation, Réponses ──► Passe de vérification ──► Relecture ──► « prête »
+                           ▼
+          Envoi par Théo (vue Envoi, navigateur supervisé) ──► suivi : Relances, Entretiens, Issue
+                           ▼
+          entretien : Fiche d'entretien, Débrief
+```
+
+## Processus et containers
+
+Un **monolithe modulaire Python** : un package, une image, plusieurs commandes ([Architecture de l'assistant](https://github.com/Zameloth/assistant_emploi/issues/10)). Tout tourne sur aspire, dans le Projet permanent `assistant-emploi` du Catalogue de `self-host` ([Déploiement sur le homelab](https://github.com/Zameloth/assistant_emploi/issues/20)).
+
+| Container | Rôle | Dépend de |
+|---|---|---|
+| `postgres` | Offres, Apparitions, Adéquations, Labels du live set, file de travaux, cache du suivi, abonnements push, heartbeats, coûts LLM | – |
+| `depot` | **service Dépôt** : seul détenteur du clone du Dépôt emploi, avec TeX Live ; façade MCP et API HTTP interne (ADR 0001) | postgres |
+| `web` | FastAPI : API de l'app, SPA React servie en statique, `/metrics`, `/healthz` | postgres, depot |
+| `worker` | tâches planifiées et file de travaux (`procrastinate`) : collecte, Pré-tri, Adéquation, Digest, relève IMAP, rédaction, Fiches d'entretien | postgres, depot |
+| `migrate` | `alembic upgrade head`, derrière `profiles: [migrate]`, jamais au démarrage de web ou worker | postgres |
+| `bridge` | Proton Mail Bridge headless ; rien n'attend Bridge | – |
+| `neko` | Chromium persistant streamé en WebRTC (navigateur supervisé) | – |
+| `pilote` | même image que worker ; pilote le CDP de neko sur `localhost:9222` (`network_mode: service:neko`) | postgres, neko |
+
+Ordre de démarrage par `depends_on: condition: service_healthy` : postgres, puis depot (clone au premier démarrage), puis web et worker. Exposition par `tailscale serve` uniquement : 8444 (web), 8445 (neko), 8446 (Langfuse, hors Projet). Rien de public.
+
+## Stack
+
+- **Python 3.13**, `uv`, `ruff`, `pytest`. FastAPI, Pydantic v2, SQLAlchemy 2 et Alembic, `procrastinate` pour la file (sans Redis). Ces choix par défaut sont réversibles et n'ont pas d'ADR.
+- **Agents** : PydanticAI sur OpenRouter, sorties typées, deux étages de modèles configurables (`triage` bon marché, `redaction` fort), traces OTel vers Langfuse ([Modèles et briques d'agent](https://github.com/Zameloth/assistant_emploi/issues/4)). Le coût de chaque appel, renvoyé par OpenRouter, est enregistré dans Postgres par étage.
+- **Front** : SPA React + Vite + TypeScript dans `frontend/`, servie par FastAPI sur la même origine (ADR 0002) ; client TS généré depuis l'OpenAPI (`openapi-typescript` + `openapi-fetch`), vérifié en CI ; TanStack Query et Router ; Tailwind, shadcn/ui, Motion ; `vite-plugin-pwa` en injectManifest, service worker limité au push ([Technologie front de la PWA](https://github.com/Zameloth/assistant_emploi/issues/15)).
+
+## Modules
+
+Les modules sont des frontières de code dans `src/assistant_emploi/`, pas des services. Chacun expose une interface étroite et reçoit ses dépendances externes par des ports.
+
+| Module | Responsabilité | Tickets de référence |
+|---|---|---|
+| `depot` | cœur du service Dépôt (clone, verrou, pull, commit, push, compilation), façade MCP, API interne, client HTTP de cette API | ADR 0001, [#10](https://github.com/Zameloth/assistant_emploi/issues/10) |
+| `collecte` | Offre canonique et Apparitions, déduplication, enrichissement par lien (API ATS, Workday CXS), polling des Entreprises cibles, lecture des emails d'alerte | [#2](https://github.com/Zameloth/assistant_emploi/issues/2), [#23](https://github.com/Zameloth/assistant_emploi/issues/23), [#26](https://github.com/Zameloth/assistant_emploi/issues/26) |
+| `adequation` | Critères éliminatoires, Pré-tri, Adéquation complète, score calculé par le code, drapeau d'incohérence, vérification des citations | [#6](https://github.com/Zameloth/assistant_emploi/issues/6) |
+| `suivi` | cycle de l'Offre, machine à états de la Candidature, événements, délais, propositions « À confirmer », cache des `suivi.yaml` | [#7](https://github.com/Zameloth/assistant_emploi/issues/7) |
+| `messagerie` | relève IMAP (réception, Alertes, Envoyés), filtre déterministe, détection des transitions, envoi SMTP ou brouillon `APPEND` | [#10](https://github.com/Zameloth/assistant_emploi/issues/10) |
+| `redaction` | Variante CV, `\motivation`, lettre en texte, Réponses, Passe de vérification, vérifications déterministes, Tours de relecture | [#8](https://github.com/Zameloth/assistant_emploi/issues/8), [#17](https://github.com/Zameloth/assistant_emploi/issues/17) |
+| `entretien` | Fiche d'entretien, recherche web citée, Débrief | [#27](https://github.com/Zameloth/assistant_emploi/issues/27) |
+| `notifications` | Digest, Alerte immédiate, autres pushs, abonnements Web Push | [#12](https://github.com/Zameloth/assistant_emploi/issues/12) |
+| `navigateur` | commandes du `pilote` : ouvrir un onglet, lire les Questions de formulaire du DOM, pré-remplir | [#3](https://github.com/Zameloth/assistant_emploi/issues/3), [#18](https://github.com/Zameloth/assistant_emploi/issues/18) |
+| `evaluation` | golden set, campagnes `make eval` et `make eval-redaction`, Lettres piégées, Comparaison à l'aveugle | [#9](https://github.com/Zameloth/assistant_emploi/issues/9), [#14](https://github.com/Zameloth/assistant_emploi/issues/14) |
+| `exploitation` | heartbeats, métriques `/metrics`, rapport mensuel | [#21](https://github.com/Zameloth/assistant_emploi/issues/21) |
+| `web` | routes FastAPI, auth, CSRF | ADR 0003, [#16](https://github.com/Zameloth/assistant_emploi/issues/16) |
+
+### Ports et adaptateurs
+
+Chaque port a un adaptateur réel et un adaptateur factice. Les tests, la CI et le mode `demo` n'utilisent que les factices.
+
+| Port | Réel | Factice |
+|---|---|---|
+| `Depot` (API interne) | client HTTP du service Dépôt | Dépôt emploi du persona dans un dossier temporaire |
+| `Messagerie` | IMAP/SMTP via Bridge | boîte en mémoire alimentée par les fixtures `.eml` |
+| `Push` | Web Push (VAPID) | journal en mémoire |
+| `LLM` | OpenRouter via PydanticAI | cassettes JSON (clé : hash du prompt et du modèle), erreur explicite sur un cache miss |
+| `RechercheWeb` | plugin web d'OpenRouter | résultats figés |
+| `Ats` / `SiteCarriere` | HTTP vers les API publiques et les endpoints de front | réponses enregistrées |
+| `Horloge` | temps réel, Europe/Paris | horloge réglable, pour les délais en jours ouvrés |
+
+## Données
+
+### Dépôt emploi (privé, source de vérité)
+
+Lu et écrit seulement par le service Dépôt. Le Dépôt l'emporte toujours sur le cache Postgres.
+
+| Chemin | Contenu | Écrit par |
+|---|---|---|
+| `attentes.yaml` | Critères éliminatoires, poids, seuil de l'Alerte immédiate, délais (Relance, sans réponse, ignorée), prétentions (plancher, cible), disponibilité, heure du rappel d'Entretien | Théo |
+| `entreprises_cibles.yaml` | Entreprises cibles, type d'accès (ATS et slug, instance régionale, endpoint de site carrière) | Théo, et l'assistant pour l'ajout automatique des ATS |
+| `CLAUDE.md`, `projets/` | règles de style, liste « pas d'expérience », interdits stylistiques, Fiches projet | Théo ; l'assistant propose |
+| `cv/`, `lettre_motivation/` | brouillons en préparation, non commités | service Dépôt |
+| `Candidatures/<Entreprise>_<AAAA-MM-JJ>/` | `suivi.yaml`, `annonce.md`, PDF, `reponses.md`, `entretien_<date>_<type>.md` | service Dépôt |
+| `evaluation/golden_set/`, `evaluation/redaction/` | Offres et Labels réels, Lettres piégées, Comparaisons | service Dépôt |
+| `alertes/echantillons/` | `.eml` bruts, ignorés par git | Théo |
+
+`suivi.yaml` porte l'état de la Candidature, l'Offre (URL, Source), la Variante CV, les drapeaux (`importée`), la date d'Envoi, la Source utilisée et un journal d'événements datés.
+
+### Postgres du Projet (sauvegardé)
+
+Offres, Apparitions, Adéquations (critères, citations, score, Verdict, version du prompt et modèle), Labels du live set, état technique des Entreprises cibles (dernier polling, erreurs, ETag, état « cassée »), messages relevés et leur rattachement, propositions « À confirmer », cache des Candidatures, abonnements Web Push, heartbeats des tâches, coûts LLM, file `procrastinate`.
+
+## Flux principaux
+
+1. **Collecte** : une Offre arrive d'un email d'alerte, du polling d'une Entreprise cible ou d'une création manuelle (URL ou texte collé). Elle est dédupliquée en cascade (ID ATS `ats:slug:id`, puis ID Source, puis clé floue entreprise + titre + ville normalisés sur 30 à 45 jours) vers une Offre canonique, avec une Apparition par Source.
+2. **Adéquation** : le Pré-tri applique les Critères éliminatoires sur le résumé. Une Offre non éliminée est enrichie (API ATS, Workday CXS), puis passe en Adéquation complète. Une donnée manquante donne « inconnu », jamais une exclusion. Le code calcule le score ; un Verdict « postuler » avec un score au-dessus du seuil déclenche l'Alerte immédiate.
+3. **Tri** : le Digest quotidien ouvre la pile de Tri. Les gestes « Pas intéressé », « Je vois plus tard » et « Je postule » écrivent les Labels du live set ([Interface de suivi](https://github.com/Zameloth/assistant_emploi/issues/13)).
+4. **Dossier** : « Je postule » crée la Candidature « en préparation » et lance la génération dans le worker. Le Dossier passe par les vérifications déterministes et la Passe de vérification, puis un push « prêt à relire » ouvre la Relecture. « Marquer prête » exige un geste sur chaque signalement, copie les PDF et commite ([Dossier de candidature](https://github.com/Zameloth/assistant_emploi/issues/17)).
+5. **Envoi et suivi** : Théo envoie depuis la vue Envoi ou le navigateur supervisé, puis tape « Je l'ai envoyé ». Les emails reçus et envoyés deviennent des propositions de transition ou des événements, que Théo confirme dans « À confirmer ».
+6. **Entretien** : la confirmation d'un Entretien génère sa Fiche d'entretien, puis la date passée propose un Débrief.
+
+## Sécurité et données personnelles
+
+- **Auth** (ADR 0003) : pas de login. `AUTH_MODE` vaut `tailscale` par défaut, avec l'en-tête `Tailscale-User-Login` exigé en échec fermé ; `dev` seulement par la config locale ; `demo` impose les adaptateurs factices. CSRF : JSON seulement, `Sec-Fetch-Site: same-origin` pour toute requête non-GET. Seules `/healthz` et `/metrics` sont exemptées.
+- **Séparation code/données** (ADR 0004) : prompts en templates, données injectées par le service Dépôt, persona inventé pour les tests, la CI et la démo. Anti-fuite en couches : hook pre-commit à liste interdite générée depuis le Dépôt emploi, gitleaks, test CI des fixtures, relecture humaine des documents écrits depuis des données réelles.
+- **Actions sortantes** : l'assistant n'envoie jamais un email, ne soumet jamais un formulaire et n'agit jamais derrière un compte candidat sans le geste explicite de Théo. Le polling des endpoints de site carrière respecte le robots.txt et s'arrête au premier 403, 429 ou challenge.
+
+## Évaluation
+
+- **Matching** ([#9](https://github.com/Zameloth/assistant_emploi/issues/9)) : golden set d'environ 60 Offres labellisées à l'aveugle, `make eval` vers une expérience Langfuse. Métriques : fausses éliminations du Pré-tri, rappel sur go, précision de l'Alerte immédiate, AUC du score, hygiène.
+- **Rédaction** ([#14](https://github.com/Zameloth/assistant_emploi/issues/14)) : Lettres piégées pour la Passe de vérification, signal de relecture et Comparaison à l'aveugle pour la qualité, vérifications déterministes en CI.
+- **Entretien** ([#27](https://github.com/Zameloth/assistant_emploi/issues/27)) : rappel des Questions probables d'après les Débriefs.
+- La CI publique ne lance que des tests déterministes sur le jeu synthétique. Les campagnes avec LLM se lancent à la main.
+
+## Exploitation
+
+Quatre SLO sur 28 jours (Digest à l'heure, fraîcheur des Offres, lecture des alertes, génération du Dossier), mesurés depuis `/metrics`. Alertes par l'Alertmanager de `self-host` vers son bot Telegram. Post-mortems, journal des Régressions et rapport mensuel dans `docs/` ([Exploitation comme preuve de prod](https://github.com/Zameloth/assistant_emploi/issues/21)). Le Digest n'est pas planifié vers 4 h, l'heure de la sauvegarde.
+
+## Hors de cette spec
+
+La lecture des emails d'alerte Source par Source et le pré-remplissage du navigateur supervisé ATS par ATS attendent les échantillons d'emails : voir [Backlog : lecture des alertes et pré-remplissage par ATS](https://github.com/Zameloth/assistant_emploi/issues/29).
