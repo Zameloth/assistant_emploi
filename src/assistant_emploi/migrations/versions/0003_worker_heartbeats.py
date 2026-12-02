@@ -5,8 +5,8 @@ celui de la version épinglée dans pyproject.toml. Une montée de version de `p
 demande une migration dédiée (fichiers SQL de procrastinate.sql.migrations), pas une
 modification de celle-ci.
 
-Revision ID: 0002_worker
-Revises: 0001
+Revision ID: 0003
+Revises: 0002
 Create Date: 2026-12-02
 """
 
@@ -16,8 +16,8 @@ import sqlalchemy as sa
 from alembic import op
 from procrastinate.schema import SchemaManager
 
-revision: str = "0002_worker"
-down_revision: str | None = "0001"
+revision: str = "0003"
+down_revision: str | None = "0002"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -38,10 +38,17 @@ def downgrade() -> None:
             "DROP TABLE IF EXISTS procrastinate_events, procrastinate_periodic_defers, "
             "procrastinate_jobs, procrastinate_workers CASCADE"
         )
-        op.execute("DROP TYPE IF EXISTS procrastinate_job_status, procrastinate_job_event_type")
         op.execute(
             "DO $$ DECLARE f record; BEGIN FOR f IN SELECT oid::regprocedure AS sig FROM pg_proc "
             "WHERE proname LIKE 'procrastinate\\_%' LOOP "
             "EXECUTE 'DROP FUNCTION IF EXISTS ' || f.sig || ' CASCADE'; END LOOP; END $$"
+        )
+        # Tous les types du schéma procrastinate (statuts, lock mode…), pas une liste figée :
+        # une remontée échouerait sur le premier type oublié.
+        op.execute(
+            "DO $$ DECLARE t record; BEGIN FOR t IN SELECT typname FROM pg_type "
+            "WHERE typname LIKE 'procrastinate\\_%' AND typtype IN ('e', 'd', 'c') LOOP "
+            "EXECUTE 'DROP TYPE IF EXISTS ' || quote_ident(t.typname) || ' CASCADE'; "
+            "END LOOP; END $$"
         )
     op.drop_table("heartbeat_tache")

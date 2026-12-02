@@ -6,7 +6,6 @@ from sqlalchemy import engine_from_config, pool
 from assistant_emploi import models  # noqa: F401  (enregistre les tables sur Base.metadata)
 from assistant_emploi.config import Settings
 from assistant_emploi.db import Base
-from assistant_emploi.exploitation.heartbeats import HeartbeatTache  # noqa: F401  (enregistre le modèle)
 
 config = context.config
 if config.config_file_name is not None:

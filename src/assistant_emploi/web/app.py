@@ -7,7 +7,6 @@ from procrastinate import App
 from assistant_emploi.config import Settings
 from assistant_emploi.travaux import job_queue_depuis_url
 from assistant_emploi.web import travaux
-
 from assistant_emploi.web.offres import router as offres_router
 
 

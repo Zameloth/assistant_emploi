@@ -288,3 +288,12 @@ def test_une_reprise_en_echec_sur_un_travail_n_empeche_pas_de_reprendre_les_autr
 
 def test_alembic_check_ne_voit_aucune_derive_apres_upgrade_head(base):
     command.check(Config(str(RACINE / "alembic.ini")))
+
+
+def test_les_migrations_redescendent_et_remontent_sur_postgresql(base):
+    config = Config(str(RACINE / "alembic.ini"))
+
+    command.downgrade(config, "base")
+    command.upgrade(config, "head")
+
+    command.check(config)
