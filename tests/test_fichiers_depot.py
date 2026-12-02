@@ -13,6 +13,7 @@ from assistant_emploi.depot.fichiers import (
     load_attentes,
     load_entreprises_cibles,
     load_golden_set,
+    load_profil,
     load_suivi,
 )
 
@@ -391,3 +392,16 @@ def test_un_golden_set_absent_signale_son_dossier(tmp_path):
 
 def test_les_motifs_de_no_go_nomment_les_criteres_eliminatoires_d_attentes():
     assert set(get_args(NomCritereEliminatoire)) == set(CriteresEliminatoires.model_fields)
+
+
+def test_un_profil_sans_ville_signale_la_macro_manquante(tmp_path):
+    chemin = _ecrire(
+        tmp_path,
+        "profil.tex",
+        "\\newcommand{\\nom}{Camille Martin}\n\\newcommand{\\email}{camille@example.com}\n"
+        "\\newcommand{\\telephone}{Sur demande}\n\\newcommand{\\linkedin}{camille}\n"
+        "\\newcommand{\\github}{camille}\n",
+    )
+
+    with pytest.raises(DepotFileError, match="villeperso"):
+        load_profil(chemin)

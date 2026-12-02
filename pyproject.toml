@@ -9,6 +9,7 @@ dependencies = [
     "alembic>=1.14",
     "croniter>=7.0.0",
     "fastapi>=0.115",
+    "httpx2>=2.17",
     "opentelemetry-exporter-otlp-proto-http>=1.45.3",
     "opentelemetry-sdk>=1.45.3",
     "procrastinate>=3.12,<3.13",

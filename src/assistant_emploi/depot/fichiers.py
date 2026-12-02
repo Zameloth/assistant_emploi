@@ -244,6 +244,45 @@ class SuiviCandidature(_Schema):
         return cast(Issue, self.etat) if self.etat in _ISSUES else None
 
 
+# --- lettre_motivation/profil.tex -------------------------------------------
+
+
+class Profil(_Schema):
+    """Les champs usuels du Profil : identité et coordonnées, macros de `profil.tex`."""
+
+    nom: str
+    email: str
+    telephone: str
+    linkedin: str
+    github: str
+    ville: str
+
+
+_MACROS_DU_PROFIL = {
+    "nom": "nom",
+    "email": "email",
+    "telephone": "telephone",
+    "linkedin": "linkedin",
+    "github": "github",
+    "ville": "villeperso",
+}
+_NEWCOMMAND = re.compile(r"\\newcommand\{\\(?P<macro>\w+)\}\{(?P<valeur>[^{}]*)\}")
+
+
+# --- projets/<id>.md -------------------------------------------------------
+
+
+class FicheProjet(_Schema):
+    """Une Fiche projet : son titre (le premier titre Markdown) et son texte entier."""
+
+    id: str
+    titre: str
+    texte: str
+
+
+_TITRE_MARKDOWN = re.compile(r"^# (?P<titre>.+)$", re.MULTILINE)
+
+
 # --- evaluation/golden_set/<id>.md -------------------------------------------
 
 NomCritereEliminatoire = Literal["contrat", "lieu", "experience", "titre"]
@@ -331,6 +370,26 @@ def load_entreprises_cibles(chemin: Path) -> list[EntrepriseCible]:
 
 def load_suivi(chemin: Path) -> SuiviCandidature:
     return _load_yaml(SuiviCandidature, chemin)
+
+
+def load_profil(chemin: Path) -> Profil:
+    macros = {m["macro"]: m["valeur"].strip() for m in _NEWCOMMAND.finditer(_lire_texte(chemin))}
+    manquantes = [m for m in _MACROS_DU_PROFIL.values() if m not in macros]
+    if manquantes:
+        raise DepotFileError(chemin, f"macros manquantes : {', '.join(manquantes)}")
+    return Profil(**{champ: macros[macro] for champ, macro in _MACROS_DU_PROFIL.items()})
+
+
+def load_fiches_projet(dossier: Path) -> list[FicheProjet]:
+    return [_load_fiche_projet(chemin) for chemin in sorted(dossier.glob("*.md"))]
+
+
+def _load_fiche_projet(chemin: Path) -> FicheProjet:
+    texte = _lire_texte(chemin)
+    titre = _TITRE_MARKDOWN.search(texte)
+    if titre is None:
+        raise DepotFileError(chemin, "titre « # … » attendu")
+    return FicheProjet(id=chemin.stem, titre=titre["titre"].strip(), texte=texte)
 
 
 def load_golden_set(dossier: Path) -> list[OffreLabellisee]:

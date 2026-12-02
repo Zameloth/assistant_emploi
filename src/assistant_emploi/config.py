@@ -27,6 +27,15 @@ class Settings(BaseSettings):
     llm_modele_redaction: str = "anthropic/claude-sonnet-5.5"
     openrouter_api_key: SecretStr | None = None
 
+    # Service Dépôt (ADR 0001). Le clone vit sur un volume ; vide, il est cloné au démarrage
+    # depuis `depot_distant` avec la deploy key (clé privée SSH encodée en base64).
+    depot_clone: Path = Path("/depot")
+    depot_distant: str | None = None
+    depot_deploy_key: SecretStr | None = None
+    depot_intervalle_pull: float = 300.0
+    # L'API interne du service Dépôt, pour web et worker.
+    depot_api_url: str = "http://depot:8000"
+
     # Traces OTel vers Langfuse : exportées seulement si les trois sont renseignés.
     langfuse_host: str | None = None
     langfuse_public_key: str | None = None
