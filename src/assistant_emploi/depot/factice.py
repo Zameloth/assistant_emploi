@@ -3,11 +3,23 @@
 Le persona sert de Dépôt emploi distant (dépôt nu) ; le service Dépôt réel en tient le clone.
 """
 
+import os
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 
-from assistant_emploi.depot.service import ServiceDepot, _git
+from assistant_emploi.depot.service import IDENTITE_GIT, ServiceDepot
+
+
+def _git(dossier: Path, *arguments: str) -> None:
+    subprocess.run(
+        ["git", *arguments],
+        cwd=dossier,
+        check=True,
+        capture_output=True,
+        env={**os.environ, **IDENTITE_GIT},
+    )
 
 
 def creer_depot_distant(source: Path, distant: Path) -> Path:

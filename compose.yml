@@ -36,6 +36,7 @@ services:
       DEPOT_CLONE: /depot
       DEPOT_DISTANT: ${DEPOT_DISTANT:-}
       DEPOT_DEPLOY_KEY: ${DEPOT_DEPLOY_KEY:-}
+      DEPOT_KNOWN_HOSTS: ${DEPOT_KNOWN_HOSTS:-}
     volumes:
       - depot-clone:/depot
     expose:

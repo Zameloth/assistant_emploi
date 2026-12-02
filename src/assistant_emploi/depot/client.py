@@ -1,13 +1,17 @@
 """Client HTTP de l'API interne du service Dépôt : l'adaptateur réel du port `Depot`."""
 
-import httpx2
+from pathlib import Path
+
+import httpx
 from pydantic import TypeAdapter
 
+from assistant_emploi.config import Settings
 from assistant_emploi.depot.fichiers import (
     Attentes,
+    Coordonnees,
+    DepotFileError,
     EntrepriseCible,
     FicheProjet,
-    Profil,
     SuiviCandidature,
 )
 from assistant_emploi.depot.port import CommitInconnu, Modifications
@@ -16,7 +20,7 @@ from assistant_emploi.depot.port import CommitInconnu, Modifications
 class ClientDepot:
     """`http` pointe sur le service Dépôt (`base_url`, par exemple `http://depot:8000`)."""
 
-    def __init__(self, http: httpx2.Client) -> None:
+    def __init__(self, http: httpx.Client) -> None:
         self._http = http
 
     def attentes(self) -> Attentes:
@@ -25,8 +29,8 @@ class ClientDepot:
     def entreprises_cibles(self) -> list[EntrepriseCible]:
         return self._lire(list[EntrepriseCible], "/entreprises-cibles")
 
-    def profil(self) -> Profil:
-        return self._lire(Profil, "/profil")
+    def coordonnees(self) -> Coordonnees:
+        return self._lire(Coordonnees, "/coordonnees")
 
     def fiches_projet(self) -> list[FicheProjet]:
         return self._lire(list[FicheProjet], "/fiches-projet")
@@ -45,6 +49,21 @@ class ClientDepot:
         return self._valider(schema, self._http.get(chemin))
 
     @staticmethod
-    def _valider[T](schema: type[T], reponse: httpx2.Response) -> T:
+    def _valider[T](schema: type[T], reponse: httpx.Response) -> T:
+        json = reponse.headers.get("content-type", "").startswith("application/json")
+        corps = reponse.json() if reponse.status_code == 500 and json else {}
+        if corps.get("erreur") == "fichier_invalide":
+            raise DepotFileError(Path(corps["chemin"]), corps["detail"])
         reponse.raise_for_status()
         return TypeAdapter(schema).validate_json(reponse.content)
+
+
+def client_depot(settings: Settings, transport: httpx.BaseTransport | None = None) -> ClientDepot:
+    """Le client du service Dépôt de l'environnement (`DEPOT_API_URL`, `DEPOT_TIMEOUT_API`)."""
+    return ClientDepot(
+        httpx.Client(
+            base_url=settings.depot_api_url,
+            timeout=settings.depot_timeout_api,
+            transport=transport,
+        )
+    )

@@ -2,22 +2,25 @@
 
 import logging
 import os
+import signal
 import subprocess
 import threading
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from assistant_emploi.depot.fichiers import (
     Attentes,
+    Coordonnees,
+    DepotFileError,
     EntrepriseCible,
     FicheProjet,
-    Profil,
     SuiviCandidature,
     load_attentes,
+    load_coordonnees,
     load_entreprises_cibles,
     load_fiches_projet,
-    load_profil,
     load_suivi,
 )
 from assistant_emploi.depot.port import CommitInconnu, Modifications
@@ -39,145 +42,315 @@ Seuls ces chemins sont commités : les brouillons non commités du Dépôt reste
 """
 
 
-class ErreurGit(Exception):
+class CommandeGitEchouee(RuntimeError):
     """Une commande git a échoué."""
 
 
-class EcrituresBloquees(Exception):
+class CloneInvalide(RuntimeError):
+    """Le volume du clone n'est ni vide ni un clone valide (clone interrompu, autre contenu)."""
+
+
+class EcrituresBloquees(RuntimeError):
     """Un conflit au rebase attend Théo : aucune écriture n'est faite tant qu'il dure."""
+
+
+PREFIXE_CONFLIT = "assistant/conflit-"
+REFUS_NON_FAST_FORWARD = ("(fetch first)", "(non-fast-forward)")
 
 
 @dataclass(frozen=True)
 class Etat:
-    conflit: str | None = None
-    """Le conflit au rebase qui bloque les écritures, ou None."""
+    branche_conflit: str | None = None
+    """La branche `assistant/conflit-<sha>` qui garde les commits en conflit, ou None."""
+
+    commits_en_attente: int = 0
+    """Les commits locaux pas encore poussés (repris à la synchronisation suivante)."""
 
     @property
     def bloque(self) -> bool:
-        return self.conflit is not None
+        return self.branche_conflit is not None
 
 
-def _git(dossier: Path, *arguments: str, env: dict[str, str] | None = None) -> str:
-    resultat = subprocess.run(
-        ["git", "-c", "core.quotePath=false", *arguments],
+@dataclass(frozen=True)
+class Ecriture:
+    commit: str
+    """Le commit qui porte l'écriture (la tête si rien n'a changé)."""
+    poussee: bool
+    """Faux si le push a échoué : le commit attend la synchronisation suivante."""
+
+
+TIMEOUT_GIT = 120.0
+"""Délai par défaut d'une commande git, en secondes : un fetch bloqué ne garde pas le verrou."""
+
+
+def _git(
+    dossier: Path, *arguments: str, env: dict[str, str] | None = None, timeout: float = TIMEOUT_GIT
+) -> str:
+    commande = ["git", "-c", "core.quotePath=false", *arguments]
+    with subprocess.Popen(
+        commande,
         cwd=dossier,
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
         env={**os.environ, **IDENTITE_GIT, **(env or {})},
-    )
-    if resultat.returncode != 0:
-        raise ErreurGit(f"git {' '.join(arguments)} : {resultat.stderr.strip()}")
-    return resultat.stdout
+        start_new_session=True,
+    ) as processus:
+        try:
+            sortie, erreurs = processus.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            # Tout le groupe : ssh ou un transport lancé par git garderait les pipes ouverts.
+            os.killpg(processus.pid, signal.SIGKILL)
+            processus.communicate()
+            raise CommandeGitEchouee(
+                f"git {' '.join(arguments)} : délai de {timeout:g} s dépassé"
+            ) from None
+    if processus.returncode != 0:
+        raise CommandeGitEchouee(f"git {' '.join(arguments)} : {erreurs.strip()}")
+    return sortie
 
 
 class ServiceDepot:
     """Le clone du Dépôt emploi et toutes les opérations git, sous un verrou unique."""
 
-    def __init__(self, racine: Path, env: dict[str, str] | None = None) -> None:
+    def __init__(
+        self, racine: Path, env: dict[str, str] | None = None, timeout: float = TIMEOUT_GIT
+    ) -> None:
         self._racine = racine
         self._env = env or {}
+        self._timeout = timeout
         self._verrou = threading.RLock()
         self._etat = Etat()
 
     @classmethod
     def ouvrir(
-        cls, racine: Path, distant: str | Path, env: dict[str, str] | None = None
+        cls,
+        racine: Path,
+        distant: str | Path,
+        env: dict[str, str] | None = None,
+        timeout: float = TIMEOUT_GIT,
     ) -> "ServiceDepot":
         """Ouvre le clone de `racine`, en clonant `distant` si le dossier est vide ou absent."""
         if not racine.exists() or not any(racine.iterdir()):
             racine.mkdir(parents=True, exist_ok=True)
-            _git(racine, "clone", str(distant), ".", env=env)
-        return cls(racine, env)
+            _git(racine, "clone", str(distant), ".", env=env, timeout=timeout)
+        service = cls(racine, env, timeout)
+        service._verifier_le_clone()
+        return service
 
     def etat(self) -> Etat:
         return self._etat
 
+    def clone_valide(self) -> bool:
+        """Vrai si le clone a un HEAD lisible (sans prendre le verrou)."""
+        try:
+            self._git("rev-parse", "--verify", "--quiet", "HEAD")
+        except CommandeGitEchouee:
+            return False
+        return True
+
     def synchroniser(self) -> None:
         """Tire le Dépôt distant en rebasant les commits locaux pas encore poussés, puis les pousse.
 
-        Un conflit au rebase est abandonné (le clone revient à ses commits locaux, rien n'est
-        forcé) et bloque les écritures ; chaque synchronisation retente le rebase et lève le
-        blocage s'il passe. Lève `ErreurGit` si le distant est injoignable.
+        Sur un conflit au rebase, rien n'est forcé ni perdu : les commits locaux sont sauvés sur
+        une nouvelle branche `assistant/conflit-<sha>` poussée au distant, puis le clone revient
+        sur l'amont pour que les lectures suivent Théo. Les écritures restent bloquées tant que
+        cette branche existe sur le distant. Lève `CommandeGitEchouee` si le distant est
+        injoignable.
         """
         with self._verrou:
-            self._git("fetch")
+            self._git("fetch", "--prune")
             try:
-                # --autostash : une modification interrompue ne bloque pas les pulls suivants.
-                self._git("rebase", "--autostash", "@{upstream}")
-            except ErreurGit:
+                self._git("rebase", "@{upstream}")
+            except CommandeGitEchouee:
                 if not self._rebase_en_cours():
                     raise
                 en_conflit = self._git("diff", "--name-only", "--diff-filter=U").split()
                 self._git("rebase", "--abort")
-                self._etat = Etat(conflit=f"conflit au rebase sur {', '.join(en_conflit)}")
-                logger.error("Dépôt emploi : %s, écritures bloquées", self._etat.conflit)
-                return
-            self._etat = Etat()
-            self._pousser()
+                non_sauvee = self._sauver_le_conflit(en_conflit)
+            else:
+                non_sauvee = None
+                self._pousser()
+            self._etat = Etat(
+                branche_conflit=non_sauvee or self._branche_de_conflit_distante(),
+                commits_en_attente=self._en_attente(),
+            )
 
-    def ecrire(self, message: str, modification: Modification) -> str:
+    def ecrire(self, message: str, modification: Modification) -> Ecriture:
         """Tire, applique `modification`, commite les chemins qu'elle renvoie et pousse.
 
-        Renvoie le commit qui porte l'écriture (la tête si rien n'a changé). Lève
-        `EcrituresBloquees` pendant un conflit au rebase. Un push refusé laisse le commit local :
-        la synchronisation suivante le poussera.
+        Renvoie le commit qui porte l'écriture et s'il est poussé. Si Théo a poussé entre le
+        pull et le push, le commit est rebasé et repoussé aussitôt ; un autre refus
+        (authentification, réseau) le laisse en attente de la synchronisation suivante. Seuls
+        les chemins renvoyés sont commités ; tout autre changement de fichier suivi est annulé,
+        et une modification qui lève ne laisse rien. Lève `EcrituresBloquees` pendant un
+        conflit, `CommandeGitEchouee` si le distant est injoignable avant l'écriture.
         """
         with self._verrou:
             self.synchroniser()
             if self._etat.bloque:
-                raise EcrituresBloquees(self._etat.conflit)
-            chemins = list(modification(self._racine))
-            self._git("add", "--all", "--", *chemins)
-            if self._git("diff", "--cached", "--name-only"):
-                self._git("commit", "--message", message)
-                self._pousser()
-            return self._tete()
+                raise EcrituresBloquees(self._etat.branche_conflit)
+            non_suivis = self._non_suivis()
+            try:
+                chemins = list(modification(self._racine))
+                if chemins:
+                    self._git("add", "--all", "--", *chemins)
+                if chemins and self._git("diff", "--cached", "--name-only", "--", *chemins):
+                    self._git("commit", "--message", message, "--", *chemins)
+            except BaseException:
+                for nouveau in self._non_suivis() - non_suivis:
+                    (self._racine / nouveau).unlink(missing_ok=True)
+                raise
+            finally:
+                # Rien de non commité ne reste suivi ni indexé : les lectures et les pulls
+                # suivants voient un clone propre. Les fichiers non suivis d'avant restent.
+                self._git("reset", "--hard", "--quiet", "HEAD")
+            commit = self._tete()
+            if not self._pousser():
+                self.synchroniser()
+            if self._etat.bloque:
+                return Ecriture(commit=commit, poussee=False)
+            self._etat = replace(self._etat, commits_en_attente=self._en_attente())
+            return Ecriture(commit=self._tete(), poussee=self._etat.commits_en_attente == 0)
 
     def modifications_depuis(self, commit: str | None) -> Modifications:
-        """Les fichiers modifiés (ou supprimés) entre `commit` et la tête ; tous si None."""
+        """Les fichiers changés entre `commit` et la tête ; tous les fichiers suivis si None."""
         with self._verrou:
             tete = self._tete()
             if commit is None:
-                sortie = self._git("ls-files")
-            else:
-                try:
-                    self._git("cat-file", "-e", f"{commit}^{{commit}}")
-                except ErreurGit as erreur:
-                    raise CommitInconnu(commit) from erreur
-                sortie = self._git("diff", "--name-only", "--no-renames", commit, tete)
-            return Modifications(tete=tete, chemins=sorted(sortie.splitlines()))
+                return Modifications(tete=tete, chemins=sorted(self._liste("ls-files", "-z")))
+            try:
+                self._git("cat-file", "-e", "--end-of-options", f"{commit}^{{commit}}")
+            except CommandeGitEchouee as erreur:
+                raise CommitInconnu(commit) from erreur
+            champs = self._liste(
+                "diff", "--name-status", "--no-renames", "-z", "--end-of-options", commit, tete
+            )
+            statuts = dict(zip(champs[1::2], champs[0::2], strict=True))
+            return Modifications(
+                tete=tete,
+                chemins=sorted(c for c, statut in statuts.items() if statut != "D"),
+                supprimes=sorted(c for c, statut in statuts.items() if statut == "D"),
+            )
 
     def attentes(self) -> Attentes:
-        with self._verrou:
+        with self._lecture():
             return load_attentes(self._racine / "attentes.yaml")
 
     def entreprises_cibles(self) -> list[EntrepriseCible]:
-        with self._verrou:
+        with self._lecture():
             return load_entreprises_cibles(self._racine / "entreprises_cibles.yaml")
 
-    def profil(self) -> Profil:
-        with self._verrou:
-            return load_profil(self._racine / "lettre_motivation" / "profil.tex")
+    def coordonnees(self) -> Coordonnees:
+        with self._lecture():
+            return load_coordonnees(self._racine / "lettre_motivation" / "profil.tex")
 
     def fiches_projet(self) -> list[FicheProjet]:
-        with self._verrou:
+        with self._lecture():
             return load_fiches_projet(self._racine / "projets")
 
     def suivis(self) -> dict[str, SuiviCandidature]:
         """Le `suivi.yaml` de chaque Candidature, par nom de dossier (`<Entreprise>_<date>`)."""
-        with self._verrou:
+        with self._lecture():
             return {
                 suivi.parent.name: load_suivi(suivi)
                 for suivi in sorted((self._racine / "Candidatures").glob("*/suivi.yaml"))
             }
 
-    def _pousser(self) -> None:
+    def _verifier_le_clone(self) -> None:
+        try:
+            racine_git = Path(self._git("rev-parse", "--show-toplevel").strip())
+            for ref in ("HEAD", "@{upstream}"):
+                self._git("rev-parse", "--verify", ref)
+        except CommandeGitEchouee as erreur:
+            raise CloneInvalide(
+                f"{self._racine} n'est ni vide ni un clone valide du Dépôt emploi : vider le"
+                f" volume pour recloner ({erreur})"
+            ) from erreur
+        if racine_git.resolve() != self._racine.resolve():
+            raise CloneInvalide(f"{self._racine} n'est pas la racine d'un clone git")
+        self._etat = Etat(
+            branche_conflit=self._branche_de_conflit_distante(),
+            commits_en_attente=self._en_attente(),
+        )
+
+    def _branche_de_conflit_distante(self) -> str | None:
+        """La première branche `assistant/conflit-*` du distant que Théo n'a pas fusionnée."""
+        refs = self._git(
+            "for-each-ref",
+            "--format=%(refname:lstrip=3)",
+            f"refs/remotes/origin/{PREFIXE_CONFLIT}*",
+        ).split()
+        return next((b for b in refs if not self._fusionnee(f"origin/{b}")), None)
+
+    def _fusionnee(self, ref: str) -> bool:
+        try:
+            self._git("merge-base", "--is-ancestor", ref, "@{upstream}")
+        except CommandeGitEchouee:
+            return False
+        return True
+
+    def _sauver_le_conflit(self, en_conflit: list[str]) -> str | None:
+        """Sauve HEAD sur une branche de conflit poussée, puis revient sur l'amont.
+
+        Renvoie la branche si elle n'a pas pu être poussée (le clone reste alors sur ses
+        commits locaux, et la synchronisation suivante réessaie).
+        """
+        branche = PREFIXE_CONFLIT + self._git("rev-parse", "--short", "HEAD").strip()
+        self._git("branch", "--force", branche, "HEAD")
+        try:
+            self._git("push", "origin", f"refs/heads/{branche}:refs/heads/{branche}")
+        except CommandeGitEchouee:
+            logger.exception(
+                "Dépôt emploi : conflit au rebase sur %s, branche %s non poussée : clone gardé"
+                " sur ses commits locaux, écritures bloquées",
+                ", ".join(en_conflit),
+                branche,
+            )
+            return branche
+        self._git("reset", "--hard", "@{upstream}")
+        logger.error(
+            "Dépôt emploi : conflit au rebase sur %s, commits sauvés sur %s, écritures bloquées",
+            ", ".join(en_conflit),
+            branche,
+        )
+        return None
+
+    def _liste(self, *arguments: str) -> list[str]:
+        """La sortie `-z` d'une commande git, découpée."""
+        return [e for e in self._git(*arguments).split("\0") if e]
+
+    @contextmanager
+    def _lecture(self) -> Iterator[None]:
+        """Sous le verrou ; une erreur de fichier nomme son chemin relatif au Dépôt."""
+        with self._verrou:
+            try:
+                yield
+            except DepotFileError as erreur:
+                relatif = erreur.chemin.relative_to(self._racine)
+                detail = str(erreur).removeprefix(f"{erreur.chemin} : ")
+                raise DepotFileError(relatif, detail) from erreur
+
+    def _pousser(self) -> bool:
+        """Pousse la branche courante ; renvoie Faux si le distant a avancé (non fast-forward).
+
+        Un autre refus (authentification, réseau, hook) est journalisé comme une erreur : le
+        commit attend la synchronisation suivante.
+        """
         try:
             self._git("push")
-        except ErreurGit as erreur:
-            logger.warning(
-                "Dépôt emploi : push reporté à la prochaine synchronisation (%s)", erreur
-            )
+        except CommandeGitEchouee as erreur:
+            if any(motif in str(erreur) for motif in REFUS_NON_FAST_FORWARD):
+                logger.info("Dépôt emploi : le distant a avancé, push repris après rebase")
+                return False
+            logger.error("Dépôt emploi : push refusé, commit gardé en attente (%s)", erreur)
+        return True
+
+    def _en_attente(self) -> int:
+        return int(self._git("rev-list", "--count", "@{upstream}..HEAD"))
+
+    def _non_suivis(self) -> set[str]:
+        return set(self._liste("ls-files", "--others", "--exclude-standard", "-z"))
 
     def _rebase_en_cours(self) -> bool:
         return any(
@@ -189,4 +362,4 @@ class ServiceDepot:
         return self._git("rev-parse", "HEAD").strip()
 
     def _git(self, *arguments: str) -> str:
-        return _git(self._racine, *arguments, env=self._env)
+        return _git(self._racine, *arguments, env=self._env, timeout=self._timeout)

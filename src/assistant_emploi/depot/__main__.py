@@ -1,6 +1,5 @@
 """Processus du service Dépôt : clone au premier démarrage, pull périodique, API interne."""
 
-import base64
 import logging
 import tempfile
 import threading
@@ -11,22 +10,10 @@ import uvicorn
 
 from assistant_emploi.config import Settings
 from assistant_emploi.depot.api import create_app
+from assistant_emploi.depot.demarrage import environnement_git
 from assistant_emploi.depot.service import ServiceDepot
 
 logger = logging.getLogger("assistant_emploi.depot")
-
-
-def _environnement_ssh(deploy_key_base64: str, dossier: Path) -> dict[str, str]:
-    """`GIT_SSH_COMMAND` qui utilise la deploy key, écrite en 0600 dans `dossier`."""
-    cle = dossier / "deploy_key"
-    cle.touch(mode=0o600)
-    cle.write_bytes(base64.b64decode(deploy_key_base64))
-    return {
-        "GIT_SSH_COMMAND": (
-            f"ssh -i {cle} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
-            f" -o UserKnownHostsFile={dossier / 'known_hosts'}"
-        )
-    }
 
 
 def _synchroniser_periodiquement(service: ServiceDepot, intervalle: float) -> None:
@@ -43,10 +30,18 @@ def main() -> None:
     settings = Settings()
     if not settings.depot_distant:
         raise SystemExit("DEPOT_DISTANT manque : l'URL git du Dépôt emploi")
-    deploy_key = settings.depot_deploy_key.get_secret_value() if settings.depot_deploy_key else ""
+    deploy_key = settings.depot_deploy_key.get_secret_value() if settings.depot_deploy_key else None
     with tempfile.TemporaryDirectory() as secrets:
-        env = _environnement_ssh(deploy_key, Path(secrets)) if deploy_key else {}
-        service = ServiceDepot.ouvrir(settings.depot_clone, settings.depot_distant, env)
+        env = environnement_git(
+            settings.depot_distant,
+            deploy_key_base64=deploy_key,
+            known_hosts=settings.depot_known_hosts,
+            dossier=Path(secrets),
+            connect_timeout=settings.depot_timeout_connexion_ssh,
+        )
+        service = ServiceDepot.ouvrir(
+            settings.depot_clone, settings.depot_distant, env, settings.depot_timeout_git
+        )
         threading.Thread(
             target=_synchroniser_periodiquement,
             args=(service, settings.depot_intervalle_pull),

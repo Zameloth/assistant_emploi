@@ -1,36 +1,68 @@
 """API HTTP interne du service Dépôt, pour le worker et le web (réseau du Projet seulement)."""
 
-from fastapi import FastAPI, HTTPException
+import logging
+import re
+
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
 from assistant_emploi.depot.fichiers import (
     Attentes,
+    Coordonnees,
+    DepotFileError,
     EntrepriseCible,
     FicheProjet,
-    Profil,
     SuiviCandidature,
 )
 from assistant_emploi.depot.port import CommitInconnu, Modifications
 from assistant_emploi.depot.service import ServiceDepot
 
+logger = logging.getLogger(__name__)
+
+SHA = re.compile(r"[0-9a-f]{7,40}")
+
 
 def create_app(service: ServiceDepot) -> FastAPI:
     app = FastAPI(title="Service Dépôt")
 
+    @app.exception_handler(DepotFileError)
+    def fichier_invalide(_: Request, erreur: DepotFileError) -> JSONResponse:
+        logger.error("Dépôt emploi : %s", erreur)
+        return JSONResponse(
+            {
+                "erreur": "fichier_invalide",
+                "chemin": str(erreur.chemin),
+                "detail": "fichier du Dépôt emploi invalide : voir les journaux du service Dépôt",
+            },
+            status_code=500,
+        )
+
     @app.get("/healthz")
     def healthz() -> JSONResponse:
-        etat = service.etat()
-        if etat.bloque:
-            return JSONResponse({"status": "conflit", "detail": etat.conflit}, status_code=503)
+        """Vivacité seulement : un conflit se lit dans `/etat` et `/metrics`, pas ici."""
+        if not service.clone_valide():
+            return JSONResponse({"status": "clone invalide"}, status_code=503)
         return JSONResponse({"status": "ok"})
+
+    @app.get("/etat")
+    def etat() -> dict[str, object]:
+        etat = service.etat()
+        return {
+            "bloque": etat.bloque,
+            "branche_conflit": etat.branche_conflit,
+            "commits_en_attente": etat.commits_en_attente,
+        }
 
     @app.get("/metrics", response_class=PlainTextResponse)
     def metrics() -> str:
-        bloquees = int(service.etat().bloque)
+        etat = service.etat()
         return (
             "# HELP depot_ecritures_bloquees 1 si un conflit au rebase bloque les écritures.\n"
             "# TYPE depot_ecritures_bloquees gauge\n"
-            f"depot_ecritures_bloquees {bloquees}\n"
+            f"depot_ecritures_bloquees {int(etat.bloque)}\n"
+            "# HELP depot_commits_en_attente Commits locaux pas encore poussés.\n"
+            "# TYPE depot_commits_en_attente gauge\n"
+            f"depot_commits_en_attente {etat.commits_en_attente}\n"
         )
 
     @app.get("/attentes")
@@ -41,9 +73,9 @@ def create_app(service: ServiceDepot) -> FastAPI:
     def entreprises_cibles() -> list[EntrepriseCible]:
         return service.entreprises_cibles()
 
-    @app.get("/profil")
-    def profil() -> Profil:
-        return service.profil()
+    @app.get("/coordonnees")
+    def coordonnees() -> Coordonnees:
+        return service.coordonnees()
 
     @app.get("/fiches-projet")
     def fiches_projet() -> list[FicheProjet]:
@@ -55,6 +87,8 @@ def create_app(service: ServiceDepot) -> FastAPI:
 
     @app.get("/modifications")
     def modifications(depuis: str | None = None) -> Modifications:
+        if depuis is not None and not SHA.fullmatch(depuis):
+            raise HTTPException(400, "depuis : SHA hexadécimal de 7 à 40 caractères attendu")
         try:
             return service.modifications_depuis(depuis)
         except CommitInconnu as erreur:

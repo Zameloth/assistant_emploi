@@ -247,18 +247,20 @@ class SuiviCandidature(_Schema):
 # --- lettre_motivation/profil.tex -------------------------------------------
 
 
-class Profil(_Schema):
-    """Les champs usuels du Profil : identité et coordonnées, macros de `profil.tex`."""
+class Coordonnees(_Schema):
+    """Les champs usuels d'un formulaire de candidature : identité et coordonnées de
+    `profil.tex`, chacun absent si sa macro manque, et toutes les macros `\\newcommand`."""
 
-    nom: str
-    email: str
-    telephone: str
-    linkedin: str
-    github: str
-    ville: str
+    nom: str | None = None
+    email: str | None = None
+    telephone: str | None = None
+    linkedin: str | None = None
+    github: str | None = None
+    ville: str | None = None
+    macros: dict[str, str] = {}
 
 
-_MACROS_DU_PROFIL = {
+_MACROS_DES_COORDONNEES = {
     "nom": "nom",
     "email": "email",
     "telephone": "telephone",
@@ -372,12 +374,10 @@ def load_suivi(chemin: Path) -> SuiviCandidature:
     return _load_yaml(SuiviCandidature, chemin)
 
 
-def load_profil(chemin: Path) -> Profil:
+def load_coordonnees(chemin: Path) -> Coordonnees:
     macros = {m["macro"]: m["valeur"].strip() for m in _NEWCOMMAND.finditer(_lire_texte(chemin))}
-    manquantes = [m for m in _MACROS_DU_PROFIL.values() if m not in macros]
-    if manquantes:
-        raise DepotFileError(chemin, f"macros manquantes : {', '.join(manquantes)}")
-    return Profil(**{champ: macros[macro] for champ, macro in _MACROS_DU_PROFIL.items()})
+    champs = {champ: macros.get(macro) for champ, macro in _MACROS_DES_COORDONNEES.items()}
+    return Coordonnees(**champs, macros=macros)
 
 
 def load_fiches_projet(dossier: Path) -> list[FicheProjet]:

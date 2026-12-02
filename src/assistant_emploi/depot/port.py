@@ -1,11 +1,11 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 from assistant_emploi.depot.fichiers import (
     Attentes,
+    Coordonnees,
     EntrepriseCible,
     FicheProjet,
-    Profil,
     SuiviCandidature,
 )
 
@@ -16,11 +16,14 @@ class CommitInconnu(Exception):
 
 @dataclass(frozen=True)
 class Modifications:
-    """Les fichiers modifiés ou supprimés depuis un commit, pour reconstruire le cache."""
+    """Les fichiers changés depuis un commit, pour reconstruire le cache."""
 
     tete: str
     """Le commit de tête, à redonner à la reconstruction suivante."""
     chemins: list[str]
+    """Les fichiers ajoutés ou modifiés (un renommage y met le nouveau chemin)."""
+    supprimes: list[str] = field(default_factory=list)
+    """Les fichiers supprimés (un renommage y met l'ancien chemin)."""
 
 
 class Depot(Protocol):
@@ -35,7 +38,7 @@ class Depot(Protocol):
 
     def entreprises_cibles(self) -> list[EntrepriseCible]: ...
 
-    def profil(self) -> Profil: ...
+    def coordonnees(self) -> Coordonnees: ...
 
     def fiches_projet(self) -> list[FicheProjet]: ...
 

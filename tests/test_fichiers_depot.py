@@ -11,9 +11,9 @@ from assistant_emploi.depot.fichiers import (
     DepotFileError,
     NomCritereEliminatoire,
     load_attentes,
+    load_coordonnees,
     load_entreprises_cibles,
     load_golden_set,
-    load_profil,
     load_suivi,
 )
 
@@ -394,14 +394,15 @@ def test_les_motifs_de_no_go_nomment_les_criteres_eliminatoires_d_attentes():
     assert set(get_args(NomCritereEliminatoire)) == set(CriteresEliminatoires.model_fields)
 
 
-def test_un_profil_sans_ville_signale_la_macro_manquante(tmp_path):
+def test_des_coordonnees_sans_ville_laissent_le_champ_vide(tmp_path):
     chemin = _ecrire(
         tmp_path,
         "profil.tex",
-        "\\newcommand{\\nom}{Camille Martin}\n\\newcommand{\\email}{camille@example.com}\n"
-        "\\newcommand{\\telephone}{Sur demande}\n\\newcommand{\\linkedin}{camille}\n"
-        "\\newcommand{\\github}{camille}\n",
+        "\\newcommand{\\nom}{Camille Martin}\n\\newcommand{\\signature}{C. M.}\n",
     )
 
-    with pytest.raises(DepotFileError, match="villeperso"):
-        load_profil(chemin)
+    coordonnees = load_coordonnees(chemin)
+
+    assert coordonnees.nom == "Camille Martin"
+    assert coordonnees.ville is None
+    assert coordonnees.macros == {"nom": "Camille Martin", "signature": "C. M."}
