@@ -16,6 +16,10 @@ _Avoid_: site, plateforme, job board (trop restrictif)
 La présence d'une Offre sur une Source donnée ; une même Offre peut avoir plusieurs Apparitions.
 _Avoid_: doublon, listing
 
+**Offre canonique**:
+L'enregistrement unique qui représente une Offre dans l'assistant, quelle que soit la Source : la déduplication y rattache chaque Apparition. C'est elle qu'on évalue, qu'on trie et à laquelle on candidate.
+_Avoid_: offre maître, offre dédupliquée
+
 **Entreprise cible**:
 Une entreprise dont l'assistant va chercher lui-même les Offres, via l'API de son ATS ou un endpoint de son site carrière. Une entreprise dont on ne reçoit que l'alerte email n'en est pas une : cette alerte est une Source.
 _Avoid_: watchlist
