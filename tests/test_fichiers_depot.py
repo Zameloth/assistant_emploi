@@ -1,4 +1,5 @@
 import datetime as dt
+import re
 from pathlib import Path
 from typing import get_args
 
@@ -391,3 +392,21 @@ def test_un_golden_set_absent_signale_son_dossier(tmp_path):
 
 def test_les_motifs_de_no_go_nomment_les_criteres_eliminatoires_d_attentes():
     assert set(get_args(NomCritereEliminatoire)) == set(CriteresEliminatoires.model_fields)
+
+
+def test_attentes_refuse_des_poids_tous_nuls(tmp_path):
+    noms = ["nature_technique", "ambition", "stack", "seniorite", "contrat"]
+    noms += ["type_employeur", "trajet", "langue"]
+    nuls = "\n".join(f"  {nom}: 0" for nom in noms)
+    contenu = re.sub(r"poids:\n(  .*\n)+", f"poids:\n{nuls}\n", ATTENTES)
+
+    with pytest.raises(DepotFileError, match="poids"):
+        load_attentes(_ecrire(tmp_path, "attentes.yaml", contenu))
+
+
+@pytest.mark.parametrize("mot", ["''", "'  '"])
+def test_attentes_refuse_un_titre_exclu_vide(mot, tmp_path):
+    contenu = ATTENTES.replace("[Lead, Staff, Principal]", f"[Lead, {mot}]")
+
+    with pytest.raises(DepotFileError, match="titre"):
+        load_attentes(_ecrire(tmp_path, "attentes.yaml", contenu))

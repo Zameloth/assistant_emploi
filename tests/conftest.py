@@ -41,3 +41,9 @@ def compter(engine):
 def en_utc(moment: datetime) -> datetime:
     """SQLite rend des datetimes naïfs ; on les relit comme de l'UTC."""
     return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
+@pytest.fixture(scope="session")
+def persona() -> Path:
+    """Le Dépôt emploi factice du persona inventé (ADR 0004)."""
+    return RACINE / "tests" / "fixtures" / "persona"
