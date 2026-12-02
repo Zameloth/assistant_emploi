@@ -1,0 +1,46 @@
+[
+  {
+    "id": "0a1b2c3d-1111-4a5b-8c9d-aaaaaaaaaaa1",
+    "text": "Ingénieur MLOps",
+    "categories": {
+      "commitment": "CDI",
+      "department": "Technologie",
+      "location": "Paris",
+      "team": "Plateforme",
+      "allLocations": ["Paris"]
+    },
+    "country": "FR",
+    "workplaceType": "hybrid",
+    "description": "<div>Vous rejoignez la plateforme de données de Lumen Exemple.</div>",
+    "descriptionPlain": "Vous rejoignez la plateforme de données de Lumen Exemple pour industrialiser nos modèles.",
+    "lists": [
+      {"text": "Vos missions", "content": "<li>Automatiser les déploiements</li><li>Superviser les modèles</li>"}
+    ],
+    "additional": "<div>Nous sommes une équipe inclusive.</div>",
+    "additionalPlain": "Nous sommes une équipe inclusive.",
+    "hostedUrl": "https://jobs.lever.co/lumen-exemple/0a1b2c3d-1111-4a5b-8c9d-aaaaaaaaaaa1",
+    "applyUrl": "https://jobs.lever.co/lumen-exemple/0a1b2c3d-1111-4a5b-8c9d-aaaaaaaaaaa1/apply",
+    "createdAt": 1764000000000
+  },
+  {
+    "id": "0a1b2c3d-2222-4a5b-8c9d-aaaaaaaaaaa2",
+    "text": "Research Intern",
+    "categories": {
+      "commitment": "Intern",
+      "department": "Research",
+      "location": "Paris",
+      "team": "Research",
+      "allLocations": ["Paris", "Remote"]
+    },
+    "country": "FR",
+    "workplaceType": "on-site",
+    "description": "<div>Join our research team.</div>",
+    "descriptionPlain": "Join our research team and work with us on new ideas for the future.",
+    "lists": [],
+    "additional": "",
+    "additionalPlain": "",
+    "hostedUrl": "https://jobs.lever.co/lumen-exemple/0a1b2c3d-2222-4a5b-8c9d-aaaaaaaaaaa2",
+    "applyUrl": "https://jobs.lever.co/lumen-exemple/0a1b2c3d-2222-4a5b-8c9d-aaaaaaaaaaa2/apply",
+    "createdAt": 1764000000000
+  }
+]

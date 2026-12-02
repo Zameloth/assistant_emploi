@@ -1,0 +1,20 @@
+{
+  "offset": 0,
+  "limit": 100,
+  "totalFound": 1,
+  "content": [
+    {
+      "id": "743999000000001",
+      "name": "Consultant Data & IA",
+      "uuid": "1f2e3d4c-0000-4000-8000-000000000001",
+      "refNumber": "REQ-0001",
+      "company": {"identifier": "ConseilExemple", "name": "Conseil Exemple"},
+      "releasedDate": "2026-11-15T08:00:00.000Z",
+      "location": {"city": "Paris", "region": "Île-de-France", "country": "fr", "remote": false, "hybrid": true, "fullLocation": "Paris, Île-de-France, France"},
+      "typeOfEmployment": {"id": "permanent", "label": "Permanent"},
+      "experienceLevel": {"id": "mid_senior_level", "label": "Mid-Senior Level"},
+      "language": {"code": "fr", "label": "French", "labelNative": "Français"},
+      "ref": "https://api.smartrecruiters.com/v1/companies/ConseilExemple/postings/743999000000001"
+    }
+  ]
+}

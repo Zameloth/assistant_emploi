@@ -1,0 +1,31 @@
+{
+  "jobs": [
+    {
+      "id": 4001001,
+      "internal_job_id": 111001,
+      "title": "Ingénieur IA (H/F)",
+      "updated_at": "2026-11-20T10:15:00-05:00",
+      "location": {"name": "Paris, France"},
+      "absolute_url": "https://job-boards.greenhouse.io/exemple-robotique/jobs/4001001",
+      "company_name": "Exemple Robotique",
+      "metadata": [{"id": 1, "name": "Contrat", "value": "CDI", "value_type": "single_select"}],
+      "content": "&lt;p&gt;Rejoignez l&amp;#39;équipe IA d&amp;#39;Exemple Robotique pour construire des modèles de perception.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Entraîner des modèles&lt;/li&gt;&lt;li&gt;Déployer en production&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;Télétravail hybride possible : deux jours par semaine à distance.&lt;/p&gt;",
+      "departments": [{"id": 1, "name": "Recherche", "child_ids": [], "parent_id": null}],
+      "offices": [{"id": 2, "name": "Paris", "location": "Paris, France"}]
+    },
+    {
+      "id": 4001002,
+      "internal_job_id": 111002,
+      "title": "Senior Data Scientist",
+      "updated_at": "2026-11-18T08:00:00-05:00",
+      "location": {"name": "Remote - France"},
+      "absolute_url": "https://job-boards.greenhouse.io/exemple-robotique/jobs/4001002",
+      "company_name": "Exemple Robotique",
+      "metadata": null,
+      "content": "&lt;p&gt;We are looking for a data scientist to join our remote team and work on forecasting.&lt;/p&gt;",
+      "departments": [],
+      "offices": []
+    }
+  ],
+  "meta": {"total": 2}
+}

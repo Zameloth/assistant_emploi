@@ -1,0 +1,41 @@
+{
+  "version": "https://jsonfeed.org/version/1.1",
+  "title": "Jobs chez Studio Exemple",
+  "home_page_url": "https://studio-exemple.teamtailor.com",
+  "feed_url": "https://studio-exemple.teamtailor.com/jobs.json",
+  "items": [
+    {
+      "id": "5550001",
+      "title": "Data Scientist NLP",
+      "url": "https://studio-exemple.teamtailor.com/jobs/5550001-data-scientist-nlp",
+      "date_published": "2026-11-14T10:00:00+01:00",
+      "content_html": "<h3>Le poste</h3><p>Vous travaillez avec notre équipe sur le traitement du langage.</p><ul><li>Concevoir des modèles</li><li>Mesurer leur qualité</li></ul><p>Télétravail partiel : 2 jours par semaine à distance.</p>",
+      "_jobposting": {
+        "@context": "https://schema.org/",
+        "@type": "JobPosting",
+        "title": "Data Scientist NLP",
+        "datePosted": "2026-11-14T10:00:00+01:00",
+        "employmentType": "FULL_TIME",
+        "hiringOrganization": {"@type": "Organization", "name": "Studio Exemple"},
+        "jobLocation": [{"@type": "Place", "address": {"@type": "PostalAddress", "addressLocality": "Paris", "postalCode": "75002", "addressCountry": "FR"}}]
+      }
+    },
+    {
+      "id": "5550002",
+      "title": "Product Designer",
+      "url": "https://studio-exemple.teamtailor.com/jobs/5550002-product-designer",
+      "date_published": "2026-11-16T10:00:00+01:00",
+      "content_html": "<p>Join our team to design the next generation of tools.</p>",
+      "_jobposting": {
+        "@context": "https://schema.org/",
+        "@type": "JobPosting",
+        "title": "Product Designer",
+        "datePosted": "2026-11-16T10:00:00+01:00",
+        "employmentType": "CONTRACTOR",
+        "hiringOrganization": {"@type": "Organization", "name": "Studio Exemple"},
+        "jobLocationType": "TELECOMMUTE",
+        "jobLocation": {"@type": "Place", "address": {"@type": "PostalAddress", "addressLocality": "Lyon", "addressCountry": "FR"}}
+      }
+    }
+  ]
+}

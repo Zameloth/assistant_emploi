@@ -1,0 +1,20 @@
+{
+  "id": "743999000000001",
+  "name": "Consultant Data & IA",
+  "refNumber": "REQ-0001",
+  "company": {"identifier": "ConseilExemple", "name": "Conseil Exemple"},
+  "releasedDate": "2026-11-15T08:00:00.000Z",
+  "location": {"city": "Paris", "region": "Île-de-France", "country": "fr", "remote": false, "hybrid": true, "fullLocation": "Paris, Île-de-France, France"},
+  "typeOfEmployment": {"id": "permanent", "label": "Permanent"},
+  "language": {"code": "fr", "label": "French", "labelNative": "Français"},
+  "postingUrl": "https://jobs.smartrecruiters.com/ConseilExemple/743999000000001-consultant-data-ia",
+  "applyUrl": "https://jobs.smartrecruiters.com/ConseilExemple/743999000000001-consultant-data-ia?oga=true",
+  "jobAd": {
+    "sections": {
+      "companyDescription": {"title": "Entreprise", "text": "<p>Conseil Exemple accompagne ses clients dans leurs projets de données.</p>"},
+      "jobDescription": {"title": "Mission", "text": "<p>Vous concevez des solutions avec nous.</p><ul><li>Cadrer les besoins</li></ul>"},
+      "qualifications": {"title": "Profil", "text": "<p>Vous avez une première expérience en science des données.</p>"},
+      "additionalInformation": {"title": "Informations", "text": "<p>Poste basé à Paris.</p>"}
+    }
+  }
+}

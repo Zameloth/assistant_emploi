@@ -1,0 +1,41 @@
+{
+  "apiVersion": "1",
+  "jobs": [
+    {
+      "id": "7e6d5c4b-1111-4aaa-9bbb-cccccccccc01",
+      "title": "AI Research Engineer",
+      "department": "Research",
+      "team": "Modeles",
+      "employmentType": "FullTime",
+      "location": "Paris, France",
+      "secondaryLocations": [],
+      "publishedAt": "2026-11-10T09:00:00.000+00:00",
+      "isListed": true,
+      "isRemote": false,
+      "workplaceType": "Hybrid",
+      "address": {"postalAddress": {"addressLocality": "Paris", "addressCountry": "France"}},
+      "jobUrl": "https://jobs.ashbyhq.com/atelier-exemple/7e6d5c4b-1111-4aaa-9bbb-cccccccccc01",
+      "applyUrl": "https://jobs.ashbyhq.com/atelier-exemple/7e6d5c4b-1111-4aaa-9bbb-cccccccccc01/application",
+      "descriptionHtml": "<p>We build language models for the <strong>enterprise</strong>.</p><ul><li>Train models</li><li>Evaluate them</li></ul>",
+      "descriptionPlain": "We build language models for the enterprise.\n\n- Train models\n- Evaluate them"
+    },
+    {
+      "id": "7e6d5c4b-2222-4aaa-9bbb-cccccccccc02",
+      "title": "Alternant Développeur (H/F)",
+      "department": "Ingénierie",
+      "team": "Produit",
+      "employmentType": "Intern",
+      "location": "Remote - France",
+      "secondaryLocations": [],
+      "publishedAt": "2026-11-12T09:00:00.000+00:00",
+      "isListed": true,
+      "isRemote": true,
+      "workplaceType": "Remote",
+      "address": {"postalAddress": {"addressCountry": "France"}},
+      "jobUrl": "https://jobs.ashbyhq.com/atelier-exemple/7e6d5c4b-2222-4aaa-9bbb-cccccccccc02",
+      "applyUrl": "https://jobs.ashbyhq.com/atelier-exemple/7e6d5c4b-2222-4aaa-9bbb-cccccccccc02/application",
+      "descriptionHtml": "<p>Vous rejoignez l'équipe produit pour développer notre plateforme avec nous.</p>",
+      "descriptionPlain": "Vous rejoignez l'équipe produit pour développer notre plateforme avec nous."
+    }
+  ]
+}

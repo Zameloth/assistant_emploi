@@ -1,0 +1,42 @@
+{
+  "name": "Laboratoire Exemple",
+  "description": null,
+  "jobs": [
+    {
+      "title": "Machine Learning Engineer",
+      "shortcode": "AB12CD34EF",
+      "code": "",
+      "employment_type": "Full-time",
+      "telecommuting": false,
+      "department": "Engineering",
+      "url": "https://apply.workable.com/j/AB12CD34EF",
+      "shortlink": "https://apply.workable.com/j/AB12CD34EF",
+      "application_url": "https://apply.workable.com/j/AB12CD34EF/apply",
+      "published_on": "2026-11-05",
+      "created_at": "2026-11-04",
+      "country": "France",
+      "city": "Paris",
+      "state": "Île-de-France",
+      "description": "<p>We are looking for an engineer to help us train and serve models.</p><ul><li>Build pipelines</li></ul>",
+      "locations": [{"country": "France", "countryCode": "FR", "city": "Paris", "region": "Île-de-France", "hidden": false}]
+    },
+    {
+      "title": "Responsable communauté",
+      "shortcode": "ZZ99YY88XX",
+      "code": "",
+      "employment_type": "Contract",
+      "telecommuting": true,
+      "department": "Communauté",
+      "url": "https://apply.workable.com/j/ZZ99YY88XX",
+      "shortlink": "https://apply.workable.com/j/ZZ99YY88XX",
+      "application_url": "https://apply.workable.com/j/ZZ99YY88XX/apply",
+      "published_on": "2026-11-06",
+      "created_at": "2026-11-06",
+      "country": "France",
+      "city": "",
+      "state": "",
+      "description": "<p>Vous animez la communauté avec notre équipe, en télétravail.</p>",
+      "locations": []
+    }
+  ]
+}

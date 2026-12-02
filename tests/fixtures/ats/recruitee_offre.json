@@ -1,0 +1,22 @@
+{
+  "offer": {
+    "id": 880001,
+    "slug": "ingenieur-donnees-ab12c",
+    "title": "Ingénieur données",
+    "status": "published",
+    "company_name": "Atelier Fictif",
+    "location": "Paris, Île-de-France, France",
+    "city": "Paris",
+    "country": "France",
+    "country_code": "FR",
+    "remote": false,
+    "hybrid": true,
+    "employment_type_code": "fulltime_permanent",
+    "department": "Technique",
+    "description": "<p>Vous construisez nos pipelines avec l'équipe données.</p><ul><li>Collecter</li><li>Transformer</li></ul>",
+    "requirements": "<p>Vous maîtrisez SQL et Python.</p>",
+    "careers_url": "https://atelier-fictif.recruitee.com/o/ingenieur-donnees-ab12c",
+    "careers_apply_url": "https://atelier-fictif.recruitee.com/o/ingenieur-donnees-ab12c/c/new",
+    "published_at": "2026-11-12 09:00:00 UTC"
+  }
+}
