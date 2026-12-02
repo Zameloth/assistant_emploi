@@ -1,0 +1,38 @@
+# Entreprises cibles du persona : toutes les entreprises sont inventées.
+- nom: Lumen Analytics
+  acces:
+    type: ats
+    ats: greenhouse
+    slug: lumenanalytics
+  ajout: automatique
+- nom: Atelier Quantique
+  acces:
+    type: ats
+    ats: lever
+    slug: atelier-quantique
+    instance: eu
+  ajout: manuel
+- nom: Vectorielle Santé
+  acces:
+    type: ats
+    ats: ashby
+    slug: vectorielle-sante
+  ajout: automatique
+- nom: Nébuleuse Data
+  acces:
+    type: ats
+    ats: teamtailor
+    slug: nebuleuse-data
+  ajout: manuel
+- nom: Groupe Hélios
+  acces:
+    type: site_carriere
+    format: workday_cxs
+    url: https://helios.wd3.myworkdayjobs.com/wday/cxs/helios/Carrieres/jobs
+  ajout: manuel
+- nom: Mutuelle Boréale
+  acces:
+    type: site_carriere
+    format: rss
+    url: https://carrieres.example.com/boreale/offres.rss
+  ajout: manuel

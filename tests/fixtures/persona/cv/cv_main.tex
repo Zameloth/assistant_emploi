@@ -1,0 +1,43 @@
+% Template de CV du persona (classe altacv). Une Variante CV cv_<lang>_<suffixe>.tex
+% définit \contentfile, \jobtitle et \cvaccroche par \def, puis fait \input{cv_main}.
+\documentclass[10pt,a4paper,withhyper]{altacv}
+
+\geometry{left=1cm,right=1cm,top=0.9cm,bottom=0.9cm,columnsep=1.2cm}
+
+\usepackage{paracol}
+\usepackage{multicol}
+
+\definecolor{LightGrey}{HTML}{666666}
+\definecolor{DarkColor}{HTML}{1A2744}
+\definecolor{MidColor}{HTML}{2E3F6F}
+\definecolor{AccentColor}{HTML}{A8B4C8}
+\colorlet{name}{black}
+\colorlet{tagline}{MidColor}
+\colorlet{heading}{DarkColor}
+\colorlet{headingrule}{AccentColor}
+\colorlet{subheading}{MidColor}
+\colorlet{accent}{MidColor}
+\colorlet{emphasis}{DarkColor}
+\colorlet{body}{LightGrey}
+
+\renewcommand{\cvItemMarker}{{\small\textbullet}}
+
+\begin{document}
+\name{Camille Martin}
+\tagline{\jobtitle}
+
+\newcommand{\infosep}{\hspace{-1em}}
+\personalinfo{%
+  \email{camille.martin@example.com}\infosep
+  \location{Paris}\infosep
+  \linkedin{camille-martin-exemple}\infosep
+  \github{camille-martin-exemple}
+}
+
+\makecvheader
+
+{\small\cvaccroche}
+
+\input{\contentfile}
+
+\end{document}
