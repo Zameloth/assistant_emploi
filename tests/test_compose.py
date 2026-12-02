@@ -28,3 +28,44 @@ def test_aucun_service_par_defaut_ne_lance_les_migrations():
     for nom, service in par_defaut.items():
         assert "alembic" not in _commande(service), nom
         assert "migrate" not in service.get("depends_on", {}), nom
+
+
+def test_compose_ne_fixe_jamais_auth_mode_dev():
+    for nom, service in _services().items():
+        env = service.get("environment") or {}
+        env = dict(e.split("=", 1) for e in env) if isinstance(env, list) else env
+        valeur = str(env.get("AUTH_MODE", ""))
+        # Ni en dur, ni comme valeur par défaut d'une interpolation `${AUTH_MODE:-dev}`.
+        assert "dev" not in valeur, nom
+
+
+def test_web_recoit_le_mode_dauth_le_login_et_lorigine_publique():
+    env = _services()["web"]["environment"]
+
+    assert env["AUTH_MODE"] == "${AUTH_MODE:-tailscale}"
+    assert "TAILSCALE_LOGIN" in env
+    assert "PUBLIC_ORIGIN" in env
+    assert "DATABASE_URL" in env
+
+
+def test_worker_et_migrate_ne_recoivent_aucune_variable_dauth():
+    for nom in ("worker", "migrate"):
+        env = _services()[nom]["environment"]
+
+        assert not {"AUTH_MODE", "TAILSCALE_LOGIN", "PUBLIC_ORIGIN"} & set(env), nom
+        assert "DATABASE_URL" in env
+
+
+def test_env_example_ne_fixe_jamais_auth_mode_dev_actif():
+    lignes = (RACINE / ".env.example").read_text().splitlines()
+    actives = [ligne.strip() for ligne in lignes if ligne.strip().startswith("AUTH_MODE")]
+
+    assert actives == ["AUTH_MODE="]
+
+
+def test_port_de_web_publie_sur_127_0_0_1_seulement():
+    ports = _services()["web"]["ports"]
+
+    assert ports
+    for port in ports:
+        assert str(port).startswith("127.0.0.1:"), port

@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, model_validator
 from sqlalchemy.orm import Session
 
@@ -14,8 +14,9 @@ from assistant_emploi.db import get_session
 router = APIRouter()
 
 
-def get_settings() -> Settings:
-    return Settings()
+def get_settings(request: Request) -> Settings:
+    """Les réglages injectés dans `create_app` (une seule source de config)."""
+    return request.app.state.settings
 
 
 class OffreManuelle(BaseModel):

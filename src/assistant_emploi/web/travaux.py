@@ -14,7 +14,6 @@ class DemandeDemo(BaseModel):
 def router(job_queue: App) -> APIRouter:
     travaux_router = APIRouter(prefix="/travaux")
 
-    # TODO(#34) : à protéger (auth, CSRF) quand l'authentification arrivera.
     @travaux_router.post("/demo", status_code=202)
     async def enfiler_demo(demande: DemandeDemo) -> dict[str, int]:
         identifiant = await job_queue.configure_task(name=NOM_TRAVAIL_DEMO).defer_async(

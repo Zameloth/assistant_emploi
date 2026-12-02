@@ -4,7 +4,7 @@
 x-app: &app
   build: .
   image: assistant-emploi:local
-  environment:
+  environment: &app-env
     DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-assistant}:${POSTGRES_PASSWORD:-assistant}@postgres:5432/${POSTGRES_DB:-assistant_emploi}
   depends_on:
     postgres:
@@ -27,6 +27,14 @@ services:
 
   web:
     <<: *app
+    environment:
+      <<: *app-env
+      # Authentification (ADR 0003). Jamais `dev` par défaut : il ne s'active que par le .env local.
+      AUTH_MODE: ${AUTH_MODE:-tailscale}
+      TAILSCALE_LOGIN: ${TAILSCALE_LOGIN:-}
+      # Origine vue par le navigateur derrière `tailscale serve` (ex. https://aspire.example.ts.net:8444),
+      # pour le repli CSRF sur `Origin`. Vide : `scheme://host` de la requête.
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
     ports:
       - "127.0.0.1:${WEB_PORT:-8000}:8000"
     healthcheck:

@@ -4,8 +4,12 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
+
+from assistant_emploi.config import Settings
+from assistant_emploi.web.app import create_app
 
 RACINE = Path(__file__).resolve().parents[1]
 
@@ -19,6 +23,24 @@ def engine(tmp_path, monkeypatch):
     engine = create_engine(url)
     yield engine
     engine.dispose()
+
+
+@pytest.fixture
+def settings_dev() -> Settings:
+    """Réglages de l'app en mode `dev` (identité fixe), sans lire le `.env` local."""
+    return Settings(_env_file=None, auth_mode="dev")
+
+
+@pytest.fixture
+def client_web(settings_dev):
+    """Fabrique un client de test d'une app web en mode `dev`, qui parle comme le navigateur
+    de la SPA (`Sec-Fetch-Site: same-origin`), pour passer le contrôle CSRF."""
+
+    def _client(**options) -> TestClient:
+        app = create_app(settings=settings_dev, **options)
+        return TestClient(app, headers={"Sec-Fetch-Site": "same-origin"})
+
+    return _client
 
 
 @pytest.fixture
