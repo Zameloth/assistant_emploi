@@ -6,5 +6,6 @@ module de modèles doit être importé ici.
 
 from assistant_emploi.collecte import models as collecte_models
 from assistant_emploi.exploitation import heartbeats as exploitation_heartbeats
+from assistant_emploi.llm import couts as llm_couts
 
-__all__ = ["collecte_models", "exploitation_heartbeats"]
+__all__ = ["collecte_models", "exploitation_heartbeats", "llm_couts"]
