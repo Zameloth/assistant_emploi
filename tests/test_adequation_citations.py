@@ -29,3 +29,9 @@ def test_la_casse_compte():
 
 def test_une_citation_vide_est_signalee():
     assert citations_introuvables(["  "], TEXTE) == ["  "]
+
+
+def test_les_apostrophes_et_guillemets_typographiques_sont_normalises():
+    texte = "Vous rejoignez l’équipe « data » de l'entreprise."
+
+    assert citations_introuvables(['l\'équipe "data" de l’entreprise'], texte) == []

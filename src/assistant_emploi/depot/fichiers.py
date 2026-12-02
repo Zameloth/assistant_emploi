@@ -5,6 +5,7 @@ Chaque loader lit un fichier, le valide et renvoie un modèle Pydantic immuable.
 
 import datetime as dt
 import re
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast, get_args
 
@@ -16,6 +17,7 @@ from pydantic import (
     HttpUrl,
     TypeAdapter,
     ValidationError,
+    field_validator,
     model_validator,
 )
 
@@ -51,6 +53,13 @@ class CritereExperience(_Schema):
 class CritereTitre(_Schema):
     exclus: list[str]
 
+    @field_validator("exclus")
+    @classmethod
+    def _mots_non_vides(cls, mots: list[str]) -> list[str]:
+        if any(not mot.strip() for mot in mots):
+            raise ValueError("un titre exclu ne peut pas être vide")
+        return mots
+
 
 class CriteresEliminatoires(_Schema):
     contrat: CritereContrat
@@ -73,6 +82,17 @@ class Poids(_Schema):
     type_employeur: _PoidsCritere
     trajet: _PoidsCritere
     langue: _PoidsCritere
+
+    @model_validator(mode="after")
+    def _somme_positive(self) -> "Poids":
+        if sum(poids for _, poids in self.items()) <= 0:
+            raise ValueError("la somme des poids doit être positive")
+        return self
+
+    def items(self) -> Iterator[tuple[str, float]]:
+        """Les Critères pondérés et leur poids, dans l'ordre du fichier."""
+        for nom in type(self).model_fields:
+            yield nom, getattr(self, nom)
 
 
 class Delais(_Schema):

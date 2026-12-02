@@ -1,19 +1,15 @@
 """Critères éliminatoires : règles de code sur les champs extraits d'une Offre (#43)."""
 
-from pathlib import Path
-
 import pytest
 
 from assistant_emploi.adequation import ChampsOffre, evaluer_criteres_eliminatoires
 from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.depot.fichiers import load_attentes
 
-PERSONA = Path(__file__).resolve().parent / "fixtures" / "persona"
-
 
 @pytest.fixture(scope="module")
-def criteres():
-    return load_attentes(PERSONA / "attentes.yaml").criteres_eliminatoires
+def criteres(persona):
+    return load_attentes(persona / "attentes.yaml").criteres_eliminatoires
 
 
 @pytest.mark.parametrize("contrat", ["stage", "alternance"])
@@ -118,3 +114,71 @@ def test_l_offre_canonique_de_la_collecte_fournit_le_titre(criteres):
     assert champs.titre == "Staff Data Scientist"
     assert champs.contrat == "cdi"
     assert [e.critere for e in evaluer_criteres_eliminatoires(champs, criteres)] == ["titre"]
+
+
+@pytest.mark.parametrize(
+    "contrat", ["Stage", "STAGE", "Alternance", "apprentissage", "Alternance "]
+)
+def test_le_contrat_est_compare_sans_casse_et_l_apprentissage_vaut_alternance(contrat, criteres):
+    eliminations = evaluer_criteres_eliminatoires(ChampsOffre(contrat=contrat), criteres)
+
+    assert [e.critere for e in eliminations] == ["contrat"]
+
+
+def test_le_vocabulaire_des_contrats_est_ferme():
+    with pytest.raises(ValueError, match="contrat"):
+        ChampsOffre(contrat="job d'été")
+
+
+@pytest.mark.parametrize("region", ["Paris", "IDF", "Île de France", "Région parisienne", ""])
+def test_une_region_non_reconnue_vaut_inconnue_et_n_elimine_pas(region, criteres):
+    offre = ChampsOffre(teletravail="sur_site", region=region)
+
+    assert evaluer_criteres_eliminatoires(offre, criteres) == []
+
+
+@pytest.mark.parametrize("region", ["Occitanie", "Provence-Alpes-Côte d'Azur", "La Réunion"])
+def test_une_region_reconnue_autre_que_l_ile_de_france_elimine(region, criteres):
+    offre = ChampsOffre(teletravail="hybride", region=region)
+
+    assert [e.critere for e in evaluer_criteres_eliminatoires(offre, criteres)] == ["lieu"]
+
+
+@pytest.mark.parametrize(
+    "titre", ["Ingénieur C++ confirmé", "Sr. ML Engineer", "LEAD  data", "Lead, Data"]
+)
+def test_les_mots_exclus_avec_ponctuation_ou_casse_sont_trouves(titre, criteres):
+    strict = criteres.model_copy(
+        update={"titre": criteres.titre.model_copy(update={"exclus": ["C++", "Sr.", "Lead"]})}
+    )
+
+    assert [
+        e.critere for e in evaluer_criteres_eliminatoires(ChampsOffre(titre=titre), strict)
+    ] == ["titre"]
+
+
+def test_le_titre_ignore_les_accents(criteres):
+    strict = criteres.model_copy(
+        update={"titre": criteres.titre.model_copy(update={"exclus": ["Référent"]})}
+    )
+
+    assert evaluer_criteres_eliminatoires(ChampsOffre(titre="REFERENT data"), strict)
+
+
+def test_un_titre_hors_mot_exclu_dans_un_mot_plus_long_est_garde(criteres):
+    assert evaluer_criteres_eliminatoires(ChampsOffre(titre="Staffing Data"), criteres) == []
+
+
+def test_depuis_offre_canonique_prend_des_parametres_nommes():
+    offre = OffreCanonique(entreprise="Vectorielle Santé", titre="Data Scientist")
+
+    champs = ChampsOffre.depuis_offre_canonique(
+        offre, contrat="cdi", teletravail="hybride", region="Bretagne", experience_min_ans=2
+    )
+
+    assert (champs.contrat, champs.teletravail, champs.region, champs.experience_min_ans) == (
+        "cdi",
+        "hybride",
+        "Bretagne",
+        2,
+    )

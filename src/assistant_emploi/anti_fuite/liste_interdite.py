@@ -10,11 +10,12 @@ Trois sortes d'entrées, normalisées (minuscules, sans accents) :
 """
 
 import re
-import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
+
+from assistant_emploi.texte import sans_accents_minuscules
 
 PROFIL = Path("lettre_motivation") / "profil.tex"
 INVENTAIRE = Path("Candidatures") / "INVENTAIRE.md"
@@ -25,18 +26,14 @@ MACROS_COMPACTS = ("email", "linkedin", "github")
 MACROS_TELEPHONE = ("telephone",)
 
 
-def _sans_accents(texte: str) -> str:
-    return unicodedata.normalize("NFKD", texte).encode("ascii", "ignore").decode().lower()
-
-
 def compacter(texte: str) -> str:
     """Minuscules, sans accents, alphanumérique seulement."""
-    return re.sub(r"[^a-z0-9]", "", _sans_accents(texte))
+    return re.sub(r"[^a-z0-9]", "", sans_accents_minuscules(texte))
 
 
 def mots(texte: str) -> list[str]:
     """Mots alphanumériques en minuscules, sans accents."""
-    return re.findall(r"[a-z0-9]+", _sans_accents(texte))
+    return re.findall(r"[a-z0-9]+", sans_accents_minuscules(texte))
 
 
 def _telephone_national(numero: str) -> str | None:

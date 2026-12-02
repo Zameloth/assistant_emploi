@@ -1,14 +1,59 @@
 """Critères éliminatoires : règles de code, jamais de LLM."""
 
 import re
-import unicodedata
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, BeforeValidator, ConfigDict
 
 from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.depot.fichiers import CriteresEliminatoires, NomCritereEliminatoire
+from assistant_emploi.texte import sans_accents_minuscules
+
+Contrat = Literal[
+    "cdi", "cdd", "contrat_pro", "freelance", "interim", "stage", "alternance", "autre"
+]
+"""Le vocabulaire fermé des contrats ; `alternance` couvre aussi l'apprentissage."""
+
+_ALIAS_CONTRAT = {"apprentissage": "alternance", "contrat_apprentissage": "alternance"}
+
+Teletravail = Literal["sur_site", "hybride", "full_remote"]
+
+REGIONS = frozenset(
+    {
+        "auvergne rhone alpes",
+        "bourgogne franche comte",
+        "bretagne",
+        "centre val de loire",
+        "corse",
+        "grand est",
+        "hauts de france",
+        "ile de france",
+        "normandie",
+        "nouvelle aquitaine",
+        "occitanie",
+        "pays de la loire",
+        "provence alpes cote d azur",
+        "guadeloupe",
+        "martinique",
+        "guyane",
+        "la reunion",
+        "mayotte",
+    }
+)
+"""Les régions françaises reconnues (13 métropolitaines et les DROM), sous forme normalisée."""
+
+
+def _cle(texte: str) -> str:
+    """Minuscules sans accents, ponctuation et tirets réduits à un espace."""
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", sans_accents_minuscules(texte)).split())
+
+
+def _normaliser_contrat(valeur: object) -> object:
+    if not isinstance(valeur, str):
+        return valeur
+    cle = _cle(valeur).replace(" ", "_")
+    return _ALIAS_CONTRAT.get(cle, cle)
 
 
 class ChampsOffre(BaseModel):
@@ -17,16 +62,30 @@ class ChampsOffre(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     titre: str | None = None
-    contrat: str | None = None
-    teletravail: Literal["sur_site", "hybride", "full_remote"] | None = None
+    contrat: Annotated[Contrat | None, BeforeValidator(_normaliser_contrat)] = None
+    teletravail: Teletravail | None = None
     region: str | None = None
     experience_min_ans: float | None = None
     """Le minimum d'une fourchette (« 3 à 5 ans » donne 3)."""
 
     @classmethod
-    def depuis_offre_canonique(cls, offre: OffreCanonique, **extraits: Any) -> "ChampsOffre":
+    def depuis_offre_canonique(
+        cls,
+        offre: OffreCanonique,
+        *,
+        contrat: str | None = None,
+        teletravail: Teletravail | None = None,
+        region: str | None = None,
+        experience_min_ans: float | None = None,
+    ) -> "ChampsOffre":
         """Les champs que porte déjà l'Offre canonique, complétés par ceux extraits de son texte."""
-        return cls(titre=offre.titre, **extraits)
+        return cls(
+            titre=offre.titre,
+            contrat=contrat,
+            teletravail=teletravail,
+            region=region,
+            experience_min_ans=experience_min_ans,
+        )
 
 
 @dataclass(frozen=True)
@@ -40,7 +99,8 @@ def evaluer_criteres_eliminatoires(
 ) -> list[Elimination]:
     """Les Critères éliminatoires que l'Offre déclenche ; un champ inconnu n'élimine jamais."""
     eliminations = []
-    if offre.contrat is not None and offre.contrat in criteres.contrat.exclus:
+    exclus = {_normaliser_contrat(c) for c in criteres.contrat.exclus}
+    if offre.contrat is not None and offre.contrat in exclus:
         eliminations.append(Elimination("contrat", f"contrat « {offre.contrat} »"))
     motif_lieu = _motif_lieu(offre, criteres)
     if motif_lieu is not None:
@@ -55,25 +115,24 @@ def evaluer_criteres_eliminatoires(
 
 
 def _mot_exclu(titre: str | None, exclus: list[str]) -> str | None:
-    """Le premier mot exclu du titre, en mot entier et sans tenir compte de la casse."""
+    """Le premier mot exclu du titre, en mot entier, sans casse ni accents."""
     if titre is None:
         return None
-    return next(
-        (m for m in exclus if re.search(rf"\b{re.escape(m)}\b", titre, re.IGNORECASE)), None
-    )
+    titre_normalise = sans_accents_minuscules(titre)
+    for mot_exclu in exclus:
+        mot = sans_accents_minuscules(mot_exclu).strip()
+        if mot and re.search(rf"(?<!\w){re.escape(mot)}(?!\w)", titre_normalise):
+            return mot_exclu
+    return None
 
 
 def _motif_lieu(offre: ChampsOffre, criteres: CriteresEliminatoires) -> str | None:
     if offre.teletravail == "full_remote":
         return None if criteres.lieu.full_remote_admis else "full remote non admis"
-    hors_region = offre.region is not None and _normaliser(offre.region) != _normaliser(
-        criteres.lieu.region
-    )
-    if offre.teletravail in ("sur_site", "hybride") and hors_region:
+    if offre.teletravail is None or offre.region is None:
+        return None
+    region = _cle(offre.region)
+    # Une région non reconnue (« Paris », « IDF »…) vaut « inconnu » : elle n'élimine pas.
+    if region in REGIONS and region != _cle(criteres.lieu.region):
         return f"{offre.teletravail.replace('_', ' ')} hors {criteres.lieu.region}"
     return None
-
-
-def _normaliser(texte: str) -> str:
-    sans_accents = unicodedata.normalize("NFKD", texte).encode("ascii", "ignore").decode()
-    return sans_accents.casefold().strip()

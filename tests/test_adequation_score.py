@@ -1,22 +1,23 @@
-"""Score 0–100, drapeau d'incohérence et vérification des citations (#43)."""
-
-from pathlib import Path
+"""Score 0–100 et drapeau d'incohérence (#43)."""
 
 import pytest
 
-from assistant_emploi.adequation import calculer_score, drapeau_incoherence
+from assistant_emploi.adequation import (
+    ChampsOffre,
+    calculer_score,
+    drapeau_incoherence,
+    noter_contrat,
+)
 from assistant_emploi.depot.fichiers import load_attentes
-
-PERSONA = Path(__file__).resolve().parent / "fixtures" / "persona"
 
 
 @pytest.fixture(scope="module")
-def attentes():
-    return load_attentes(PERSONA / "attentes.yaml")
+def attentes(persona):
+    return load_attentes(persona / "attentes.yaml")
 
 
 def _tous(poids, valeur):
-    return {nom: valeur for nom in type(poids).model_fields}
+    return {nom: valeur for nom, _ in poids.items()}
 
 
 def test_tous_les_criteres_collent_donne_100(attentes):
@@ -52,18 +53,44 @@ def test_un_critere_inconnu_du_schema_est_refuse(attentes):
 
 
 def test_postuler_sous_50_leve_le_drapeau(attentes):
-    assert drapeau_incoherence("postuler", 49.9, attentes) is True
+    assert drapeau_incoherence("postuler", 49.9) is True
 
 
 def test_postuler_a_50_ou_plus_ne_leve_pas_le_drapeau(attentes):
-    assert drapeau_incoherence("postuler", 50, attentes) is False
+    assert drapeau_incoherence("postuler", 50) is False
 
 
-def test_passer_au_niveau_de_l_alerte_immediate_leve_le_drapeau(attentes):
-    # Le seuil du persona est 80 : un « passer » à 80 contredit un score qui déclencherait l'Alerte.
-    assert drapeau_incoherence("passer", 80, attentes) is True
-    assert drapeau_incoherence("passer", 79.9, attentes) is False
+def test_un_verdict_passer_n_est_jamais_incoherent(attentes):
+    assert drapeau_incoherence("passer", 95) is False
 
 
 def test_un_verdict_conditionnel_ne_leve_jamais_le_drapeau(attentes):
-    assert drapeau_incoherence("postuler_sous_condition", 20, attentes) is False
+    assert drapeau_incoherence("postuler_sous_condition", 20) is False
+
+
+def test_une_note_numerique_entre_0_et_1_est_acceptee(attentes):
+    appreciations = _tous(attentes.poids, "coince")
+    appreciations["contrat"] = 0.5
+
+    assert calculer_score(appreciations, attentes.poids) == pytest.approx(5 * 0.5 / 102.5 * 100)
+
+
+@pytest.mark.parametrize("note", [-0.1, 1.1])
+def test_une_note_hors_de_0_1_est_refusee(note, attentes):
+    with pytest.raises(ValueError, match="contrat"):
+        calculer_score({"contrat": note}, attentes.poids)
+
+
+@pytest.mark.parametrize(
+    ("contrat", "note"),
+    [("cdi", 1), ("cdd", 0.5), ("contrat_pro", 0.5), ("freelance", 0.5), (None, 0.5)],
+)
+def test_le_critere_contrat_est_note_depuis_le_contrat_extrait(contrat, note):
+    assert noter_contrat(ChampsOffre(contrat=contrat).contrat) == note
+
+
+def test_le_poids_du_persona_s_enumere(attentes):
+    poids = dict(attentes.poids.items())
+
+    assert poids["nature_technique"] == 30
+    assert sum(poids.values()) == 102.5
