@@ -115,6 +115,14 @@ _Avoid_: soumission automatique, postuler (désigne la décision, pas l'acte)
 Un échange planifié avec le recruteur (RH, technique, cas pratique…) au sein d'une Candidature ; chacun est un événement daté, pas un état.
 _Avoid_: call, rendez-vous
 
+**Fiche d'entretien**:
+La préparation d'un Entretien donné : l'entreprise, les questions probables, des pistes de réponse ancrées dans les Fiches projet, ce qu'il faut réviser et les questions à poser ; une par Entretien, adaptée à son type.
+_Avoid_: prépa, brief, fiche (seul)
+
+**Débrief**:
+Le retour de Théo après un Entretien : les questions réellement posées, son ressenti et la suite annoncée ; il complète la Fiche d'entretien.
+_Avoid_: compte rendu, retour d'entretien
+
 **Issue**:
 La fin d'une Candidature : acceptée, refusée (par l'employeur), déclinée (par Théo), abandonnée (avant l'Envoi) ou sans réponse.
 _Avoid_: résultat, statut (l'état couvre aussi les étapes en cours)
