@@ -1,0 +1,101 @@
+[
+  {
+    "additional": "",
+    "additionalPlain": "",
+    "categories": {
+      "commitment": "Internship",
+      "location": "Paris",
+      "team": "R&D",
+      "allLocations": [
+        "Paris"
+      ]
+    },
+    "createdAt": 1793632572046,
+    "descriptionPlain": "Lumen Exemple réunit des équipes passionnées. Nous organisons des webinaires à distance et des séminaires annuels sur site.\nVous participez à la conception de nos outils avec l'équipe.",
+    "description": "<p>Lumen Exemple réunit des équipes passionnées. Nous organisons des webinaires à distance et des séminaires annuels sur site.</p><p>Vous participez à la conception de nos outils avec l'équipe.</p>",
+    "id": "8c022583-619d-5a12-a3dc-27f6d6635752",
+    "lists": [
+      {
+        "text": "Vous",
+        "content": "<div>\n\n<li>\n<p>Master en cours en informatique</p>\n</li>\n<li>\n<p>Bases solides en statistiques</p>\n</li>\n</div>"
+      }
+    ],
+    "text": "Stagiaire Machine Learning",
+    "country": "FR",
+    "workplaceType": "onsite",
+    "opening": "",
+    "openingPlain": "",
+    "descriptionBody": "<p>Lumen Exemple réunit des équipes passionnées. Nous organisons des webinaires à distance et des séminaires annuels sur site.</p><p>Vous participez à la conception de nos outils avec l'équipe.</p>",
+    "descriptionBodyPlain": "Lumen Exemple réunit des équipes passionnées. Nous organisons des webinaires à distance et des séminaires annuels sur site.\nVous participez à la conception de nos outils avec l'équipe.",
+    "hostedUrl": "https://jobs.lever.co/lumen-exemple/8c022583-619d-5a12-a3dc-27f6d6635752",
+    "applyUrl": "https://jobs.lever.co/lumen-exemple/8c022583-619d-5a12-a3dc-27f6d6635752/apply"
+  },
+  {
+    "additional": "",
+    "additionalPlain": "",
+    "categories": {
+      "commitment": "Internship",
+      "location": "Paris",
+      "team": "Business & Ops",
+      "allLocations": [
+        "Paris"
+      ]
+    },
+    "createdAt": 1793632573083,
+    "descriptionPlain": "Lumen Exemple is looking for an engineer to join our team and train forecasting models.\n- Build pipelines\n- Evaluate models",
+    "description": "<p>Lumen Exemple is looking for an engineer to join our team and train forecasting models.</p><ul><li>Build pipelines</li><li>Evaluate models</li></ul>",
+    "id": "fa5bec5c-6586-5ebd-96e3-4053494facda",
+    "lists": [
+      {
+        "text": "You",
+        "content": "<div>\n\n<li>\n<p>Curious and rigorous</p>\n</li>\n</div>"
+      }
+    ],
+    "salaryRange": {
+      "min": 1500,
+      "max": 1800,
+      "currency": "EUR",
+      "interval": "per-month-salary"
+    },
+    "text": "Business Operations Intern",
+    "country": "FR",
+    "workplaceType": "hybrid",
+    "opening": "",
+    "openingPlain": "",
+    "descriptionBody": "<p>Lumen Exemple is looking for an engineer to join our team and train forecasting models.</p><ul><li>Build pipelines</li><li>Evaluate models</li></ul>",
+    "descriptionBodyPlain": "Lumen Exemple is looking for an engineer to join our team and train forecasting models.\n- Build pipelines\n- Evaluate models",
+    "hostedUrl": "https://jobs.lever.co/lumen-exemple/fa5bec5c-6586-5ebd-96e3-4053494facda",
+    "applyUrl": "https://jobs.lever.co/lumen-exemple/fa5bec5c-6586-5ebd-96e3-4053494facda/apply"
+  },
+  {
+    "additional": "",
+    "additionalPlain": "",
+    "categories": {
+      "commitment": "CDI",
+      "location": "Paris",
+      "team": "R&D",
+      "allLocations": [
+        "Paris"
+      ]
+    },
+    "createdAt": 1793632575969,
+    "descriptionPlain": "Rejoignez l'équipe IA de Lumen Exemple pour construire des modèles de perception.\n- Entraîner des modèles\n- Déployer en production\n\nTélétravail hybride : deux jours par semaine à distance.",
+    "description": "<p>Rejoignez l'équipe IA de Lumen Exemple pour construire des modèles de perception.</p><ul><li>Entraîner des modèles</li><li>Déployer en production</li></ul><p>Télétravail hybride : deux jours par semaine à distance.</p>",
+    "id": "12009b46-8dbf-5ead-89be-81f1e57b1f04",
+    "lists": [
+      {
+        "text": "Vos missions",
+        "content": "<div>\n\n<li>\n<p>Automatiser les déploiements</p>\n</li>\n<li>\n<p>Superviser les modèles</p>\n</li>\n</div>"
+      }
+    ],
+    "text": "Ingénieur MLOps",
+    "country": "FR",
+    "workplaceType": "onsite",
+    "opening": "",
+    "openingPlain": "",
+    "descriptionBody": "<p>Rejoignez l'équipe IA de Lumen Exemple pour construire des modèles de perception.</p><ul><li>Entraîner des modèles</li><li>Déployer en production</li></ul><p>Télétravail hybride : deux jours par semaine à distance.</p>",
+    "descriptionBodyPlain": "Rejoignez l'équipe IA de Lumen Exemple pour construire des modèles de perception.\n- Entraîner des modèles\n- Déployer en production\n\nTélétravail hybride : deux jours par semaine à distance.",
+    "hostedUrl": "https://jobs.lever.co/lumen-exemple/12009b46-8dbf-5ead-89be-81f1e57b1f04",
+    "applyUrl": "https://jobs.lever.co/lumen-exemple/12009b46-8dbf-5ead-89be-81f1e57b1f04/apply"
+  }
+]

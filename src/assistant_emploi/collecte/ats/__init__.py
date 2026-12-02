@@ -17,7 +17,7 @@ from assistant_emploi.collecte.ats.client import (
     Reponse,
     TransportHttpx,
 )
-from assistant_emploi.collecte.ats.modele import (
+from assistant_emploi.collecte.ats.port import (
     Ats,
     BoardInconnu,
     ErreurAts,
@@ -31,10 +31,10 @@ __all__ = [
     "BoardInconnu",
     "Client",
     "ClientEnregistre",
+    "ClientRegule",
     "ErreurAts",
     "Greenhouse",
     "Lever",
-    "ClientRegule",
     "LimiteDeDebit",
     "OffreAts",
     "Recruitee",

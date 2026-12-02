@@ -11,8 +11,8 @@ class ErreurAts(Exception):
     """L'ATS n'a pas pu répondre (statut inattendu, limite de débit épuisée)."""
 
 
-class BoardInconnu(ErreurAts):
-    """Le slug n'existe pas chez l'ATS.
+class BoardInconnu(Exception):
+    """Le slug n'existe pas chez l'ATS : ce n'est pas une erreur de l'ATS (`ErreurAts`).
 
     Chez SmartRecruiters, un slug inconnu répond 200 avec une liste vide : un board vide
     y est indiscernable d'un slug inconnu.

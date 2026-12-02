@@ -28,7 +28,7 @@ class Result:
     creee: bool
 
 
-def _utc(moment: datetime) -> datetime:
+def en_utc(moment: datetime) -> datetime:
     # SQLite rend des datetimes naïfs ; on les relit comme de l'UTC.
     return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
@@ -62,7 +62,7 @@ def _offres_connues(
             entreprise=offre.entreprise,
             titre=offre.titre,
             ville=offre.ville,
-            derniere_vue_le=_utc(offre.derniere_vue_le),
+            derniere_vue_le=en_utc(offre.derniere_vue_le),
             cle_ats=offre.cle_ats,
             cles_source=frozenset(a.cle_source for a in offre.apparitions if a.cle_source),
             urls=frozenset(a.url_normalisee for a in offre.apparitions if a.url_normalisee),
@@ -125,7 +125,7 @@ def _enregistrer(
         if correspondance is not None:
             offre = session.get(OffreCanonique, correspondance.offre_id)
             assert offre is not None
-            offre.derniere_vue_le = max(_utc(offre.derniere_vue_le), entrante.vue_le)
+            offre.derniere_vue_le = max(en_utc(offre.derniere_vue_le), entrante.vue_le)
             if offre.cle_ats is None:
                 offre.cle_ats = entrante.cle_ats
             creee = False

@@ -1,41 +1,85 @@
 {
-  "apiVersion": "1",
   "jobs": [
     {
-      "id": "7e6d5c4b-1111-4aaa-9bbb-cccccccccc01",
-      "title": "AI Research Engineer",
-      "department": "Research",
-      "team": "Modeles",
+      "id": "55366caf-5641-5e01-a80d-d3aca704b694",
+      "title": "Head of Partnerships",
+      "department": "Recherche",
+      "team": "Modèles",
       "employmentType": "FullTime",
-      "location": "Paris, France",
-      "secondaryLocations": [],
-      "publishedAt": "2026-11-10T09:00:00.000+00:00",
-      "isListed": true,
-      "isRemote": false,
-      "workplaceType": "Hybrid",
-      "address": {"postalAddress": {"addressLocality": "Paris", "addressCountry": "France"}},
-      "jobUrl": "https://jobs.ashbyhq.com/atelier-exemple/7e6d5c4b-1111-4aaa-9bbb-cccccccccc01",
-      "applyUrl": "https://jobs.ashbyhq.com/atelier-exemple/7e6d5c4b-1111-4aaa-9bbb-cccccccccc01/application",
-      "descriptionHtml": "<p>We build language models for the <strong>enterprise</strong>.</p><ul><li>Train models</li><li>Evaluate them</li></ul>",
-      "descriptionPlain": "We build language models for the enterprise.\n\n- Train models\n- Evaluate them"
-    },
-    {
-      "id": "7e6d5c4b-2222-4aaa-9bbb-cccccccccc02",
-      "title": "Alternant Développeur (H/F)",
-      "department": "Ingénierie",
-      "team": "Produit",
-      "employmentType": "Intern",
-      "location": "Remote - France",
-      "secondaryLocations": [],
-      "publishedAt": "2026-11-12T09:00:00.000+00:00",
+      "location": "PARIS OFFICE or REMOTE FROM FR",
+      "secondaryLocations": [
+        {
+          "location": "PARIS OFFICE or REMOTE FROM FRANCE",
+          "address": {
+            "postalAddress": {
+              "addressCountry": "France"
+            }
+          }
+        }
+      ],
+      "publishedAt": "2026-11-26T15:57:25.216+00:00",
       "isListed": true,
       "isRemote": true,
       "workplaceType": "Remote",
-      "address": {"postalAddress": {"addressCountry": "France"}},
-      "jobUrl": "https://jobs.ashbyhq.com/atelier-exemple/7e6d5c4b-2222-4aaa-9bbb-cccccccccc02",
-      "applyUrl": "https://jobs.ashbyhq.com/atelier-exemple/7e6d5c4b-2222-4aaa-9bbb-cccccccccc02/application",
-      "descriptionHtml": "<p>Vous rejoignez l'équipe produit pour développer notre plateforme avec nous.</p>",
-      "descriptionPlain": "Vous rejoignez l'équipe produit pour développer notre plateforme avec nous."
+      "address": {
+        "postalAddress": {
+          "addressCountry": "France"
+        }
+      },
+      "jobUrl": "https://jobs.ashbyhq.com/atelier-exemple/55366caf-5641-5e01-a80d-d3aca704b694",
+      "applyUrl": "https://jobs.ashbyhq.com/atelier-exemple/55366caf-5641-5e01-a80d-d3aca704b694/application",
+      "descriptionHtml": "<p>You will help the customers of Atelier Exemple with the product. This is a full remote position.</p>",
+      "descriptionPlain": "You will help the customers of Atelier Exemple with the product. This is a full remote position."
+    },
+    {
+      "id": "7d046887-9cad-5a90-8c0e-9bd54e14751f",
+      "title": "AI Research Engineer",
+      "department": "Recherche",
+      "team": "Modèles",
+      "employmentType": "FullTime",
+      "location": "Paris",
+      "secondaryLocations": [],
+      "publishedAt": "2026-10-07T17:08:54.377+00:00",
+      "isListed": true,
+      "isRemote": true,
+      "workplaceType": "Hybrid",
+      "address": {
+        "postalAddress": {
+          "addressRegion": "France",
+          "addressCountry": "France",
+          "addressLocality": "Paris"
+        }
+      },
+      "jobUrl": "https://jobs.ashbyhq.com/atelier-exemple/7d046887-9cad-5a90-8c0e-9bd54e14751f",
+      "applyUrl": "https://jobs.ashbyhq.com/atelier-exemple/7d046887-9cad-5a90-8c0e-9bd54e14751f/application",
+      "descriptionHtml": "<p>Rejoignez l'équipe IA de Atelier Exemple pour construire des modèles de perception.</p><ul><li>Entraîner des modèles</li><li>Déployer en production</li></ul><p>Télétravail hybride : deux jours par semaine à distance.</p>",
+      "descriptionPlain": "Rejoignez l'équipe IA de Atelier Exemple pour construire des modèles de perception.\n- Entraîner des modèles\n- Déployer en production\n\nTélétravail hybride : deux jours par semaine à distance."
+    },
+    {
+      "id": "ba42bda2-5ef9-52d2-95c4-ece7f70122b2",
+      "title": "Ingénieur Données (H/F)",
+      "department": "Recherche",
+      "team": "Modèles",
+      "employmentType": "FullTime",
+      "location": "Paris",
+      "secondaryLocations": [],
+      "publishedAt": "2026-10-26T14:46:54.724+00:00",
+      "isListed": true,
+      "isRemote": null,
+      "workplaceType": null,
+      "address": {
+        "postalAddress": {
+          "addressRegion": "Paris",
+          "streetAddress": "10 rue de l'Exemple, 75000",
+          "addressCountry": "France",
+          "addressLocality": "Paris"
+        }
+      },
+      "jobUrl": "https://jobs.ashbyhq.com/atelier-exemple/ba42bda2-5ef9-52d2-95c4-ece7f70122b2",
+      "applyUrl": "https://jobs.ashbyhq.com/atelier-exemple/ba42bda2-5ef9-52d2-95c4-ece7f70122b2/application",
+      "descriptionHtml": "<p>Atelier Exemple réunit des équipes passionnées. Nous organisons des webinaires à distance et des séminaires annuels sur site.</p><p>Vous participez à la conception de nos outils avec l'équipe.</p>",
+      "descriptionPlain": "Atelier Exemple réunit des équipes passionnées. Nous organisons des webinaires à distance et des séminaires annuels sur site.\nVous participez à la conception de nos outils avec l'équipe."
     }
-  ]
+  ],
+  "apiVersion": "1"
 }

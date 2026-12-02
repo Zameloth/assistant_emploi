@@ -1,14 +1,23 @@
-"""Adaptateurs des API publiques des ATS."""
+"""Adaptateurs des API publiques des ATS.
+
+Chaque adaptateur connaît l'URL et la forme des réponses d'un ATS, et les ramène à `OffreAts`.
+Ils parlent à un `Client` : en test, `ClientEnregistre` rejoue des réponses enregistrées.
+"""
+
+import re
 
 from assistant_emploi.collecte.ats.client import Client, Reponse
-from assistant_emploi.collecte.ats.modele import Ats, BoardInconnu, ErreurAts, OffreAts
+from assistant_emploi.collecte.ats.port import Ats, BoardInconnu, ErreurAts, OffreAts, Teletravail
 from assistant_emploi.collecte.ats.texte import (
     deduire_teletravail,
     detecter_langue,
     html_echappe_en_texte,
     html_en_texte,
     normaliser_contrat,
+    teletravail_depuis_drapeaux,
+    teletravail_depuis_libelle,
 )
+from assistant_emploi.collecte.url import construire_cle_ats
 
 
 class _Adaptateur:
@@ -32,6 +41,41 @@ class _Adaptateur:
             raise BoardInconnu(f"{self.nom} : board {slug!r} inconnu")
         return reponse
 
+    def _offre(
+        self,
+        slug: str,
+        identifiant: str,
+        *,
+        intitule: str,
+        entreprise: str,
+        lieu: str,
+        contrat_brut: str | None,
+        teletravail: Teletravail | None,
+        texte: str,
+        url_candidature: str,
+    ) -> OffreAts:
+        """Construit l'`OffreAts` : clé, contrat, langue et repli du télétravail sont communs."""
+        return OffreAts(
+            cle_ats=construire_cle_ats(self.nom, slug, identifiant),
+            intitule=intitule,
+            entreprise=entreprise,
+            lieu=lieu,
+            contrat=normaliser_contrat(contrat_brut),
+            teletravail=teletravail
+            or deduire_teletravail(lieu=lieu, intitule=intitule, texte=texte),
+            texte=texte,
+            langue=detecter_langue(texte),
+            url_candidature=url_candidature,
+        )
+
+    def _recuperer_dans_le_board(
+        self, slug: str, id_offre: str, entreprise: str | None
+    ) -> OffreAts | None:
+        """Pour les ATS sans endpoint par ID : on lit le board et on y cherche l'Offre."""
+        cle = construire_cle_ats(self.nom, slug, id_offre)
+        offres = self.lister(slug, entreprise=entreprise)  # type: ignore[attr-defined]
+        return next((o for o in offres if o.cle_ats == cle), None)
+
 
 class Greenhouse(_Adaptateur):
     nom = "greenhouse"
@@ -39,7 +83,7 @@ class Greenhouse(_Adaptateur):
 
     def lister(self, slug: str, *, entreprise: str | None = None) -> list[OffreAts]:
         reponse = self._get_board(f"{self._BASE}/{slug}/jobs?content=true", slug)
-        return [self._normaliser(slug, j, entreprise) for j in reponse.corps["jobs"]]
+        return [self._normaliser(slug, o, entreprise) for o in reponse.corps["jobs"]]
 
     def recuperer(
         self, slug: str, id_offre: str, *, entreprise: str | None = None
@@ -49,27 +93,26 @@ class Greenhouse(_Adaptateur):
             return None
         return self._normaliser(slug, reponse.corps, entreprise)
 
-    def _normaliser(self, slug: str, job: dict, entreprise: str | None) -> OffreAts:
-        texte = html_echappe_en_texte(job.get("content") or "")
-        lieu = (job.get("location") or {}).get("name") or ""
+    def _normaliser(self, slug: str, offre_brute: dict, entreprise: str | None) -> OffreAts:
+        # `metadata` est le plus souvent `null` : le contrat n'est alors pas connu.
         contrat = next(
             (
                 m["value"]
-                for m in job.get("metadata") or []
-                if "contrat" in m["name"].lower() or "employment" in m["name"].lower()
+                for m in offre_brute.get("metadata") or []
+                if re.search(r"contrat|contract|employment", m["name"], re.IGNORECASE)
             ),
             None,
         )
-        return OffreAts(
-            cle_ats=f"greenhouse:{slug.lower()}:{job['id']}",
-            intitule=job["title"],
-            entreprise=job.get("company_name") or entreprise or slug,
-            lieu=lieu,
-            contrat=normaliser_contrat(contrat),
-            teletravail=deduire_teletravail(lieu, texte),
-            texte=texte,
-            langue=detecter_langue(texte),
-            url_candidature=job["absolute_url"],
+        return self._offre(
+            slug,
+            str(offre_brute["id"]),
+            intitule=offre_brute["title"],
+            entreprise=offre_brute.get("company_name") or entreprise or slug,
+            lieu=(offre_brute.get("location") or {}).get("name") or "",
+            contrat_brut=contrat,
+            teletravail=None,
+            texte=html_echappe_en_texte(offre_brute.get("content") or ""),
+            url_candidature=offre_brute["absolute_url"],
         )
 
 
@@ -90,7 +133,7 @@ class Lever(_Adaptateur):
         for region in self._regions:
             reponse = self._get(f"https://{self._HOTES[region]}/v0/postings/{slug}?mode=json")
             if reponse is not None:
-                return [self._normaliser(slug, p, entreprise) for p in reponse.corps]
+                return [self._normaliser(slug, o, entreprise) for o in reponse.corps]
         raise BoardInconnu(f"lever : board {slug!r} inconnu")
 
     def recuperer(
@@ -102,27 +145,22 @@ class Lever(_Adaptateur):
                 return self._normaliser(slug, reponse.corps, entreprise)
         return None
 
-    def _normaliser(self, slug: str, poste: dict, entreprise: str | None) -> OffreAts:
-        categories = poste.get("categories") or {}
-        parties = [poste.get("descriptionPlain") or ""]
-        for liste in poste.get("lists") or []:
-            parties.append(f"{liste['text']}\n{html_en_texte(liste['content'])}")
-        parties.append(poste.get("additionalPlain") or "")
-        texte = "\n\n".join(p.strip() for p in parties if p.strip())
-        lieu = categories.get("location") or ""
-        teletravail = {"remote": "complet", "hybrid": "hybride", "on-site": "sur_site"}.get(
-            poste.get("workplaceType")
-        )
-        return OffreAts(
-            cle_ats=f"lever:{slug.lower()}:{poste['id'].lower()}",
-            intitule=poste["text"],
+    def _normaliser(self, slug: str, offre_brute: dict, entreprise: str | None) -> OffreAts:
+        categories = offre_brute.get("categories") or {}
+        parties = [offre_brute.get("descriptionPlain") or ""]
+        for liste in offre_brute.get("lists") or []:
+            parties.append(f"{liste['text'].strip()}\n{html_en_texte(liste['content'])}")
+        parties.append(offre_brute.get("additionalPlain") or "")
+        return self._offre(
+            slug,
+            offre_brute["id"],
+            intitule=offre_brute["text"],
             entreprise=entreprise or slug,
-            lieu=lieu,
-            contrat=normaliser_contrat(categories.get("commitment")),
-            teletravail=teletravail or deduire_teletravail(lieu, texte),
-            texte=texte,
-            langue=detecter_langue(texte),
-            url_candidature=poste.get("applyUrl") or poste["hostedUrl"],
+            lieu=categories.get("location") or "",
+            contrat_brut=categories.get("commitment"),
+            teletravail=teletravail_depuis_libelle(offre_brute.get("workplaceType")),
+            texte="\n\n".join(p.strip() for p in parties if p.strip()),
+            url_candidature=offre_brute.get("applyUrl") or offre_brute["hostedUrl"],
         )
 
 
@@ -135,35 +173,33 @@ class Ashby(_Adaptateur):
     def lister(self, slug: str, *, entreprise: str | None = None) -> list[OffreAts]:
         reponse = self._get_board(f"{self._BASE}/{slug}", slug)
         return [
-            self._normaliser(slug, poste, entreprise)
-            for poste in reponse.corps["jobs"]
-            if poste.get("isListed", True)
+            self._normaliser(slug, o, entreprise)
+            for o in reponse.corps["jobs"]
+            if o.get("isListed", True)
         ]
 
     def recuperer(
         self, slug: str, id_offre: str, *, entreprise: str | None = None
     ) -> OffreAts | None:
-        cle = f"ashby:{slug.lower()}:{id_offre.lower()}"
-        return next((o for o in self.lister(slug, entreprise=entreprise) if o.cle_ats == cle), None)
+        return self._recuperer_dans_le_board(slug, id_offre, entreprise)
 
-    def _normaliser(self, slug: str, poste: dict, entreprise: str | None) -> OffreAts:
-        texte = poste.get("descriptionPlain") or html_en_texte(poste.get("descriptionHtml") or "")
-        lieu = poste.get("location") or ""
-        teletravail = {"Remote": "complet", "Hybrid": "hybride", "OnSite": "sur_site"}.get(
-            poste.get("workplaceType")
+    def _normaliser(self, slug: str, offre_brute: dict, entreprise: str | None) -> OffreAts:
+        texte = offre_brute.get("descriptionPlain") or html_en_texte(
+            offre_brute.get("descriptionHtml") or ""
         )
-        if teletravail is None and poste.get("isRemote"):
+        teletravail = teletravail_depuis_libelle(offre_brute.get("workplaceType"))
+        if teletravail is None and offre_brute.get("isRemote"):
             teletravail = "complet"
-        return OffreAts(
-            cle_ats=f"ashby:{slug.lower()}:{poste['id'].lower()}",
-            intitule=poste["title"],
+        return self._offre(
+            slug,
+            offre_brute["id"],
+            intitule=offre_brute["title"],
             entreprise=entreprise or slug,
-            lieu=lieu,
-            contrat=normaliser_contrat(poste.get("employmentType")),
-            teletravail=teletravail or deduire_teletravail(lieu, texte),
+            lieu=offre_brute.get("location") or "",
+            contrat_brut=offre_brute.get("employmentType"),
+            teletravail=teletravail,
             texte=texte,
-            langue=detecter_langue(texte),
-            url_candidature=poste.get("applyUrl") or poste["jobUrl"],
+            url_candidature=offre_brute.get("applyUrl") or offre_brute["jobUrl"],
         )
 
 
@@ -171,7 +207,9 @@ class SmartRecruiters(_Adaptateur):
     """La liste n'a pas les descriptions : chaque Offre est relue par son détail.
 
     Un slug inconnu répond 200 avec `totalFound: 0`, jamais 404 : une liste vide lève donc
-    `BoardInconnu`, distinct d'une `ErreurAts` (statut inattendu).
+    `BoardInconnu`, distinct d'une `ErreurAts` (statut inattendu). Les gros comptes dépassent
+    mille Offres dans le monde : `lister` filtre par pays (`fr` par défaut) pour limiter les
+    appels de détail.
     """
 
     nom = "smartrecruiters"
@@ -179,14 +217,22 @@ class SmartRecruiters(_Adaptateur):
     _PAGE = 100
     _SECTIONS = ("companyDescription", "jobDescription", "qualifications", "additionalInformation")
 
-    def lister(self, slug: str, *, entreprise: str | None = None) -> list[OffreAts]:
+    def lister(
+        self, slug: str, *, entreprise: str | None = None, pays: str | None = "fr"
+    ) -> list[OffreAts]:
+        """Les Offres du pays `pays` (code ISO), ou de tout le board si `pays` est `None`."""
         ids: list[str] = []
         while True:
             url = f"{self._BASE}/{slug}/postings?limit={self._PAGE}&offset={len(ids)}"
-            corps = self._get_board(url, slug).corps
-            page = [p["id"] for p in corps["content"]]
+            if pays:
+                url += f"&country={pays.lower()}"
+            reponse = self._get(url)
+            # Une page suivante vide ou en 404 termine la liste ; seule la première décide.
+            page = [p["id"] for p in reponse.corps["content"]] if reponse else []
+            if not page:
+                break
             ids += page
-            if not page or len(ids) >= corps["totalFound"]:
+            if len(ids) >= reponse.corps["totalFound"]:
                 break
         if not ids:
             raise BoardInconnu(f"smartrecruiters : board {slug!r} inconnu ou vide")
@@ -199,29 +245,27 @@ class SmartRecruiters(_Adaptateur):
         reponse = self._get(f"{self._BASE}/{slug}/postings/{id_offre}")
         if reponse is None:
             return None
-        poste = reponse.corps
-        sections = (poste.get("jobAd") or {}).get("sections") or {}
+        offre_brute = reponse.corps
+        sections = (offre_brute.get("jobAd") or {}).get("sections") or {}
         texte = "\n\n".join(
-            html_en_texte(sections[nom]["text"]) for nom in self._SECTIONS if sections.get(nom)
+            html_en_texte(sections[nom]["text"])
+            for nom in self._SECTIONS
+            if sections.get(nom) and sections[nom].get("text")
         )
-        localisation = poste.get("location") or {}
-        lieu = localisation.get("fullLocation") or localisation.get("city") or ""
-        if localisation.get("remote"):
-            teletravail = "complet"
-        elif localisation.get("hybrid"):
-            teletravail = "hybride"
-        else:
-            teletravail = deduire_teletravail(lieu, texte)
-        return OffreAts(
-            cle_ats=f"smartrecruiters:{slug.lower()}:{poste['id']}",
-            intitule=poste["name"],
-            entreprise=(poste.get("company") or {}).get("name") or entreprise or slug,
-            lieu=lieu,
-            contrat=normaliser_contrat((poste.get("typeOfEmployment") or {}).get("label")),
-            teletravail=teletravail,
+        localisation = offre_brute.get("location") or {}
+        return self._offre(
+            slug,
+            offre_brute["id"],
+            intitule=offre_brute["name"],
+            entreprise=(offre_brute.get("company") or {}).get("name") or entreprise or slug,
+            lieu=localisation.get("fullLocation") or localisation.get("city") or "",
+            # `id` (`permanent`, `contract`…) et non `label` (« Full-time »).
+            contrat_brut=(offre_brute.get("typeOfEmployment") or {}).get("id"),
+            teletravail=teletravail_depuis_drapeaux(
+                remote=bool(localisation.get("remote")), hybrid=bool(localisation.get("hybrid"))
+            ),
             texte=texte,
-            langue=detecter_langue(texte),
-            url_candidature=poste.get("applyUrl") or poste["postingUrl"],
+            url_candidature=offre_brute.get("applyUrl") or offre_brute["postingUrl"],
         )
 
 
@@ -237,81 +281,73 @@ class Workable(_Adaptateur):
     def lister(self, slug: str, *, entreprise: str | None = None) -> list[OffreAts]:
         corps = self._get_board(f"{self._BASE}/{slug}?details=true", slug).corps
         nom = corps.get("name") or entreprise or slug
-        return [self._normaliser(slug, poste, nom) for poste in corps["jobs"]]
+        return [self._normaliser(slug, o, nom) for o in corps["jobs"]]
 
     def recuperer(
         self, slug: str, id_offre: str, *, entreprise: str | None = None
     ) -> OffreAts | None:
-        cle = f"workable:{slug.lower()}:{id_offre}"
-        return next((o for o in self.lister(slug, entreprise=entreprise) if o.cle_ats == cle), None)
+        return self._recuperer_dans_le_board(slug, id_offre, entreprise)
 
-    def _normaliser(self, slug: str, poste: dict, entreprise: str) -> OffreAts:
-        texte = html_en_texte(poste.get("description") or "")
-        lieu = ", ".join(
-            p for p in (poste.get("city"), poste.get("state"), poste.get("country")) if p
-        )
-        return OffreAts(
-            cle_ats=f"workable:{slug.lower()}:{poste['shortcode']}",
-            intitule=poste["title"],
+    def _normaliser(self, slug: str, offre_brute: dict, entreprise: str) -> OffreAts:
+        return self._offre(
+            slug,
+            offre_brute["shortcode"],
+            intitule=offre_brute["title"],
             entreprise=entreprise,
-            lieu=lieu,
-            contrat=normaliser_contrat(poste.get("employment_type")),
-            teletravail="complet"
-            if poste.get("telecommuting")
-            else deduire_teletravail(lieu, texte),
-            texte=texte,
-            langue=detecter_langue(texte),
-            url_candidature=poste.get("application_url") or poste["url"],
+            lieu=", ".join(
+                p for p in (offre_brute.get(c) for c in ("city", "state", "country")) if p
+            ),
+            contrat_brut=offre_brute.get("employment_type"),
+            teletravail="complet" if offre_brute.get("telecommuting") else None,
+            texte=html_en_texte(offre_brute.get("description") or ""),
+            url_candidature=offre_brute.get("application_url") or offre_brute["url"],
         )
 
 
 class Teamtailor(_Adaptateur):
     """Flux public `jobs.json` (JSON Feed + bloc schema.org `_jobposting`), non documenté.
 
-    Pas d'endpoint par ID : on lit le flux et on y cherche l'Offre.
+    Pas d'endpoint par ID : on lit le flux et on y cherche l'Offre. `items[].id` est un UUID ;
+    l'ID des URL (`/jobs/<id>-<titre>`) est numérique, dans `_jobposting.identifier.value`.
     """
 
     nom = "teamtailor"
 
     def lister(self, slug: str, *, entreprise: str | None = None) -> list[OffreAts]:
         corps = self._get_board(f"https://{slug}.teamtailor.com/jobs.json", slug).corps
-        return [self._normaliser(slug, item, entreprise) for item in corps["items"]]
+        return [self._normaliser(slug, o, entreprise) for o in corps["items"]]
 
     def recuperer(
         self, slug: str, id_offre: str, *, entreprise: str | None = None
     ) -> OffreAts | None:
-        cle = f"teamtailor:{slug.lower()}:{id_offre}"
-        return next((o for o in self.lister(slug, entreprise=entreprise) if o.cle_ats == cle), None)
+        return self._recuperer_dans_le_board(slug, id_offre, entreprise)
 
-    def _normaliser(self, slug: str, item: dict, entreprise: str | None) -> OffreAts:
-        annonce = item.get("_jobposting") or {}
-        texte = html_en_texte(item.get("content_html") or "")
-        lieux = annonce.get("jobLocation") or []
+    def _normaliser(self, slug: str, offre_brute: dict, entreprise: str | None) -> OffreAts:
+        schema = offre_brute.get("_jobposting") or {}
+        identifiant = (schema.get("identifier") or {}).get("value") or re.search(
+            r"/jobs/(\d+)", offre_brute["url"]
+        ).group(1)
+        lieux = schema.get("jobLocation") or []
         if isinstance(lieux, dict):
             lieux = [lieux]
-        adresses = [(lieu.get("address") or {}) for lieu in lieux]
-        lieu = " ; ".join(
-            ", ".join(a[c] for c in ("addressLocality", "addressCountry") if a.get(c))
-            for a in adresses
-        )
-        type_emploi = annonce.get("employmentType")
+        adresses = [lieu.get("address") or {} for lieu in lieux]
+        type_emploi = schema.get("employmentType")
         if isinstance(type_emploi, list):
             type_emploi = type_emploi[0] if type_emploi else None
-        teletravail = (
-            "complet"
-            if annonce.get("jobLocationType") == "TELECOMMUTE"
-            else deduire_teletravail(lieu, texte)
-        )
-        return OffreAts(
-            cle_ats=f"teamtailor:{slug.lower()}:{item['id']}",
-            intitule=item["title"],
-            entreprise=(annonce.get("hiringOrganization") or {}).get("name") or entreprise or slug,
-            lieu=lieu,
-            contrat=normaliser_contrat(type_emploi),
-            teletravail=teletravail,
-            texte=texte,
-            langue=detecter_langue(texte),
-            url_candidature=item["url"],
+        organisation = (schema.get("hiringOrganization") or {}).get("name")
+        return self._offre(
+            slug,
+            str(identifiant),
+            intitule=offre_brute["title"],
+            entreprise=(organisation or "").strip() or entreprise or slug,
+            lieu=" ; ".join(
+                ", ".join(a[c] for c in ("addressLocality", "addressCountry") if a.get(c))
+                for a in adresses
+            ),
+            contrat_brut=type_emploi,
+            teletravail="complet" if schema.get("jobLocationType") == "TELECOMMUTE" else None,
+            texte=html_en_texte(offre_brute.get("content_html") or ""),
+            url_candidature=offre_brute["url"],
         )
 
 
@@ -322,7 +358,7 @@ class Recruitee(_Adaptateur):
 
     def lister(self, slug: str, *, entreprise: str | None = None) -> list[OffreAts]:
         corps = self._get_board(f"https://{slug}.recruitee.com/api/offers/", slug).corps
-        return [self._normaliser(slug, offre, entreprise) for offre in corps["offers"]]
+        return [self._normaliser(slug, o, entreprise) for o in corps["offers"]]
 
     def recuperer(
         self, slug: str, id_offre: str, *, entreprise: str | None = None
@@ -332,29 +368,26 @@ class Recruitee(_Adaptateur):
             return None
         return self._normaliser(slug, reponse.corps["offer"], entreprise)
 
-    def _normaliser(self, slug: str, offre: dict, entreprise: str | None) -> OffreAts:
+    def _normaliser(self, slug: str, offre_brute: dict, entreprise: str | None) -> OffreAts:
         texte = "\n\n".join(
-            html_en_texte(offre[champ])
+            html_en_texte(offre_brute[champ])
             for champ in ("description", "requirements")
-            if offre.get(champ)
+            if offre_brute.get(champ)
         )
-        lieu = offre.get("location") or ""
-        if offre.get("remote"):
-            teletravail = "complet"
-        elif offre.get("hybrid"):
-            teletravail = "hybride"
-        else:
-            teletravail = deduire_teletravail(lieu, texte)
-        return OffreAts(
-            cle_ats=f"recruitee:{slug.lower()}:{offre['slug']}",
-            intitule=offre["title"],
-            entreprise=offre.get("company_name") or entreprise or slug,
-            lieu=lieu,
-            contrat=normaliser_contrat(offre.get("employment_type_code")),
-            teletravail=teletravail,
+        return self._offre(
+            slug,
+            offre_brute["slug"],
+            intitule=offre_brute["title"],
+            entreprise=offre_brute.get("company_name") or entreprise or slug,
+            lieu=offre_brute.get("location") or "",
+            contrat_brut=offre_brute.get("employment_type_code"),
+            teletravail=teletravail_depuis_drapeaux(
+                remote=bool(offre_brute.get("remote")),
+                hybrid=bool(offre_brute.get("hybrid")),
+                on_site=bool(offre_brute.get("on_site")),
+            ),
             texte=texte,
-            langue=detecter_langue(texte),
-            url_candidature=offre.get("careers_apply_url") or offre["careers_url"],
+            url_candidature=offre_brute.get("careers_apply_url") or offre_brute["careers_url"],
         )
 
 

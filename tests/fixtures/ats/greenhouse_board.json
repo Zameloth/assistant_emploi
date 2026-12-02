@@ -1,31 +1,150 @@
 {
   "jobs": [
     {
-      "id": 4001001,
-      "internal_job_id": 111001,
+      "absolute_url": "https://job-boards.greenhouse.io/exemple-robotique/jobs/2106255280",
+      "data_compliance": [
+        {
+          "type": "gdpr",
+          "requires_consent": false,
+          "requires_processing_consent": false,
+          "requires_retention_consent": false,
+          "retention_period": null,
+          "demographic_data_consent_applies": false
+        }
+      ],
+      "education": "education_optional",
+      "internal_job_id": 1966911654,
+      "location": {
+        "name": "Paris, France"
+      },
+      "metadata": null,
+      "id": 2106255280,
+      "updated_at": "2026-11-10T12:05:32-05:00",
+      "requisition_id": "REQ-0001",
       "title": "Ingénieur IA (H/F)",
-      "updated_at": "2026-11-20T10:15:00-05:00",
-      "location": {"name": "Paris, France"},
-      "absolute_url": "https://job-boards.greenhouse.io/exemple-robotique/jobs/4001001",
       "company_name": "Exemple Robotique",
-      "metadata": [{"id": 1, "name": "Contrat", "value": "CDI", "value_type": "single_select"}],
-      "content": "&lt;p&gt;Rejoignez l&amp;#39;équipe IA d&amp;#39;Exemple Robotique pour construire des modèles de perception.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Entraîner des modèles&lt;/li&gt;&lt;li&gt;Déployer en production&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;Télétravail hybride possible : deux jours par semaine à distance.&lt;/p&gt;",
-      "departments": [{"id": 1, "name": "Recherche", "child_ids": [], "parent_id": null}],
-      "offices": [{"id": 2, "name": "Paris", "location": "Paris, France"}]
+      "first_published": "2026-09-16T05:59:52-04:00",
+      "language": "fr",
+      "application_deadline": null,
+      "content": "&lt;p&gt;Rejoignez l&#x27;équipe IA de Exemple Robotique pour construire des modèles de perception.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Entraîner des modèles&lt;/li&gt;&lt;li&gt;Déployer en production&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;Télétravail hybride : deux jours par semaine à distance.&lt;/p&gt;",
+      "departments": [
+        {
+          "id": 9628057659,
+          "name": "Recherche",
+          "child_ids": [],
+          "parent_id": null
+        }
+      ],
+      "offices": [
+        {
+          "id": 4028854712,
+          "name": "Paris",
+          "location": "Paris, France",
+          "child_ids": [],
+          "parent_id": null
+        }
+      ],
+      "ai_disclaimer": "<p>We use Greenhouse’s AI-powered Talent Matching tool to compare your application against our job requirements.</p>",
+      "include_ai_disclaimer": false,
+      "ai_opt_out_request_url": "http://app4.greenhouse.io/ai_opt_out_request/job_post/2106255280/ai_opt_out"
     },
     {
-      "id": 4001002,
-      "internal_job_id": 111002,
-      "title": "Senior Data Scientist",
-      "updated_at": "2026-11-18T08:00:00-05:00",
-      "location": {"name": "Remote - France"},
-      "absolute_url": "https://job-boards.greenhouse.io/exemple-robotique/jobs/4001002",
-      "company_name": "Exemple Robotique",
+      "absolute_url": "https://job-boards.greenhouse.io/exemple-robotique/jobs/1083376959",
+      "data_compliance": [
+        {
+          "type": "gdpr",
+          "requires_consent": false,
+          "requires_processing_consent": false,
+          "requires_retention_consent": false,
+          "retention_period": null,
+          "demographic_data_consent_applies": false
+        }
+      ],
+      "internal_job_id": 7666376948,
+      "location": {
+        "name": "United States Remote"
+      },
       "metadata": null,
-      "content": "&lt;p&gt;We are looking for a data scientist to join our remote team and work on forecasting.&lt;/p&gt;",
-      "departments": [],
-      "offices": []
+      "id": 1083376959,
+      "updated_at": "2026-11-11T14:21:37-05:00",
+      "requisition_id": "REQ-0002",
+      "title": "Senior Data Scientist",
+      "company_name": "Exemple Robotique",
+      "first_published": "2026-11-10T20:35:32-05:00",
+      "language": "en",
+      "application_deadline": null,
+      "content": "&lt;p&gt;You will help the customers of Exemple Robotique with the product. This is a full remote position.&lt;/p&gt;",
+      "departments": [
+        {
+          "id": 3760386744,
+          "name": "Recherche",
+          "child_ids": [],
+          "parent_id": null
+        }
+      ],
+      "offices": [
+        {
+          "id": 6156597898,
+          "name": "Remote",
+          "location": "United States Remote",
+          "child_ids": [],
+          "parent_id": null
+        }
+      ],
+      "ai_disclaimer": "<p>We use Greenhouse’s AI-powered Talent Matching tool to compare your application against our job requirements.</p>",
+      "include_ai_disclaimer": false,
+      "ai_opt_out_request_url": "http://app4.greenhouse.io/ai_opt_out_request/job_post/1083376959/ai_opt_out"
+    },
+    {
+      "absolute_url": "https://job-boards.greenhouse.io/exemple-robotique/jobs/7217924665",
+      "data_compliance": [
+        {
+          "type": "gdpr",
+          "requires_consent": false,
+          "requires_processing_consent": false,
+          "requires_retention_consent": false,
+          "retention_period": null,
+          "demographic_data_consent_applies": false
+        }
+      ],
+      "education": "education_optional",
+      "internal_job_id": 4763841084,
+      "location": {
+        "name": "Paris, France"
+      },
+      "metadata": null,
+      "id": 7217924665,
+      "updated_at": "2026-11-10T12:05:31-05:00",
+      "requisition_id": "REQ-0003",
+      "title": "Responsable Partenariats (H/F)",
+      "company_name": "Exemple Robotique",
+      "first_published": "2026-06-26T12:38:39-04:00",
+      "language": "fr",
+      "application_deadline": null,
+      "content": "&lt;p&gt;Exemple Robotique réunit des équipes passionnées. Nous organisons des webinaires à distance et des séminaires annuels sur site.&lt;/p&gt;&lt;p&gt;Vous participez à la conception de nos outils avec l&#x27;équipe.&lt;/p&gt;",
+      "departments": [
+        {
+          "id": 8665767229,
+          "name": "Recherche",
+          "child_ids": [],
+          "parent_id": null
+        }
+      ],
+      "offices": [
+        {
+          "id": 6208190393,
+          "name": "Paris",
+          "location": "Paris, France",
+          "child_ids": [],
+          "parent_id": null
+        }
+      ],
+      "ai_disclaimer": "<p>We use Greenhouse’s AI-powered Talent Matching tool to compare your application against our job requirements.</p>",
+      "include_ai_disclaimer": false,
+      "ai_opt_out_request_url": "http://app4.greenhouse.io/ai_opt_out_request/job_post/7217924665/ai_opt_out"
     }
   ],
-  "meta": {"total": 2}
+  "meta": {
+    "total": 3
+  }
 }

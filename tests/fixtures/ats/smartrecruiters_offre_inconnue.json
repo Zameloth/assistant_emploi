@@ -1,0 +1,6 @@
+{
+  "id": "2a33eddd-176d-5b00-89c8-f5fc544f5b0f",
+  "httpCode": 404,
+  "code": "RESOURCE_NOT_FOUND",
+  "message": "[MDC: ppa-9af80f0b-52cb-5603-9315-de42cf4ea9ac] Response code: 404. Reason: Resource not found"
+}

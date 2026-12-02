@@ -1,9 +1,12 @@
 """Client des ATS : espacement des appels par ATS, reprise par backoff sur 429."""
 
+from datetime import UTC, datetime
+
 import httpx
 import pytest
 
 from assistant_emploi.collecte.ats import (
+    BoardInconnu,
     ClientRegule,
     ErreurAts,
     LimiteDeDebit,
@@ -119,3 +122,38 @@ def test_par_defaut_workable_est_espace_plus_largement_que_les_autres_ats():
         client.get(ats, "https://exemple.test/")
 
     assert temps.pauses[1] > temps.pauses[0] > 0
+
+
+def test_retry_after_en_date_http_est_lu_et_l_attente_est_plafonnee():
+    temps = _Temps()
+    # 30 s après l'instant de référence de l'horloge réelle : on passe par `maintenant_http`.
+    transport = _Transport(
+        Reponse(429, entetes={"Retry-After": "Wed, 02 Dec 2026 10:00:20 GMT"}),
+        Reponse(429, entetes={"Retry-After": "86400"}),
+        Reponse(200, {}),
+    )
+    client = _client(
+        transport,
+        temps,
+        intervalle_defaut=0.0,
+        delai_initial=1.0,
+        maintenant_http=lambda: datetime(2026, 12, 2, 10, 0, 0, tzinfo=UTC),
+    )
+
+    client.get("lever", "https://a/1")
+
+    assert temps.pauses == [20.0, 60.0]
+
+
+def test_les_erreurs_reseau_sont_converties_en_erreur_ats():
+    def serveur(requete: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectTimeout("trop long", request=requete)
+
+    transport = TransportHttpx(httpx.Client(transport=httpx.MockTransport(serveur)))
+
+    with pytest.raises(ErreurAts):
+        transport.get("https://exemple.test/")
+
+
+def test_un_board_inconnu_n_est_pas_une_erreur_de_l_ats():
+    assert not issubclass(BoardInconnu, ErreurAts)

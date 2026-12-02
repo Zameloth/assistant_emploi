@@ -1,19 +1,27 @@
-"""Client HTTP des ATS : réponse minimale et client factice qui rejoue des réponses enregistrées."""
+"""Client HTTP des ATS : réponse minimale, régulation des appels et client factice.
+
+Le factice (`ClientEnregistre`) remplace le client HTTP, pas les adaptateurs : ce sont eux qui
+portent la connaissance de chaque API (URL, forme des réponses, normalisation), donc c'est eux
+qu'il faut exercer contre des réponses enregistrées. Un factice au niveau du port `Ats`
+ne testerait rien de cette connaissance.
+"""
 
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Any, Protocol
 
 import httpx
 
-from assistant_emploi.collecte.ats.modele import LimiteDeDebit
+from assistant_emploi.collecte.ats.port import ErreurAts, LimiteDeDebit
 
 
 @dataclass(frozen=True)
 class Reponse:
     statut: int
-    corps: Any = None  # JSON décodé
+    corps: Any = None  # JSON décodé, `None` si le corps n'est pas du JSON
     entetes: Mapping[str, str] = field(default_factory=dict)
 
 
@@ -44,12 +52,13 @@ class Transport(Protocol):
 
 # Workable bloque après une centaine d'appels rapprochés ; les autres ATS tolèrent environ 3/s.
 INTERVALLES_PAR_DEFAUT = {"workable": 1.0}
+ATTENTE_MAX = 60.0
 
 
 class ClientRegule:
     """Espace les appels par ATS (chaque ATS a son rythme) autour d'un transport HTTP.
 
-    Workable bloque après une centaine d'appels rapprochés : son intervalle est plus long.
+    Un 429 est repris avec un backoff exponentiel, plafonné à `ATTENTE_MAX` secondes.
     """
 
     def __init__(
@@ -62,6 +71,7 @@ class ClientRegule:
         delai_initial: float = 1.0,
         dormir: Callable[[float], None] = time.sleep,
         maintenant: Callable[[], float] = time.monotonic,
+        maintenant_http: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._transport = transport
         self._intervalles = dict(INTERVALLES_PAR_DEFAUT if intervalles is None else intervalles)
@@ -70,6 +80,7 @@ class ClientRegule:
         self._delai_initial = delai_initial
         self._dormir = dormir
         self._maintenant = maintenant
+        self._maintenant_http = maintenant_http
         self._dernier_appel: dict[str, float] = {}
 
     def get(self, ats: str, url: str) -> Reponse:
@@ -81,7 +92,8 @@ class ClientRegule:
             if reponse.statut != 429:
                 return reponse
             if tentative < self._tentatives:
-                self._dormir(max(delai, _retry_after(reponse)))
+                attente = max(delai, self._retry_after(reponse))
+                self._dormir(min(attente, ATTENTE_MAX))
                 delai *= 2
         raise LimiteDeDebit(f"{ats} : 429 après {self._tentatives} tentatives sur {url}")
 
@@ -94,15 +106,22 @@ class ClientRegule:
                 self._dormir(attente)
         self._dernier_appel[ats] = self._maintenant()
 
-
-def _retry_after(reponse: Reponse) -> float:
-    for nom, valeur in reponse.entetes.items():
-        if nom.lower() == "retry-after":
-            try:
-                return float(valeur)
-            except ValueError:  # date HTTP : on s'en tient au backoff
-                return 0.0
-    return 0.0
+    def _retry_after(self, reponse: Reponse) -> float:
+        """Secondes demandées par `Retry-After` (entier ou date HTTP) ; 0 sinon."""
+        valeur = next((v for n, v in reponse.entetes.items() if n.lower() == "retry-after"), None)
+        if valeur is None:
+            return 0.0
+        try:
+            return max(0.0, float(valeur))
+        except ValueError:
+            pass
+        try:
+            date = parsedate_to_datetime(valeur)
+        except (TypeError, ValueError):
+            return 0.0
+        if date.tzinfo is None:
+            date = date.replace(tzinfo=UTC)
+        return max(0.0, (date - self._maintenant_http()).total_seconds())
 
 
 class TransportHttpx:
@@ -114,7 +133,10 @@ class TransportHttpx:
         )
 
     def get(self, url: str) -> Reponse:
-        reponse = self._client.get(url)
+        try:
+            reponse = self._client.get(url)
+        except httpx.HTTPError as erreur:  # délai dépassé, connexion refusée, TLS…
+            raise ErreurAts(f"erreur réseau sur {url} : {erreur}") from erreur
         try:
             corps = reponse.json()
         except ValueError:

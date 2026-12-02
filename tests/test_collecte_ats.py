@@ -17,67 +17,84 @@ from assistant_emploi.collecte.ats import (
     SmartRecruiters,
     Teamtailor,
     Workable,
+    registre_ats,
 )
+from assistant_emploi.collecte.url import analyser_url
 
 FIXTURES = Path(__file__).parent / "fixtures" / "ats"
-_GREENHOUSE = "https://boards-api.greenhouse.io/v1/boards"
 
 
 def _json(nom: str):
     return json.loads((FIXTURES / nom).read_text(encoding="utf-8"))
 
 
+# --- Greenhouse -----------------------------------------------------------------------------
+
+_GH = "https://boards-api.greenhouse.io/v1/boards/exemple-robotique/jobs"
+
+
 def test_greenhouse_liste_un_board_normalise():
-    client = ClientEnregistre(
-        {
-            f"{_GREENHOUSE}/exemple-robotique/jobs?content=true": Reponse(
-                200, _json("greenhouse_board.json")
-            )
-        }
+    client = ClientEnregistre({f"{_GH}?content=true": Reponse(200, _json("greenhouse_board.json"))})
+
+    hybride, distant, generique = Greenhouse(client).lister("exemple-robotique")
+
+    assert hybride.cle_ats == "greenhouse:exemple-robotique:2106255280"
+    assert hybride.intitule == "Ingénieur IA (H/F)"
+    assert hybride.entreprise == "Exemple Robotique"
+    assert hybride.lieu == "Paris, France"
+    assert hybride.langue == "fr"
+    assert hybride.url_candidature == (
+        "https://job-boards.greenhouse.io/exemple-robotique/jobs/2106255280"
     )
+    assert hybride.texte.startswith("Rejoignez l'équipe IA de Exemple Robotique")
+    assert "- Entraîner des modèles" in hybride.texte
+    assert "<" not in hybride.texte
+    assert distant.langue == "en"
+
+
+def test_greenhouse_sans_metadata_n_a_pas_de_contrat():
+    client = ClientEnregistre({f"{_GH}?content=true": Reponse(200, _json("greenhouse_board.json"))})
 
     offres = Greenhouse(client).lister("exemple-robotique")
 
-    premiere = offres[0]
-    assert len(offres) == 2
-    assert premiere.cle_ats == "greenhouse:exemple-robotique:4001001"
-    assert premiere.intitule == "Ingénieur IA (H/F)"
-    assert premiere.entreprise == "Exemple Robotique"
-    assert premiere.lieu == "Paris, France"
-    assert premiere.contrat == "CDI"
-    assert premiere.teletravail == "hybride"
-    assert premiere.langue == "fr"
-    assert premiere.url_candidature == (
-        "https://job-boards.greenhouse.io/exemple-robotique/jobs/4001001"
-    )
-    assert premiere.texte.startswith("Rejoignez l'équipe IA d'Exemple Robotique")
-    assert "- Entraîner des modèles" in premiere.texte
-    assert "<" not in premiere.texte
-    assert offres[1].langue == "en"
-    assert offres[1].teletravail == "complet"
+    assert [o.contrat for o in offres] == [None, None, None]
+
+
+def test_greenhouse_deduit_le_teletravail_du_lieu_ou_d_une_phrase_explicite_seulement():
+    client = ClientEnregistre({f"{_GH}?content=true": Reponse(200, _json("greenhouse_board.json"))})
+
+    offres = Greenhouse(client).lister("exemple-robotique")
+
+    # Phrase explicite ; « Remote » dans le lieu ; texte d'entreprise qui parle de « à distance ».
+    assert [o.teletravail for o in offres] == ["hybride", "complet", None]
+
+
+def test_greenhouse_lit_le_contrat_dans_les_metadonnees_quand_il_y_en_a():
+    board = _json("greenhouse_board.json")
+    board["jobs"][0]["metadata"] = [
+        {"id": 1, "name": "Type de contrat", "value": "CDI", "value_type": "single_select"}
+    ]
+    client = ClientEnregistre({f"{_GH}?content=true": Reponse(200, board)})
+
+    assert Greenhouse(client).lister("exemple-robotique")[0].contrat == "cdi"
 
 
 def test_greenhouse_recupere_une_offre_par_son_id():
-    client = ClientEnregistre(
-        {
-            "https://boards-api.greenhouse.io/v1/boards/exemple-robotique/jobs/4001001": Reponse(
-                200, _json("greenhouse_offre.json")
-            )
-        }
-    )
+    client = ClientEnregistre({f"{_GH}/2106255280": Reponse(200, _json("greenhouse_offre.json"))})
 
-    offre = Greenhouse(client).recuperer("exemple-robotique", "4001001")
+    offre = Greenhouse(client).recuperer("exemple-robotique", "2106255280")
 
-    assert offre.cle_ats == "greenhouse:exemple-robotique:4001001"
-    assert offre.intitule == "Ingénieur IA (H/F)"
+    assert offre.cle_ats == "greenhouse:exemple-robotique:2106255280"
     assert "Déployer en production" in offre.texte
 
 
 def test_greenhouse_distingue_offre_retiree_et_board_inconnu():
     client = ClientEnregistre(
         {
-            "https://boards-api.greenhouse.io/v1/boards/exemple-robotique/jobs/1": Reponse(404),
-            "https://boards-api.greenhouse.io/v1/boards/inconnu/jobs?content=true": Reponse(404),
+            f"{_GH}/1": Reponse(404, _json("greenhouse_offre_inconnue.json")),
+            "https://boards-api.greenhouse.io/v1/boards/inconnu/jobs?content=true": Reponse(
+                404, _json("greenhouse_board_inconnu.json")
+            ),
         }
     )
     greenhouse = Greenhouse(client)
@@ -87,55 +104,72 @@ def test_greenhouse_distingue_offre_retiree_et_board_inconnu():
         greenhouse.lister("inconnu")
 
 
+def test_un_statut_inattendu_est_une_erreur_de_l_ats():
+    client = ClientEnregistre({f"{_GH}/1": Reponse(503)})
+
+    with pytest.raises(ErreurAts):
+        Greenhouse(client).recuperer("exemple-robotique", "1")
+
+
+# --- Lever ----------------------------------------------------------------------------------
+
+_LEVER_US = "https://api.lever.co/v0/postings/lumen-exemple"
+_LEVER_EU = "https://api.eu.lever.co/v0/postings/cadence-exemple"
+
+
 def test_lever_liste_un_board_us_normalise():
     client = ClientEnregistre(
-        {
-            "https://api.lever.co/v0/postings/lumen-exemple?mode=json": Reponse(
-                200, _json("lever_board.json")
-            )
-        }
+        {f"{_LEVER_US}?mode=json": Reponse(200, _json("lever_us_board.json"))}
     )
 
-    offres = Lever(client).lister("lumen-exemple", entreprise="Lumen Exemple")
+    stage, stage_hybride, cdi = Lever(client).lister("lumen-exemple", entreprise="Lumen Exemple")
 
-    premiere = offres[0]
-    assert premiere.cle_ats == "lever:lumen-exemple:0a1b2c3d-1111-4a5b-8c9d-aaaaaaaaaaa1"
-    assert premiere.intitule == "Ingénieur MLOps"
-    assert premiere.entreprise == "Lumen Exemple"
-    assert premiere.lieu == "Paris"
-    assert premiere.contrat == "CDI"
-    assert premiere.teletravail == "hybride"
-    assert premiere.langue == "fr"
-    assert "Vos missions\n- Automatiser les déploiements" in premiere.texte
-    assert premiere.texte.endswith("Nous sommes une équipe inclusive.")
-    assert premiere.url_candidature == (
-        "https://jobs.lever.co/lumen-exemple/0a1b2c3d-1111-4a5b-8c9d-aaaaaaaaaaa1/apply"
-    )
-    assert offres[1].contrat == "stage"
-    assert offres[1].teletravail == "sur_site"
-    assert offres[1].langue == "en"
+    assert stage.cle_ats == "lever:lumen-exemple:8c022583-619d-5a12-a3dc-27f6d6635752"
+    assert stage.intitule == "Stagiaire Machine Learning"
+    assert stage.entreprise == "Lumen Exemple"
+    assert stage.lieu == "Paris"
+    assert stage.url_candidature.endswith("/8c022583-619d-5a12-a3dc-27f6d6635752/apply")
+    assert "Vous\n- Master en cours en informatique" in stage.texte
+    assert [o.contrat for o in (stage, stage_hybride, cdi)] == ["stage", "stage", "cdi"]
+    # `onsite` (écrit ainsi par Lever), `hybrid`.
+    assert [o.teletravail for o in (stage, stage_hybride, cdi)] == [
+        "sur_site",
+        "hybride",
+        "sur_site",
+    ]
+    assert [o.langue for o in (stage, stage_hybride, cdi)] == ["fr", "en", "fr"]
 
 
 def test_lever_essaie_l_instance_ue_quand_le_slug_est_inconnu_aux_etats_unis():
-    ue = "0a1b2c3d-1111-4a5b-8c9d-aaaaaaaaaaa1"
+    offre_ue = _json("lever_eu_offre.json")
+    ue = offre_ue["id"]
     client = ClientEnregistre(
         {
-            f"https://api.lever.co/v0/postings/lumen-exemple/{ue}": Reponse(404),
-            f"https://api.eu.lever.co/v0/postings/lumen-exemple/{ue}": Reponse(
-                200, _json("lever_offre_ue.json")
+            f"https://api.lever.co/v0/postings/cadence-exemple/{ue}": Reponse(
+                404, _json("lever_inconnu.json")
             ),
+            f"{_LEVER_EU}/{ue}": Reponse(200, offre_ue),
+            f"{_LEVER_EU}?mode=json": Reponse(200, _json("lever_eu_board.json")),
+            "https://api.lever.co/v0/postings/cadence-exemple?mode=json": Reponse(404),
             "https://api.lever.co/v0/postings/absent?mode=json": Reponse(404),
             "https://api.eu.lever.co/v0/postings/absent?mode=json": Reponse(404),
         }
     )
     lever = Lever(client)
 
-    offre = lever.recuperer("lumen-exemple", ue)
+    offre = lever.recuperer("cadence-exemple", ue)
+    board = lever.lister("cadence-exemple")
 
-    assert offre.url_candidature.startswith("https://jobs.eu.lever.co/lumen-exemple/")
+    assert offre.url_candidature.startswith("https://jobs.eu.lever.co/cadence-exemple/")
+    assert (offre.contrat, offre.teletravail) == (None, "hybride")
+    assert [o.teletravail for o in board] == ["hybride", "complet", "hybride"]
+    assert board[2].contrat is None  # pas de `commitment` dans cette Offre
     with pytest.raises(BoardInconnu):
         lever.lister("absent")
-    assert Lever(client, regions=("eu",)).recuperer("lumen-exemple", ue) is not None
+    assert Lever(client, regions=("eu",)).recuperer("cadence-exemple", ue) is not None
+
+
+# --- Ashby ----------------------------------------------------------------------------------
 
 
 def test_ashby_liste_un_board_et_retrouve_une_offre_par_son_id():
@@ -148,86 +182,132 @@ def test_ashby_liste_un_board_et_retrouve_une_offre_par_son_id():
     )
     ashby = Ashby(client)
 
-    offres = ashby.lister("atelier-exemple", entreprise="Atelier Exemple")
-    offre = ashby.recuperer("atelier-exemple", "7E6D5C4B-2222-4AAA-9BBB-CCCCCCCCCC02")
+    distant, hybride, sans_mode = ashby.lister("atelier-exemple", entreprise="Atelier Exemple")
+    retrouvee = ashby.recuperer(
+        "atelier-exemple", hybride.cle_ats.split(":")[2].upper(), entreprise="Atelier Exemple"
+    )
 
-    assert [o.intitule for o in offres] == ["AI Research Engineer", "Alternant Développeur (H/F)"]
-    premiere = offres[0]
-    assert premiere.cle_ats == "ashby:atelier-exemple:7e6d5c4b-1111-4aaa-9bbb-cccccccccc01"
-    assert premiere.entreprise == "Atelier Exemple"
-    assert premiere.lieu == "Paris, France"
-    assert premiere.contrat == "temps plein"
-    assert premiere.teletravail == "hybride"
-    assert premiere.langue == "en"
-    assert "- Train models" in premiere.texte
-    assert premiere.url_candidature.endswith("/application")
-    assert offre.contrat == "stage"
-    assert offre.teletravail == "complet"
-    assert offre.langue == "fr"
+    assert hybride.cle_ats == "ashby:atelier-exemple:7d046887-9cad-5a90-8c0e-9bd54e14751f"
+    assert hybride.entreprise == "Atelier Exemple"
+    assert hybride.lieu == "Paris"
+    assert hybride.contrat is None  # `FullTime` est un temps de travail
+    assert hybride.langue == "fr"
+    assert hybride.url_candidature.endswith("/application")
+    assert retrouvee == hybride
+    # `workplaceType` : Remote, Hybrid ; `null` sans `isRemote` : texte générique, rien d'explicite.
+    assert [o.teletravail for o in (distant, hybride, sans_mode)] == ["complet", "hybride", None]
     assert ashby.recuperer("atelier-exemple", "absent") is None
 
 
+# --- SmartRecruiters ------------------------------------------------------------------------
+
 _SR = "https://api.smartrecruiters.com/v1/companies"
+_SR_PAGE = f"{_SR}/ConseilExemple/postings?limit=100&offset=0&country=fr"
+_SR_1, _SR_2 = "602465370084639", "115242772632578"
 
 
-def test_smartrecruiters_liste_le_board_avec_le_detail_de_chaque_offre():
+def _sr_client(**en_plus):
+    return ClientEnregistre(
+        {
+            _SR_PAGE: Reponse(200, _json("smartrecruiters_board.json")),
+            f"{_SR}/ConseilExemple/postings/{_SR_1}": Reponse(
+                200, _json("smartrecruiters_offre.json")
+            ),
+            f"{_SR}/ConseilExemple/postings/{_SR_2}": Reponse(
+                200, _json("smartrecruiters_offre_2.json")
+            ),
+            **en_plus,
+        }
+    )
+
+
+def test_smartrecruiters_liste_le_board_francais_avec_le_detail_de_chaque_offre():
+    client = _sr_client()
+
+    premiere, seconde = SmartRecruiters(client).lister("ConseilExemple")
+
+    assert premiere.cle_ats == f"smartrecruiters:conseilexemple:{_SR_1}"
+    assert premiere.intitule == "Chargé de services généraux (H/F)"
+    assert premiere.entreprise == "Conseil Exemple"
+    assert premiere.lieu == "Paris, IDF, France"
+    assert premiere.contrat == "cdi"  # `typeOfEmployment.id` ; le libellé dit « Full-time »
+    assert premiere.teletravail == "hybride"  # phrase explicite du texte
+    assert premiere.langue == "fr"
+    assert premiere.texte.startswith("Conseil Exemple accompagne ses clients")
+    assert "- Entraîner des modèles" in premiere.texte
+    assert premiere.url_candidature.endswith("-charge-de-services-generaux-h-f?oga=true")
+    assert seconde.teletravail is None
+    assert client.appels[0] == _SR_PAGE
+
+
+def test_smartrecruiters_sans_filtre_de_pays_liste_tout_le_board():
     client = ClientEnregistre(
         {
             f"{_SR}/ConseilExemple/postings?limit=100&offset=0": Reponse(
                 200, _json("smartrecruiters_board.json")
             ),
-            f"{_SR}/ConseilExemple/postings/743999000000001": Reponse(
+            f"{_SR}/ConseilExemple/postings/{_SR_1}": Reponse(
                 200, _json("smartrecruiters_offre.json")
+            ),
+            f"{_SR}/ConseilExemple/postings/{_SR_2}": Reponse(
+                200, _json("smartrecruiters_offre_2.json")
             ),
         }
     )
 
-    (offre,) = SmartRecruiters(client).lister("ConseilExemple")
+    assert len(SmartRecruiters(client).lister("ConseilExemple", pays=None)) == 2
 
-    assert offre.cle_ats == "smartrecruiters:conseilexemple:743999000000001"
-    assert offre.intitule == "Consultant Data & IA"
-    assert offre.entreprise == "Conseil Exemple"
-    assert offre.lieu == "Paris, Île-de-France, France"
-    assert offre.contrat == "CDI"
-    assert offre.teletravail == "hybride"
-    assert offre.langue == "fr"
-    assert offre.texte.startswith("Conseil Exemple accompagne ses clients")
-    assert "- Cadrer les besoins" in offre.texte
-    assert offre.url_candidature.endswith("743999000000001-consultant-data-ia?oga=true")
+
+def test_smartrecruiters_une_page_suivante_vide_ou_en_404_termine_la_liste():
+    board = _json("smartrecruiters_board.json")
+    board["totalFound"] = 5  # l'ATS annonce plus d'Offres qu'il n'en rend
+    for suite in (Reponse(404), Reponse(200, _json("smartrecruiters_vide.json"))):
+        client = _sr_client(
+            **{
+                _SR_PAGE: Reponse(200, board),
+                f"{_SR}/ConseilExemple/postings?limit=100&offset=2&country=fr": suite,
+            }
+        )
+
+        assert len(SmartRecruiters(client).lister("ConseilExemple")) == 2
 
 
 def test_smartrecruiters_slug_inconnu_est_une_liste_vide_distincte_d_une_erreur():
     client = ClientEnregistre(
         {
-            f"{_SR}/Inconnu/postings?limit=100&offset=0": Reponse(
+            f"{_SR}/Inconnu/postings?limit=100&offset=0&country=fr": Reponse(
                 200, _json("smartrecruiters_vide.json")
             ),
-            f"{_SR}/Panne/postings?limit=100&offset=0": Reponse(500),
+            f"{_SR}/Panne/postings?limit=100&offset=0&country=fr": Reponse(500),
         }
     )
     smartrecruiters = SmartRecruiters(client)
 
     with pytest.raises(BoardInconnu):
         smartrecruiters.lister("Inconnu")
-    with pytest.raises(ErreurAts) as erreur:
+    with pytest.raises(ErreurAts):
         smartrecruiters.lister("Panne")
-    assert not isinstance(erreur.value, BoardInconnu)
 
 
 def test_smartrecruiters_recupere_une_offre_par_son_id():
-    client = ClientEnregistre(
-        {
-            f"{_SR}/ConseilExemple/postings/743999000000001": Reponse(
+    client = _sr_client(
+        **{
+            f"{_SR}/ConseilExemple/postings/1": Reponse(
+                404, _json("smartrecruiters_offre_inconnue.json")
+            ),
+            # `analyser_url` donne le slug en minuscules, que SmartRecruiters accepte.
+            f"{_SR}/conseilexemple/postings/{_SR_1}": Reponse(
                 200, _json("smartrecruiters_offre.json")
             ),
-            f"{_SR}/ConseilExemple/postings/1": Reponse(404),
         }
     )
     smartrecruiters = SmartRecruiters(client)
 
-    assert smartrecruiters.recuperer("ConseilExemple", "743999000000001").langue == "fr"
+    assert smartrecruiters.recuperer("conseilexemple", _SR_1).langue == "fr"
     assert smartrecruiters.recuperer("ConseilExemple", "1") is None
 
+
+# --- Workable -------------------------------------------------------------------------------
 
 _WORKABLE = "https://apply.workable.com/api/v1/widget/accounts"
 
@@ -236,92 +316,120 @@ def test_workable_liste_le_board_et_retrouve_une_offre_par_son_shortcode():
     client = ClientEnregistre(
         {
             f"{_WORKABLE}/labo-exemple?details=true": Reponse(200, _json("workable_board.json")),
-            f"{_WORKABLE}/dormant?details=true": Reponse(200, _json("workable_dormant.json")),
+            f"{_WORKABLE}/dormant?details=true": Reponse(
+                200, {"name": "Compte Dormant", "description": None, "jobs": []}
+            ),
             f"{_WORKABLE}/absent?details=true": Reponse(404),
         }
     )
     workable = Workable(client)
 
     offres = workable.lister("labo-exemple")
-    offre = workable.recuperer("labo-exemple", "ZZ99YY88XX")
+    offre = workable.recuperer("labo-exemple", "C648C355BF")
 
     premiere = offres[0]
-    assert premiere.cle_ats == "workable:labo-exemple:AB12CD34EF"
+    assert premiere.cle_ats == "workable:labo-exemple:F68B5276CA"
     assert premiere.entreprise == "Laboratoire Exemple"
     assert premiere.lieu == "Paris, Île-de-France, France"
-    assert premiere.contrat == "temps plein"
-    assert premiere.teletravail is None
+    assert premiere.contrat is None  # « Full-time » est un temps de travail
+    assert premiere.teletravail == "complet"  # `telecommuting`
     assert premiere.langue == "en"
     assert "- Build pipelines" in premiere.texte
-    assert premiere.url_candidature == "https://apply.workable.com/j/AB12CD34EF/apply"
-    assert (offre.contrat, offre.teletravail, offre.lieu) == ("Contract", "complet", "France")
+    assert premiere.url_candidature.endswith("/apply")
+    assert offre.lieu == "France"
     assert workable.recuperer("labo-exemple", "inconnu") is None
     assert workable.lister("dormant") == []
     with pytest.raises(BoardInconnu):
         workable.lister("absent")
 
 
-def test_teamtailor_liste_le_flux_jobs_json_et_retrouve_une_offre_par_son_id():
+# --- Teamtailor -----------------------------------------------------------------------------
+
+_TT = "https://studio-exemple.teamtailor.com/jobs.json"
+
+
+def test_teamtailor_liste_le_flux_et_prend_l_id_numerique_des_urls():
     client = ClientEnregistre(
         {
-            "https://studio-exemple.teamtailor.com/jobs.json": Reponse(
-                200, _json("teamtailor_board.json")
-            ),
+            _TT: Reponse(200, _json("teamtailor_board.json")),
             "https://absent.teamtailor.com/jobs.json": Reponse(404),
         }
     )
     teamtailor = Teamtailor(client)
 
-    offres = teamtailor.lister("studio-exemple")
-    offre = teamtailor.recuperer("studio-exemple", "5550002")
+    cdi, contractor, stage = teamtailor.lister("studio-exemple")
 
-    premiere = offres[0]
-    assert premiere.cle_ats == "teamtailor:studio-exemple:5550001"
-    assert premiere.entreprise == "Studio Exemple"
-    assert premiere.lieu == "Paris, FR"
-    assert premiere.contrat == "temps plein"
-    assert premiere.teletravail == "hybride"
-    assert premiere.langue == "fr"
-    assert "- Concevoir des modèles" in premiere.texte
-    assert premiere.url_candidature == (
-        "https://studio-exemple.teamtailor.com/jobs/5550001-data-scientist-nlp"
+    # `items[].id` est un UUID : l'ID des URL est `_jobposting.identifier.value`.
+    assert cdi.cle_ats == "teamtailor:studio-exemple:3549640"
+    assert cdi.entreprise == "Studio Exemple"  # sans l'espace final du flux
+    assert cdi.lieu == "Paris, FR"
+    assert cdi.teletravail == "hybride"
+    assert cdi.langue == "fr"
+    assert "- Entraîner des modèles" in cdi.texte
+    assert cdi.url_candidature == (
+        "https://studio-exemple.teamtailor.com/jobs/3549640-directeur-rice-des-operations-cdi"
     )
-    assert (offre.contrat, offre.teletravail, offre.lieu) == ("freelance", "complet", "Lyon, FR")
-    assert teamtailor.recuperer("studio-exemple", "1") is None
+    assert [o.contrat for o in (cdi, contractor, stage)] == [None, "freelance", "stage"]
+    assert [o.teletravail for o in (contractor, stage)] == [None, "complet"]
     with pytest.raises(BoardInconnu):
         teamtailor.lister("absent")
+
+
+def test_teamtailor_retrouve_l_offre_d_une_url_de_la_page_carriere():
+    client = ClientEnregistre({_TT: Reponse(200, _json("teamtailor_board.json"))})
+    url = "https://studio-exemple.teamtailor.com/jobs/4544162-software-engineer-intern"
+    reference = analyser_url(url)
+
+    offre = Teamtailor(client).recuperer(reference.slug, reference.id_offre)
+
+    assert offre.intitule == "Software Engineer Intern"
+    assert offre.cle_ats == reference.cle_ats
+    assert Teamtailor(client).recuperer("studio-exemple", "1") is None
+
+
+# --- Recruitee ------------------------------------------------------------------------------
+
+_RC = "https://atelier-fictif.recruitee.com/api/offers"
 
 
 def test_recruitee_liste_le_board_et_recupere_une_offre_par_son_slug():
     client = ClientEnregistre(
         {
-            "https://atelier-fictif.recruitee.com/api/offers/": Reponse(
-                200, _json("recruitee_board.json")
-            ),
-            "https://atelier-fictif.recruitee.com/api/offers/ingenieur-donnees-ab12c": Reponse(
-                200, _json("recruitee_offre.json")
-            ),
-            "https://atelier-fictif.recruitee.com/api/offers/retiree": Reponse(404),
+            f"{_RC}/": Reponse(200, _json("recruitee_board.json")),
+            f"{_RC}/ingenieur-donnees-stage": Reponse(200, _json("recruitee_offre.json")),
+            f"{_RC}/retiree": Reponse(404, _json("recruitee_inconnu.json")),
             "https://absent.recruitee.com/api/offers/": Reponse(404),
         }
     )
     recruitee = Recruitee(client)
 
-    offres = recruitee.lister("atelier-fictif")
-    offre = recruitee.recuperer("atelier-fictif", "ingenieur-donnees-ab12c")
+    stage, sur_site = recruitee.lister("atelier-fictif")
+    offre = recruitee.recuperer("atelier-fictif", "ingenieur-donnees-stage")
 
-    premiere = offres[0]
-    assert premiere.cle_ats == "recruitee:atelier-fictif:ingenieur-donnees-ab12c"
-    assert premiere.entreprise == "Atelier Fictif"
-    assert premiere.lieu == "Paris, Île-de-France, France"
-    assert premiere.contrat == "CDI"
-    assert premiere.teletravail == "hybride"
-    assert premiere.langue == "fr"
-    assert "- Collecter" in premiere.texte
-    assert premiere.texte.endswith("Vous maîtrisez SQL et Python.")
-    assert premiere.url_candidature.endswith("/o/ingenieur-donnees-ab12c/c/new")
-    assert (offres[1].contrat, offres[1].teletravail) == ("stage", "complet")
-    assert offre == premiere
+    assert stage.cle_ats == "recruitee:atelier-fictif:ingenieur-donnees-stage"
+    assert stage.entreprise == "Atelier Fictif"
+    assert stage.lieu == "Paris, Île-de-France, France"
+    assert stage.contrat == "stage"
+    assert stage.langue == "fr"
+    assert "- Entraîner des modèles" in stage.texte
+    assert stage.texte.endswith("Vous maîtrisez SQL et Python.")
+    assert stage.url_candidature.endswith("/o/ingenieur-donnees-stage/c/new")
+    assert (stage.teletravail, sur_site.teletravail) == ("hybride", "sur_site")
+    assert sur_site.contrat == "cdi"
+    assert offre == stage
     assert recruitee.recuperer("atelier-fictif", "retiree") is None
     with pytest.raises(BoardInconnu):
         recruitee.lister("absent")
+
+
+# --- Registre -------------------------------------------------------------------------------
+
+
+def test_le_registre_couvre_les_ats_que_l_analyseur_d_url_reconnait():
+    from assistant_emploi.collecte.url import _ATS
+
+    registre = registre_ats(ClientEnregistre({}))
+
+    # Workday n'est pas un ATS à API publique : il passe par le CXS (autre ticket).
+    assert set(registre) == {nom for nom, _ in _ATS} - {"workday"}
+    assert all(ats.nom == nom for nom, ats in registre.items())

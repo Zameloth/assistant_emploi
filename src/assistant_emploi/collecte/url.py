@@ -19,6 +19,16 @@ class ReferenceUrl:
     cle_ats: str | None = None
     cle_source: str | None = None
 
+    @property
+    def slug(self) -> str | None:
+        """Le slug de l'entreprise chez l'ATS (celui de `cle_ats`)."""
+        return self.cle_ats.split(":", 2)[1] if self.cle_ats else None
+
+    @property
+    def id_offre(self) -> str | None:
+        """L'ID de l'Offre chez l'ATS (celui de `cle_ats`)."""
+        return self.cle_ats.split(":", 2)[2] if self.cle_ats else None
+
 
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _OFFRE_UUID = rf"/(?P<slug>[^/]+)/(?P<id>{_UUID})(?:/|$)"
@@ -50,13 +60,19 @@ _ID_EN_MINUSCULES = {"lever", "ashby"}
 _LINKEDIN_CHEMIN = re.compile(r"^/(?:comm/)?jobs/view/(?:[^/?]*-)?(\d+)/?$")
 
 
+def construire_cle_ats(ats: str, slug: str, identifiant: str) -> str:
+    """La clé `<ats>:<slug>:<id>`, seule façon de la construire (URL ou réponse d'une API)."""
+    if ats in _ID_EN_MINUSCULES:
+        identifiant = identifiant.lower()
+    return f"{ats}:{slug.lower()}:{identifiant}"
+
+
 def _ats(host: str, path: str) -> ReferenceUrl | None:
     cible = host + path
     for ats, motif in _ATS:
         m = re.match(motif, cible, re.IGNORECASE)
         if m:
-            identifiant = m["id"].lower() if ats in _ID_EN_MINUSCULES else m["id"]
-            return ReferenceUrl(source=ats, cle_ats=f"{ats}:{m['slug'].lower()}:{identifiant}")
+            return ReferenceUrl(source=ats, cle_ats=construire_cle_ats(ats, m["slug"], m["id"]))
     return None
 
 

@@ -1,0 +1,29 @@
+{
+  "additionalPlain": "",
+  "additional": "",
+  "categories": {
+    "commitment": "Full-time",
+    "department": "Engineering",
+    "location": "Paris",
+    "team": "Infrastructure",
+    "allLocations": [
+      "Paris"
+    ]
+  },
+  "createdAt": 1793632579698,
+  "descriptionPlain": "Cadence Exemple is looking for an engineer to join our team and train forecasting models.\n- Build pipelines\n- Evaluate models",
+  "description": "<p>Cadence Exemple is looking for an engineer to join our team and train forecasting models.</p><ul><li>Build pipelines</li><li>Evaluate models</li></ul>",
+  "id": "60859b16-8331-5e0f-bf0f-e97a10da9c84",
+  "lists": [],
+  "salaryDescription": "<div>\n<p>&nbsp;</p>\n</div>",
+  "salaryDescriptionPlain": " \n",
+  "text": "Database Engineer",
+  "country": "FR",
+  "workplaceType": "hybrid",
+  "opening": "",
+  "openingPlain": "",
+  "descriptionBody": "<p>Cadence Exemple is looking for an engineer to join our team and train forecasting models.</p><ul><li>Build pipelines</li><li>Evaluate models</li></ul>",
+  "descriptionBodyPlain": "Cadence Exemple is looking for an engineer to join our team and train forecasting models.\n- Build pipelines\n- Evaluate models",
+  "hostedUrl": "https://jobs.eu.lever.co/cadence-exemple/60859b16-8331-5e0f-bf0f-e97a10da9c84",
+  "applyUrl": "https://jobs.eu.lever.co/cadence-exemple/60859b16-8331-5e0f-bf0f-e97a10da9c84/apply"
+}

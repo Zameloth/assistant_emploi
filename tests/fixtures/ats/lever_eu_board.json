@@ -1,0 +1,99 @@
+[
+  {
+    "additionalPlain": "",
+    "additional": "",
+    "categories": {
+      "commitment": "Full-time",
+      "department": "Engineering",
+      "location": "Paris",
+      "team": "Infrastructure",
+      "allLocations": [
+        "Paris"
+      ]
+    },
+    "createdAt": 1793632579698,
+    "descriptionPlain": "Cadence Exemple is looking for an engineer to join our team and train forecasting models.\n- Build pipelines\n- Evaluate models",
+    "description": "<p>Cadence Exemple is looking for an engineer to join our team and train forecasting models.</p><ul><li>Build pipelines</li><li>Evaluate models</li></ul>",
+    "id": "60859b16-8331-5e0f-bf0f-e97a10da9c84",
+    "lists": [
+      {
+        "text": "Responsibilities",
+        "content": "<div>\n\n<li>\n<p>Run services</p>\n</li>\n<li>\n<p>Improve reliability</p>\n</li>\n</div>"
+      }
+    ],
+    "salaryDescription": "<div>\n<p>&nbsp;</p>\n</div>",
+    "salaryDescriptionPlain": " \n",
+    "text": "Database Engineer",
+    "country": "FR",
+    "workplaceType": "hybrid",
+    "opening": "",
+    "openingPlain": "",
+    "descriptionBody": "<p>Cadence Exemple is looking for an engineer to join our team and train forecasting models.</p><ul><li>Build pipelines</li><li>Evaluate models</li></ul>",
+    "descriptionBodyPlain": "Cadence Exemple is looking for an engineer to join our team and train forecasting models.\n- Build pipelines\n- Evaluate models",
+    "hostedUrl": "https://jobs.eu.lever.co/cadence-exemple/60859b16-8331-5e0f-bf0f-e97a10da9c84",
+    "applyUrl": "https://jobs.eu.lever.co/cadence-exemple/60859b16-8331-5e0f-bf0f-e97a10da9c84/apply"
+  },
+  {
+    "additional": "",
+    "additionalPlain": "",
+    "categories": {
+      "commitment": "Full-time",
+      "department": "Engineering",
+      "location": "Lyon",
+      "team": "Software Development",
+      "allLocations": [
+        "Lyon"
+      ]
+    },
+    "createdAt": 1793632575219,
+    "descriptionPlain": "You will help the customers of Cadence Exemple with the product. This is a full remote position.",
+    "description": "<p>You will help the customers of Cadence Exemple with the product. This is a full remote position.</p>",
+    "id": "d8c38878-7935-5959-827b-ba4960652fd2",
+    "lists": [
+      {
+        "text": "You",
+        "content": "<div>\n\n<li>\n<p>Empathy</p>\n</li>\n</div>"
+      }
+    ],
+    "text": "Support Engineer",
+    "country": "ES",
+    "workplaceType": "remote",
+    "opening": "",
+    "openingPlain": "",
+    "descriptionBody": "<p>You will help the customers of Cadence Exemple with the product. This is a full remote position.</p>",
+    "descriptionBodyPlain": "You will help the customers of Cadence Exemple with the product. This is a full remote position.",
+    "hostedUrl": "https://jobs.eu.lever.co/cadence-exemple/d8c38878-7935-5959-827b-ba4960652fd2",
+    "applyUrl": "https://jobs.eu.lever.co/cadence-exemple/d8c38878-7935-5959-827b-ba4960652fd2/apply"
+  },
+  {
+    "additionalPlain": "",
+    "additional": "",
+    "categories": {
+      "department": "AI",
+      "location": "Paris",
+      "team": "Product",
+      "allLocations": [
+        "Paris"
+      ]
+    },
+    "createdAt": 1793632578534,
+    "descriptionPlain": "Cadence Exemple réunit des équipes passionnées. Nous organisons des webinaires à distance et des séminaires annuels sur site.\nVous participez à la conception de nos outils avec l'équipe.",
+    "description": "<p>Cadence Exemple réunit des équipes passionnées. Nous organisons des webinaires à distance et des séminaires annuels sur site.</p><p>Vous participez à la conception de nos outils avec l'équipe.</p>",
+    "id": "882c6b59-3127-5570-9d7a-2aa9b0fcfa35",
+    "lists": [
+      {
+        "text": "Profil",
+        "content": "<div>\n\n<li>\n<p>Expérience en production</p>\n</li>\n</div>"
+      }
+    ],
+    "text": "Ingénieur fiabilité (H/F)",
+    "country": "FR",
+    "workplaceType": "hybrid",
+    "opening": "",
+    "openingPlain": "",
+    "descriptionBody": "<p>Cadence Exemple réunit des équipes passionnées. Nous organisons des webinaires à distance et des séminaires annuels sur site.</p><p>Vous participez à la conception de nos outils avec l'équipe.</p>",
+    "descriptionBodyPlain": "Cadence Exemple réunit des équipes passionnées. Nous organisons des webinaires à distance et des séminaires annuels sur site.\nVous participez à la conception de nos outils avec l'équipe.",
+    "hostedUrl": "https://jobs.eu.lever.co/cadence-exemple/882c6b59-3127-5570-9d7a-2aa9b0fcfa35",
+    "applyUrl": "https://jobs.eu.lever.co/cadence-exemple/882c6b59-3127-5570-9d7a-2aa9b0fcfa35/apply"
+  }
+]
