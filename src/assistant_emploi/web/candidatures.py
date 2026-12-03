@@ -12,18 +12,14 @@ from sqlalchemy.orm import Session
 from assistant_emploi.collecte.service import InformationsManquantes, enregistrer_offre
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_session
-from assistant_emploi.depot.port import (
-    CandidatureInconnue,
-    Depot,
-    EcritureRefusee,
-    EcrituresBloquees,
-)
+from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.suivi.candidatures import (
     CandidatureExistante,
     OffreInconnue,
     creer_candidature,
 )
+from assistant_emploi.web.erreurs_depot import ERREURS_DU_DEPOT, STATUTS_DU_DEPOT
 from assistant_emploi.web.offres import (
     get_job_queue,
     get_settings,
@@ -35,11 +31,8 @@ router = APIRouter()
 _STATUTS: dict[type[Exception], int] = {
     OffreInconnue: 404,
     CandidatureExistante: 409,
-    CandidatureInconnue: 404,
-    EcritureRefusee: 409,
-    EcrituresBloquees: 503,
+    **STATUTS_DU_DEPOT,
 }
-_ERREURS_DU_DEPOT = (CandidatureInconnue, EcritureRefusee, EcrituresBloquees)
 
 
 def get_depot(request: Request) -> Depot:
@@ -114,7 +107,7 @@ def _postuler(
             raise HTTPException(422, str(erreur)) from erreur
     try:
         candidature = creer_candidature(session, depot, offre_id, horloge.aujourd_hui())
-    except (OffreInconnue, CandidatureExistante, *_ERREURS_DU_DEPOT) as erreur:
+    except (OffreInconnue, CandidatureExistante, *ERREURS_DU_DEPOT) as erreur:
         session.rollback()
         raise HTTPException(_STATUTS[type(erreur)], str(erreur)) from erreur
     session.commit()

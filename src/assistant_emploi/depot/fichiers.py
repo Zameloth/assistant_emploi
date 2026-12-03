@@ -261,6 +261,15 @@ class SuiviCandidature(_Schema):
     def issue(self) -> Issue | None:
         return cast(Issue, self.etat) if self.etat in _ISSUES else None
 
+    @property
+    def a_une_reponse(self) -> bool:
+        """L'employeur a répondu : une réponse, ou un Entretien (qui en est une, #7)."""
+        return any(e.type in ("reponse", "entretien") for e in self.evenements)
+
+    @property
+    def a_ete_relancee(self) -> bool:
+        return any(e.type == "relance" for e in self.evenements)
+
 
 # --- lettre_motivation/profil.tex -------------------------------------------
 

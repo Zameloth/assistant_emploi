@@ -4,12 +4,14 @@ Le Dépôt l'emporte toujours (ADR 0001) : rien ici n'est écrit autrement que d
 sauf le rattachement à l'Offre canonique, que le fichier ne porte pas.
 """
 
-from datetime import date
+from datetime import date, datetime
+from typing import Literal
 
-from sqlalchemy import Date, ForeignKey, String, Text
+from sqlalchemy import Date, DateTime, ForeignKey, Index, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from assistant_emploi.db import Base
+from assistant_emploi.depot.fichiers import TypeEntretien
 from assistant_emploi.suivi.etats import EtatCandidature
 
 
@@ -36,3 +38,30 @@ class CurseurCache(Base):
     __tablename__ = "curseur_cache_suivi"
 
     commit: Mapped[str] = mapped_column(String, primary_key=True)
+
+
+TypeSuggestion = Literal["relance", "sans_reponse", "abandon", "entretien"]
+StatutSuggestion = Literal["en_attente", "confirmee", "ecartee", "caduque"]
+"""`caduque` : la Candidature a changé d'état, la suggestion ne vaut plus."""
+
+
+class SuggestionEnBase(Base):
+    """Une suggestion de l'assistant, que Théo confirme ou écarte dans « À confirmer ».
+
+    Stockée en base seulement : une confirmation s'écrit dans le Dépôt emploi, une suggestion
+    écartée n'y laisse rien. `dossier` n'est pas une clé étrangère : le cache des Candidatures
+    se reconstruit en entier, et les suggestions lui survivent.
+    """
+
+    __tablename__ = "suggestion"
+    __table_args__ = (Index("ix_suggestion_dossier_type", "dossier", "type"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    dossier: Mapped[str] = mapped_column(String)
+    type: Mapped[TypeSuggestion] = mapped_column(String)
+    statut: Mapped[StatutSuggestion] = mapped_column(String, default="en_attente")
+    creee_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    traitee_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    date_entretien: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """Pour un Entretien : la date proposée, puis celle que Théo a saisie."""
+    type_entretien: Mapped[TypeEntretien | None] = mapped_column(String)

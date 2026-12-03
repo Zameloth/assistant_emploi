@@ -15,6 +15,7 @@ from assistant_emploi.depot.client import client_depot
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import PARIS, Horloge, HorlogeReelle
 from assistant_emploi.suivi.cache import mettre_a_jour_cache
+from assistant_emploi.suivi.suggestions import actualiser_suggestions
 from assistant_emploi.worker.reprise import reprendre_travaux_abandonnes
 
 # Aucune tâche planifiée ne se déclenche pendant la sauvegarde de la base.
@@ -66,6 +67,15 @@ async def _cache_des_candidatures(app: App) -> None:
     await asyncio.to_thread(mettre_a_jour_cache, _depot(), get_engine())
 
 
+def _horloge() -> Horloge:
+    return HorlogeReelle()
+
+
+async def _suggestions(app: App) -> None:
+    """Suggère la Relance et le passage à « sans réponse » dus selon `attentes.yaml`."""
+    await asyncio.to_thread(actualiser_suggestions, _depot(), get_engine(), _horloge())
+
+
 TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (
     TachePlanifiee(nom="demo", cron="0,30 8-20 * * *", executer=_demo),
     # Reprise toutes les 5 minutes, sauf de 3 h 43 à 4 h 16 : les trois crons se complètent
@@ -81,4 +91,6 @@ TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (
     TachePlanifiee("cache_candidatures", "1-56/5 0-2,5-23 * * *", _cache_des_candidatures),
     TachePlanifiee("cache_candidatures_3h", "1-41/5 3 * * *", _cache_des_candidatures),
     TachePlanifiee("cache_candidatures_4h", "16-56/5 4 * * *", _cache_des_candidatures),
+    # Les délais se comptent en jours : une fois par heure en journée suffit.
+    TachePlanifiee("suggestions", "25 7-20 * * *", _suggestions),
 )

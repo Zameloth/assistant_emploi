@@ -60,7 +60,7 @@ Les modules sont des frontières de code dans `src/assistant_emploi/`, pas des s
 | `depot` | cœur du service Dépôt (clone, verrou, pull, commit, push, compilation), façade MCP, API interne, client HTTP de cette API | ADR 0001, [#10](https://github.com/Zameloth/assistant_emploi/issues/10) |
 | `collecte` | Offre canonique et Apparitions, déduplication, enrichissement par lien (API ATS, Workday CXS), polling des Entreprises cibles, lecture des emails d'alerte | [#2](https://github.com/Zameloth/assistant_emploi/issues/2), [#23](https://github.com/Zameloth/assistant_emploi/issues/23), [#26](https://github.com/Zameloth/assistant_emploi/issues/26) |
 | `adequation` | Critères éliminatoires, Pré-tri, Adéquation complète, score calculé par le code, drapeau d'incohérence, vérification des citations | [#6](https://github.com/Zameloth/assistant_emploi/issues/6) |
-| `suivi` | cycle de l'Offre, machine à états de la Candidature, événements, délais, propositions « À confirmer », cache des `suivi.yaml` | [#7](https://github.com/Zameloth/assistant_emploi/issues/7) |
+| `suivi` | cycle de l'Offre, machine à états de la Candidature, événements, délais, Suggestions « À confirmer », cache des `suivi.yaml` | [#7](https://github.com/Zameloth/assistant_emploi/issues/7) |
 | `messagerie` | relève IMAP (réception, Alertes, Envoyés), filtre déterministe, détection des transitions, envoi SMTP ou brouillon `APPEND` | [#10](https://github.com/Zameloth/assistant_emploi/issues/10) |
 | `redaction` | Variante CV, `\motivation`, lettre en texte, Réponses, Passe de vérification, vérifications déterministes, Tours de relecture | [#8](https://github.com/Zameloth/assistant_emploi/issues/8), [#17](https://github.com/Zameloth/assistant_emploi/issues/17) |
 | `entretien` | Fiche d'entretien, recherche web citée, Débrief | [#27](https://github.com/Zameloth/assistant_emploi/issues/27) |
@@ -115,7 +115,7 @@ Lu et écrit seulement par le service Dépôt. Le Dépôt l'emporte toujours sur
 
 ### Postgres du Projet (sauvegardé)
 
-Offres, Apparitions, Adéquations (critères, citations, score, Verdict, version du prompt et modèle), Labels du live set, état technique des Entreprises cibles (dernier polling, erreurs, ETag, état « cassée »), messages relevés et leur rattachement, propositions « À confirmer », cache des Candidatures, abonnements Web Push, heartbeats des tâches, coûts LLM, file `procrastinate`.
+Offres, Apparitions, Adéquations (critères, citations, score, Verdict, version du prompt et modèle), Labels du live set, état technique des Entreprises cibles (dernier polling, erreurs, ETag, état « cassée »), messages relevés et leur rattachement, Suggestions « À confirmer », cache des Candidatures, abonnements Web Push, heartbeats des tâches, coûts LLM, file `procrastinate`.
 
 ## Flux principaux
 
@@ -123,7 +123,7 @@ Offres, Apparitions, Adéquations (critères, citations, score, Verdict, version
 2. **Adéquation** : le Pré-tri applique les Critères éliminatoires sur le résumé. Une Offre non éliminée est enrichie (API ATS, Workday CXS), puis passe en Adéquation complète. Une donnée manquante donne « inconnu », jamais une exclusion. Le code calcule le score ; un Verdict « postuler » avec un score au-dessus du seuil déclenche l'Alerte immédiate.
 3. **Tri** : le Digest quotidien ouvre la pile de Tri. Les gestes « Pas intéressé », « Je vois plus tard » et « Je postule » écrivent les Labels du live set ([Interface de suivi](https://github.com/Zameloth/assistant_emploi/issues/13)).
 4. **Dossier** : « Je postule » crée la Candidature « en préparation » et lance la génération dans le worker. Le Dossier passe par les vérifications déterministes et la Passe de vérification, puis un push « prêt à relire » ouvre la Relecture. « Marquer prête » exige un geste sur chaque signalement, copie les PDF et commite ([Dossier de candidature](https://github.com/Zameloth/assistant_emploi/issues/17)).
-5. **Envoi et suivi** : Théo envoie depuis la vue Envoi ou le navigateur supervisé, puis tape « Je l'ai envoyé ». Les emails reçus et envoyés deviennent des propositions de transition ou des événements, que Théo confirme dans « À confirmer ».
+5. **Envoi et suivi** : Théo envoie depuis la vue Envoi ou le navigateur supervisé, puis tape « Je l'ai envoyé ». Les emails reçus et envoyés deviennent des Suggestions de transition ou des événements, que Théo confirme dans « À confirmer ».
 6. **Entretien** : la confirmation d'un Entretien génère sa Fiche d'entretien, puis la date passée propose un Débrief.
 
 ## Sécurité et données personnelles

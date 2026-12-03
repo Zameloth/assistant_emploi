@@ -13,7 +13,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Postuler */
+        /**
+         * Postuler
+         * @description Crée la Candidature, puis met en file l'Adéquation de son Offre (sans effet si l'Offre
+         *     est déjà évaluée) : une Offre créée à la main n'a pas encore été évaluée.
+         */
         post: operations["postuler_api_candidatures_post"];
         delete?: never;
         options?: never;
@@ -32,7 +36,8 @@ export interface paths {
         put?: never;
         /**
          * Creer Offre
-         * @description Crée une Offre à la main ; si elle est déjà connue, ajoute une Apparition (200).
+         * @description Crée une Offre à la main ; si elle est déjà connue, ajoute une Apparition (200). Son
+         *     Adéquation est ensuite mise en file (sans effet si l'Offre est déjà évaluée).
          */
         post: operations["creer_offre_api_offres_post"];
         delete?: never;
@@ -87,6 +92,77 @@ export interface paths {
         put?: never;
         /** Notification De Test */
         post: operations["notification_de_test_api_push_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lister */
+        get: operations["lister_api_suggestions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/suggestions/{suggestion_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ouvrir */
+        get: operations["ouvrir_api_suggestions__suggestion_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/suggestions/{suggestion_id}/confirmer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirmer
+         * @description Applique la suggestion par le service Dépôt ; un Entretien exige sa date et son type.
+         */
+        post: operations["confirmer_api_suggestions__suggestion_id__confirmer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/suggestions/{suggestion_id}/ecarter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ecarter */
+        post: operations["ecarter_api_suggestions__suggestion_id__ecarter_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -149,6 +225,16 @@ export interface components {
             auth: string;
             /** P256Dh */
             p256dh: string;
+        };
+        /**
+         * Confirmation
+         * @description La saisie d'une confirmation : la date et le type d'un Entretien, pour lui seul.
+         */
+        Confirmation: {
+            /** Date Entretien */
+            date_entretien?: string | null;
+            /** Type Entretien */
+            type_entretien?: ("rh" | "technique" | "cas_pratique" | "manager" | "autre") | null;
         };
         /**
          * DemandeAbonnement
@@ -249,6 +335,36 @@ export interface components {
             envoyees: number;
             /** Purgees */
             purgees: number;
+        };
+        /** SuggestionAffichee */
+        SuggestionAffichee: {
+            /**
+             * Creee Le
+             * Format: date-time
+             */
+            creee_le: string;
+            /** Date Entretien */
+            date_entretien: string | null;
+            /** Dossier */
+            dossier: string;
+            /** Entreprise */
+            entreprise: string | null;
+            /** Id */
+            id: number;
+            /** Intitule */
+            intitule: string | null;
+            /**
+             * Statut
+             * @enum {string}
+             */
+            statut: "en_attente" | "confirmee" | "ecartee" | "caduque";
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "relance" | "sans_reponse" | "abandon" | "entretien";
+            /** Type Entretien */
+            type_entretien: ("rh" | "technique" | "cas_pratique" | "manager" | "autre") | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -438,6 +554,119 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResultatEnvoi"];
+                };
+            };
+        };
+    };
+    lister_api_suggestions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestionAffichee"][];
+                };
+            };
+        };
+    };
+    ouvrir_api_suggestions__suggestion_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                suggestion_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestionAffichee"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirmer_api_suggestions__suggestion_id__confirmer_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                suggestion_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Confirmation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ecarter_api_suggestions__suggestion_id__ecarter_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                suggestion_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
