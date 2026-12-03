@@ -175,8 +175,9 @@ _EtatAvantEnvoi = Literal["en_preparation", "prete"]
 _IssueAvantEnvoi = Literal["abandonnee"]
 Issue = _IssueAvantEnvoi | Literal["acceptee", "refusee", "declinee", "sans_reponse"]
 """La fin d'une Candidature (GLOSSARY.md)."""
-EtatCandidature = _EtatAvantEnvoi | Literal["envoyee"] | Issue
-"""Les états d'une Candidature ; un Entretien est un événement daté, pas un état."""
+EtatCandidature = _EtatAvantEnvoi | Literal["envoyee", "en_entretien", "offre_recue"] | Issue
+"""Les états d'une Candidature (#7) ; chaque Entretien est un événement daté du journal, et
+« en entretien » l'étape où la Candidature se trouve entre l'Envoi et la suite."""
 
 
 def _valeurs(literal: Any) -> frozenset[str]:
@@ -185,6 +186,7 @@ def _valeurs(literal: Any) -> frozenset[str]:
 
 
 _ISSUES = _valeurs(Issue)
+ETATS_CANDIDATURE = _valeurs(EtatCandidature)
 _SANS_ENVOI = _valeurs(_EtatAvantEnvoi) | _valeurs(_IssueAvantEnvoi)
 TypeEntretien = Literal["rh", "technique", "cas_pratique", "manager", "autre"]
 
@@ -211,7 +213,8 @@ class Contact(_Schema):
 
 
 class Evenement(_Schema):
-    date: dt.datetime | dt.date
+    date: dt.date | dt.datetime
+    """Un jour, ou un instant quand l'heure compte (Entretien)."""
     type: Literal[
         "envoi",
         "accuse_reception",
@@ -392,6 +395,23 @@ def load_entreprises_cibles(chemin: Path) -> list[EntrepriseCible]:
 
 def load_suivi(chemin: Path) -> SuiviCandidature:
     return _load_yaml(SuiviCandidature, chemin)
+
+
+def dump_suivi(suivi: SuiviCandidature) -> str:
+    """Le texte YAML d'un `suivi.yaml`, dates en clair, sans les champs vides."""
+    donnees = suivi.model_dump(mode="python", exclude_none=True)
+    return yaml.safe_dump(_en_yaml(donnees), allow_unicode=True, sort_keys=False)
+
+
+def _en_yaml(valeur: Any) -> Any:
+    """Les types sans représentation YAML (URL) deviennent du texte ; dates et heures restent."""
+    if isinstance(valeur, dict):
+        return {cle: _en_yaml(v) for cle, v in valeur.items()}
+    if isinstance(valeur, list):
+        return [_en_yaml(v) for v in valeur]
+    if isinstance(valeur, str | int | float | bool | dt.date | dt.datetime):
+        return valeur
+    return str(valeur)
 
 
 def load_coordonnees(chemin: Path) -> Coordonnees:

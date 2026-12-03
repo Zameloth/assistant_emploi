@@ -247,12 +247,26 @@ def test_une_candidature_en_preparation_n_a_pas_d_envoi(tmp_path):
         load_suivi(_ecrire(tmp_path, "suivi.yaml", contenu))
 
 
-@pytest.mark.parametrize("etat", ["en_entretien", "offre_recue"])
-def test_un_etat_hors_du_glossaire_est_refuse(etat, tmp_path):
-    contenu = SUIVI.replace("etat: envoyee", f"etat: {etat}")
+def test_un_etat_inconnu_est_refuse(tmp_path):
+    contenu = SUIVI.replace("etat: envoyee", "etat: entretien")
 
     with pytest.raises(DepotFileError, match="etat"):
         load_suivi(_ecrire(tmp_path, "suivi.yaml", contenu))
+
+
+@pytest.mark.parametrize("etat", ["en_entretien", "offre_recue"])
+def test_une_candidature_en_entretien_ou_avec_offre_recue_a_ete_envoyee(etat, tmp_path):
+    contenu = SUIVI.replace("etat: envoyee", f"etat: {etat}")
+
+    assert load_suivi(_ecrire(tmp_path, "suivi.yaml", contenu)).etat == etat
+    with pytest.raises(DepotFileError, match="envoi"):
+        load_suivi(
+            _ecrire(
+                tmp_path,
+                "suivi.yaml",
+                contenu.replace("envoi:\n  date: 2026-10-14\n  source: Lever\n", ""),
+            )
+        )
 
 
 def test_une_candidature_abandonnee_avant_l_envoi_n_a_pas_d_envoi(tmp_path):

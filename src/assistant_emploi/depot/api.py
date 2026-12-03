@@ -11,10 +11,18 @@ from assistant_emploi.depot.fichiers import (
     Coordonnees,
     DepotFileError,
     EntrepriseCible,
+    Evenement,
     FicheProjet,
     SuiviCandidature,
 )
-from assistant_emploi.depot.port import CommitInconnu, Modifications
+from assistant_emploi.depot.port import (
+    CandidatureInconnue,
+    CommitInconnu,
+    EcritureRefusee,
+    Modifications,
+    NouvelleCandidature,
+    Transition,
+)
 from assistant_emploi.depot.service import ServiceDepot
 
 logger = logging.getLogger(__name__)
@@ -84,6 +92,30 @@ def create_app(service: ServiceDepot) -> FastAPI:
     @app.get("/candidatures/suivis")
     def suivis() -> dict[str, SuiviCandidature]:
         return service.suivis()
+
+    @app.exception_handler(CandidatureInconnue)
+    def candidature_inconnue(_: Request, erreur: CandidatureInconnue) -> JSONResponse:
+        return JSONResponse({"erreur": "candidature_inconnue"}, status_code=404)
+
+    @app.exception_handler(EcritureRefusee)
+    def ecriture_refusee(_: Request, erreur: EcritureRefusee) -> JSONResponse:
+        return JSONResponse({"erreur": "ecriture_refusee", "detail": str(erreur)}, status_code=409)
+
+    @app.get("/candidatures/{dossier}/suivi")
+    def suivi(dossier: str) -> SuiviCandidature:
+        return service.suivi(dossier)
+
+    @app.post("/candidatures", status_code=201)
+    def creer_candidature(nouvelle: NouvelleCandidature) -> dict[str, str]:
+        return {"dossier": service.creer_candidature(nouvelle)}
+
+    @app.post("/candidatures/{dossier}/evenements", status_code=204)
+    def ajouter_evenement(dossier: str, evenement: Evenement) -> None:
+        service.ajouter_evenement(dossier, evenement)
+
+    @app.post("/candidatures/{dossier}/transitions", status_code=204)
+    def appliquer_transition(dossier: str, transition: Transition) -> None:
+        service.appliquer_transition(dossier, transition)
 
     @app.get("/modifications")
     def modifications(depuis: str | None = None) -> Modifications:
