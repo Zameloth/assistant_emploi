@@ -28,6 +28,16 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
+      # Les vérifications de rédaction (#57) et les templates du persona compilent pour de bon.
+      # Paquets Debian minimaux, sans leurs « recommends » : latexmk pour piloter pdflatex,
+      # recommended (geometry, xcolor, hyperref, koma-script), extra (extsizes, paracol,
+      # tcolorbox, enumitem, pdfx…) et fonts-extra, seul à fournir fontawesome5, academicons
+      # et simpleicons, que la lettre et altacv chargent. Pas de texlive-full (plus de 5 Go).
+      - name: TeX Live minimal
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            latexmk texlive-latex-recommended texlive-latex-extra texlive-fonts-extra
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .
