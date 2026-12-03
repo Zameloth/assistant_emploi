@@ -14,7 +14,7 @@ def test_web_met_un_travail_en_file_que_le_worker_execute(client_web):
     client = client_web(job_queue=App(connector=connector))
     worker = construire_app(connector, Mock(), ())
 
-    reponse = client.post("/travaux/demo", json={"nom": "Théo"})
+    reponse = client.post("/api/travaux/demo", json={"nom": "Théo"})
 
     assert reponse.status_code == 202
     assert [j["task_name"] for j in connector.jobs.values()] == [NOM_TRAVAIL_DEMO]

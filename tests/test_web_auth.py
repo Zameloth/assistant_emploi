@@ -3,19 +3,22 @@ import logging
 import pytest
 from fastapi import WebSocket
 from fastapi.testclient import TestClient
-from procrastinate import App
-from procrastinate.testing import InMemoryConnector
 from starlette.websockets import WebSocketDisconnect
-
-from assistant_emploi.config import Settings
-from assistant_emploi.web.app import create_app
 
 LOGIN = "persona@example.test"
 
 
+_creer_app = None
+
+
+@pytest.fixture(autouse=True)
+def _brancher_creer_app(creer_app):
+    global _creer_app
+    _creer_app = creer_app
+
+
 def _client(**config) -> TestClient:
-    settings = Settings(_env_file=None, **config)
-    return TestClient(create_app(job_queue=App(connector=InMemoryConnector()), settings=settings))
+    return TestClient(_creer_app(**config))
 
 
 def _strict() -> TestClient:
@@ -86,7 +89,7 @@ AUTH = {"Tailscale-User-Login": LOGIN}
 def _post(client: TestClient, **kwargs):
     kwargs.setdefault("json", {"nom": "Persona"})
     kwargs["headers"] = {**AUTH, **kwargs.get("headers", {})}
-    return client.post("/travaux/demo", **kwargs)
+    return client.post("/api/travaux/demo", **kwargs)
 
 
 def test_post_same_origin_est_accepte():
@@ -122,7 +125,7 @@ def test_get_nest_pas_soumis_au_controle_cross_site():
 
 def test_formulaire_non_json_refuse_meme_same_origin():
     reponse = _strict().post(
-        "/travaux/demo",
+        "/api/travaux/demo",
         data={"nom": "Persona"},
         headers={**AUTH, "Sec-Fetch-Site": "same-origin"},
     )
@@ -132,7 +135,7 @@ def test_formulaire_non_json_refuse_meme_same_origin():
 
 def test_texte_brut_non_json_refuse():
     reponse = _strict().post(
-        "/travaux/demo",
+        "/api/travaux/demo",
         content='{"nom": "Persona"}',
         headers={**AUTH, "Sec-Fetch-Site": "same-origin", "Content-Type": "text/plain"},
     )
@@ -187,8 +190,8 @@ def test_avec_public_origin_lorigine_du_host_nest_plus_acceptee():
 def test_post_daction_sans_corps_passe_le_controle_de_type_mais_pas_le_csrf():
     client = _strict()
 
-    ok = client.post("/travaux/inconnu", headers={**AUTH, "Sec-Fetch-Site": "same-origin"})
-    cross = client.post("/travaux/inconnu", headers={**AUTH, "Sec-Fetch-Site": "cross-site"})
+    ok = client.post("/api/travaux/inconnu", headers={**AUTH, "Sec-Fetch-Site": "same-origin"})
+    cross = client.post("/api/travaux/inconnu", headers={**AUTH, "Sec-Fetch-Site": "cross-site"})
 
     assert ok.status_code == 404  # ni 415 ni 403 : la route n'existe simplement pas
     assert cross.status_code == 403
@@ -197,15 +200,15 @@ def test_post_daction_sans_corps_passe_le_controle_de_type_mais_pas_le_csrf():
 def test_delete_sans_corps_passe_le_controle_de_type_mais_pas_le_csrf():
     client = _strict()
 
-    ok = client.delete("/travaux/demo", headers={**AUTH, "Sec-Fetch-Site": "same-origin"})
-    cross = client.delete("/travaux/demo", headers={**AUTH, "Sec-Fetch-Site": "cross-site"})
+    ok = client.delete("/api/travaux/demo", headers={**AUTH, "Sec-Fetch-Site": "same-origin"})
+    cross = client.delete("/api/travaux/demo", headers={**AUTH, "Sec-Fetch-Site": "cross-site"})
 
     assert ok.status_code == 405
     assert cross.status_code == 403
 
 
 def test_options_cross_site_est_refuse():
-    reponse = _strict().options("/offres", headers={**AUTH, "Sec-Fetch-Site": "cross-site"})
+    reponse = _strict().options("/api/offres", headers={**AUTH, "Sec-Fetch-Site": "cross-site"})
 
     assert reponse.status_code == 403
 

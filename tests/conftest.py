@@ -8,6 +8,8 @@ import uvicorn
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from procrastinate import App
+from procrastinate.testing import InMemoryConnector
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
@@ -31,9 +33,9 @@ def engine(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def settings_dev() -> Settings:
+def settings_dev(tmp_path) -> Settings:
     """Réglages de l'app en mode `dev` (identité fixe), sans lire le `.env` local."""
-    return Settings(_env_file=None, auth_mode="dev")
+    return Settings(_env_file=None, auth_mode="dev", frontend_dist=tmp_path / "sans-spa")
 
 
 @pytest.fixture
@@ -46,6 +48,20 @@ def client_web(settings_dev):
         return TestClient(app, headers={"Sec-Fetch-Site": "same-origin"})
 
     return _client
+
+
+@pytest.fixture
+def creer_app(tmp_path):
+    """Fabrique l'app web avec une file de travaux en mémoire et des réglages explicites
+    (`Settings(**config)`, sans lire le `.env` local). Sans `frontend_dist`, la SPA est absente :
+    un `frontend/dist` bâti en local ne doit pas changer le résultat des tests d'API."""
+
+    def _creer(**config):
+        config.setdefault("frontend_dist", tmp_path / "sans-spa")
+        settings = Settings(_env_file=None, **config)
+        return create_app(job_queue=App(connector=InMemoryConnector()), settings=settings)
+
+    return _creer
 
 
 @pytest.fixture

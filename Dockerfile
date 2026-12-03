@@ -1,7 +1,10 @@
-# Stage Node : vide pour l'instant, il construira la PWA de frontend/ (ADR 0002).
+# Stage Node : construit la PWA de frontend/ (ADR 0002), copiée ensuite dans l'image d'exécution.
 FROM node:24-slim AS frontend
 WORKDIR /frontend
-RUN mkdir -p dist
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend ./
+RUN npm run build
 
 # Stage de build Python : dépendances puis projet, dans un venv autonome.
 FROM python:3.13-slim AS builder
