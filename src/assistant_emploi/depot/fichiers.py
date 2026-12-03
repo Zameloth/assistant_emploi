@@ -394,6 +394,16 @@ def load_suivi(chemin: Path) -> SuiviCandidature:
     return _load_yaml(SuiviCandidature, chemin)
 
 
+def load_claude_md(chemin: Path) -> str:
+    """Le `CLAUDE.md` du Dépôt : règles de style, liste « pas d'expérience », interdits."""
+    return _lire_texte(chemin)
+
+
+def load_profil(chemin: Path) -> str:
+    """Le contenu d'un CV (`cv/<langue>_content.tex`) : compétences, expériences, formation."""
+    return _lire_texte(chemin)
+
+
 def load_coordonnees(chemin: Path) -> Coordonnees:
     macros = {m["macro"]: m["valeur"].strip() for m in _NEWCOMMAND.finditer(_lire_texte(chemin))}
     champs = {champ: macros.get(macro) for champ, macro in _MACROS_DES_COORDONNEES.items()}

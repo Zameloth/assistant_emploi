@@ -1,0 +1,185 @@
+{
+  "appel": {
+    "tache": "lecteur_de_fiche",
+    "version_prompt": "v1",
+    "etage": "triage",
+    "modele": "fournisseur/modele-triage"
+  },
+  "requete": {
+    "modele": "fournisseur/modele-triage",
+    "reglages": {
+      "cache": {
+        "messages": false
+      }
+    },
+    "messages": [
+      {
+        "role": "requete",
+        "instructions": "Tu lis une Fiche projet du Dépôt emploi avec les outils à ta disposition, puis tu donnes son titre.",
+        "parties": [
+          {
+            "type": "utilisateur",
+            "contenu": "Lis la fiche detection_anomalies_capteurs."
+          }
+        ]
+      },
+      {
+        "role": "reponse",
+        "parties": [
+          {
+            "type": "appel_outil",
+            "outil": "lire_fiche_projet",
+            "arguments": {
+              "id": "detection_anomalies_capteurs"
+            }
+          }
+        ]
+      },
+      {
+        "role": "requete",
+        "instructions": "Tu lis une Fiche projet du Dépôt emploi avec les outils à ta disposition, puis tu donnes son titre.",
+        "parties": [
+          {
+            "type": "retour_outil",
+            "outil": "lire_fiche_projet",
+            "contenu": "# Détection d'anomalies sur des capteurs industriels\n\n**Cadre** : stage de fin d'études, 6 mois (mars à août 2026), dans une PME fictive de\nmaintenance industrielle, « Atelier Fictif SAS ».\n**Rôle** : seule data scientist du projet, encadrée par le responsable technique.\n\n## Ce qui a été fait\n\n- Nettoyage de 18 mois de mesures de vibration et de température (40 capteurs).\n- Comparaison d'une forêt d'isolation et d'un autoencodeur LSTM sur des pannes étiquetées\n  a posteriori par l'équipe de maintenance.\n- L'autoencodeur retient : rappel de 0,82 sur les pannes étiquetées, contre 0,61 pour la\n  forêt d'isolation, à taux de fausses alertes comparable.\n- Mise en service d'un script quotidien (cron, Docker) qui envoie un rapport par email.\n\n## Ce qu'il ne faut pas survendre\n\n- Le modèle n'a tourné que sur une seule ligne de production.\n- Le déploiement est un script planifié, pas une plateforme MLOps.\n- Les étiquettes de panne sont peu nombreuses (23 événements).\n\n## Stack\n\nPython, pandas, scikit-learn, PyTorch, Docker.\n"
+          }
+        ]
+      }
+    ],
+    "outils": [
+      {
+        "nom": "lire_profil",
+        "description": "Le Profil de Théo : le contenu de son CV (compétences, expériences, formation).",
+        "parametres": {
+          "type": "object",
+          "properties": {
+            "langue": {
+              "default": "fr",
+              "enum": [
+                "fr",
+                "en"
+              ],
+              "title": "Langue",
+              "type": "string"
+            }
+          },
+          "title": "lire_profilArguments"
+        }
+      },
+      {
+        "nom": "lire_coordonnees",
+        "description": "Les coordonnées de Théo (`lettre_motivation/profil.tex`), pour un formulaire.",
+        "parametres": {
+          "type": "object",
+          "properties": {},
+          "title": "lire_coordonneesArguments"
+        }
+      },
+      {
+        "nom": "lister_fiches_projet",
+        "description": "Les Fiches projet du Dépôt : leur identifiant et leur titre.",
+        "parametres": {
+          "type": "object",
+          "properties": {},
+          "title": "lister_fiches_projetArguments"
+        }
+      },
+      {
+        "nom": "lire_fiche_projet",
+        "description": "Le texte entier d'une Fiche projet, par son identifiant (voir `lister_fiches_projet`).",
+        "parametres": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "title": "lire_fiche_projetArguments"
+        }
+      },
+      {
+        "nom": "lire_attentes",
+        "description": "Les Attentes de Théo (`attentes.yaml`).",
+        "parametres": {
+          "type": "object",
+          "properties": {},
+          "title": "lire_attentesArguments"
+        }
+      },
+      {
+        "nom": "lire_claude_md",
+        "description": "Le `CLAUDE.md` du Dépôt : règles de style, liste « pas d'expérience », interdits.",
+        "parametres": {
+          "type": "object",
+          "properties": {},
+          "title": "lire_claude_mdArguments"
+        }
+      },
+      {
+        "nom": "lire_suivi_candidature",
+        "description": "Le `suivi.yaml` d'une Candidature, par son dossier (`<Entreprise>_<date>`).",
+        "parametres": {
+          "type": "object",
+          "properties": {
+            "candidature": {
+              "title": "Candidature",
+              "type": "string"
+            }
+          },
+          "required": [
+            "candidature"
+          ],
+          "title": "lire_suivi_candidatureArguments"
+        }
+      }
+    ]
+  },
+  "reponse": {
+    "parts": [
+      {
+        "content": "Détection d'anomalies sur des capteurs industriels",
+        "id": null,
+        "provider_name": null,
+        "provider_details": null,
+        "citations": null,
+        "part_kind": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 222,
+      "cache_write_tokens": 0,
+      "cache_write_1h_tokens": 0,
+      "cache_read_tokens": 0,
+      "output_tokens": 11,
+      "output_reasoning_tokens": 0,
+      "input_audio_tokens": 0,
+      "cache_audio_read_tokens": 0,
+      "output_audio_tokens": 0,
+      "audio_seconds": 0.0,
+      "details": {},
+      "cost": null
+    },
+    "model_name": "fournisseur/modele-triage",
+    "model_id": null,
+    "timestamp": "2026-12-03T17:23:13.041559Z",
+    "kind": "response",
+    "provider_name": null,
+    "provider_url": null,
+    "canonical_system": null,
+    "provider_details": null,
+    "provider_response_id": null,
+    "finish_reason": null,
+    "run_id": null,
+    "conversation_id": null,
+    "metadata": null,
+    "workspace_ref": null,
+    "history_digest": null,
+    "failed_attempts": null,
+    "state": "complete"
+  }
+}
