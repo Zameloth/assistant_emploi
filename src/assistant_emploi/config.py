@@ -8,6 +8,15 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 logger = logging.getLogger(__name__)
 
 
+def chemin_dist_par_defaut() -> Path:
+    """Build de la SPA : `frontend/dist` du dépôt en développement, `/app/frontend/dist` dans
+    l'image (le package y est installé hors du dépôt, ADR 0002)."""
+    racine = Path(__file__).resolve().parents[2]
+    if (racine / "frontend").is_dir():
+        return racine / "frontend" / "dist"
+    return Path("/app/frontend/dist")
+
+
 class Settings(BaseSettings):
     """Configuration lue dans l'environnement (voir `.env.example`)."""
 
@@ -29,9 +38,8 @@ class Settings(BaseSettings):
     # repli CSRF sur `Origin` derrière `tailscale serve` (uvicorn y voit `http`).
     public_origin: str | None = None
 
-    # Build de la SPA (`frontend/dist`), servi par web. Relatif au répertoire courant : `/app`
-    # dans l'image, la racine du dépôt en local.
-    frontend_dist: Path = Path("frontend/dist")
+    # Build de la SPA, servi par web. Absolu : le répertoire courant varie.
+    frontend_dist: Path = Field(default_factory=chemin_dist_par_defaut)
 
     # Socle LLM. `cassette` par défaut : sans configuration, aucun appel payant n'est possible.
     llm_mode: Literal["reel", "cassette", "enregistrement"] = "cassette"

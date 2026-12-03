@@ -9,17 +9,7 @@ export default defineConfig({
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   // En dev, l'API reste servie par FastAPI (même origine en production, donc pas de CORS).
   server: {
-    proxy: Object.fromEntries(
-      ["/healthz", "/offres", "/travaux"].map((chemin) => [
-        chemin,
-        {
-          target: "http://127.0.0.1:8000",
-          // Une navigation du navigateur (ex. /offres/123) reste à la SPA, pas à l'API.
-          bypass: (req: { headers: { accept?: string } }) =>
-            req.headers.accept?.includes("text/html") ? "/index.html" : undefined,
-        },
-      ]),
-    ),
+    proxy: { "/api": "http://127.0.0.1:8000", "/healthz": "http://127.0.0.1:8000" },
   },
   test: {
     environment: "jsdom",

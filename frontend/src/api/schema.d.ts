@@ -4,24 +4,7 @@
  */
 
 export interface paths {
-    "/healthz": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Healthz */
-        get: operations["healthz_healthz_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/offres": {
+    "/api/offres": {
         parameters: {
             query?: never;
             header?: never;
@@ -34,14 +17,14 @@ export interface paths {
          * Creer Offre
          * @description Crée une Offre à la main ; si elle est déjà connue, ajoute une Apparition (200).
          */
-        post: operations["creer_offre_offres_post"];
+        post: operations["creer_offre_api_offres_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/travaux/demo": {
+    "/api/travaux/demo": {
         parameters: {
             query?: never;
             header?: never;
@@ -51,7 +34,24 @@ export interface paths {
         get?: never;
         put?: never;
         /** Enfiler Demo */
-        post: operations["enfiler_demo_travaux_demo_post"];
+        post: operations["enfiler_demo_api_travaux_demo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/healthz": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Healthz */
+        get: operations["healthz_healthz_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -125,29 +125,7 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    healthz_healthz_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: string;
-                    };
-                };
-            };
-        };
-    };
-    creer_offre_offres_post: {
+    creer_offre_api_offres_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -180,7 +158,7 @@ export interface operations {
             };
         };
     };
-    enfiler_demo_travaux_demo_post: {
+    enfiler_demo_api_travaux_demo_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -211,6 +189,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    healthz_healthz_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
                 };
             };
         };

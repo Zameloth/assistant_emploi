@@ -14,7 +14,9 @@ from assistant_emploi.web.app import create_app
 
 
 def schema_openapi() -> dict:
-    # Mode `dev` et file en mémoire : rien n'est lu dans l'environnement ni connecté.
+    # `InMemoryConnector` : `create_app` exige une file de travaux, et celle de production se
+    # connecte à Postgres. Générer le schéma n'a besoin ni de base ni de réseau.
+    # Mode `dev` : aucune identité Tailscale ni variable d'environnement n'est requise.
     settings = Settings(_env_file=None, auth_mode="dev")
     return create_app(job_queue=App(connector=InMemoryConnector()), settings=settings).openapi()
 

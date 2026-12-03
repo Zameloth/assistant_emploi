@@ -20,8 +20,8 @@ export function fixerLargeur(largeur: number) {
 
 export async function afficher(chemin: string, largeur = 390) {
   fixerLargeur(largeur);
-  const router = createAppRouter(createMemoryHistory({ initialEntries: [chemin] }), new QueryClient());
-  const rendu = render(<App router={router} />);
+  const router = createAppRouter(createMemoryHistory({ initialEntries: [chemin] }));
+  const rendu = render(<App router={router} queryClient={new QueryClient()} />);
   await router.load();
   return { router, ...rendu };
 }

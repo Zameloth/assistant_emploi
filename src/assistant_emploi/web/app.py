@@ -27,13 +27,13 @@ def create_app(job_queue: App | None = None, settings: Settings | None = None) -
 
     app = FastAPI(title="Assistant emploi", lifespan=lifespan)
     installer_securite(app, settings)
-    app.include_router(travaux.router(queue))
+    app.include_router(travaux.router(queue), prefix="/api")
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
-    app.include_router(offres_router)
+    app.include_router(offres_router, prefix="/api")
     installer_spa(app, settings.frontend_dist)  # en dernier : les routes d'API passent avant
 
     return app

@@ -1,6 +1,5 @@
 import { Link } from "@tanstack/react-router";
 import { Briefcase, CircleCheck, Layers, Tags } from "lucide-react";
-import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 
 const ONGLETS = [
@@ -13,8 +12,7 @@ const ONGLETS = [
 /** Largeur à partir de laquelle la barre passe sur le côté (breakpoint `md` de Tailwind). */
 export const QUERY_PC = "(min-width: 768px)";
 
-export function Onglets() {
-  const surPc = useMediaQuery(QUERY_PC);
+export function Onglets({ surPc }: { surPc: boolean }) {
   return (
     <nav
       aria-label="Onglets"
@@ -31,7 +29,7 @@ export function Onglets() {
           key={to}
           to={to}
           className={cn(
-            "flex items-center gap-2 rounded-md text-sm text-muted-foreground transition-colors hover:bg-muted",
+            "flex items-center gap-2 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary text-sm text-muted-foreground transition-colors hover:bg-muted",
             "aria-[current=page]:font-semibold aria-[current=page]:text-primary",
             surPc ? "px-3 py-2" : "flex-1 flex-col gap-1 py-2 text-xs",
           )}

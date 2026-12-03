@@ -16,4 +16,4 @@ def test_le_module_openapi_imprime_le_schema_sans_serveur_ni_base():
 
     assert schema["openapi"].startswith("3.")
     assert "/healthz" in schema["paths"]
-    assert "/offres" in schema["paths"]
+    assert "/api/offres" in schema["paths"]

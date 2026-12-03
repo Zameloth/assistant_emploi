@@ -73,3 +73,17 @@ describe("mise en page selon la largeur", () => {
     );
   });
 });
+
+describe("coquille", () => {
+  it.each([
+    [390, "bas"],
+    [1280, "cote"],
+  ])("à %i px, la coquille et la barre suivent la même disposition (%s)", async (largeur, attendue) => {
+    const { container } = await afficher("/tri", largeur);
+
+    const barre = await screen.findByRole("navigation", { name: "Onglets" });
+
+    expect(container.querySelector("[data-coquille]")).toHaveAttribute("data-disposition", attendue);
+    expect(barre).toHaveAttribute("data-disposition", attendue);
+  });
+});

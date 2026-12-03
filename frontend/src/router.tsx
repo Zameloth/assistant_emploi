@@ -1,6 +1,5 @@
-import type { QueryClient } from "@tanstack/react-query";
 import {
-  createRootRouteWithContext,
+  createRootRoute,
   createRoute,
   createRouter,
   Outlet,
@@ -9,7 +8,9 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { MotionConfig, motion } from "motion/react";
-import { Onglets } from "@/components/onglets";
+import { cn } from "@/lib/utils";
+import { Onglets, QUERY_PC } from "@/components/onglets";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import {
   PageAConfirmer,
   PageCandidatures,
@@ -21,16 +22,22 @@ import {
 
 function Coquille() {
   const chemin = useRouterState({ select: (etat) => etat.location.pathname });
+  // Une seule décision (largeur >= 768 px) pour la barre et la coquille : pas de `md:` en CSS.
+  const surPc = useMediaQuery(QUERY_PC);
   return (
     <MotionConfig reducedMotion="user">
-      <div className="flex min-h-dvh flex-col-reverse md:flex-row">
-        <Onglets />
+      <div
+        data-coquille
+        data-disposition={surPc ? "cote" : "bas"}
+        className={cn("flex min-h-dvh", surPc ? "flex-row" : "flex-col-reverse")}
+      >
+        <Onglets surPc={surPc} />
         <motion.main
           key={chemin}
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.18 }}
-          className="min-w-0 flex-1 pb-20 md:pb-0"
+          className={cn("min-w-0 flex-1", !surPc && "pb-20")}
         >
           <Outlet />
         </motion.main>
@@ -39,7 +46,7 @@ function Coquille() {
   );
 }
 
-const racine = createRootRouteWithContext<{ queryClient: QueryClient }>()({ component: Coquille });
+const racine = createRootRoute({ component: Coquille });
 
 const accueil = createRoute({
   getParentRoute: () => racine,
@@ -77,8 +84,8 @@ const offre = createRoute({
 
 const arbre = racine.addChildren([accueil, tri, candidatures, aConfirmer, detailAConfirmer, labels, offre]);
 
-export function createAppRouter(history: RouterHistory, queryClient: QueryClient) {
-  return createRouter({ routeTree: arbre, history, context: { queryClient } });
+export function createAppRouter(history: RouterHistory) {
+  return createRouter({ routeTree: arbre, history });
 }
 
 declare module "@tanstack/react-router" {

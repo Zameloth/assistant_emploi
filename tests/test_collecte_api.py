@@ -24,7 +24,7 @@ def client(engine, client_web):
 
 def test_creer_une_offre_depuis_une_url_inconnue(client, engine, compter):
     response = client.post(
-        "/offres",
+        "/api/offres",
         json={
             "url": "https://jobs.lever.co/acme/5f1c2a7e-8b3d-4c6e-9a10-2d7e4b9c1f33",
             "entreprise": "Acme",
@@ -41,10 +41,10 @@ def test_creer_une_offre_depuis_une_url_inconnue(client, engine, compter):
 def test_une_url_deja_connue_ajoute_une_apparition_au_lieu_dun_doublon(client, engine, compter):
     url = "https://www.linkedin.com/jobs/view/3912345678/"
     first = client.post(
-        "/offres", json={"url": url, "entreprise": "Acme", "titre": "Data Engineer"}
+        "/api/offres", json={"url": url, "entreprise": "Acme", "titre": "Data Engineer"}
     )
 
-    seconde = client.post("/offres", json={"url": url + "?trk=copie"})
+    seconde = client.post("/api/offres", json={"url": url + "?trk=copie"})
 
     assert seconde.status_code == 200
     assert seconde.json()["creee"] is False
@@ -55,7 +55,7 @@ def test_une_url_deja_connue_ajoute_une_apparition_au_lieu_dun_doublon(client, e
 
 def test_creer_une_offre_depuis_un_texte_colle(client, engine, compter):
     response = client.post(
-        "/offres",
+        "/api/offres",
         json={
             "texte": "Acme recrute un Data Engineer à Paris. Python, SQL.",
             "entreprise": "Acme",
@@ -72,14 +72,14 @@ def test_creer_une_offre_depuis_un_texte_colle(client, engine, compter):
 
 
 def test_une_offre_inconnue_sans_titre_est_refusee(client, engine, compter):
-    response = client.post("/offres", json={"url": "https://www.example.com/careers/1"})
+    response = client.post("/api/offres", json={"url": "https://www.example.com/careers/1"})
 
     assert response.status_code == 422
     assert compter(OffreCanonique) == 0
 
 
 def test_ni_url_ni_texte_est_refuse(client):
-    response = client.post("/offres", json={"entreprise": "Acme", "titre": "Data Engineer"})
+    response = client.post("/api/offres", json={"entreprise": "Acme", "titre": "Data Engineer"})
 
     assert response.status_code == 422
 
@@ -100,7 +100,7 @@ def test_lapi_applique_la_fenetre_configuree(client, session, fenetre_jours, sta
     )
 
     response = client.post(
-        "/offres",
+        "/api/offres",
         json={"texte": "Annonce", "entreprise": "Acme", "titre": "Data Engineer", "ville": "Paris"},
     )
 

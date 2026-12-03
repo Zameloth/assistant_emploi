@@ -7,10 +7,10 @@ import { createAppRouter } from "@/router";
 import "./index.css";
 
 const queryClient = new QueryClient();
-const router = createAppRouter(createBrowserHistory(), queryClient);
+const router = createAppRouter(createBrowserHistory());
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App router={router} />
+    <App router={router} queryClient={queryClient} />
   </StrictMode>,
 );
