@@ -48,6 +48,8 @@ class Settings(BaseSettings):
     llm_modele_triage: str = "anthropic/claude-haiku-5.5"
     llm_modele_redaction: str = "anthropic/claude-sonnet-5.5"
     openrouter_api_key: SecretStr | None = None
+    # Étage de l'Adéquation complète ; le Pré-tri est toujours à l'étage `triage`.
+    llm_etage_adequation: Literal["triage", "redaction"] = "redaction"
 
     # Service Dépôt (ADR 0001). Le clone vit sur un volume ; vide, il est cloné au démarrage
     # depuis `depot_distant` avec la deploy key (clé privée SSH encodée en base64).

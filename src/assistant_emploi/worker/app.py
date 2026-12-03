@@ -2,34 +2,56 @@
 
 import asyncio
 import logging
+from collections.abc import Callable
+from functools import cache
 from typing import Unpack
 
 from procrastinate import App, BaseConnector
 from procrastinate.app import WorkerOptions
 from sqlalchemy import create_engine
 
+from assistant_emploi.adequation.pipeline import PipelineAdequation
 from assistant_emploi.config import Settings
+from assistant_emploi.db import get_engine
 from assistant_emploi.exploitation.heartbeats import Heartbeats
 from assistant_emploi.horloge import PARIS, HorlogeReelle
 from assistant_emploi.llm.traces import traces_du_processus
-from assistant_emploi.travaux import NOM_TRAVAIL_DEMO, connector_depuis_url
+from assistant_emploi.travaux import (
+    NOM_TRAVAIL_ADEQUATION,
+    NOM_TRAVAIL_DEMO,
+    connector_depuis_url,
+)
 from assistant_emploi.worker.planification import TACHES_PLANIFIEES, TachePlanifiee
 from assistant_emploi.worker.reprise import reprendre_travaux_abandonnes
 
 logger = logging.getLogger(__name__)
 
 
+@cache
+def _pipeline_adequation() -> PipelineAdequation:
+    """Le pipeline du processus, assemblé au premier travail d'Adéquation."""
+    return PipelineAdequation.depuis_reglages(Settings(), get_engine())
+
+
 def construire_app(
     connector: BaseConnector,
     heartbeats: Heartbeats,
     taches: tuple[TachePlanifiee, ...] = TACHES_PLANIFIEES,
+    pipeline_adequation: Callable[[], PipelineAdequation] = _pipeline_adequation,
 ) -> App:
+    """`pipeline_adequation` fournit le pipeline des travaux d'Adéquation ; par défaut, celui des
+    réglages de l'environnement, assemblé au premier travail."""
     app = App(connector=connector)
 
     @app.task(name=NOM_TRAVAIL_DEMO)
     async def saluer(nom: str) -> None:
         """Travail de démonstration, mis en file par web."""
         logger.info("Bonjour %s", nom)
+
+    @app.task(name=NOM_TRAVAIL_ADEQUATION)
+    async def evaluer_offre(offre_id: int) -> None:
+        """Pré-tri, texte complet et Adéquation complète d'une Offre ; idempotent."""
+        await pipeline_adequation().evaluer(offre_id)
 
     for tache in taches:
         _enregistrer_planifiee(app, heartbeats, tache)

@@ -39,6 +39,7 @@ def create_app(
     installer_securite(app, settings)
     app.state.depot = depot or client_depot(settings)
     app.state.horloge = horloge or HorlogeReelle()
+    app.state.job_queue = queue
     app.include_router(travaux.router(queue), prefix="/api")
 
     @app.get("/healthz")

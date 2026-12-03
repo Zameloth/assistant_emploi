@@ -6,6 +6,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from procrastinate import App
+from procrastinate.testing import InMemoryConnector
 from sqlalchemy.orm import Session
 
 from assistant_emploi.collecte.models import OffreCanonique
@@ -35,7 +37,9 @@ def depot(tmp_path):
 @pytest.fixture
 def client(engine, client_web, depot):
     client = client_web(
-        depot=depot, horloge=HorlogeReglable(datetime(2026, 12, 3, 9, tzinfo=PARIS))
+        job_queue=App(connector=InMemoryConnector()),
+        depot=depot,
+        horloge=HorlogeReglable(datetime(2026, 12, 3, 9, tzinfo=PARIS)),
     )
 
     def session_de_test():

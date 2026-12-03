@@ -1,0 +1,179 @@
+{
+  "appel": {
+    "tache": "pre_tri",
+    "version_prompt": "v1",
+    "etage": "triage",
+    "modele": "anthropic/claude-haiku-5.5"
+  },
+  "requete": {
+    "modele": "anthropic/claude-haiku-5.5",
+    "reglages": {
+      "cache": {
+        "messages": false
+      }
+    },
+    "messages": [
+      {
+        "role": "requete",
+        "instructions": "Tu fais le Pré-tri d'une Offre d'emploi pour un candidat, sur ses seules informations résumées : intitulé, entreprise et lieu.\n\nExtrais d'abord les Champs de l'Offre auxquels s'appliquent les Critères éliminatoires du candidat :\n- `contrat` : cdi, cdd, contrat_pro, freelance, interim, stage, alternance (apprentissage compris) ou autre ;\n- `teletravail` : sur_site, hybride ou full_remote ;\n- `region` : la région française du poste (par exemple « Île-de-France » pour Paris et sa banlieue) ;\n- `experience_min_ans` : l'expérience minimale exigée, en années ; pour une fourchette, son minimum.\n\nUn champ que le résumé ne donne pas vaut null : ne devine jamais. Tu n'appliques pas les Critères éliminatoires toi-même, le code s'en charge.\n\nDonne ensuite une `estimation`, de 0 à 100, de l'intérêt de l'Offre pour le candidat d'après son Profil et ses Attentes. C'est une estimation rapide : l'Adéquation complète viendra ensuite sur le texte de l'Offre.\n\n## Attentes du candidat\n\ncriteres_eliminatoires:\n  contrat:\n    exclus:\n    - stage\n    - alternance\n  lieu:\n    region: Île-de-France\n    full_remote_admis: true\n  experience:\n    minimum_eliminatoire_ans: 4\n  titre:\n    exclus:\n    - Lead\n    - Staff\n    - Principal\nmobilite:\n  domicile: Paris 20e\n  trajet_max_minutes: 60\n\n## Profil du candidat\n\n\\columnratio{1}\n\\cvsection{Compétences}\n\n\\begin{multicols}{2}\n\\begin{itemize}[noitemsep]\n  \\item Python, SQL\n  \\item scikit-learn, PyTorch\n  \\columnbreak\n  \\item Docker, FastAPI, pytest\n  \\item Français (natif), anglais (B2)\n\\end{itemize}\n\\end{multicols}\n\n\\cvsection{Expériences et projets}\n\\cvevent{Stage de data science}{Atelier Fictif SAS}{mars 2026 -- août 2026}{Paris}\n\\begin{itemize}[noitemsep]\n  \\item Détection d'anomalies sur 40 capteurs de vibration et de température.\n  \\item Autoencodeur LSTM retenu : rappel de 0,82 contre 0,61 pour une forêt d'isolation.\n  \\item Rapport quotidien automatisé (Docker, tâche planifiée).\n\\end{itemize}\n\n\\divider\n\n\\cvevent{Assistant de recherche documentaire}{Projet personnel}{sept. 2026 -- nov. 2026}{}\n\\begin{itemize}[noitemsep]\n  \\item Pipeline RAG sur la documentation de trois bibliothèques Python.\n  \\item Jeu d'évaluation de 60 questions ; bonne section retrouvée de 0,58 à 0,74.\n\\end{itemize}\n\n\\cvsection{Formation}\n\\cvevent{Master science des données}{Université fictive de Paris}{2024 -- 2026}{}\n\n\\divider\n\n\\cvevent{Licence mathématiques appliquées}{Université fictive de Paris}{2021 -- 2024}{}",
+        "parties": [
+          {
+            "type": "utilisateur",
+            "contenu": "Intitulé : ML Engineer junior\nEntreprise : Lumen Analytics\nLieu : Paris 10e"
+          }
+        ]
+      }
+    ],
+    "outils": [
+      {
+        "nom": "final_result",
+        "description": "The final response which ends this conversation",
+        "parametres": {
+          "properties": {
+            "contrat": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "cdi",
+                    "cdd",
+                    "contrat_pro",
+                    "freelance",
+                    "interim",
+                    "stage",
+                    "alternance",
+                    "autre"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "teletravail": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "sur_site",
+                    "hybride",
+                    "full_remote"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "region": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "La région française du poste."
+            },
+            "experience_min_ans": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "L'expérience minimale exigée, en années (minimum d'une fourchette)."
+            },
+            "estimation": {
+              "description": "Intérêt estimé de l'Offre, sur 0–100.",
+              "maximum": 100,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "estimation"
+          ],
+          "title": "SortiePreTri",
+          "type": "object"
+        }
+      }
+    ]
+  },
+  "reponse": {
+    "parts": [
+      {
+        "content": "",
+        "id": null,
+        "signature": "CAQS1AcKEAgUGAI4AUIIdGhpbmtpbmcSDHdD57MuAJk7bNZUYxoMDOs4s3lEsFbbTQLdIjCiN+XdaYqIjJDySC5VNAwp1u7R8v4fAU8j+c74KgaPDvrt5ua/WPSIqy0t1DPFl9wq8QarJeXl0vfKAAiQcEgJfp+TScU1bISVCtZR0SpEqnwq1fbOSihPyXaYRl+FALnigyLDq85dO4aWBIDvPci5OprzRb41+G+kZgREWdpsBmBUv/eW0fV2g1Of4DzbbFm6z9rba78kO1gOE/W7L3gtkGKiTyIOZBt+/YTfAqQSZ4eahtNu1LdIjEjYFDfFRm96cIIYK51TvUpV0C5J0C2P6CRCry3UxBVw+JMab4XT8faeE7LoEx+4xOu491rjcSWOg05WeSG8eQ94jQB7rYott4hXYenu7L85lEuZGPJfVto2kHhZ+Zdzpa0V8+knkZOTYA6y9RCVXK3KdYrW1w5uCgbuLhdt7Vd9NPPcM4xtZXnXSagG6td9obz+b8B0gb2ajOXe118j/nOGgp5a0263gyhBAnB2/Ct0a/qEa+tqDUgj0Hct68szh2TRWpHi5niter1ZQLDFz68VdSf0mTBinG48KFxJmk9tfLBrNVvnFQuKBqdvoIiwPJeRGQa2kS2+743MW9SDuNYb29o1SihmqSR5DrBla/WwGUz3+1cPLq6/TUmn+hnDAd6bmcQpNsbhPC0QU515GmTN6KJo7FssMr9yHTlHJpJuDgUexh7Ye/1Xx84AYA0d03M2/RO7Kcnaw3ZOFY3ouLQo2tKNuQICy1RmvAILIqCkTos+bO0i9A8s0SbSm1JWVpda9MrxLokd0ZmhdqNVcZC1jRNYPyLIxvNeRPM/I0u3S+JOuMvjSNsEoN8bMCw51J/fgjj8EXN5j7HdgD8+T3yyOFmdSmy71Eionrxq/ET6FEZOf1fiCZ71LJxL9up6YZev+QM4VNgvXx/eAtXSuPMHLmJpqp5IWvnIF6GH4yJaX2F9hp/gzkIoB+j0aP472j/TnmfjKYLRi7/FnMBR6NbJcJhhj6OROhMwl0Ymv2gHMthRSGUVBtU0/brSCMQAKuNWjhVzrP5bWXVjLahF7gA7AAuBUxMtMMlU9aRgSVOxqMj1XJ1jelWRWVxUVk1mGVVoCib43glaavTdvirgEJx4bsqALX/6rNbVoorufRo0NCjG4VLOR0ZyQ8RVffEq/saS1iY2bZtjwJySQVP/Z2DbvGetRYt6h/+klqO6Yd0rVZitN3Ov2412lVatxRRUpSpOyVi5HLcZ2HikWdrdVZGhMdIQnxlrpk9IZhgB.eyJlbmRwb2ludF9zbHVnIjoiYW50aHJvcGljL2NsYXVkZS1oYWlrdS01LjUtMjAyNjEwMDd8YXp1cmUvZ2xvYmFsIn0",
+        "provider_name": "openrouter",
+        "provider_details": {
+          "format": "anthropic-claude-v1",
+          "index": 0,
+          "type": "reasoning.text"
+        },
+        "part_kind": "thinking"
+      },
+      {
+        "content": "{\"contrat\": null, \"teletravail\": null, \"region\": \"Île-de-France\", \"experience_min_ans\": null, \"estimation\": 72}",
+        "id": null,
+        "provider_name": null,
+        "provider_details": null,
+        "citations": null,
+        "part_kind": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 1850,
+      "cache_write_tokens": 1803,
+      "cache_write_1h_tokens": 0,
+      "cache_read_tokens": 0,
+      "output_tokens": 181,
+      "output_reasoning_tokens": 133,
+      "input_audio_tokens": 0,
+      "cache_audio_read_tokens": 0,
+      "output_audio_tokens": 0,
+      "audio_seconds": 0.0,
+      "details": {
+        "audio_tokens": 0,
+        "reasoning_tokens": 133,
+        "image_tokens": 0
+      },
+      "cost": null
+    },
+    "model_name": "anthropic/claude-haiku-5.5",
+    "model_id": null,
+    "timestamp": "2026-12-03T22:13:03.769366Z",
+    "kind": "response",
+    "provider_name": "openrouter",
+    "provider_url": "https://openrouter.ai/api/v1",
+    "canonical_system": null,
+    "provider_details": {
+      "finish_reason": "end_turn",
+      "downstream_provider": "Azure",
+      "cost": 0.000320575,
+      "upstream_inference_cost": 0.000320575,
+      "upstream_inference_prompt_cost": 0.000230075,
+      "upstream_inference_completions_cost": 9.05e-05,
+      "is_byok": false,
+      "service_tier": "default",
+      "timestamp": "2026-12-03T22:13:02Z"
+    },
+    "provider_response_id": "gen-1796335982-px9Mq9vBAR0USYi7bOY3",
+    "finish_reason": "stop",
+    "run_id": null,
+    "conversation_id": null,
+    "metadata": null,
+    "workspace_ref": null,
+    "history_digest": null,
+    "failed_attempts": null,
+    "state": "complete"
+  }
+}
