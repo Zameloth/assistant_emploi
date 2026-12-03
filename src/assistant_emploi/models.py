@@ -7,6 +7,13 @@ module de modèles doit être importé ici.
 from assistant_emploi.collecte import models as collecte_models
 from assistant_emploi.exploitation import heartbeats as exploitation_heartbeats
 from assistant_emploi.llm import couts as llm_couts
+from assistant_emploi.notifications import models as notifications_models
 from assistant_emploi.suivi import models as suivi_models
 
-__all__ = ["collecte_models", "exploitation_heartbeats", "llm_couts", "suivi_models"]
+__all__ = [
+    "collecte_models",
+    "exploitation_heartbeats",
+    "llm_couts",
+    "notifications_models",
+    "suivi_models",
+]

@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Briefcase, CircleCheck, Layers, Tags } from "lucide-react";
+import { Briefcase, CircleCheck, Layers, Settings, Tags } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const ONGLETS = [
@@ -7,6 +7,7 @@ const ONGLETS = [
   { to: "/candidatures", nom: "Candidatures", Icone: Briefcase },
   { to: "/a-confirmer", nom: "À confirmer", Icone: CircleCheck },
   { to: "/labels", nom: "Labels", Icone: Tags },
+  { to: "/reglages", nom: "Réglages", Icone: Settings },
 ] as const;
 
 /** Largeur à partir de laquelle la barre passe sur le côté (breakpoint `md` de Tailwind). */

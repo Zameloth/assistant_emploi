@@ -62,6 +62,10 @@ services:
       # Origine vue par le navigateur derrière `tailscale serve` (ex. https://aspire.example.ts.net:8444),
       # pour le repli CSRF sur `Origin`. Vide : `scheme://host` de la requête.
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+      # Web Push (VAPID) : voir `.env.example`. Vides, les routes de push répondent 503.
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUJET: ${VAPID_SUJET:-}
     depends_on:
       postgres:
         condition: service_healthy

@@ -14,3 +14,8 @@ createRoot(document.getElementById("root")!).render(
     <App router={router} queryClient={queryClient} />
   </StrictMode>,
 );
+
+// Le service worker n'existe qu'en production (le build l'émet) ; il porte le push.
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  void navigator.serviceWorker.register("/sw.js");
+}

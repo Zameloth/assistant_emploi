@@ -72,6 +72,18 @@ class Settings(BaseSettings):
     langfuse_public_key: str | None = None
     langfuse_secret_key: SecretStr | None = None
 
+    # Web Push (VAPID). Générer la paire : `uv run python -m assistant_emploi.notifications.vapid`.
+    # La clé privée est un secret ; vides, les routes de push répondent 503.
+    vapid_public_key: str | None = None
+    vapid_private_key: SecretStr | None = None
+    # Contact du serveur exigé par les services de push (`mailto:` ou `https:`).
+    vapid_sujet: str | None = None
+
+    @field_validator("vapid_public_key", "vapid_private_key", "vapid_sujet", mode="before")
+    @classmethod
+    def _vapid_vide(cls, valeur: object) -> object:
+        return None if valeur == "" else valeur
+
     @field_validator("auth_mode", mode="before")
     @classmethod
     def _auth_mode_errone_donne_strict(cls, valeur: object) -> object:

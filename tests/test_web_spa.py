@@ -13,6 +13,7 @@ def dist(tmp_path):
     (tmp_path / "assets").mkdir()
     (tmp_path / "assets" / "app-abc123.js").write_text("console.log('spa')")
     (tmp_path / "manifest.webmanifest").write_text('{"display": "standalone"}')
+    (tmp_path / "sw.js").write_text("self.addEventListener('push', () => {})")
     return tmp_path
 
 
@@ -111,3 +112,10 @@ def test_sans_build_de_la_spa_lapp_demarre_avertit_et_repond_404(creer_app, tmp_
 def test_le_build_par_defaut_est_un_chemin_absolu():
     assert chemin_dist_par_defaut().is_absolute()
     assert Settings(_env_file=None).frontend_dist == chemin_dist_par_defaut()
+
+
+def test_le_service_worker_est_revalide_a_chaque_chargement(client):
+    reponse = client.get("/sw.js")
+
+    assert reponse.status_code == 200
+    assert reponse.headers["cache-control"] == "no-cache"
