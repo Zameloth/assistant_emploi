@@ -1,6 +1,5 @@
 """API de création d'une Candidature : « Je postule » sur une Offre, ou à la main."""
 
-import logging
 from datetime import timedelta
 from typing import Annotated
 
@@ -25,10 +24,11 @@ from assistant_emploi.suivi.candidatures import (
     OffreInconnue,
     creer_candidature,
 )
-from assistant_emploi.travaux import mettre_en_file_adequation
-from assistant_emploi.web.offres import get_settings
-
-logger = logging.getLogger(__name__)
+from assistant_emploi.web.offres import (
+    get_job_queue,
+    get_settings,
+    mettre_en_file_adequation_sans_echec,
+)
 
 router = APIRouter()
 
@@ -48,10 +48,6 @@ def get_depot(request: Request) -> Depot:
 
 def get_horloge(request: Request) -> Horloge:
     return request.app.state.horloge
-
-
-def get_job_queue(request: Request) -> App:
-    return request.app.state.job_queue
 
 
 class DemandeCandidature(BaseModel):
@@ -90,11 +86,7 @@ async def postuler(
     """Crée la Candidature, puis met en file l'Adéquation de son Offre (sans effet si l'Offre
     est déjà évaluée) : une Offre créée à la main n'a pas encore été évaluée."""
     creee = await run_in_threadpool(_postuler, body, session, depot, horloge, settings)
-    try:
-        await mettre_en_file_adequation(job_queue, creee.offre_id)
-    except Exception:
-        # La Candidature est commitée : un échec de mise en file ne doit pas la faire refaire.
-        logger.exception("Adéquation de l'Offre %s non mise en file", creee.offre_id)
+    await mettre_en_file_adequation_sans_echec(job_queue, creee.offre_id)
     return creee
 
 

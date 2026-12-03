@@ -1,0 +1,276 @@
+{
+  "appel": {
+    "tache": "adequation_complete",
+    "version_prompt": "v1",
+    "etage": "redaction",
+    "modele": "anthropic/claude-sonnet-5.5"
+  },
+  "requete": {
+    "modele": "anthropic/claude-sonnet-5.5",
+    "reglages": {
+      "cache": {
+        "messages": false
+      },
+      "temperature": 0
+    },
+    "messages": [
+      {
+        "role": "requete",
+        "instructions": "Tu évalues l'Adéquation d'une Offre d'emploi au Profil et aux Attentes d'un candidat, critère par critère, et tu donnes un avis franc.\n\nPour chaque Critère pondéré, donne une Appréciation (« colle », « inconnu » ou « coince »), une justification courte et des citations :\n- `citations_offre` : des extraits recopiés mot pour mot du texte de l'Offre ;\n- `citations_fiches_projet` : des extraits recopiés mot pour mot d'une Fiche projet, avec l'identifiant de la Fiche projet.\n\nUne citation qui n'est pas recopiée mot pour mot sera comptée comme introuvable. Quand l'Offre ne dit rien d'un critère, l'Appréciation est « inconnu », jamais « coince » : une donnée manquante n'est pas un défaut.\n\nLes Critères pondérés :\n- `nature_technique` : un vrai travail d'ingénierie IA ou ML colle ; un poste d'analyste rebaptisé IA coince ;\n- `ambition` : l'ambition du projet ;\n- `stack` : le recouvrement entre la stack de l'Offre et celle du Profil et des Fiches projet ; le goût de l'optimisation est un bonus ;\n- `seniorite` : le niveau demandé au regard du Profil ; « Senior » sans nombre d'années coince ;\n- `type_employeur` : une ESN, une régie ou un cabinet coince, sauf si le client final est nommé, qu'on juge alors comme employeur ;\n- `trajet` : le temps de trajet depuis le domicile du candidat, une pénalité légère ; le full remote colle.\n\nLe contrat et la langue sont notés par le code : ne les évalue pas.\n\nExtrais aussi les Champs de l'Offre (`contrat`, `teletravail`, `region`, `experience_min_ans`), à null quand le texte ne les donne pas.\n\nConclus par un Verdict : « postuler », « postuler_sous_condition » (en donnant la `condition`) ou « passer », et une `synthese` franche en deux ou trois phrases. Le score est calculé par le code, pas par toi.\n\nSi le candidat a déjà candidaté chez la même entreprise, cet historique est donné avec l'Offre : tiens-en compte dans la synthèse.\n\n## Attentes du candidat\n\ncriteres_eliminatoires:\n  contrat:\n    exclus:\n    - stage\n    - alternance\n  lieu:\n    region: Île-de-France\n    full_remote_admis: true\n  experience:\n    minimum_eliminatoire_ans: 4\n  titre:\n    exclus:\n    - Lead\n    - Staff\n    - Principal\nmobilite:\n  domicile: Paris 20e\n  trajet_max_minutes: 60\n\n## Profil du candidat\n\n\\columnratio{1}\n\\cvsection{Compétences}\n\n\\begin{multicols}{2}\n\\begin{itemize}[noitemsep]\n  \\item Python, SQL\n  \\item scikit-learn, PyTorch\n  \\columnbreak\n  \\item Docker, FastAPI, pytest\n  \\item Français (natif), anglais (B2)\n\\end{itemize}\n\\end{multicols}\n\n\\cvsection{Expériences et projets}\n\\cvevent{Stage de data science}{Atelier Fictif SAS}{mars 2026 -- août 2026}{Paris}\n\\begin{itemize}[noitemsep]\n  \\item Détection d'anomalies sur 40 capteurs de vibration et de température.\n  \\item Autoencodeur LSTM retenu : rappel de 0,82 contre 0,61 pour une forêt d'isolation.\n  \\item Rapport quotidien automatisé (Docker, tâche planifiée).\n\\end{itemize}\n\n\\divider\n\n\\cvevent{Assistant de recherche documentaire}{Projet personnel}{sept. 2026 -- nov. 2026}{}\n\\begin{itemize}[noitemsep]\n  \\item Pipeline RAG sur la documentation de trois bibliothèques Python.\n  \\item Jeu d'évaluation de 60 questions ; bonne section retrouvée de 0,58 à 0,74.\n\\end{itemize}\n\n\\cvsection{Formation}\n\\cvevent{Master science des données}{Université fictive de Paris}{2024 -- 2026}{}\n\n\\divider\n\n\\cvevent{Licence mathématiques appliquées}{Université fictive de Paris}{2021 -- 2024}{}\n\n\n## Fiches projet\n\n### Fiche projet `assistant_recherche_documentaire` : Assistant de recherche documentaire (RAG)\n\n# Assistant de recherche documentaire (RAG)\n\n**Cadre** : projet personnel, environ 3 mois (septembre à novembre 2026).\n**Rôle** : conception et réalisation, seule.\n\n## Ce qui a été fait\n\n- Indexation de la documentation publique de trois bibliothèques Python open source.\n- Pipeline RAG : découpage par section, embeddings, base vectorielle locale, génération\n  par un modèle de langage via une API.\n- Jeu d'évaluation de 60 questions écrites à la main, avec la section attendue.\n- Le passage au découpage par section fait passer le taux de bonne section retrouvée\n  de 0,58 à 0,74 sur ce jeu.\n- Interface en ligne de commande et API FastAPI minimale.\n\n## Ce qu'il ne faut pas survendre\n\n- Projet personnel, sans utilisateurs réels.\n- Pas de mise en production ni de suivi de coûts.\n- L'évaluation porte sur la recherche de la section, pas sur la qualité des réponses.\n\n## Stack\n\nPython, FastAPI, sentence-transformers, base vectorielle locale, pytest.\n\n### Fiche projet `detection_anomalies_capteurs` : Détection d'anomalies sur des capteurs industriels\n\n# Détection d'anomalies sur des capteurs industriels\n\n**Cadre** : stage de fin d'études, 6 mois (mars à août 2026), dans une PME fictive de\nmaintenance industrielle, « Atelier Fictif SAS ».\n**Rôle** : seule data scientist du projet, encadrée par le responsable technique.\n\n## Ce qui a été fait\n\n- Nettoyage de 18 mois de mesures de vibration et de température (40 capteurs).\n- Comparaison d'une forêt d'isolation et d'un autoencodeur LSTM sur des pannes étiquetées\n  a posteriori par l'équipe de maintenance.\n- L'autoencodeur retient : rappel de 0,82 sur les pannes étiquetées, contre 0,61 pour la\n  forêt d'isolation, à taux de fausses alertes comparable.\n- Mise en service d'un script quotidien (cron, Docker) qui envoie un rapport par email.\n\n## Ce qu'il ne faut pas survendre\n\n- Le modèle n'a tourné que sur une seule ligne de production.\n- Le déploiement est un script planifié, pas une plateforme MLOps.\n- Les étiquettes de panne sont peu nombreuses (23 événements).\n\n## Stack\n\nPython, pandas, scikit-learn, PyTorch, Docker.",
+        "parties": [
+          {
+            "type": "utilisateur",
+            "contenu": "Intitulé : ML Engineer junior\nEntreprise : Lumen Analytics\nLieu : Paris 10e\n\n## Texte de l'Offre\n\nCDI, hybride (2 jours sur site). Vous rejoignez l'équipe qui entraîne et sert nos modèles\nde prévision de la demande : pipelines d'entraînement en PyTorch, serving avec FastAPI,\nsuivi des dérives en production. Débutant accepté, une première expérience en stage est\nappréciée. Stack : Python, PyTorch, Docker, Kubernetes, PostgreSQL."
+          }
+        ]
+      }
+    ],
+    "outils": [
+      {
+        "nom": "final_result",
+        "description": "The final response which ends this conversation",
+        "parametres": {
+          "$defs": {
+            "AppreciationCritere": {
+              "description": "L'Appréciation d'un Critère pondéré par le LLM, justifiée et citée.",
+              "properties": {
+                "appreciation": {
+                  "enum": [
+                    "colle",
+                    "inconnu",
+                    "coince"
+                  ],
+                  "type": "string"
+                },
+                "justification": {
+                  "type": "string"
+                },
+                "citations_offre": {
+                  "description": "Des extraits recopiés mot pour mot de l'Offre.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "citations_fiches_projet": {
+                  "items": {
+                    "$ref": "#/$defs/CitationFicheProjet"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "appreciation",
+                "justification"
+              ],
+              "title": "AppreciationCritere",
+              "type": "object"
+            },
+            "ChampsExtraits": {
+              "description": "Les Champs de l'Offre tirés de son texte (par le LLM ou un ATS) ; `None` veut dire\n« inconnu ». Le contrat est normalisé vers le vocabulaire des Critères éliminatoires.",
+              "properties": {
+                "contrat": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "cdi",
+                        "cdd",
+                        "contrat_pro",
+                        "freelance",
+                        "interim",
+                        "stage",
+                        "alternance",
+                        "autre"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
+                "teletravail": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "sur_site",
+                        "hybride",
+                        "full_remote"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
+                "region": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "La région française du poste."
+                },
+                "experience_min_ans": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "L'expérience minimale exigée, en années (le minimum d'une fourchette)."
+                }
+              },
+              "title": "ChampsExtraits",
+              "type": "object"
+            },
+            "CitationFicheProjet": {
+              "properties": {
+                "fiche_projet": {
+                  "description": "L'identifiant de la Fiche projet citée.",
+                  "type": "string"
+                },
+                "extrait": {
+                  "description": "Un extrait recopié mot pour mot de la Fiche projet.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fiche_projet",
+                "extrait"
+              ],
+              "title": "CitationFicheProjet",
+              "type": "object"
+            }
+          },
+          "properties": {
+            "champs": {
+              "$ref": "#/$defs/ChampsExtraits"
+            },
+            "nature_technique": {
+              "$ref": "#/$defs/AppreciationCritere"
+            },
+            "ambition": {
+              "$ref": "#/$defs/AppreciationCritere"
+            },
+            "stack": {
+              "$ref": "#/$defs/AppreciationCritere"
+            },
+            "seniorite": {
+              "$ref": "#/$defs/AppreciationCritere"
+            },
+            "type_employeur": {
+              "$ref": "#/$defs/AppreciationCritere"
+            },
+            "trajet": {
+              "$ref": "#/$defs/AppreciationCritere"
+            },
+            "verdict": {
+              "enum": [
+                "postuler",
+                "postuler_sous_condition",
+                "passer"
+              ],
+              "type": "string"
+            },
+            "condition": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "La condition d'un Verdict « postuler_sous_condition »."
+            },
+            "synthese": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "champs",
+            "nature_technique",
+            "ambition",
+            "stack",
+            "seniorite",
+            "type_employeur",
+            "trajet",
+            "verdict",
+            "synthese"
+          ],
+          "title": "SortieAdequation",
+          "type": "object"
+        }
+      }
+    ]
+  },
+  "reponse": {
+    "parts": [
+      {
+        "content": "{\"champs\":{\"contrat\":\"cdi\",\"teletravail\":\"hybride\",\"region\":\"Île-de-France\",\"experience_min_ans\":null},\"nature_technique\":{\"appreciation\":\"colle\",\"justification\":\"Vrai travail d'ingénierie ML : entraînement de modèles, serving et suivi des dérives en production, ce qui correspond à ce que le candidat a déjà fait en partie.\",\"citations_offre\":[\"l'équipe qui entraîne et sert nos modèles\",\"suivi des dérives en production\"],\"citations_fiches_projet\":[{\"fiche_projet\":\"detection_anomalies_capteurs\",\"extrait\":\"Comparaison d'une forêt d'isolation et d'un autoencodeur LSTM\"}]},\"ambition\":{\"appreciation\":\"inconnu\",\"justification\":\"L'offre décrit une équipe et des modèles de prévision de la demande, mais ne donne ni enjeux, ni échelle, ni ambition du projet.\",\"citations_offre\":[\"modèles\\nde prévision de la demande\"],\"citations_fiches_projet\":[]},\"stack\":{\"appreciation\":\"colle\",\"justification\":\"Python, PyTorch, Docker et FastAPI se retrouvent dans le profil et les fiches projet. Kubernetes et PostgreSQL ne sont pas démontrés (SQL est listé au profil), mais le recouvrement reste fort.\",\"citations_offre\":[\"Stack : Python, PyTorch, Docker, Kubernetes, PostgreSQL\",\"serving avec FastAPI\"],\"citations_fiches_projet\":[{\"fiche_projet\":\"detection_anomalies_capteurs\",\"extrait\":\"Python, pandas, scikit-learn, PyTorch, Docker.\"},{\"fiche_projet\":\"assistant_recherche_documentaire\",\"extrait\":\"Python, FastAPI, sentence-transformers, base vectorielle locale, pytest.\"}]},\"seniorite\":{\"appreciation\":\"colle\",\"justification\":\"Poste junior, débutant accepté, une expérience en stage suffit : cela correspond au profil (stage de data science, master) sans exiger d'années d'expérience.\",\"citations_offre\":[\"Débutant accepté, une première expérience en stage est\\nappréciée.\"],\"citations_fiches_projet\":[]},\"type_employeur\":{\"appreciation\":\"colle\",\"justification\":\"Lumen Analytics semble être l'employeur direct, avec une équipe produit qui entraîne et sert ses propres modèles. Rien n'indique une ESN ou un cabinet.\",\"citations_offre\":[\"l'équipe qui entraîne et sert nos modèles\"],\"citations_fiches_projet\":[]},\"trajet\":{\"appreciation\":\"colle\",\"justification\":\"Paris 10e depuis Paris 20e : trajet court en transports, bien sous la limite de 60 minutes, avec seulement 2 jours sur site par semaine.\",\"citations_offre\":[\"Paris 10e\",\"hybride (2 jours sur site)\"],\"citations_fiches_projet\":[]},\"verdict\":\"postuler\",\"condition\":null,\"synthese\":\"Très bonne adéquation : poste junior de ML engineering en CDI, avec une stack (Python, PyTorch, FastAPI, Docker) que le candidat a déjà pratiquée, dans un trajet court et en hybride. Les points à compenser sont Kubernetes et PostgreSQL, ainsi que la mise en production, qui reste limitée à un script planifié ; c'est acceptable pour un poste qui accepte les débutants. À postuler sans hésiter.\"}",
+        "id": null,
+        "provider_name": null,
+        "provider_details": null,
+        "citations": null,
+        "part_kind": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4420,
+      "cache_write_tokens": 4215,
+      "cache_write_1h_tokens": 0,
+      "cache_read_tokens": 0,
+      "output_tokens": 1193,
+      "output_reasoning_tokens": 0,
+      "input_audio_tokens": 0,
+      "cache_audio_read_tokens": 0,
+      "output_audio_tokens": 0,
+      "audio_seconds": 0.0,
+      "details": {
+        "audio_tokens": 0,
+        "reasoning_tokens": 0,
+        "image_tokens": 0
+      },
+      "cost": null
+    },
+    "model_name": "anthropic/claude-sonnet-5.5",
+    "model_id": null,
+    "timestamp": "2026-12-03T22:29:38.693100Z",
+    "kind": "response",
+    "provider_name": "openrouter",
+    "provider_url": "https://openrouter.ai/api/v1",
+    "canonical_system": null,
+    "provider_details": {
+      "finish_reason": "end_turn",
+      "downstream_provider": "Anthropic",
+      "cost": 0.0228775,
+      "upstream_inference_cost": 0.0228775,
+      "upstream_inference_prompt_cost": 0.0109475,
+      "upstream_inference_completions_cost": 0.01193,
+      "is_byok": false,
+      "service_tier": "default",
+      "timestamp": "2026-12-03T22:29:26Z"
+    },
+    "provider_response_id": null,
+    "finish_reason": "stop",
+    "run_id": null,
+    "conversation_id": null,
+    "metadata": null,
+    "workspace_ref": null,
+    "history_digest": null,
+    "failed_attempts": null,
+    "state": "complete"
+  }
+}

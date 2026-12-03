@@ -1,6 +1,10 @@
+import re
 from pathlib import Path
 
 import yaml
+
+from assistant_emploi.config import Settings
+from assistant_emploi.llm import SocleLLM
 
 RACINE = Path(__file__).resolve().parents[1]
 
@@ -17,3 +21,51 @@ def test_le_worker_demarre_par_defaut_apres_postgres_sans_migrer():
     assert worker["depends_on"]["postgres"]["condition"] == "service_healthy"
     assert "migrate" not in worker["depends_on"]
     assert "DATABASE_URL" in worker["environment"]
+
+
+def _resoudre(valeur: str, environnement: dict[str, str]) -> str:
+    """Substitue `${NOM:-defaut}` et `${NOM}` comme compose, depuis `environnement`."""
+
+    def remplacer(m: re.Match) -> str:
+        return environnement.get(m["nom"]) or (m["defaut"] or "")
+
+    return re.sub(r"\$\{(?P<nom>[A-Z_]+)(?::-(?P<defaut>[^}]*))?\}", remplacer, valeur)
+
+
+VARIABLES_DU_SOCLE = {
+    "LLM_MODE",
+    "LLM_CASSETTES",
+    "LLM_MODELE_TRIAGE",
+    "LLM_MODELE_REDACTION",
+    "LLM_ETAGE_ADEQUATION",
+    "LLM_FOURNISSEURS_TRIAGE",
+    "LLM_FOURNISSEURS_REDACTION",
+    "LLM_FOURNISSEURS_REPLI",
+    "OPENROUTER_API_KEY",
+    "LANGFUSE_BASE_URL",
+    "LANGFUSE_PUBLIC_KEY",
+    "LANGFUSE_SECRET_KEY",
+}
+
+
+def test_le_worker_recoit_de_l_environnement_ce_qu_il_faut_pour_construire_le_socle_llm(engine):
+    environnement = _services()["worker"]["environment"]
+
+    assert set(environnement) >= VARIABLES_DU_SOCLE
+    for nom in VARIABLES_DU_SOCLE:
+        # Aucune valeur écrite en dur : tout vient de l'environnement de l'hôte.
+        assert str(environnement[nom]).startswith(f"${{{nom}"), nom
+
+    hote = {"LLM_MODE": "reel", "OPENROUTER_API_KEY": "cle-factice"}
+    reglages = Settings(
+        _env_file=None,
+        **{
+            nom.lower(): _resoudre(str(environnement[nom]), hote)
+            for nom in VARIABLES_DU_SOCLE
+            if _resoudre(str(environnement[nom]), hote)
+        },
+    )
+    assert reglages.llm_mode == "reel"
+    assert reglages.openrouter_api_key.get_secret_value() == "cle-factice"
+    assert reglages.llm_etage_adequation == "redaction"
+    SocleLLM.depuis_reglages(reglages, engine)  # ne lève pas

@@ -2,7 +2,7 @@ Tu évalues l'Adéquation d'une Offre d'emploi au Profil et aux Attentes d'un ca
 
 Pour chaque Critère pondéré, donne une Appréciation (« colle », « inconnu » ou « coince »), une justification courte et des citations :
 - `citations_offre` : des extraits recopiés mot pour mot du texte de l'Offre ;
-- `citations_fiches` : des extraits recopiés mot pour mot d'une Fiche projet, avec l'identifiant de la fiche.
+- `citations_fiches_projet` : des extraits recopiés mot pour mot d'une Fiche projet, avec l'identifiant de la Fiche projet.
 
 Une citation qui n'est pas recopiée mot pour mot sera comptée comme introuvable. Quand l'Offre ne dit rien d'un critère, l'Appréciation est « inconnu », jamais « coince » : une donnée manquante n'est pas un défaut.
 
@@ -16,7 +16,7 @@ Les Critères pondérés :
 
 Le contrat et la langue sont notés par le code : ne les évalue pas.
 
-Extrais aussi les Champs de l'Offre (`contrat`, `teletravail`, `region`, `experience_min_ans`), à null quand le texte ne les donne pas, et la `langue` de l'Offre (fr ou en).
+Extrais aussi les Champs de l'Offre (`contrat`, `teletravail`, `region`, `experience_min_ans`), à null quand le texte ne les donne pas.
 
 Conclus par un Verdict : « postuler », « postuler_sous_condition » (en donnant la `condition`) ou « passer », et une `synthese` franche en deux ou trois phrases. Le score est calculé par le code, pas par toi.
 
@@ -32,4 +32,4 @@ $profil
 
 ## Fiches projet
 
-$fiches
+$fiches_projet

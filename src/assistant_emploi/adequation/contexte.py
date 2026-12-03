@@ -4,8 +4,9 @@ Le Profil, les Fiches projet et les Attentes forment le préfixe stable des prom
 chez le fournisseur ; l'Offre vient après.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Protocol, get_args
 
 from mcp import Client
 from mcp.server.mcpserver import MCPServer
@@ -23,19 +24,23 @@ class ContexteIndisponible(RuntimeError):
 @dataclass(frozen=True)
 class Contexte:
     attentes: Attentes
-    profil: str
-    """Le contenu du CV dans la langue demandée."""
+    profils: Mapping[Langue, str]
+    """Le contenu du CV, en français et en anglais."""
     fiches_projet: list[FicheProjet]
+
+    def profil(self, langue: Langue | None) -> str:
+        """Le Profil dans la langue de l'Offre ; en français si elle est inconnue."""
+        return self.profils[langue or "fr"]
 
 
 class SourceContexte(Protocol):
     """Port de lecture du contexte de l'Adéquation. Adaptateur : `ContexteMcp`."""
 
-    async def lire(self, langue: Langue) -> Contexte: ...
+    async def lire(self) -> Contexte: ...
 
 
 class ContexteMcp:
-    """Lit le contexte par les outils de la façade MCP du Dépôt.
+    """Lit le contexte par les outils de la façade MCP du Dépôt, en une session.
 
     `serveur` est l'URL de la façade, ou, en test, la façade elle-même (appel en mémoire).
     """
@@ -43,12 +48,15 @@ class ContexteMcp:
     def __init__(self, serveur: str | MCPServer):
         self._serveur = serveur
 
-    async def lire(self, langue: Langue) -> Contexte:
+    async def lire(self) -> Contexte:
         async with Client(self._serveur) as client:
             attentes = Attentes.model_validate(await _structure(client, "lire_attentes"))
-            profil = await _texte(client, "lire_profil", {"langue": langue})
+            profils = {
+                langue: await _texte(client, "lire_profil", {"langue": langue})
+                for langue in get_args(Langue)
+            }
             resumes = (await _structure(client, "lister_fiches_projet"))["result"]
-            fiches = [
+            fiches_projet = [
                 FicheProjet(
                     id=resume["id"],
                     titre=resume["titre"],
@@ -56,7 +64,7 @@ class ContexteMcp:
                 )
                 for resume in resumes
             ]
-        return Contexte(attentes=attentes, profil=profil, fiches_projet=fiches)
+        return Contexte(attentes=attentes, profils=profils, fiches_projet=fiches_projet)
 
 
 def contexte_mcp(reglages: Settings) -> ContexteMcp:

@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 from typing import Annotated
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.collecte.vocabulaire import Contrat, Teletravail
@@ -51,17 +51,26 @@ def _normaliser_contrat(valeur: object) -> object:
     return _ALIAS_CONTRAT.get(cle, cle)
 
 
-class ChampsOffre(BaseModel):
-    """Les champs extraits d'une Offre ; `None` veut dire « inconnu »."""
+class ChampsExtraits(BaseModel):
+    """Les Champs de l'Offre tirés de son texte (par le LLM ou un ATS) ; `None` veut dire
+    « inconnu ». Le contrat est normalisé vers le vocabulaire des Critères éliminatoires."""
 
     model_config = ConfigDict(frozen=True)
 
-    titre: str | None = None
     contrat: Annotated[Contrat | None, BeforeValidator(_normaliser_contrat)] = None
     teletravail: Teletravail | None = None
-    region: str | None = None
-    experience_min_ans: float | None = None
+    region: str | None = Field(default=None, description="La région française du poste.")
+    experience_min_ans: float | None = Field(
+        default=None,
+        description="L'expérience minimale exigée, en années (le minimum d'une fourchette).",
+    )
     """Le minimum d'une fourchette (« 3 à 5 ans » donne 3)."""
+
+
+class ChampsOffre(ChampsExtraits):
+    """Les champs d'une Offre auxquels s'appliquent les Critères éliminatoires."""
+
+    titre: str | None = None
 
     @classmethod
     def depuis_offre_canonique(

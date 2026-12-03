@@ -1,6 +1,7 @@
 """Ce que web et worker partagent de la file de travaux : le nom des travaux et la connexion."""
 
 from procrastinate import App, PsycopgConnector
+from procrastinate.exceptions import AlreadyEnqueued
 from sqlalchemy.engine import make_url
 
 NOM_TRAVAIL_DEMO = "demo.saluer"
@@ -13,12 +14,20 @@ def connector_depuis_url(database_url: str) -> PsycopgConnector:
     return PsycopgConnector(conninfo=conninfo.render_as_string(hide_password=False))
 
 
-async def mettre_en_file_adequation(job_queue: App, offre_id: int) -> int:
-    """Met en file l'Adéquation d'une Offre ; le travail est idempotent (une Offre déjà évaluée
-    garde son Adéquation). Renvoie l'identifiant du travail."""
-    return await job_queue.configure_task(name=NOM_TRAVAIL_ADEQUATION).defer_async(
-        offre_id=offre_id
-    )
+async def mettre_en_file_adequation(job_queue: App, offre_id: int) -> int | None:
+    """Met en file l'Adéquation d'une Offre ; renvoie l'identifiant du travail, ou `None` si
+    elle y attend déjà.
+
+    Le `queueing_lock` refuse un second travail en attente pour la même Offre, le `lock`
+    empêche deux workers de l'évaluer en même temps : l'Offre n'est pas payée deux fois. Le
+    travail lui-même est idempotent (une Offre déjà évaluée garde son Adéquation).
+    """
+    verrou = f"adequation:{offre_id}"
+    tache = job_queue.configure_task(name=NOM_TRAVAIL_ADEQUATION, queueing_lock=verrou, lock=verrou)
+    try:
+        return await tache.defer_async(offre_id=offre_id)
+    except AlreadyEnqueued:
+        return None
 
 
 def job_queue_depuis_url(database_url: str) -> App:

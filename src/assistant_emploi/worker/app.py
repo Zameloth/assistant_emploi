@@ -6,10 +6,13 @@ from collections.abc import Callable
 from functools import cache
 from typing import Unpack
 
-from procrastinate import App, BaseConnector
+import httpx
+from procrastinate import App, BaseConnector, RetryStrategy
 from procrastinate.app import WorkerOptions
+from pydantic_ai.exceptions import ModelAPIError
 from sqlalchemy import create_engine
 
+from assistant_emploi.adequation.contexte import ContexteIndisponible
 from assistant_emploi.adequation.pipeline import PipelineAdequation
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_engine
@@ -25,6 +28,15 @@ from assistant_emploi.worker.planification import TACHES_PLANIFIEES, TachePlanif
 from assistant_emploi.worker.reprise import reprendre_travaux_abandonnes
 
 logger = logging.getLogger(__name__)
+
+
+REPRISE_ADEQUATION = RetryStrategy(
+    max_attempts=4,
+    exponential_wait=10,
+    retry_exceptions={ContexteIndisponible, ModelAPIError, httpx.HTTPError, OSError},
+)
+"""Les pannes passagères (service Dépôt, OpenRouter, réseau) sont reprises après 10 s, 100 s
+puis 17 min environ ; le Pré-tri déjà fait n'est pas repayé."""
 
 
 @cache
@@ -48,7 +60,7 @@ def construire_app(
         """Travail de démonstration, mis en file par web."""
         logger.info("Bonjour %s", nom)
 
-    @app.task(name=NOM_TRAVAIL_ADEQUATION)
+    @app.task(name=NOM_TRAVAIL_ADEQUATION, retry=REPRISE_ADEQUATION)
     async def evaluer_offre(offre_id: int) -> None:
         """Pré-tri, texte complet et Adéquation complète d'une Offre ; idempotent."""
         await pipeline_adequation().evaluer(offre_id)

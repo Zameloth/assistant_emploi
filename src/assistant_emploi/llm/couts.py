@@ -27,6 +27,11 @@ class AppelLLM(Base):
     modele: Mapped[str] = mapped_column(String(256))
     cout: Mapped[Decimal | None] = mapped_column(COUT)
     """Tel que renvoyé par OpenRouter ; vide quand le fournisseur n'en donne pas (rejeu…)."""
+    latence_ms: Mapped[int | None] = mapped_column(Integer)
+    """Durée de l'appel au modèle, en millisecondes."""
+    offre_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    """L'Offre pour laquelle l'appel a été fait, pour le coût par Offre. Sans clé étrangère :
+    le journal des coûts survit à l'Offre."""
 
 
 @dataclass(frozen=True)
@@ -37,6 +42,16 @@ class TotalJournalier:
     appels: int
     appels_sans_cout: int = 0
     """Appels dont le coût est inconnu, non comptés dans `cout` (rejeu de cassette…)."""
+
+
+@dataclass(frozen=True)
+class AppelJournalise:
+    etage: Etage
+    tache: str
+    version_prompt: str
+    modele: str
+    cout: Decimal | None
+    latence_ms: int | None
 
 
 class JournalCouts:
@@ -50,7 +65,14 @@ class JournalCouts:
         self._engine = engine
         self._horloge = horloge or HorlogeReelle()
 
-    def enregistrer(self, appel: Appel, cout: Decimal | None) -> None:
+    def enregistrer(
+        self,
+        appel: Appel,
+        cout: Decimal | None,
+        *,
+        latence_ms: int | None = None,
+        offre_id: int | None = None,
+    ) -> None:
         instant = self._horloge.maintenant()
         with Session(self._engine) as session, session.begin():
             session.add(
@@ -62,8 +84,28 @@ class JournalCouts:
                     version_prompt=appel.version_prompt,
                     modele=appel.modele,
                     cout=cout,
+                    latence_ms=latence_ms,
+                    offre_id=offre_id,
                 )
             )
+
+    def appels_de_l_offre(self, offre_id: int) -> list[AppelJournalise]:
+        """Les appels faits pour une Offre, dans l'ordre : de quoi en calculer le coût."""
+        with Session(self._engine) as session:
+            lignes = session.scalars(
+                select(AppelLLM).where(AppelLLM.offre_id == offre_id).order_by(AppelLLM.id)
+            )
+            return [
+                AppelJournalise(
+                    etage=Etage(ligne.etage),
+                    tache=ligne.tache,
+                    version_prompt=ligne.version_prompt,
+                    modele=ligne.modele,
+                    cout=ligne.cout,
+                    latence_ms=ligne.latence_ms,
+                )
+                for ligne in lignes
+            ]
 
     def totaux_par_etage_et_jour(self) -> list[TotalJournalier]:
         requete = (

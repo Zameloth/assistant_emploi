@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from typing import Literal
 
 from assistant_emploi.adequation.criteres import Contrat
+from assistant_emploi.collecte.ats.port import Langue
 from assistant_emploi.depot.fichiers import Poids
 
 Appreciation = Literal["colle", "inconnu", "coince"]
@@ -14,6 +15,9 @@ Verdict = Literal["postuler", "postuler_sous_condition", "passer"]
 
 SCORE_MINIMAL_POSTULER = 50.0
 """Sous ce score, un Verdict « postuler » est incohérent."""
+
+SCORE_MAXIMAL_PASSER = 70.0
+"""À partir de ce score, un Verdict « passer » est incohérent."""
 
 Note = Appreciation | float
 """Une Appréciation, ou une note déjà calculée dans [0, 1]."""
@@ -39,6 +43,21 @@ def noter_contrat(contrat: Contrat | None) -> float:
     return 0.5 if contrat is None else _NOTE_CONTRAT[contrat]
 
 
+_APPRECIATION_LANGUE: dict[Langue | None, Appreciation] = {
+    "fr": "colle",
+    "en": "coince",
+    None: "inconnu",
+}
+
+
+def noter_langue(langue: Langue | None) -> Appreciation:
+    """Appréciation du Critère pondéré `langue` : FR colle, EN coince, inconnue (#6).
+
+    La langue est celle que le code a détectée dans l'Offre, celle qui choisit le Profil.
+    """
+    return _APPRECIATION_LANGUE[langue]
+
+
 def _valeur(nom: str, note: Note) -> float:
     if isinstance(note, str):
         return _VALEUR[note]
@@ -61,8 +80,12 @@ def calculer_score(notes: Mapping[str, Note], poids: Poids) -> float:
 
 
 def drapeau_incoherence(verdict: Verdict, score: float) -> bool:
-    """Vrai si un Verdict « postuler » est contredit par un score sous 50.
+    """Vrai si le Verdict contredit le score : « postuler » sous 50, ou « passer » à 70 ou plus.
 
     Le seuil de l'Alerte immédiate n'intervient pas : l'évaluation (#9) le recalibre.
     """
-    return verdict == "postuler" and score < SCORE_MINIMAL_POSTULER
+    if verdict == "postuler":
+        return score < SCORE_MINIMAL_POSTULER
+    if verdict == "passer":
+        return score >= SCORE_MAXIMAL_PASSER
+    return False

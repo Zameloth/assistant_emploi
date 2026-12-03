@@ -7,6 +7,7 @@ from assistant_emploi.adequation import (
     calculer_score,
     drapeau_incoherence,
     noter_contrat,
+    noter_langue,
 )
 from assistant_emploi.depot.fichiers import load_attentes
 
@@ -60,8 +61,12 @@ def test_postuler_a_50_ou_plus_ne_leve_pas_le_drapeau(attentes):
     assert drapeau_incoherence("postuler", 50) is False
 
 
-def test_un_verdict_passer_n_est_jamais_incoherent(attentes):
-    assert drapeau_incoherence("passer", 95) is False
+def test_passer_a_70_ou_plus_leve_le_drapeau(attentes):
+    assert drapeau_incoherence("passer", 70) is True
+
+
+def test_passer_sous_70_ne_leve_pas_le_drapeau(attentes):
+    assert drapeau_incoherence("passer", 69.9) is False
 
 
 def test_un_verdict_conditionnel_ne_leve_jamais_le_drapeau(attentes):
@@ -94,3 +99,10 @@ def test_le_poids_du_persona_s_enumere(attentes):
 
     assert poids["nature_technique"] == 30
     assert sum(poids.values()) == 102.5
+
+
+@pytest.mark.parametrize(
+    ("langue", "appreciation"), [("fr", "colle"), ("en", "coince"), (None, "inconnu")]
+)
+def test_le_critere_langue_est_note_depuis_la_langue_detectee(langue, appreciation):
+    assert noter_langue(langue) == appreciation
