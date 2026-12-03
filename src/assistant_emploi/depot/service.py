@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Literal
 
 from assistant_emploi.depot.fichiers import (
     Attentes,
@@ -17,11 +18,12 @@ from assistant_emploi.depot.fichiers import (
     EntrepriseCible,
     FicheProjet,
     SuiviCandidature,
-    lire_texte,
     load_attentes,
+    load_claude_md,
     load_coordonnees,
     load_entreprises_cibles,
     load_fiches_projet,
+    load_profil,
     load_suivi,
 )
 from assistant_emploi.depot.port import CommitInconnu, Modifications
@@ -247,9 +249,21 @@ class ServiceDepot:
             return load_coordonnees(self._racine / "lettre_motivation" / "profil.tex")
 
     def claude_md(self) -> str:
-        """Le `CLAUDE.md` du Dépôt : règles de style, liste « pas d'expérience », interdits."""
         with self._lecture():
-            return lire_texte(self._racine / "CLAUDE.md")
+            return load_claude_md(self._racine / "CLAUDE.md")
+
+    def profil(self, langue: Literal["fr", "en"] = "fr") -> str:
+        """Le Profil : le contenu du CV dans la langue demandée."""
+        fichier = {"fr": "fr_content.tex", "en": "eng_content.tex"}[langue]
+        with self._lecture():
+            return load_profil(self._racine / "cv" / fichier)
+
+    def fiche_projet(self, id: str) -> FicheProjet | None:
+        return next((fiche for fiche in self.fiches_projet() if fiche.id == id), None)
+
+    def suivi(self, candidature: str) -> SuiviCandidature | None:
+        """Le `suivi.yaml` d'une Candidature par son dossier, ou None si elle n'existe pas."""
+        return self.suivis().get(candidature)
 
     def fiches_projet(self) -> list[FicheProjet]:
         with self._lecture():

@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
-from assistant_emploi.depot.facade_mcp import creer_facade_mcp
+from assistant_emploi.depot.facade_mcp import application_mcp
 from assistant_emploi.depot.fichiers import (
     Attentes,
     Coordonnees,
@@ -27,7 +27,7 @@ SHA = re.compile(r"[0-9a-f]{7,40}")
 
 def create_app(service: ServiceDepot) -> FastAPI:
     """L'API interne et, sur le même port, la façade MCP des agents (`/mcp`, lecture seule)."""
-    mcp_app = creer_facade_mcp(service).streamable_http_app(streamable_http_path="/mcp")
+    mcp_app = application_mcp(service)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -105,5 +105,5 @@ def create_app(service: ServiceDepot) -> FastAPI:
         except CommitInconnu as erreur:
             raise HTTPException(404, f"commit inconnu : {depuis}") from erreur
 
-    app.mount("/", mcp_app)  # en dernier : les routes ci-dessus ont la priorité
+    app.router.routes.extend(mcp_app.routes)  # la seule route `/mcp`, sans monter tout le reste
     return app

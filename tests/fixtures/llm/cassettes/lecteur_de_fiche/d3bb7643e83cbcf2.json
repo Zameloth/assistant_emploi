@@ -27,11 +27,30 @@
     "outils": [
       {
         "nom": "lire_profil",
-        "description": "Le Profil de Théo : identité et coordonnées de `lettre_motivation/profil.tex`.",
+        "description": "Le Profil de Théo : le contenu de son CV (compétences, expériences, formation).",
+        "parametres": {
+          "type": "object",
+          "properties": {
+            "langue": {
+              "default": "fr",
+              "enum": [
+                "fr",
+                "en"
+              ],
+              "title": "Langue",
+              "type": "string"
+            }
+          },
+          "title": "lire_profilArguments"
+        }
+      },
+      {
+        "nom": "lire_coordonnees",
+        "description": "Les coordonnées de Théo (`lettre_motivation/profil.tex`), pour un formulaire.",
         "parametres": {
           "type": "object",
           "properties": {},
-          "title": "lire_profilArguments"
+          "title": "lire_coordonneesArguments"
         }
       },
       {
@@ -104,7 +123,7 @@
         "args": {
           "id": "detection_anomalies_capteurs"
         },
-        "tool_call_id": "pyd_ai_183b960bf9f647a7affd726d63a502b8",
+        "tool_call_id": "pyd_ai_46c71a2c7d0c47c49fc9147163a9f74a",
         "tool_kind": null,
         "ui_visibility": null,
         "id": null,
@@ -129,7 +148,7 @@
     },
     "model_name": "fournisseur/modele-triage",
     "model_id": null,
-    "timestamp": "2026-12-03T17:17:52.797616Z",
+    "timestamp": "2026-12-03T17:23:12.982729Z",
     "kind": "response",
     "provider_name": null,
     "provider_url": null,

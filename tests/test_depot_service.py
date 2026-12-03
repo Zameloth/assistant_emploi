@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from assistant_emploi.depot.api import create_app
-from assistant_emploi.depot.factice import creer_depot_distant
+from assistant_emploi.depot.factice import creer_depot_distant, depot_factice
 from assistant_emploi.depot.fichiers import load_attentes
 from assistant_emploi.depot.service import (
     CloneInvalide,
@@ -390,10 +390,24 @@ def test_une_suppression_et_un_renommage_sont_distingues_des_modifications(servi
 
 
 def test_le_service_lit_le_claude_md_du_depot(tmp_path):
-    from assistant_emploi.depot.factice import depot_factice
-
     service = depot_factice(PERSONA, tmp_path)
 
     texte = service.claude_md()
 
     assert texte == (PERSONA / "CLAUDE.md").read_text(encoding="utf-8")
+
+
+def test_le_service_cherche_une_fiche_projet_et_un_suivi_par_cle(tmp_path):
+    service = depot_factice(PERSONA, tmp_path)
+
+    assert service.fiche_projet("detection_anomalies_capteurs").titre.startswith("Détection")
+    assert service.fiche_projet("inexistante") is None
+    assert service.suivi("Lumen-Analytics_2026-10-14").offre.entreprise == "Lumen Analytics"
+    assert service.suivi("inexistante") is None
+
+
+def test_le_service_lit_le_profil_dans_chaque_langue(tmp_path):
+    service = depot_factice(PERSONA, tmp_path)
+
+    assert service.profil("fr") == (PERSONA / "cv" / "fr_content.tex").read_text(encoding="utf-8")
+    assert service.profil("en") == (PERSONA / "cv" / "eng_content.tex").read_text(encoding="utf-8")

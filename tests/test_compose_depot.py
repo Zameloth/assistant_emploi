@@ -2,6 +2,8 @@ from pathlib import Path
 
 import yaml
 
+from assistant_emploi.config import Settings
+
 RACINE = Path(__file__).resolve().parents[1]
 
 
@@ -44,8 +46,6 @@ def test_web_et_worker_demarrent_apres_le_depot_et_postgres():
 
 def test_la_facade_mcp_n_est_joignable_que_par_le_port_interne_du_depot():
     """La façade MCP est servie sur `/mcp` par le service Dépôt : mêmes garanties que l'API."""
-    from assistant_emploi.config import Settings
-
     depot = _compose()["services"]["depot"]
     url = Settings(_env_file=None).depot_api_url
 

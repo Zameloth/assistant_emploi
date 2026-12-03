@@ -50,11 +50,30 @@
     "outils": [
       {
         "nom": "lire_profil",
-        "description": "Le Profil de Théo : identité et coordonnées de `lettre_motivation/profil.tex`.",
+        "description": "Le Profil de Théo : le contenu de son CV (compétences, expériences, formation).",
+        "parametres": {
+          "type": "object",
+          "properties": {
+            "langue": {
+              "default": "fr",
+              "enum": [
+                "fr",
+                "en"
+              ],
+              "title": "Langue",
+              "type": "string"
+            }
+          },
+          "title": "lire_profilArguments"
+        }
+      },
+      {
+        "nom": "lire_coordonnees",
+        "description": "Les coordonnées de Théo (`lettre_motivation/profil.tex`), pour un formulaire.",
         "parametres": {
           "type": "object",
           "properties": {},
-          "title": "lire_profilArguments"
+          "title": "lire_coordonneesArguments"
         }
       },
       {
@@ -147,7 +166,7 @@
     },
     "model_name": "fournisseur/modele-triage",
     "model_id": null,
-    "timestamp": "2026-12-03T17:17:52.997062Z",
+    "timestamp": "2026-12-03T17:23:13.041559Z",
     "kind": "response",
     "provider_name": null,
     "provider_url": null,

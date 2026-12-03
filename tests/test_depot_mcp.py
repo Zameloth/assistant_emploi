@@ -1,9 +1,11 @@
 import asyncio
 
 import pytest
+from fastapi.testclient import TestClient
 from mcp import Client
 
-from assistant_emploi.depot.facade_mcp import creer_facade_mcp
+from assistant_emploi.depot.api import create_app
+from assistant_emploi.depot.facade_mcp import CHEMIN_MCP, creer_facade_mcp
 from assistant_emploi.depot.factice import depot_factice
 
 
@@ -27,6 +29,7 @@ def test_la_facade_n_expose_que_des_outils_de_lecture(facade):
     exposes = _avec_client(facade, noms)
 
     assert exposes == {
+        "lire_coordonnees",
         "lire_profil",
         "lister_fiches_projet",
         "lire_fiche_projet",
@@ -72,12 +75,20 @@ def test_la_facade_donne_le_claude_md_du_depot(facade, persona):
     assert _texte(_appeler(facade, "lire_claude_md")) == (persona / "CLAUDE.md").read_text()
 
 
-def test_la_facade_donne_les_attentes_et_le_profil(facade):
+def test_la_facade_donne_les_attentes_et_les_coordonnees(facade):
     attentes = _appeler(facade, "lire_attentes").structured_content
-    profil = _appeler(facade, "lire_profil").structured_content
+    coordonnees = _appeler(facade, "lire_coordonnees").structured_content
 
     assert attentes["disponibilite"]
-    assert profil["nom"] == "Camille Martin"
+    assert coordonnees["nom"] == "Camille Martin"
+
+
+def test_la_facade_donne_le_profil_dans_la_langue_demandee(facade, persona):
+    fr = _texte(_appeler(facade, "lire_profil"))
+    en = _texte(_appeler(facade, "lire_profil", {"langue": "en"}))
+
+    assert fr == (persona / "cv" / "fr_content.tex").read_text()
+    assert en == (persona / "cv" / "eng_content.tex").read_text()
 
 
 def test_la_facade_donne_le_suivi_d_une_candidature(facade):
@@ -97,3 +108,23 @@ def test_la_facade_est_servie_en_http_sur_le_meme_service_que_l_api_interne(url_
     resultat = asyncio.run(lire())
 
     assert "Règles de style" in _texte(resultat)
+
+
+def test_la_facade_accepte_le_host_du_service_sur_le_reseau_du_projet(persona, tmp_path):
+    app = create_app(depot_factice(persona, tmp_path))
+    corps = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "0"},
+        },
+    }
+    entetes = {"Accept": "application/json, text/event-stream", "Host": "depot:8000"}
+
+    with TestClient(app) as client:
+        reponse = client.post(CHEMIN_MCP, json=corps, headers=entetes)
+
+    assert reponse.status_code == 200, reponse.text
