@@ -23,6 +23,7 @@ from pydantic import (
 )
 from ruamel.yaml import YAML
 
+from assistant_emploi.horloge import PARIS
 from assistant_emploi.suivi.etats import (
     EtatAvantEnvoi,
     EtatCandidature,
@@ -238,6 +239,14 @@ class Evenement(_Schema):
         return self
 
 
+def _fin_de(moment: dt.date | dt.datetime) -> dt.datetime:
+    """L'instant d'un événement ; un jour seul s'achève à minuit, à Paris ; un instant sans
+    fuseau est à l'heure de Paris."""
+    if not isinstance(moment, dt.datetime):
+        return dt.datetime.combine(moment + dt.timedelta(days=1), dt.time.min, tzinfo=PARIS)
+    return moment if moment.tzinfo else moment.replace(tzinfo=PARIS)
+
+
 class SuiviCandidature(_Schema):
     """Le `suivi.yaml` d'une Candidature : son état et son journal d'événements datés."""
 
@@ -260,6 +269,20 @@ class SuiviCandidature(_Schema):
     @property
     def issue(self) -> Issue | None:
         return cast(Issue, self.etat) if self.etat in _ISSUES else None
+
+    @property
+    def a_une_reponse(self) -> bool:
+        """L'employeur a répondu : une réponse, ou un Entretien (qui en est une, #7)."""
+        return any(e.type in ("reponse", "entretien") for e in self.evenements)
+
+    @property
+    def a_ete_relancee(self) -> bool:
+        return any(e.type == "relance" for e in self.evenements)
+
+    def entretien_planifie(self, maintenant: dt.datetime) -> bool:
+        """Un Entretien n'a pas encore eu lieu ; daté d'un jour sans heure, il court jusqu'à la
+        fin de ce jour à Paris."""
+        return any(_fin_de(e.date) > maintenant for e in self.evenements if e.type == "entretien")
 
 
 # --- lettre_motivation/profil.tex -------------------------------------------

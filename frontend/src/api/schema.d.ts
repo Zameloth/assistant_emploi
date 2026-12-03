@@ -253,12 +253,18 @@ export interface components {
             id: number;
             /** Intitule */
             intitule: string | null;
-            /** Statut */
-            statut: string;
-            /** Type */
-            type: string;
+            /**
+             * Statut
+             * @enum {string}
+             */
+            statut: "en_attente" | "confirmee" | "ecartee" | "caduque";
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "relance" | "sans_reponse" | "abandon" | "entretien";
             /** Type Entretien */
-            type_entretien: string | null;
+            type_entretien: ("rh" | "technique" | "cas_pratique" | "manager" | "autre") | null;
         };
         /** ValidationError */
         ValidationError: {

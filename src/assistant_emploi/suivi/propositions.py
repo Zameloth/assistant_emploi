@@ -6,18 +6,22 @@ service Dépôt, seul écrivain du Dépôt emploi (ADR 0001).
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
-from typing import cast
+from datetime import datetime, timedelta
 
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.depot.fichiers import Evenement, SuiviCandidature, TypeEntretien
-from assistant_emploi.depot.port import Depot, Transition
+from assistant_emploi.depot.port import Depot, EcritureRefusee, Transition
 from assistant_emploi.horloge import PARIS, Horloge
 from assistant_emploi.jours_ouvres import ajouter_jours_ouvres
 from assistant_emploi.suivi.etats import EtatCandidature
-from assistant_emploi.suivi.models import CandidatureEnCache, PropositionEnBase
+from assistant_emploi.suivi.models import (
+    CandidatureEnCache,
+    PropositionEnBase,
+    StatutProposition,
+    TypeProposition,
+)
 
 
 class PropositionInconnue(LookupError):
@@ -28,6 +32,11 @@ class PropositionDejaTraitee(ValueError):
     """La proposition a déjà été confirmée ou écartée."""
 
 
+class PropositionCaduque(EcritureRefusee):
+    """La Candidature a changé d'état depuis la proposition, qui ne vaut plus : elle est
+    marquée `caduque`."""
+
+
 class SaisieIncomplete(ValueError):
     """La confirmation d'un Entretien exige sa date et son type."""
 
@@ -36,17 +45,53 @@ class SaisieIncomplete(ValueError):
 class PropositionResumee:
     id: int
     dossier: str
-    type: str
-    statut: str
+    type: TypeProposition
+    statut: StatutProposition
     creee_le: datetime
     date_entretien: datetime | None
-    type_entretien: str | None
+    type_entretien: TypeEntretien | None
 
 
-def actualiser_propositions(engine: Engine, depot: Depot, horloge: Horloge) -> int:
-    """Calcule et enregistre les propositions dues, en une transaction ; renvoie leur nombre."""
+def actualiser_propositions(depot: Depot, engine: Engine, horloge: Horloge) -> int:
+    """Marque caduques les propositions qui ne tiennent plus, puis calcule et enregistre celles
+    que les délais rendent dues, en une transaction ; renvoie le nombre de nouvelles."""
     with Session(engine) as session, session.begin():
+        marquer_caduques(session, depot, horloge)
         return len(calculer_propositions(session, depot, horloge))
+
+
+def marquer_caduques(session: Session, depot: Depot, horloge: Horloge) -> int:
+    """Marque `caduque` chaque proposition en attente que l'état actuel de sa Candidature (ou
+    sa disparition du Dépôt) ne justifie plus ; renvoie leur nombre."""
+    suivis = depot.suivis()
+    lignes = session.scalars(
+        select(PropositionEnBase).where(PropositionEnBase.statut == "en_attente")
+    ).all()
+    caduques = [
+        ligne
+        for ligne in lignes
+        if (suivi := suivis.get(ligne.dossier)) is None or not _vaut_encore(ligne.type, suivi)
+    ]
+    for ligne in caduques:
+        _marquer_caduque(ligne, horloge)
+    return len(caduques)
+
+
+def _marquer_caduque(ligne: PropositionEnBase, horloge: Horloge) -> None:
+    ligne.statut = "caduque"
+    ligne.traitee_le = horloge.maintenant()
+
+
+def _vaut_encore(type_: TypeProposition, suivi: SuiviCandidature) -> bool:
+    """La proposition tient pour l'état actuel de la Candidature (les délais ne comptent plus :
+    ils ont été atteints à la création)."""
+    if type_ == "sans_reponse":
+        return suivi.etat == "envoyee" and not suivi.a_une_reponse
+    if type_ == "abandon":
+        return suivi.etat in ("en_preparation", "prete")
+    if type_ == "relance":
+        return _relancable(suivi)
+    return True
 
 
 def calculer_propositions(
@@ -63,14 +108,14 @@ def calculer_propositions(
         echeance = ajouter_jours_ouvres(suivi.envoi.date, delais.relance_jours_ouvres)
         if (
             echeance <= aujourd_hui
-            and _relance_possible(suivi, horloge)
+            and _relancable(suivi)
             and not _deja_proposee(session, dossier, "relance")
         ):
             creees.append(_creer(session, dossier, "relance", horloge))
         if (
             suivi.etat == "envoyee"
             and suivi.envoi.date + timedelta(days=delais.sans_reponse_jours) <= aujourd_hui
-            and not any(e.type == "reponse" for e in suivi.evenements)
+            and not suivi.a_une_reponse
             and not _deja_proposee(session, dossier, "sans_reponse")
         ):
             creees.append(_creer(session, dossier, "sans_reponse", horloge))
@@ -99,29 +144,23 @@ def proposer_abandons(
     return [_resume(ligne) for ligne in creees]
 
 
-def _relance_possible(suivi: SuiviCandidature, horloge: Horloge) -> bool:
-    """Un contact à relancer, aucune réponse de l'employeur, aucune Relance déjà faite, et
-    aucun Entretien encore à venir (il suspend la Relance)."""
-    types = {e.type for e in suivi.evenements}
+def _relancable(suivi: SuiviCandidature) -> bool:
+    """Un contact à relancer, aucune réponse de l'employeur (un Entretien en est une), aucune
+    Relance déjà faite."""
     return (
-        bool(suivi.contacts)
-        and not types & {"reponse", "relance"}
-        and not any(
-            _instant(e.date) > horloge.maintenant()
-            for e in suivi.evenements
-            if e.type == "entretien"
-        )
+        suivi.etat in ("envoyee", "en_entretien")
+        and bool(suivi.contacts)
+        and not suivi.a_une_reponse
+        and not suivi.a_ete_relancee
     )
 
 
-def _instant(moment: date | datetime) -> datetime:
-    """Un jour seul vaut minuit ; un instant sans fuseau est à l'heure de Paris."""
-    if not isinstance(moment, datetime):
-        moment = datetime.combine(moment, time.min)
+def _instant(moment: datetime) -> datetime:
+    """Un instant sans fuseau (relu de SQLite) est à l'heure de Paris."""
     return moment if moment.tzinfo else moment.replace(tzinfo=PARIS)
 
 
-def _deja_proposee(session: Session, dossier: str, type_: str) -> bool:
+def _deja_proposee(session: Session, dossier: str, type_: TypeProposition) -> bool:
     """Une proposition par Candidature et par type, écartée ou non : l'assistant ne revient
     pas sur une décision de Théo."""
     return (
@@ -142,7 +181,7 @@ def ecarter_proposition(session: Session, proposition_id: int, horloge: Horloge)
     ligne.traitee_le = horloge.maintenant()
 
 
-_TRANSITION_DU_TYPE: dict[str, EtatCandidature] = {
+_TRANSITION_DU_TYPE: dict[TypeProposition, EtatCandidature] = {
     "sans_reponse": "sans_reponse",
     "abandon": "abandonnee",
 }
@@ -173,14 +212,25 @@ def confirmer_proposition(
     date_entretien: datetime | None = None,
     type_entretien: TypeEntretien | None = None,
 ) -> None:
-    """Confirme la proposition : la transition qu'elle porte est appliquée par le service Dépôt.
+    """Confirme la proposition par le service Dépôt : la transition qu'elle porte, l'Entretien
+    saisi, ou la Relance que Théo a faite lui-même (événement `relance` du journal).
 
-    Lève `PropositionInconnue`, `PropositionDejaTraitee`, ou les erreurs d'écriture du Dépôt
-    (`EcritureRefusee` si la Candidature a changé d'état depuis la proposition) : dans ce cas la
-    proposition reste en attente. Un Entretien exige sa date et son type (saisis ici, ou
-    proposés avec lui), sinon `SaisieIncomplete`. L'appelant valide la session.
+    Lève `PropositionInconnue`, `PropositionDejaTraitee`, `PropositionCaduque` (la Candidature
+    a changé d'état : la proposition est marquée `caduque`, à valider par l'appelant, et rien
+    n'est écrit), ou les erreurs d'écriture du Dépôt (la proposition reste alors en attente).
+    Un Entretien exige sa date et son type (saisis ici, ou proposés avec lui), sinon
+    `SaisieIncomplete`. L'appelant valide la session.
     """
     ligne = _ligne_en_attente(session, proposition_id)
+    if not _vaut_encore(ligne.type, depot.suivi(ligne.dossier)):
+        _marquer_caduque(ligne, horloge)
+        raise PropositionCaduque(
+            f"la Candidature a changé d'état : la proposition « {ligne.type} » ne vaut plus"
+        )
+    if ligne.type == "relance":
+        depot.ajouter_evenement(
+            ligne.dossier, Evenement(date=horloge.aujourd_hui(), type="relance")
+        )
     if ligne.type == "entretien":
         _confirmer_entretien(ligne, depot, horloge, date_entretien, type_entretien)
     vers = _TRANSITION_DU_TYPE.get(ligne.type)
@@ -201,8 +251,8 @@ def _confirmer_entretien(
     type_entretien: TypeEntretien | None,
 ) -> None:
     quand = date_entretien or (_instant(ligne.date_entretien) if ligne.date_entretien else None)
-    genre = type_entretien or cast(TypeEntretien | None, ligne.type_entretien)
-    if quand is None or genre is None:
+    type_confirme = type_entretien or ligne.type_entretien
+    if quand is None or type_confirme is None:
         raise SaisieIncomplete("la date et le type de l'Entretien sont requis")
     suivi = depot.suivi(ligne.dossier)
     if suivi.etat != "en_entretien":
@@ -210,10 +260,10 @@ def _confirmer_entretien(
             ligne.dossier, Transition(vers="en_entretien", date=horloge.aujourd_hui())
         )
     depot.ajouter_evenement(
-        ligne.dossier, Evenement(date=quand, type="entretien", type_entretien=genre)
+        ligne.dossier, Evenement(date=quand, type="entretien", type_entretien=type_confirme)
     )
     ligne.date_entretien = quand
-    ligne.type_entretien = genre
+    ligne.type_entretien = type_confirme
 
 
 def _ligne_en_attente(session: Session, proposition_id: int) -> PropositionEnBase:
@@ -243,7 +293,9 @@ def lister_propositions(session: Session) -> list[PropositionResumee]:
     return [_resume(ligne) for ligne in lignes]
 
 
-def _creer(session: Session, dossier: str, type_: str, horloge: Horloge) -> PropositionEnBase:
+def _creer(
+    session: Session, dossier: str, type_: TypeProposition, horloge: Horloge
+) -> PropositionEnBase:
     ligne = PropositionEnBase(
         dossier=dossier, type=type_, statut="en_attente", creee_le=horloge.maintenant()
     )
@@ -258,7 +310,7 @@ def _resume(ligne: PropositionEnBase) -> PropositionResumee:
         dossier=ligne.dossier,
         type=ligne.type,
         statut=ligne.statut,
-        creee_le=ligne.creee_le,
-        date_entretien=ligne.date_entretien,
+        creee_le=_instant(ligne.creee_le),
+        date_entretien=_instant(ligne.date_entretien) if ligne.date_entretien else None,
         type_entretien=ligne.type_entretien,
     )

@@ -1,18 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
+import type { components } from "../src/api/schema";
 
 // `vite preview` ne sert pas l'API : on la simule au niveau du navigateur, avec les formes de
 // réponse de `/api/propositions` (les contrats sont testés côté Python).
-type Proposition = {
-  id: number;
-  dossier: string;
-  type: string;
-  statut: string;
-  creee_le: string;
-  entreprise: string;
-  intitule: string;
-  date_entretien: string | null;
-  type_entretien: string | null;
-};
+type Proposition = components["schemas"]["PropositionAffichee"];
 
 async function simulerApi(page: Page, propositions: Proposition[]) {
   const appels: string[] = [];
@@ -34,7 +25,11 @@ async function simulerApi(page: Page, propositions: Proposition[]) {
   return appels;
 }
 
-const proposition = (id: number, type: string, entreprise: string): Proposition => ({
+const proposition = (
+  id: number,
+  type: Proposition["type"],
+  entreprise: string,
+): Proposition => ({
   id,
   dossier: `${entreprise}_2026-11-01`,
   type,

@@ -157,7 +157,7 @@ def test_une_proposition_deja_traitee_ou_inconnue_est_refusee(client, proposer):
     assert client.post("/api/propositions/9999/ecarter").status_code == 404
 
 
-def test_une_transition_refusee_par_le_depot_donne_409_et_garde_la_proposition(
+def test_une_proposition_caduque_donne_409_explicite_et_n_est_plus_listee(
     client, depot, proposer, dossier
 ):
     identifiant = proposer("sans_reponse")
@@ -166,4 +166,27 @@ def test_une_transition_refusee_par_le_depot_donne_409_et_garde_la_proposition(
     reponse = client.post(f"/api/propositions/{identifiant}/confirmer", json={})
 
     assert reponse.status_code == 409
-    assert [p["id"] for p in client.get("/api/propositions").json()] == [identifiant]
+    assert "ne vaut plus" in reponse.json()["detail"]
+    assert client.get("/api/propositions").json() == []
+    assert client.get(f"/api/propositions/{identifiant}").json()["statut"] == "caduque"
+
+
+def test_les_dates_d_une_proposition_d_entretien_portent_leur_fuseau(client, engine, dossier):
+    with Session(engine) as session, session.begin():
+        ligne = PropositionEnBase(
+            dossier=dossier,
+            type="entretien",
+            statut="en_attente",
+            creee_le=HORLOGE.maintenant(),
+            date_entretien=datetime(2026, 12, 10, 14, 30, tzinfo=PARIS),
+            type_entretien="rh",
+        )
+        session.add(ligne)
+        session.flush()
+        identifiant = ligne.id
+
+    proposition = client.get(f"/api/propositions/{identifiant}").json()
+
+    # SQLite rend des dates naïves : l'API les redonne à l'heure de Paris, jamais sans fuseau.
+    assert proposition["date_entretien"] == "2026-12-10T14:30:00+01:00"
+    assert proposition["creee_le"] == "2026-12-03T09:00:00+01:00"

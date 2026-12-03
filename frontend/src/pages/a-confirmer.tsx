@@ -5,31 +5,40 @@ import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 
 type Proposition = components["schemas"]["PropositionAffichee"];
+type TypeEntretien = NonNullable<Proposition["type_entretien"]>;
 
-const LIBELLES: Record<string, string> = {
+const LIBELLES: Record<Proposition["type"], string> = {
   relance: "Relance",
   sans_reponse: "Passer à « sans réponse »",
   abandon: "Abandonner la Candidature",
   entretien: "Entretien",
 };
 
-const TYPES_ENTRETIEN = [
+const STATUTS: Record<Proposition["statut"], string> = {
+  en_attente: "En attente",
+  confirmee: "Confirmée",
+  ecartee: "Écartée",
+  caduque: "Caduque",
+};
+
+const TYPES_ENTRETIEN: readonly (readonly [TypeEntretien, string])[] = [
   ["rh", "RH"],
   ["technique", "Technique"],
   ["cas_pratique", "Cas pratique"],
   ["manager", "Manager"],
   ["autre", "Autre"],
-] as const;
-type TypeEntretien = (typeof TYPES_ENTRETIEN)[number][0];
+];
 
-const libelle = (type: string) => LIBELLES[type] ?? type;
+/** Théo relance lui-même (brouillon et envoi : #56) : on note qu'il l'a fait. */
+const libelleConfirmer = (type: Proposition["type"]) =>
+  type === "relance" ? "Je l'ai relancé moi-même" : "Confirmer";
 
-/** « 2026-12-10T14:30 » (saisie à l'heure de Paris) avec son décalage, que l'API exige. */
-export function avecDecalageDeParis(saisie: string): string {
-  const instant = new Date(`${saisie}:00Z`);
-  const parties = Object.fromEntries(
+const PARIS = "Europe/Paris";
+
+function partiesDeParis(instant: Date) {
+  return Object.fromEntries(
     new Intl.DateTimeFormat("en-GB", {
-      timeZone: "Europe/Paris",
+      timeZone: PARIS,
       hourCycle: "h23",
       year: "numeric",
       month: "2-digit",
@@ -40,28 +49,40 @@ export function avecDecalageDeParis(saisie: string): string {
       .formatToParts(instant)
       .map((p) => [p.type, p.value]),
   );
-  const heureDeParis = Date.UTC(
-    Number(parties.year),
-    Number(parties.month) - 1,
-    Number(parties.day),
-    Number(parties.hour),
-    Number(parties.minute),
-  );
+}
+
+/** « 2026-12-10T14:30 » (saisie à l'heure de Paris) avec son décalage, que l'API exige. */
+export function avecDecalageDeParis(saisie: string): string {
+  const instant = new Date(`${saisie}:00Z`);
+  const p = partiesDeParis(instant);
+  const heureDeParis = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
   const minutes = Math.round((heureDeParis - instant.getTime()) / 60000);
   const signe = minutes < 0 ? "-" : "+";
-  const abs = Math.abs(minutes);
-  const hh = String(Math.floor(abs / 60)).padStart(2, "0");
-  const mm = String(abs % 60).padStart(2, "0");
+  const hh = String(Math.floor(Math.abs(minutes) / 60)).padStart(2, "0");
+  const mm = String(Math.abs(minutes) % 60).padStart(2, "0");
   return `${saisie}:00${signe}${hh}:${mm}`;
 }
 
+/** L'instant ISO reçu de l'API, à l'heure de Paris, pour un champ `datetime-local`. */
+export function saisieDeParis(iso: string): string {
+  const p = partiesDeParis(new Date(iso));
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+
 type Saisie = { date_entretien?: string; type_entretien?: TypeEntretien };
+type Decision = ReturnType<typeof useDecision>;
 
 function useDecision(id: number, onSuccess?: () => void) {
   const queryClient = useQueryClient();
   const [erreur, setErreur] = useState<string | null>(null);
   const decider = useMutation({
-    mutationFn: async ({ action, saisie }: { action: "confirmer" | "ecarter"; saisie?: Saisie }) => {
+    mutationFn: async ({
+      action,
+      saisie,
+    }: {
+      action: "confirmer" | "ecarter";
+      saisie?: Saisie;
+    }) => {
       const params = { params: { path: { proposition_id: id } } };
       const { error, response } =
         action === "confirmer"
@@ -97,27 +118,38 @@ const BOUTON =
   "rounded-md border border-border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50";
 const BOUTON_PRINCIPAL = `${BOUTON} bg-primary text-primary-foreground hover:bg-primary/90`;
 
-function Ligne({ proposition }: { proposition: Proposition }) {
-  const { decider, erreur } = useDecision(proposition.id);
-  const sansSaisie = proposition.type !== "entretien";
+function Resume({ proposition }: { proposition: Proposition }) {
   return (
-    <li className="rounded-lg border border-border p-3">
-      <Link to="/a-confirmer/$id" params={{ id: String(proposition.id) }} className="block">
-        <span className="font-medium">{libelle(proposition.type)}</span>
-        <span className="block text-sm text-muted-foreground">
-          {proposition.entreprise ?? proposition.dossier}
-          {proposition.intitule ? ` · ${proposition.intitule}` : ""}
-        </span>
-      </Link>
+    <>
+      <span className="font-medium">{LIBELLES[proposition.type]}</span>
+      <span className="block text-sm text-muted-foreground">
+        {proposition.entreprise ?? proposition.dossier}
+        {proposition.intitule ? ` · ${proposition.intitule}` : ""}
+      </span>
+    </>
+  );
+}
+
+function Boutons({
+  proposition,
+  decision: { decider, erreur },
+  avecConfirmer,
+}: {
+  proposition: Proposition;
+  decision: Decision;
+  avecConfirmer: boolean;
+}) {
+  return (
+    <>
       <div className="mt-2 flex gap-2">
-        {sansSaisie && (
+        {avecConfirmer && (
           <button
             type="button"
             className={BOUTON_PRINCIPAL}
             disabled={decider.isPending}
             onClick={() => decider.mutate({ action: "confirmer" })}
           >
-            Confirmer
+            {libelleConfirmer(proposition.type)}
           </button>
         )}
         <button
@@ -130,6 +162,23 @@ function Ligne({ proposition }: { proposition: Proposition }) {
         </button>
       </div>
       <Alerte message={erreur} />
+    </>
+  );
+}
+
+function Ligne({ proposition }: { proposition: Proposition }) {
+  const decision = useDecision(proposition.id);
+  return (
+    <li className="rounded-lg border border-border p-3">
+      <Link to="/a-confirmer/$id" params={{ id: String(proposition.id) }} className="block">
+        <Resume proposition={proposition} />
+      </Link>
+      {/* Un Entretien se confirme depuis son détail, où l'on saisit sa date et son type. */}
+      <Boutons
+        proposition={proposition}
+        decision={decision}
+        avecConfirmer={proposition.type !== "entretien"}
+      />
     </li>
   );
 }
@@ -161,10 +210,10 @@ function FormulaireEntretien({
   onConfirmer: (saisie: Saisie) => void;
   desactive: boolean;
 }) {
-  const [date, setDate] = useState(proposition.date_entretien?.slice(0, 16) ?? "");
-  const [type, setType] = useState<TypeEntretien | "">(
-    (proposition.type_entretien as TypeEntretien | null) ?? "",
+  const [date, setDate] = useState(
+    proposition.date_entretien ? saisieDeParis(proposition.date_entretien) : "",
   );
+  const [type, setType] = useState<TypeEntretien | "">(proposition.type_entretien ?? "");
   const soumettre = (e: FormEvent) => {
     e.preventDefault();
     if (date && type) {
@@ -209,46 +258,36 @@ export function PageDetailAConfirmer({ id }: { id: string }) {
   const proposition = useQuery({
     queryKey: ["propositions", id],
     queryFn: async () =>
-      (await api.GET("/api/propositions/{proposition_id}", { params: { path: { proposition_id: Number(id) } } }))
-        .data ?? null,
+      (
+        await api.GET("/api/propositions/{proposition_id}", {
+          params: { path: { proposition_id: Number(id) } },
+        })
+      ).data ?? null,
   });
-  const { decider, erreur } = useDecision(Number(id), () => void navigate({ to: "/a-confirmer" }));
+  const decision = useDecision(Number(id), () => void navigate({ to: "/a-confirmer" }));
   const p = proposition.data;
   return (
     <section className="p-6">
       <h1 className="text-2xl font-semibold">À confirmer n° {id}</h1>
       {p && (
         <>
-          <p className="mt-2">{libelle(p.type)}</p>
-          <p className="text-sm text-muted-foreground">
-            {p.entreprise ?? p.dossier}
-            {p.intitule ? ` · ${p.intitule}` : ""}
+          <p className="mt-2">
+            <Resume proposition={p} />
           </p>
-          {p.type === "entretien" ? (
-            <FormulaireEntretien
-              proposition={p}
-              desactive={decider.isPending}
-              onConfirmer={(saisie) => decider.mutate({ action: "confirmer", saisie })}
-            />
+          {p.statut !== "en_attente" ? (
+            <p className="mt-4 text-sm font-medium">{STATUTS[p.statut]}</p>
+          ) : p.type === "entretien" ? (
+            <>
+              <FormulaireEntretien
+                proposition={p}
+                desactive={decision.decider.isPending}
+                onConfirmer={(saisie) => decision.decider.mutate({ action: "confirmer", saisie })}
+              />
+              <Boutons proposition={p} decision={decision} avecConfirmer={false} />
+            </>
           ) : (
-            <button
-              type="button"
-              className={`${BOUTON_PRINCIPAL} mt-4`}
-              disabled={decider.isPending}
-              onClick={() => decider.mutate({ action: "confirmer" })}
-            >
-              Confirmer
-            </button>
+            <Boutons proposition={p} decision={decision} avecConfirmer />
           )}
-          <button
-            type="button"
-            className={`${BOUTON} mt-4 ml-2`}
-            disabled={decider.isPending}
-            onClick={() => decider.mutate({ action: "ecarter" })}
-          >
-            Écarter
-          </button>
-          <Alerte message={erreur} />
         </>
       )}
     </section>

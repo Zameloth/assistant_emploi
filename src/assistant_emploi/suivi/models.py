@@ -5,11 +5,13 @@ sauf le rattachement à l'Offre canonique, que le fichier ne porte pas.
 """
 
 from datetime import date, datetime
+from typing import Literal
 
 from sqlalchemy import Date, DateTime, ForeignKey, Index, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from assistant_emploi.db import Base
+from assistant_emploi.depot.fichiers import TypeEntretien
 from assistant_emploi.suivi.etats import EtatCandidature
 
 
@@ -38,6 +40,11 @@ class CurseurCache(Base):
     commit: Mapped[str] = mapped_column(String, primary_key=True)
 
 
+TypeProposition = Literal["relance", "sans_reponse", "abandon", "entretien"]
+StatutProposition = Literal["en_attente", "confirmee", "ecartee", "caduque"]
+"""`caduque` : la Candidature a changé d'état, la proposition ne vaut plus."""
+
+
 class PropositionEnBase(Base):
     """Une proposition de l'assistant, que Théo confirme ou écarte dans « À confirmer ».
 
@@ -51,12 +58,10 @@ class PropositionEnBase(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     dossier: Mapped[str] = mapped_column(String)
-    type: Mapped[str] = mapped_column(String)
-    """`relance`, `sans_reponse`, `abandon` ou `entretien`."""
-    statut: Mapped[str] = mapped_column(String, default="en_attente")
-    """`en_attente`, `confirmee` ou `ecartee`."""
+    type: Mapped[TypeProposition] = mapped_column(String)
+    statut: Mapped[StatutProposition] = mapped_column(String, default="en_attente")
     creee_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     traitee_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     date_entretien: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     """Pour un Entretien : la date proposée, puis celle que Théo a saisie."""
-    type_entretien: Mapped[str | None] = mapped_column(String)
+    type_entretien: Mapped[TypeEntretien | None] = mapped_column(String)

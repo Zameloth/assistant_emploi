@@ -9,15 +9,12 @@ from sqlalchemy.orm import Session
 
 from assistant_emploi.db import get_session
 from assistant_emploi.depot.fichiers import TypeEntretien
-from assistant_emploi.depot.port import (
-    CandidatureInconnue,
-    Depot,
-    EcritureRefusee,
-    EcrituresBloquees,
-)
+from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.suivi.cache import lire_candidature
+from assistant_emploi.suivi.models import StatutProposition, TypeProposition
 from assistant_emploi.suivi.propositions import (
+    PropositionCaduque,
     PropositionDejaTraitee,
     PropositionInconnue,
     PropositionResumee,
@@ -28,30 +25,29 @@ from assistant_emploi.suivi.propositions import (
     lister_propositions,
 )
 from assistant_emploi.web.candidatures import get_depot, get_horloge
+from assistant_emploi.web.erreurs_depot import STATUTS_DU_DEPOT, statut_de
 
 router = APIRouter()
 
 _STATUTS: dict[type[Exception], int] = {
     PropositionInconnue: 404,
-    CandidatureInconnue: 404,
     PropositionDejaTraitee: 409,
-    EcritureRefusee: 409,
     SaisieIncomplete: 422,
-    EcrituresBloquees: 503,
+    **STATUTS_DU_DEPOT,
 }
 
 
 class PropositionAffichee(BaseModel):
     id: int
     dossier: str
-    type: str
-    statut: str
+    type: TypeProposition
+    statut: StatutProposition
     creee_le: datetime
     entreprise: str | None
     """L'entreprise et l'intitulé viennent du cache des Candidatures : absents s'il est vide."""
     intitule: str | None
     date_entretien: datetime | None
-    type_entretien: str | None
+    type_entretien: TypeEntretien | None
 
 
 class Confirmation(BaseModel):
@@ -71,7 +67,7 @@ def _afficher(session: Session, proposition: PropositionResumee) -> PropositionA
 
 
 def _refuser(erreur: Exception) -> NoReturn:
-    raise HTTPException(_STATUTS[type(erreur)], str(erreur)) from erreur
+    raise HTTPException(statut_de(erreur, _STATUTS), str(erreur)) from erreur
 
 
 @router.get("/propositions")
@@ -107,6 +103,9 @@ def confirmer(
             date_entretien=body.date_entretien,
             type_entretien=body.type_entretien,
         )
+    except PropositionCaduque as erreur:
+        session.commit()  # la proposition est marquée caduque : cela, on le garde
+        _refuser(erreur)
     except tuple(_STATUTS) as erreur:
         session.rollback()
         _refuser(erreur)

@@ -1,0 +1,83 @@
+"""Sert l'app web contre le vrai backend, pour l'e2e « réel » : le Dépôt emploi est le persona
+dans un dépôt git temporaire, la base un SQLite monté par les migrations, la SPA le build de
+`frontend/dist`. Une Candidature envoyée et sa proposition « sans réponse » sont déjà là.
+
+Usage : `python serveur-reel.py <dossier de travail> <port>` ; le Dépôt est lu par le test dans
+`<dossier de travail>/depot/clone`.
+"""
+
+import datetime as dt
+import os
+import shutil
+import sys
+from pathlib import Path
+
+import uvicorn
+from alembic import command
+from alembic.config import Config
+from procrastinate import App
+from procrastinate.testing import InMemoryConnector
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+RACINE = Path(__file__).resolve().parents[2]
+travail, port = Path(sys.argv[1]).resolve(), int(sys.argv[2])
+shutil.rmtree(travail, ignore_errors=True)
+travail.mkdir(parents=True)
+url = f"sqlite:///{travail / 'base.db'}"
+os.environ["DATABASE_URL"] = url
+os.environ["AUTH_MODE"] = "dev"
+
+from assistant_emploi.config import Settings  # noqa: E402  (après l'environnement)
+from assistant_emploi.depot.factice import depot_factice  # noqa: E402
+from assistant_emploi.depot.fichiers import Envoi, OffreSuivie  # noqa: E402
+from assistant_emploi.depot.port import NouvelleCandidature, Transition  # noqa: E402
+from assistant_emploi.horloge import HorlogeReelle  # noqa: E402
+from assistant_emploi.suivi.cache import mettre_a_jour_cache  # noqa: E402
+from assistant_emploi.suivi.models import PropositionEnBase  # noqa: E402
+from assistant_emploi.web.app import create_app  # noqa: E402
+
+command.upgrade(Config(str(RACINE / "alembic.ini")), "head")
+engine = create_engine(url)
+depot = depot_factice(RACINE / "tests" / "fixtures" / "persona", travail / "depot")
+horloge = HorlogeReelle()
+dossier = depot.creer_candidature(
+    NouvelleCandidature(
+        offre=OffreSuivie(
+            intitule="Data Analyst",
+            entreprise="Brumeval",
+            url="https://example.com/brumeval/1",
+            source="LinkedIn",
+        ),
+        date=dt.date(2026, 11, 1),
+    )
+)
+depot.appliquer_transition(dossier, Transition(vers="prete", date=dt.date(2026, 11, 2)))
+depot.appliquer_transition(
+    dossier,
+    Transition(
+        vers="envoyee",
+        date=dt.date(2026, 11, 2),
+        envoi=Envoi(date=dt.date(2026, 11, 2), source="LinkedIn"),
+    ),
+)
+mettre_a_jour_cache(depot, engine)
+with Session(engine) as session, session.begin():
+    session.add(
+        PropositionEnBase(
+            dossier=dossier, type="sans_reponse", statut="en_attente", creee_le=horloge.maintenant()
+        )
+    )
+
+app = create_app(
+    job_queue=App(connector=InMemoryConnector()),
+    settings=Settings(
+        _env_file=None,
+        auth_mode="dev",
+        database_url=url,
+        frontend_dist=RACINE / "frontend" / "dist",
+    ),
+    depot=depot,
+    horloge=horloge,
+)
+uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")

@@ -18,19 +18,22 @@ import yaml
 from assistant_emploi.collecte.service import enregistrer_offre
 from assistant_emploi.db import get_engine
 from assistant_emploi.depot.factice import depot_factice
-from assistant_emploi.depot.fichiers import Envoi
+from assistant_emploi.depot.fichiers import Envoi, Evenement
 from assistant_emploi.depot.port import EcritureRefusee, Transition
 from assistant_emploi.horloge import PARIS, HorlogeReglable
 from assistant_emploi.suivi.cache import candidatures_en_attente, mettre_a_jour_cache
 from assistant_emploi.suivi.candidatures import creer_candidature
 from assistant_emploi.suivi.models import CandidatureEnCache
 from assistant_emploi.suivi.propositions import (
+    PropositionCaduque,
     PropositionDejaTraitee,
     PropositionInconnue,
     SaisieIncomplete,
+    actualiser_propositions,
     calculer_propositions,
     confirmer_proposition,
     ecarter_proposition,
+    lire_proposition,
     lister_propositions,
     proposer_abandons,
     proposer_entretien,
@@ -134,21 +137,20 @@ def test_pas_de_relance_quand_l_employeur_a_repondu(monter, session):
     assert calculer_propositions(session, depot, _horloge(dt.date(2026, 12, 1))) == []
 
 
-def test_un_entretien_planifie_suspend_la_relance(monter, session):
-    entretien = {
-        "date": datetime(2026, 11, 20, 14, 0),
-        "type": "entretien",
-        "type_entretien": "rh",
-    }
+@pytest.mark.parametrize("quand", [datetime(2026, 11, 20, 14, 0), dt.date(2026, 11, 20)])
+def test_un_entretien_vaut_reponse_et_exclut_la_relance_qu_il_soit_a_venir_ou_passe(
+    monter, session, quand
+):
+    entretien = {"date": quand, "type": "entretien", "type_entretien": "rh"}
     depot = monter(
         brumeval=_suivi("en_entretien", envoi=dt.date(2026, 11, 2), evenements=[entretien])
     )
 
     avant = calculer_propositions(session, depot, _horloge(dt.date(2026, 11, 19)))
-    apres = calculer_propositions(session, depot, _horloge(dt.date(2026, 11, 21)))
+    apres = calculer_propositions(session, depot, _horloge(dt.date(2026, 12, 1)))
 
     assert avant == []
-    assert [p.type for p in apres] == ["relance"]
+    assert apres == []
 
 
 def test_pas_de_relance_quand_une_relance_est_deja_au_journal(monter, session):
@@ -289,15 +291,77 @@ def test_confirmer_une_proposition_deja_traitee_est_refuse(monter, session):
         confirmer_proposition(session, depot, 9999, horloge)
 
 
-def test_une_transition_refusee_laisse_la_proposition_en_attente(monter, session):
+def test_confirmer_une_proposition_caduque_est_refuse_et_la_marque_caduque(monter, session):
     depot, horloge, proposition = _proposee(monter, session, "sans_reponse")
-    # Entre-temps l'employeur a refusé : le Dépôt n'accepte plus le passage à « sans réponse ».
+    # Entre-temps l'employeur a refusé : « sans réponse » ne vaut plus.
     depot.appliquer_transition("brumeval", Transition(vers="refusee", date=dt.date(2026, 12, 2)))
 
-    with pytest.raises(EcritureRefusee):
+    with pytest.raises(PropositionCaduque) as refus:
         confirmer_proposition(session, depot, proposition.id, horloge)
 
-    assert proposition.id in [p.id for p in lister_propositions(session)]
+    assert isinstance(refus.value, EcritureRefusee)
+    assert lire_proposition(session, proposition.id).statut == "caduque"
+    assert proposition.id not in [p.id for p in lister_propositions(session)]
+    assert depot.suivi("brumeval").etat == "refusee"
+
+
+def test_une_proposition_de_relance_devient_caduque_quand_l_employeur_repond(monter, session):
+    depot, horloge, proposition = _proposee(monter, session, "relance")
+    depot.ajouter_evenement(
+        "brumeval", Evenement(date=dt.date(2026, 12, 2), type="reponse", note="Merci")
+    )
+
+    with pytest.raises(PropositionCaduque):
+        confirmer_proposition(session, depot, proposition.id, horloge)
+
+
+def test_une_proposition_d_abandon_devient_caduque_une_fois_la_candidature_envoyee(monter, session):
+    depot = monter()
+    offre_id = _offre(session)
+    candidature = creer_candidature(session, depot, offre_id, dt.date(2026, 12, 1))
+    horloge = _horloge(dt.date(2026, 12, 3))
+    (proposition,) = proposer_abandons(session, [offre_id], horloge)
+    depot.appliquer_transition(
+        candidature.dossier, Transition(vers="prete", date=horloge.aujourd_hui())
+    )
+    depot.appliquer_transition(
+        candidature.dossier,
+        Transition(
+            vers="envoyee",
+            date=horloge.aujourd_hui(),
+            envoi=Envoi(date=horloge.aujourd_hui(), source="Lever"),
+        ),
+    )
+
+    with pytest.raises(PropositionCaduque):
+        confirmer_proposition(session, depot, proposition.id, horloge)
+
+
+def test_la_tache_marque_caduques_les_propositions_qui_ne_tiennent_plus(monter, session):
+    depot, horloge, proposition = _proposee(monter, session, "sans_reponse")
+    session.commit()
+    depot.appliquer_transition("brumeval", Transition(vers="refusee", date=dt.date(2026, 12, 2)))
+
+    actualiser_propositions(depot, session.get_bind(), horloge)
+
+    session.expire_all()
+    assert lire_proposition(session, proposition.id).statut == "caduque"
+    assert lister_propositions(session) == []
+
+
+def test_confirmer_une_relance_inscrit_la_relance_faite_par_theo_au_journal(monter, session):
+    depot, horloge, proposition = _proposee(monter, session, "relance")
+
+    confirmer_proposition(session, depot, proposition.id, horloge)
+
+    suivi = depot.suivi("brumeval")
+    assert suivi.etat == "envoyee"
+    assert (suivi.evenements[-1].type, suivi.evenements[-1].date) == (
+        "relance",
+        dt.date(2026, 12, 3),
+    )
+    # Une Relance au journal : plus jamais de proposition de Relance.
+    assert calculer_propositions(session, depot, _horloge(dt.date(2026, 12, 20))) == []
 
 
 def test_confirmer_un_entretien_saisit_sa_date_et_son_type(monter, session):

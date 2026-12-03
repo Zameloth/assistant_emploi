@@ -1,19 +1,10 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
+import type { components } from "@/api/schema";
 import { afficher } from "@/test-utils";
 
-type Proposition = {
-  id: number;
-  dossier: string;
-  type: string;
-  statut: string;
-  creee_le: string;
-  entreprise: string | null;
-  intitule: string | null;
-  date_entretien: string | null;
-  type_entretien: string | null;
-};
+type Proposition = components["schemas"]["PropositionAffichee"];
 
 // Un « backend » en mémoire : le fetch du client d'API y est branché.
 const faux = vi.hoisted(() => ({
@@ -46,7 +37,12 @@ vi.mock("@/api/client", async (original) => {
   return { api: creerClient(fetchFaux) };
 });
 
-function proposition(id: number, type: string, entreprise = "Brumeval"): Proposition {
+function proposition(
+  id: number,
+  type: Proposition["type"],
+  entreprise = "Brumeval",
+  reste: Partial<Proposition> = {},
+): Proposition {
   return {
     id,
     dossier: `${entreprise}_2026-11-01`,
@@ -57,6 +53,7 @@ function proposition(id: number, type: string, entreprise = "Brumeval"): Proposi
     intitule: "Data Analyst",
     date_entretien: null,
     type_entretien: null,
+    ...reste,
   };
 }
 
@@ -96,6 +93,17 @@ describe("onglet À confirmer", () => {
       chemin: "/api/propositions/1/confirmer",
       corps: {},
     });
+  });
+
+  it("pour une Relance, Confirmer devient « Je l'ai relancé moi-même »", async () => {
+    faux.propositions = [proposition(1, "relance")];
+    await afficher("/a-confirmer");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Je l'ai relancé moi-même" }));
+
+    await waitFor(() => expect(screen.getByText("Rien à confirmer.")).toBeInTheDocument());
+    expect(faux.appels.map((a) => a.chemin)).toContain("/api/propositions/1/confirmer");
+    expect(screen.queryByRole("button", { name: "Confirmer" })).not.toBeInTheDocument();
   });
 
   it("écarter une proposition l'envoie à l'API et la retire de la liste", async () => {
@@ -153,5 +161,35 @@ describe("saisie de la date d'un Entretien", () => {
     const { avecDecalageDeParis } = await import("@/pages/a-confirmer");
 
     expect(avecDecalageDeParis(saisie)).toBe(attendu);
+  });
+});
+
+describe("date pré-remplie d'un Entretien", () => {
+  it.each([
+    ["en hiver", "2026-12-10T13:30:00Z", "2026-12-10T14:30"],
+    ["en été", "2026-07-10T12:30:00Z", "2026-07-10T14:30"],
+    ["avec un décalage de Paris", "2026-07-10T14:30:00+02:00", "2026-07-10T14:30"],
+  ])("%s, l'heure reçue s'affiche à l'heure de Paris", async (_quand, recue, attendue) => {
+    faux.propositions = [
+      proposition(3, "entretien", "Brumeval", { date_entretien: recue, type_entretien: "rh" }),
+    ];
+    await afficher("/a-confirmer/3");
+
+    expect(await screen.findByLabelText("Date et heure")).toHaveValue(attendue);
+    expect(screen.getByLabelText("Type d'Entretien")).toHaveValue("rh");
+  });
+});
+
+describe("proposition déjà traitée", () => {
+  it.each([
+    ["confirmee", "Confirmée"],
+    ["ecartee", "Écartée"],
+    ["caduque", "Caduque"],
+  ] as const)("le détail d'une proposition %s affiche son statut, sans boutons", async (statut, texte) => {
+    faux.propositions = [proposition(5, "sans_reponse", "Brumeval", { statut })];
+    await afficher("/a-confirmer/5");
+
+    expect(await screen.findByText(texte)).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 });

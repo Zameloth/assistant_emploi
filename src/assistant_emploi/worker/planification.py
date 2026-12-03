@@ -73,7 +73,7 @@ def _horloge() -> Horloge:
 
 async def _propositions(app: App) -> None:
     """Propose la Relance et le passage à « sans réponse » dus selon `attentes.yaml`."""
-    await asyncio.to_thread(actualiser_propositions, get_engine(), _depot(), _horloge())
+    await asyncio.to_thread(actualiser_propositions, _depot(), get_engine(), _horloge())
 
 
 TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (
