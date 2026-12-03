@@ -10,7 +10,6 @@ from assistant_emploi.collecte.ats.client import Client, Reponse
 from assistant_emploi.collecte.ats.port import Ats, BoardInconnu, ErreurAts, OffreAts, Teletravail
 from assistant_emploi.collecte.ats.texte import (
     deduire_teletravail,
-    detecter_langue,
     html_echappe_en_texte,
     html_en_texte,
     normaliser_contrat,
@@ -18,6 +17,7 @@ from assistant_emploi.collecte.ats.texte import (
     teletravail_depuis_libelle,
 )
 from assistant_emploi.collecte.url import construire_cle_ats
+from assistant_emploi.texte import detecter_langue
 
 
 class _Adaptateur:

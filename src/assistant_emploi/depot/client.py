@@ -7,6 +7,7 @@ import httpx
 from pydantic import TypeAdapter
 
 from assistant_emploi.config import Settings
+from assistant_emploi.depot.compilation import ResultatCompilation
 from assistant_emploi.depot.fichiers import (
     Attentes,
     Coordonnees,
@@ -45,6 +46,9 @@ class ClientDepot:
 
     def fiches_projet(self) -> list[FicheProjet]:
         return self._lire(list[FicheProjet], "/fiches-projet")
+
+    def compiler(self, lettre_tex: str, cv_tex: str) -> list[ResultatCompilation]:
+        raise NotImplementedError("la compilation n'est pas encore exposée sur l'API interne (#58)")
 
     def suivis(self) -> dict[str, SuiviCandidature]:
         return self._lire(dict[str, SuiviCandidature], "/candidatures/suivis")

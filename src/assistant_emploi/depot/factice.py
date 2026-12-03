@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from assistant_emploi.depot.compilation import ConfigCompilation
 from assistant_emploi.depot.service import IDENTITE_GIT, ServiceDepot
 
 
@@ -34,7 +35,9 @@ def creer_depot_distant(source: Path, distant: Path) -> Path:
     return distant
 
 
-def depot_factice(source: Path, dossier: Path) -> ServiceDepot:
+def depot_factice(
+    source: Path, dossier: Path, compilation: ConfigCompilation | None = None
+) -> ServiceDepot:
     """Le service Dépôt sur un clone de `source`, poussée dans un dépôt nu sous `dossier`."""
     distant = creer_depot_distant(source, dossier / "distant.git")
-    return ServiceDepot.ouvrir(dossier / "clone", distant)
+    return ServiceDepot.ouvrir(dossier / "clone", distant, compilation=compilation)

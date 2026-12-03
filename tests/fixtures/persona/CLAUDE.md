@@ -17,15 +17,14 @@ industriels (stage) et un assistant de recherche documentaire (projet personnel)
 - Vouvoyer le recruteur ; formule d'appel neutre si le nom du recruteur est inconnu.
 - Une lettre tient sur une page : accroche, valeur, conclusion.
 
-## Pas d'expérience
+## Stack technique
 
-Camille n'a jamais pratiqué ces sujets en contexte professionnel ou de projet. Ne pas les
-présenter comme acquis :
-
-- Kubernetes en production
-- entraînement distribué multi-GPU
-- Spark
-- management d'équipe
+- **Python** : langage principal, pandas, scikit-learn, PyTorch pour les modèles.
+- **Outils** : Docker, FastAPI, pytest, cron pour les tâches planifiées.
+- **Pas d'expérience (projets et stage compris)** : Kubernetes, entraînement distribué
+  multi-GPU, Spark, management d'équipe. Camille n'a jamais pratiqué ces sujets en contexte
+  professionnel ou de projet : ne pas les présenter comme acquis (lecture de documentation
+  seulement).
 
 ## Interdits stylistiques
 

@@ -1,0 +1,771 @@
+"""Vérifications déterministes de rédaction (#57) : le seam est `verifier_redaction`.
+
+Les sorties de l'agent sont synthétiques (persona « Camille Martin ») ; les templates du
+persona ne sont jamais contrôlés, seulement le texte que l'agent y injecte.
+"""
+
+import shutil
+from pathlib import Path
+
+import pytest
+
+from assistant_emploi.depot.compilation import ConfigCompilation, ResultatCompilation
+from assistant_emploi.depot.factice import depot_factice
+from assistant_emploi.depot.fichiers import load_fiches_projet
+from assistant_emploi.redaction import (
+    CheckId,
+    CheckStatus,
+    Citation,
+    ConfigVerification,
+    EntreeVerification,
+    OffreVisee,
+    RapportVerification,
+    TexteLibre,
+    termes_pas_d_experience,
+    verifier_redaction,
+)
+
+RACINE = Path(__file__).resolve().parents[1]
+PERSONA = RACINE / "tests" / "fixtures" / "persona"
+
+OFFRE = OffreVisee(
+    entreprise="Lumen Analytics",
+    intitule="Data Scientist junior",
+    langue="fr",
+    contrat="cdi",
+)
+
+MOTIVATION = (
+    "Dans mon stage, j'ai comparé deux modèles pour repérer des pannes sur des capteurs, puis "
+    "j'ai choisi celui qui retrouvait le plus de pannes réelles sans multiplier les fausses "
+    "alertes. Cette démarche m'a appris à écrire d'abord ce que l'on veut mesurer, puis à "
+    "construire un jeu de cas à la main avant de toucher au modèle. Dans un projet personnel, "
+    "j'ai appliqué la même méthode à un assistant de recherche documentaire : soixante "
+    "questions écrites une à une, avec la section attendue, m'ont permis de voir qu'un "
+    "changement de découpage améliorait vraiment les résultats. Votre équipe prévoit la "
+    "demande de magasins très différents, et je comprends que l'enjeu soit de savoir de "
+    "combien un modèle se trompe, et pas seulement s'il se trompe. C'est exactement le type "
+    "de question que je voudrais traiter avec vous, en partant des cas où les prévisions ont "
+    "le plus déçu, pour décider ensuite quelles variables ajouter. Je viens d'un master en "
+    "science des données, j'écris du Python testé, et j'aime expliquer un résultat à des "
+    "collègues qui ne sont pas statisticiens. Je prends volontiers le temps de documenter "
+    "mes choix."
+)
+
+LETTRE_OK = (
+    "\\def\\entreprise{Lumen Analytics}\n"
+    "\\def\\poste{Data Scientist junior}\n"
+    "\\def\\dateenvoi{14 octobre 2026}\n"
+    "\\def\\motivation{" + MOTIVATION + "}\n"
+    "\\input{template}\n"
+)
+
+CV_OK = (
+    "\\def\\contentfile{fr_content}\n"
+    "\\def\\jobtitle{Data Scientist junior}\n"
+    "\\def\\cvaccroche{Data scientist junior, je conçois des modèles et je les évalue.}\n"
+    "\\input{cv_main}\n"
+)
+
+
+TERMES = ["Spark", "management d'équipe"]
+FICHES = load_fiches_projet(PERSONA / "projets")
+
+
+def verifier(*, lettre: str = LETTRE_OK, cv: str = CV_OK, **entree):
+    """Lance les vérifications ; sans `compilations`, la compilation n'est pas évaluée."""
+    parametres = {
+        "offre": OFFRE,
+        "lettre_tex": lettre,
+        "cv_tex": cv,
+        "termes_interdits": TERMES,
+    } | entree
+    return verifier_redaction(EntreeVerification(**parametres))
+
+
+def check(rapport, identifiant: CheckId):
+    return next(c for c in rapport.checks if c.id == identifiant)
+
+
+def test_des_sorties_conformes_passent_le_controle_des_macros():
+    rapport = verifier()
+
+    assert check(rapport, CheckId.MACROS_AUTORISEES).status == CheckStatus.OK
+
+
+def test_une_macro_hors_perimetre_fait_echouer_le_controle_des_macros():
+    lettre = LETTRE_OK.replace("\\input{template}", "\\def\\nom{Quelqu'un}\n\\input{template}")
+
+    c = check(verifier(lettre=lettre), CheckId.MACROS_AUTORISEES)
+
+    assert c.status == CheckStatus.ECHEC
+    assert c.details[0].code == "macro_interdite"
+    assert c.details[0].document == "lettre"
+    assert c.details[0].macro == "nom"
+
+
+def _avec_surcharge(nom: str) -> str:
+    return LETTRE_OK.replace(
+        "\\input{template}", f"\\def\\{nom}{{Un autre texte.}}\n\\input{{template}}"
+    )
+
+
+def test_une_surcharge_sans_justification_echoue_et_avec_justification_passe():
+    lettre = _avec_surcharge("accroche")
+
+    sans = check(verifier(lettre=lettre), CheckId.MACROS_AUTORISEES)
+    avec = check(
+        verifier(lettre=lettre, justifications={"accroche": "L'offre cite un fait précis."}),
+        CheckId.MACROS_AUTORISEES,
+    )
+
+    assert sans.status == CheckStatus.ECHEC
+    assert sans.details[0].code == "justification_manquante"
+    assert sans.details[0].macro == "accroche"
+    assert avec.status == CheckStatus.OK
+
+
+def test_une_justification_vide_ne_compte_pas():
+    c = check(
+        verifier(lettre=_avec_surcharge("valeur"), justifications={"valeur": "  "}),
+        CheckId.MACROS_AUTORISEES,
+    )
+
+    assert c.status == CheckStatus.ECHEC
+
+
+def test_conclusion_est_surchargee_d_office_quand_le_contrat_n_est_pas_un_cdi():
+    lettre = _avec_surcharge("conclusion")
+    cdd = OFFRE.model_copy(update={"contrat": "cdd"})
+    cdi = OFFRE.model_copy(update={"contrat": "cdi"})
+
+    assert check(verifier(lettre=lettre, offre=cdd), CheckId.MACROS_AUTORISEES).status == (
+        CheckStatus.OK
+    )
+    assert check(verifier(lettre=lettre, offre=cdi), CheckId.MACROS_AUTORISEES).status == (
+        CheckStatus.ECHEC
+    )
+
+
+def test_la_variante_cv_ne_peut_definir_que_son_titre_son_accroche_et_son_contenu():
+    cv = CV_OK.replace("\\input{cv_main}", "\\def\\email{x@example.com}\n\\input{cv_main}")
+
+    c = check(verifier(cv=cv), CheckId.MACROS_AUTORISEES)
+
+    assert c.status == CheckStatus.ECHEC
+    assert (c.details[0].document, c.details[0].macro) == ("cv", "email")
+
+
+def test_du_contenu_hors_definition_de_macro_est_refuse():
+    lettre = LETTRE_OK.replace("\\input{template}", "Bonjour\n\\input{template}")
+
+    c = check(verifier(lettre=lettre), CheckId.MACROS_AUTORISEES)
+
+    assert c.status == CheckStatus.ECHEC
+    assert c.details[0].code == "contenu_hors_macro"
+
+
+def test_une_macro_obligatoire_absente_echoue():
+    lettre = LETTRE_OK.replace("\\def\\motivation{" + MOTIVATION + "}\n", "")
+    cv = CV_OK.replace("\\def\\jobtitle{Data Scientist junior}\n", "")
+
+    details = check(verifier(lettre=lettre, cv=cv), CheckId.MACROS_AUTORISEES).details
+
+    assert {(d.code, d.document, d.macro) for d in details} == {
+        ("macro_obligatoire_absente", "lettre", "motivation"),
+        ("macro_obligatoire_absente", "cv", "jobtitle"),
+    }
+
+
+def test_les_macros_en_commentaire_ou_dans_une_accolade_ne_comptent_pas():
+    lettre = LETTRE_OK.replace(
+        "\\input{template}",
+        "% \\def\\nom{x}\n\\def\\recruteur{M. \\textbf{X} {Y}}\n\\input{template}",
+    )
+
+    assert check(verifier(lettre=lettre), CheckId.MACROS_AUTORISEES).status == CheckStatus.OK
+
+
+def _lettre_avec_motivation(texte: str) -> str:
+    return LETTRE_OK.replace(MOTIVATION, texte)
+
+
+@pytest.mark.parametrize("tiret", ["—", "---", "–", "--"])
+def test_un_tiret_d_incise_dans_la_lettre_echoue(tiret):
+    lettre = _lettre_avec_motivation(
+        f"{MOTIVATION} Cette mesure {tiret} faite à la main {tiret} compte."
+    )
+
+    c = check(verifier(lettre=lettre), CheckId.TIRETS)
+
+    assert c.status == CheckStatus.ECHEC
+    assert (c.details[0].document, c.details[0].macro) == ("lettre", "motivation")
+
+
+def test_un_tiret_d_incise_dans_l_accroche_du_cv_echoue():
+    cv = CV_OK.replace("junior, je", "junior — je")
+
+    c = check(verifier(cv=cv), CheckId.TIRETS)
+
+    assert (c.status, c.details[0].document, c.details[0].macro) == (
+        CheckStatus.ECHEC,
+        "cv",
+        "cvaccroche",
+    )
+
+
+@pytest.mark.parametrize("intervalle", ["2024--2026", "2024–2026", "2024 -- 2026"])
+def test_un_intervalle_n_est_pas_un_tiret_d_incise(intervalle):
+    lettre = _lettre_avec_motivation(f"{MOTIVATION} Mon stage a duré {intervalle}.")
+
+    assert check(verifier(lettre=lettre), CheckId.TIRETS).status == CheckStatus.OK
+
+
+def test_le_trait_d_union_n_est_pas_un_tiret():
+    lettre = _lettre_avec_motivation(f"{MOTIVATION} Un rapport quotidien, c'est-à-dire fiable.")
+
+    assert check(verifier(lettre=lettre), CheckId.TIRETS).status == CheckStatus.OK
+
+
+@pytest.mark.parametrize("environnement", ["itemize", "enumerate"])
+def test_un_environnement_de_liste_echoue(environnement):
+    corps = f"\\begin{{{environnement}}}\\item Un\\item Deux\\end{{{environnement}}}"
+    lettre = _lettre_avec_motivation(f"{MOTIVATION} {corps}")
+
+    c = check(verifier(lettre=lettre), CheckId.LISTES)
+
+    assert c.status == CheckStatus.ECHEC
+    assert (c.details[0].document, c.details[0].macro) == ("lettre", "motivation")
+
+
+@pytest.mark.parametrize("puce", ["-", "•", "*"])
+def test_une_ligne_qui_commence_par_une_puce_echoue(puce):
+    lettre = _lettre_avec_motivation(f"{MOTIVATION}\n  {puce} un point isolé\n")
+
+    c = check(verifier(lettre=lettre), CheckId.LISTES)
+
+    assert c.status == CheckStatus.ECHEC
+    assert c.details[0].code == "puce"
+
+
+def test_une_prose_sans_liste_passe():
+    assert check(verifier(), CheckId.LISTES).status == CheckStatus.OK
+
+
+def test_les_listes_des_contenus_et_templates_ne_sont_pas_controlees():
+    # fr_content.tex et template.tex du persona contiennent des itemize : la Variante CV
+    # écrite par l'agent ne les contient pas, et seul son texte est contrôlé.
+    assert "itemize" in (PERSONA / "cv" / "fr_content.tex").read_text(encoding="utf-8")
+    assert check(verifier(), CheckId.LISTES).status == CheckStatus.OK
+
+
+def test_la_liste_pas_d_experience_se_lit_dans_le_claude_md_du_depot():
+    claude_md = (PERSONA / "CLAUDE.md").read_text(encoding="utf-8")
+
+    assert termes_pas_d_experience(claude_md) == [
+        "Kubernetes",
+        "entraînement distribué multi-GPU",
+        "Spark",
+        "management d'équipe",
+    ]
+
+
+def test_la_liste_pas_d_experience_se_lit_aussi_dans_une_section_a_une_puce_par_terme():
+    claude_md = (
+        "# Règles\n\n## Pas d'expérience\n\n- Spark\n- management d'équipe\n\n## Autre\n- x\n"
+    )
+
+    assert termes_pas_d_experience(claude_md) == ["Spark", "management d'équipe"]
+
+
+@pytest.mark.parametrize(
+    "puce",
+    [
+        "- **Pas d'expérience (hors stage)** : Spark, management d'équipe. Phrase, avec virgule.",
+        "* **PAS D’EXPERIENCE** : Spark, management d'équipe. Pas un terme (a, b).",
+        "- **Pas d'expérience :** Spark, management d'équipe.",
+    ],
+)
+def test_la_puce_en_gras_est_reconnue_a_tout_niveau_de_titre_et_la_phrase_explicative_ignoree(puce):
+    claude_md = f"#### Détails\n\n- **Autre** : a, b.\n{puce}\n- **Suite** : c.\n"
+
+    assert termes_pas_d_experience(claude_md) == ["Spark", "management d'équipe"]
+
+
+def test_une_liste_introuvable_est_vide_et_le_controle_n_est_alors_pas_evalue():
+    assert termes_pas_d_experience("# Rien à voir\n\n- une puce\n") == []
+
+    c = check(verifier(termes_interdits=[]), CheckId.TERMES_INTERDITS)
+
+    assert (c.status, c.details[0].code) == (CheckStatus.NON_EVALUE, "liste_vide")
+
+
+def test_un_terme_de_la_liste_pas_d_experience_fait_echouer_le_check():
+    lettre = _lettre_avec_motivation(f"{MOTIVATION} J'ai aussi pratiqué {{SPARK}} en stage.")
+    lettre = lettre.replace("{SPARK}", "\\textbf{spark}")
+
+    c = check(verifier(lettre=lettre, termes_interdits=TERMES), CheckId.TERMES_INTERDITS)
+
+    assert c.status == CheckStatus.ECHEC
+    assert (c.details[0].code, c.details[0].macro) == ("terme_interdit", "motivation")
+    assert "Spark" in c.details[0].message
+
+
+def test_le_terme_est_cherche_sans_tenir_compte_des_accents_ni_de_la_casse_dans_le_cv():
+    cv = CV_OK.replace("je les évalue", "je pratique le MANAGEMENT D’EQUIPE")
+
+    c = check(verifier(cv=cv, termes_interdits=TERMES), CheckId.TERMES_INTERDITS)
+
+    assert (c.status, c.details[0].document) == (CheckStatus.ECHEC, "cv")
+
+
+def test_un_mot_qui_contient_seulement_le_terme_ne_declenche_pas():
+    lettre = _lettre_avec_motivation(f"{MOTIVATION} Le sparkline de la page est lisible.")
+
+    c = check(verifier(lettre=lettre, termes_interdits=TERMES), CheckId.TERMES_INTERDITS)
+
+    assert c.status == CheckStatus.OK
+
+
+def test_sans_terme_interdit_dans_le_texte_le_controle_passe():
+    c = check(verifier(termes_interdits=TERMES), CheckId.TERMES_INTERDITS)
+
+    assert c.status == CheckStatus.OK
+
+
+PASSAGE = "L'autoencodeur retient : rappel de 0,82 sur les pannes étiquetées, contre 0,61"
+
+
+def test_une_citation_mot_pour_mot_d_une_fiche_existante_passe():
+    citations = [Citation(fiche_id="detection_anomalies_capteurs", passage=PASSAGE)]
+
+    c = check(verifier(citations=citations, fiches=FICHES), CheckId.FICHES_CITEES)
+
+    assert c.status == CheckStatus.OK
+
+
+def test_un_fiche_id_inconnu_echoue():
+    citations = [Citation(fiche_id="projet_imaginaire", passage=PASSAGE)]
+
+    c = check(verifier(citations=citations, fiches=FICHES), CheckId.FICHES_CITEES)
+
+    assert c.status == CheckStatus.ECHEC
+    assert c.details[0].code == "fiche_inconnue"
+    assert (c.details[0].fiche_id, c.details[0].passage) == ("projet_imaginaire", PASSAGE)
+
+
+def test_un_passage_reformule_echoue():
+    citations = [
+        Citation(
+            fiche_id="detection_anomalies_capteurs",
+            passage="L'autoencodeur atteint un rappel de 0,82 sur les pannes.",
+        )
+    ]
+
+    c = check(verifier(citations=citations, fiches=FICHES), CheckId.FICHES_CITEES)
+
+    assert c.status == CheckStatus.ECHEC
+    assert c.details[0].code == "passage_introuvable"
+    assert c.details[0].fiche_id == "detection_anomalies_capteurs"
+    assert c.details[0].passage.startswith("L'autoencodeur atteint")
+
+
+def test_un_passage_cite_dans_la_mauvaise_fiche_echoue():
+    citations = [Citation(fiche_id="assistant_recherche_documentaire", passage=PASSAGE)]
+
+    c = check(verifier(citations=citations, fiches=FICHES), CheckId.FICHES_CITEES)
+
+    assert c.status == CheckStatus.ECHEC
+    assert c.details[0].code == "passage_introuvable"
+
+
+def _avec_entreprise_et_poste(entreprise: str, poste: str) -> str:
+    return LETTRE_OK.replace("Lumen Analytics}", entreprise + "}").replace(
+        "Data Scientist junior}", poste + "}"
+    )
+
+
+def test_entreprise_et_poste_identiques_a_l_offre_passent():
+    assert check(verifier(), CheckId.ENTREPRISE_POSTE).status == CheckStatus.OK
+
+
+def test_le_poste_feminise_ou_avec_mention_de_genre_reste_coherent():
+    offre = OFFRE.model_copy(update={"intitule": "Ingénieur Machine Learning junior (H/F)"})
+    lettre = _avec_entreprise_et_poste("lumen analytics", "Ingénieure Machine Learning junior")
+
+    assert check(verifier(lettre=lettre, offre=offre), CheckId.ENTREPRISE_POSTE).status == (
+        CheckStatus.OK
+    )
+
+
+def test_une_entreprise_differente_de_l_offre_echoue():
+    lettre = _avec_entreprise_et_poste("Atelier Quantique", "Data Scientist junior")
+
+    c = check(verifier(lettre=lettre), CheckId.ENTREPRISE_POSTE)
+
+    assert c.status == CheckStatus.ECHEC
+    assert (c.details[0].code, c.details[0].macro) == ("entreprise_incoherente", "entreprise")
+
+
+def test_un_poste_different_de_l_offre_echoue():
+    lettre = _avec_entreprise_et_poste("Lumen Analytics", "Responsable marketing")
+
+    c = check(verifier(lettre=lettre), CheckId.ENTREPRISE_POSTE)
+
+    assert c.status == CheckStatus.ECHEC
+    assert (c.details[0].code, c.details[0].macro) == ("poste_incoherent", "poste")
+
+
+def test_le_seuil_de_similarite_du_poste_est_configurable():
+    lettre = _avec_entreprise_et_poste("Lumen Analytics", "Data Scientist senior")
+    entree = EntreeVerification(offre=OFFRE, lettre_tex=lettre, cv_tex=CV_OK)
+
+    souple = verifier_redaction(entree, ConfigVerification(similarite_poste=0.6))
+    strict = verifier_redaction(entree, ConfigVerification(similarite_poste=0.99))
+
+    assert check(souple, CheckId.ENTREPRISE_POSTE).status == CheckStatus.OK
+    assert check(strict, CheckId.ENTREPRISE_POSTE).status == CheckStatus.ECHEC
+
+
+MOTIVATION_EN = (
+    "In a personal project, I built a set of 60 questions to evaluate a document search "
+    "assistant. Judging a model on hand-written cases is what I would like to do with your "
+    "forecasts, and the same care for measurement would apply to the whole team."
+)
+CV_EN = (
+    "\\def\\contentfile{eng_content}\n\\def\\jobtitle{Junior Data Scientist}\n"
+    "\\def\\cvaccroche{Junior data scientist, I design models and I evaluate them on "
+    "hand-built test sets.}\n\\input{cv_main}\n"
+)
+
+
+def test_une_lettre_en_francais_pour_une_offre_en_francais_passe():
+    assert check(verifier(), CheckId.LANGUE).status == CheckStatus.OK
+
+
+def test_une_lettre_en_anglais_pour_une_offre_en_francais_echoue():
+    lettre = _lettre_avec_motivation(MOTIVATION_EN)
+
+    c = check(verifier(lettre=lettre), CheckId.LANGUE)
+
+    assert c.status == CheckStatus.ECHEC
+    assert (c.details[0].code, c.details[0].document, c.details[0].macro) == (
+        "langue_differente",
+        "lettre",
+        "motivation",
+    )
+
+
+def test_un_cv_en_francais_pour_une_offre_en_anglais_echoue():
+    offre = OFFRE.model_copy(update={"langue": "en"})
+    lettre = _lettre_avec_motivation(MOTIVATION_EN)
+
+    c = check(verifier(lettre=lettre, cv=CV_OK, offre=offre), CheckId.LANGUE)
+
+    assert [(d.document, d.macro) for d in c.details] == [("cv", "cvaccroche")]
+    assert check(verifier(lettre=lettre, cv=CV_EN, offre=offre), CheckId.LANGUE).status == (
+        CheckStatus.OK
+    )
+
+
+def test_la_langue_de_l_offre_est_deduite_de_son_texte_si_elle_n_est_pas_donnee():
+    annonce = (PERSONA / "Candidatures" / "Lumen-Analytics_2026-10-14" / "annonce.md").read_text(
+        encoding="utf-8"
+    )
+    offre = OFFRE.model_copy(update={"langue": None, "texte": annonce})
+
+    assert check(verifier(offre=offre), CheckId.LANGUE).status == CheckStatus.OK
+    lettre = _lettre_avec_motivation(MOTIVATION_EN)
+    assert check(verifier(lettre=lettre, offre=offre), CheckId.LANGUE).status == CheckStatus.ECHEC
+
+
+def test_sans_langue_ni_texte_d_offre_le_controle_n_est_pas_evalue():
+    offre = OFFRE.model_copy(update={"langue": None})
+
+    assert check(verifier(offre=offre), CheckId.LANGUE).status == CheckStatus.NON_EVALUE
+
+
+def test_une_motivation_dans_la_fourchette_passe():
+    assert check(verifier(), CheckId.LONGUEUR_MOTIVATION).status == CheckStatus.OK
+
+
+def test_une_motivation_trop_courte_ou_trop_longue_echoue():
+    courte = _lettre_avec_motivation("Je suis motivée par votre offre.")
+    longue = _lettre_avec_motivation(" ".join(["mot"] * 400))
+
+    c_courte = check(verifier(lettre=courte), CheckId.LONGUEUR_MOTIVATION)
+    c_longue = check(verifier(lettre=longue), CheckId.LONGUEUR_MOTIVATION)
+
+    assert (c_courte.status, c_courte.details[0].code) == (
+        CheckStatus.ECHEC,
+        "motivation_trop_courte",
+    )
+    assert (c_longue.status, c_longue.details[0].code) == (
+        CheckStatus.ECHEC,
+        "motivation_trop_longue",
+    )
+    assert c_longue.details[0].macro == "motivation"
+
+
+def test_la_fourchette_de_longueur_est_configurable():
+    entree = EntreeVerification(offre=OFFRE, lettre_tex=LETTRE_OK, cv_tex=CV_OK)
+
+    etroite = verifier_redaction(
+        entree, ConfigVerification(motivation_mots_min=5, motivation_mots_max=10)
+    )
+
+    assert check(etroite, CheckId.LONGUEUR_MOTIVATION).status == CheckStatus.ECHEC
+
+
+def test_une_motivation_realiste_est_dans_la_fourchette_par_defaut():
+    assert 180 <= len(MOTIVATION.split()) <= 200
+    assert check(verifier(), CheckId.LONGUEUR_MOTIVATION).status == CheckStatus.OK
+
+
+def test_les_commandes_et_espaces_insecables_latex_ne_changent_pas_le_compte_des_mots():
+    # 70 mots reliés deux à deux par « ~ » : 35 jetons séparés par des espaces seulement
+    lettre = _lettre_avec_motivation("\\textbf{a}~b " * 35)
+
+    assert check(verifier(lettre=lettre), CheckId.LONGUEUR_MOTIVATION).status == CheckStatus.OK
+
+
+def test_sans_motivation_la_longueur_n_est_pas_evaluee():
+    lettre = LETTRE_OK.replace("\\def\\motivation{" + MOTIVATION + "}\n", "")
+
+    assert (
+        check(verifier(lettre=lettre), CheckId.LONGUEUR_MOTIVATION).status == CheckStatus.NON_EVALUE
+    )
+
+
+def test_un_commentaire_ouvert_apres_un_saut_de_ligne_latex_est_ignore():
+    # `\\%` : saut de ligne puis commentaire, dont l'accolade ouvrante ne doit rien avaler.
+    lettre = LETTRE_OK.replace(
+        "\\input{template}",
+        "\\def\\recruteur{M. X\\\\% note \\textbf{\nsuite}\n\\input{template}",
+    )
+
+    rapport = verifier(lettre=lettre)
+
+    assert check(rapport, CheckId.MACROS_AUTORISEES).status == CheckStatus.OK
+    assert check(rapport, CheckId.ENTREPRISE_POSTE).status == CheckStatus.OK
+
+
+def test_un_pourcent_litteral_n_ouvre_pas_de_commentaire():
+    lettre = _lettre_avec_motivation(f"{MOTIVATION} Le rappel passe de 61\\% à 82\\%. — fin")
+
+    c = check(verifier(lettre=lettre), CheckId.TIRETS)
+
+    assert c.status == CheckStatus.ECHEC
+
+
+def test_une_ligne_qui_commence_par_un_tiret_d_incise_n_est_signalee_que_par_les_tirets():
+    lettre = _lettre_avec_motivation(f"{MOTIVATION}\n--- et la suite\n")
+
+    rapport = verifier(lettre=lettre)
+
+    assert check(rapport, CheckId.TIRETS).status == CheckStatus.ECHEC
+    assert check(rapport, CheckId.LISTES).status == CheckStatus.OK
+
+
+@pytest.mark.parametrize(
+    ("attendue", "ecrite"),
+    [
+        ("Lumen", "Lumen.com"),
+        ("Lumen", "Lumen Analytics"),
+        ("Lumen Analytics SAS", "Lumen Analytics"),
+        ("Lumen Analytics France", "Lumen Analytics"),
+        ("Lumen Analytics", "LUMEN ANALYTICS"),
+    ],
+)
+def test_le_nom_d_entreprise_peut_gagner_une_filiale_ou_perdre_une_forme_juridique(
+    attendue, ecrite
+):
+    offre = OFFRE.model_copy(update={"entreprise": attendue})
+    lettre = _avec_entreprise_et_poste(ecrite, "Data Scientist junior")
+
+    assert check(verifier(lettre=lettre, offre=offre), CheckId.ENTREPRISE_POSTE).status == (
+        CheckStatus.OK
+    )
+
+
+@pytest.mark.parametrize("ecrite", ["Lumen Labs", "Atelier Quantique", "Analytics"])
+def test_un_nom_d_entreprise_qui_n_inclut_pas_celui_de_l_offre_echoue(ecrite):
+    offre = OFFRE.model_copy(update={"entreprise": "Lumen Analytics"})
+    lettre = _avec_entreprise_et_poste(ecrite, "Data Scientist junior")
+
+    c = check(verifier(lettre=lettre, offre=offre), CheckId.ENTREPRISE_POSTE)
+
+    assert (c.status, c.details[0].code) == (CheckStatus.ECHEC, "entreprise_incoherente")
+
+
+# --- textes libres ------------------------------------------------------------------------------
+
+LETTRE_LIBRE = "Madame, Monsieur, je vous écris pour le poste de data scientist chez vous."
+
+
+def _libre(texte: str) -> list[TexteLibre]:
+    return [TexteLibre(nom="lettre.txt", texte=texte)]
+
+
+def test_un_texte_libre_conforme_passe_toutes_les_verifications_de_style():
+    rapport = verifier(textes_libres=_libre(LETTRE_LIBRE))
+
+    for identifiant in (CheckId.TIRETS, CheckId.LISTES, CheckId.TERMES_INTERDITS, CheckId.LANGUE):
+        assert check(rapport, identifiant).status == CheckStatus.OK
+
+
+@pytest.mark.parametrize(
+    ("texte", "identifiant", "code"),
+    [
+        (f"{LETTRE_LIBRE} Un cas, rare — mais réel.", CheckId.TIRETS, "tiret_d_incise"),
+        (f"{LETTRE_LIBRE}\n- premier point\n", CheckId.LISTES, "puce"),
+        (f"{LETTRE_LIBRE} J'ai fait du Spark.", CheckId.TERMES_INTERDITS, "terme_interdit"),
+        (
+            "Dear Sir or Madam, I am writing to apply for the data scientist role in your team.",
+            CheckId.LANGUE,
+            "langue_differente",
+        ),
+    ],
+)
+def test_un_texte_libre_est_soumis_aux_memes_garde_fous_et_localise_dans_le_rapport(
+    texte, identifiant, code
+):
+    c = check(verifier(textes_libres=_libre(texte)), identifiant)
+
+    assert c.status == CheckStatus.ECHEC
+    assert (c.details[0].code, c.details[0].document, c.details[0].texte_libre) == (
+        code,
+        "texte_libre",
+        "lettre.txt",
+    )
+    assert c.details[0].macro is None
+
+
+# --- jugement des résultats de compilation (le service Dépôt compile) --------------------------
+
+
+def _resultats(lettre: ResultatCompilation, cv: ResultatCompilation):
+    return verifier(compilations=[lettre, cv])
+
+
+def _ok(document, pages=1):
+    return ResultatCompilation(document=document, reussie=True, pages=pages)
+
+
+def test_des_compilations_reussies_sur_une_page_passent():
+    rapport = _resultats(_ok("lettre"), _ok("cv"))
+
+    assert check(rapport, CheckId.COMPILATION).status == CheckStatus.OK
+    assert check(rapport, CheckId.UNE_PAGE).status == CheckStatus.OK
+
+
+def test_sans_resultat_de_compilation_les_deux_verifications_ne_sont_pas_evaluees():
+    rapport = verifier()
+
+    assert check(rapport, CheckId.COMPILATION).status == CheckStatus.NON_EVALUE
+    assert check(rapport, CheckId.UNE_PAGE).status == CheckStatus.NON_EVALUE
+    assert not rapport.reussi
+
+
+def test_une_compilation_en_echec_est_localisee_et_la_page_n_est_pas_evaluee():
+    echec = ResultatCompilation(
+        document="lettre", reussie=False, erreur="! Undefined control sequence."
+    )
+
+    rapport = _resultats(echec, _ok("cv"))
+
+    c = check(rapport, CheckId.COMPILATION)
+    assert c.status == CheckStatus.ECHEC
+    assert (c.details[0].code, c.details[0].document) == ("compilation_echouee", "lettre")
+    assert c.details[0].extrait == "! Undefined control sequence."
+    assert check(rapport, CheckId.UNE_PAGE).status == CheckStatus.NON_EVALUE
+
+
+def test_un_document_de_plusieurs_pages_fait_echouer_la_verification_une_page():
+    c = check(_resultats(_ok("lettre"), _ok("cv", pages=2)), CheckId.UNE_PAGE)
+
+    assert c.status == CheckStatus.ECHEC
+    assert (c.details[0].code, c.details[0].document) == ("pages_en_trop", "cv")
+    assert "2" in c.details[0].message
+
+
+# --- rapport -------------------------------------------------------------------------------------
+
+
+def test_le_rapport_complet_d_une_redaction_conforme_est_reussi_et_serialisable():
+    entree = EntreeVerification(
+        offre=OFFRE,
+        lettre_tex=LETTRE_OK,
+        cv_tex=CV_OK,
+        citations=[Citation(fiche_id="detection_anomalies_capteurs", passage=PASSAGE)],
+        fiches=FICHES,
+        termes_interdits=termes_pas_d_experience((PERSONA / "CLAUDE.md").read_text("utf-8")),
+        textes_libres=_libre(LETTRE_LIBRE),
+        compilations=[_ok("lettre"), _ok("cv")],
+    )
+
+    rapport = verifier_redaction(entree)
+
+    assert rapport.reussi
+    assert [c.id for c in rapport.checks] == list(CheckId)
+    assert all(c.status == CheckStatus.OK for c in rapport.checks)
+    donnees = rapport.model_dump(mode="json")
+    assert donnees["reussi"] is True
+    assert donnees["checks"][0] == {"id": "compilation", "status": "ok", "details": []}
+    assert RapportVerification.model_validate(donnees) == rapport
+
+
+def test_le_rapport_d_un_echec_garde_les_details_localises_apres_serialisation():
+    lettre = LETTRE_OK.replace("\\input{template}", "\\def\\nom{x}\n\\input{template}")
+
+    rapport = verifier(lettre=lettre)
+
+    assert not rapport.reussi
+    donnees = rapport.model_dump(mode="json")
+    macros = next(c for c in donnees["checks"] if c["id"] == "macros_autorisees")
+    assert macros["status"] == "echec"
+    assert macros["details"][0]["document"] == "lettre"
+    assert macros["details"][0]["macro"] == "nom"
+    assert "\\nom" in macros["details"][0]["message"]
+
+
+def test_les_citations_en_echec_portent_fiche_id_et_passage_dans_le_json():
+    citations = [Citation(fiche_id="projet_imaginaire", passage=PASSAGE)]
+
+    donnees = verifier(citations=citations, fiches=FICHES).model_dump(mode="json")
+
+    fiches = next(c for c in donnees["checks"] if c["id"] == "fiches_citees")
+    assert fiches["details"][0]["fiche_id"] == "projet_imaginaire"
+    assert fiches["details"][0]["passage"] == PASSAGE
+
+
+def test_une_citation_ignore_le_markdown_en_ligne_de_la_fiche():
+    # la Fiche écrit « **Cadre** : stage de fin d'études… » ; la rédaction cite le texte lu
+    citations = [
+        Citation(fiche_id="detection_anomalies_capteurs", passage="Cadre : stage de fin d'études")
+    ]
+
+    c = check(verifier(citations=citations, fiches=FICHES), CheckId.FICHES_CITEES)
+
+    assert c.status == CheckStatus.OK
+
+
+@pytest.mark.tex
+@pytest.mark.skipif(shutil.which("latexmk") is None, reason="TeX Live absent")
+def test_le_service_depot_compile_et_la_verification_juge_le_resultat_de_bout_en_bout(tmp_path):
+    depot = depot_factice(
+        PERSONA,
+        tmp_path,
+        compilation=ConfigCompilation(chemins_tex=(RACINE / "tests" / "tex",)),
+    )
+    entree = EntreeVerification(
+        offre=OFFRE,
+        lettre_tex=LETTRE_OK,
+        cv_tex=CV_OK,
+        termes_interdits=TERMES,
+        compilations=depot.compiler(LETTRE_OK, CV_OK),
+    )
+
+    rapport = verifier_redaction(entree)
+
+    assert rapport.reussi, rapport.model_dump_json(indent=1)

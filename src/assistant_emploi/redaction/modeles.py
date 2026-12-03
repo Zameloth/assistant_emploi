@@ -1,0 +1,53 @@
+"""Ce que les vérifications reçoivent : le texte généré et le contexte de l'Offre."""
+
+from pydantic import BaseModel
+
+from assistant_emploi.collecte.vocabulaire import Contrat
+from assistant_emploi.depot.compilation import ResultatCompilation
+from assistant_emploi.depot.fichiers import FicheProjet
+from assistant_emploi.redaction.rapport import Document
+from assistant_emploi.texte import Langue
+
+
+class OffreVisee(BaseModel):
+    entreprise: str
+    intitule: str
+    langue: Langue | None = None
+    texte: str | None = None
+    """Texte de l'Offre, pour en déduire la langue si `langue` n'est pas donnée."""
+    contrat: Contrat | None = None
+
+
+class Citation(BaseModel):
+    """Un passage de Fiche projet cité par la rédaction."""
+
+    fiche_id: str
+    passage: str
+
+
+class TexteLibre(BaseModel):
+    """Un texte libre écrit par l'agent (lettre longue, réponse de formulaire)."""
+
+    nom: str
+    texte: str
+
+
+class EntreeVerification(BaseModel):
+    offre: OffreVisee
+    lettre_tex: str
+    """Contenu du `lettre_*.tex` écrit par l'agent (jamais le template)."""
+    cv_tex: str
+    """Contenu de la Variante CV `cv_*.tex` écrite par l'agent."""
+    textes_libres: list[TexteLibre] = []
+    citations: list[Citation] = []
+    fiches: list[FicheProjet] = []
+    termes_interdits: list[str] = []
+    """La liste « pas d'expérience » du Dépôt emploi ; vide, la vérification n'est pas évaluée."""
+    justifications: dict[str, str] = {}
+    """Justification d'une surcharge de `accroche`, `valeur` ou `conclusion`, par macro."""
+    compilations: list[ResultatCompilation] | None = None
+    """Résultats de `Depot.compiler` ; absents, la compilation n'est pas évaluée."""
+
+    def sources(self) -> dict[Document, str]:
+        """Les deux sources LaTeX écrites par l'agent, par document."""
+        return {"lettre": self.lettre_tex, "cv": self.cv_tex}

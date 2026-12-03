@@ -31,7 +31,29 @@ jobs:
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run pytest
+      - run: uv run pytest -m "not tex"
+
+  # La compilation LaTeX (service Dépôt, #57) et les templates du persona, dans un job à part : le
+  # TeX Live pèse environ 2 Go, ruff et les autres tests ne l'attendent pas. Paquets Debian
+  # minimaux, sans « recommends » : latexmk pilote pdflatex ; recommended apporte geometry,
+  # xcolor, hyperref et koma-script ; extra apporte extsizes, paracol, tcolorbox, enumitem et
+  # pdfx ; fonts-extra est seul à fournir fontawesome5, academicons et simpleicons, que la
+  # lettre et altacv chargent. Pas de texlive-full (plus de 5 Go). Les paquets sont mis en
+  # cache entre les runs.
+  tests-tex:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: awalsh128/cache-apt-pkgs-action@v1
+        with:
+          packages: latexmk texlive-latex-recommended texlive-latex-extra texlive-fonts-extra
+          version: 1.0
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      # Un test `tex` ignoré faute de latexmk fait échouer ce job : un garde-fou le vérifie.
+      - run: uv run pytest -m tex
 
   frontend:
     runs-on: ubuntu-latest

@@ -1,11 +1,10 @@
 """Sortie normalisée des ATS, port `Ats` et erreurs."""
 
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import Protocol
 
 from assistant_emploi.collecte.vocabulaire import Contrat, Teletravail
-
-Langue = Literal["fr", "en"]
+from assistant_emploi.texte import Langue
 
 
 class ErreurAts(Exception):
