@@ -33,7 +33,15 @@ Une règle certaine qui écarte une Offre avant toute évaluation détaillée (s
 _Avoid_: filtre dur, deal-breaker
 
 **Critère pondéré**:
-Un aspect de l'Offre jugé colle / coince / inconnu, qui pèse dans l'Adéquation sans l'écarter à lui seul.
+Un aspect de l'Offre, noté par une Appréciation, qui pèse dans l'Adéquation sans l'écarter à lui seul.
+
+**Appréciation**:
+Le jugement porté sur un Critère pondéré pour une Offre : colle, inconnu ou coince.
+_Avoid_: note, évaluation
+
+**Champs de l'Offre**:
+Les informations structurées tirées d'une Offre (contrat, télétravail, région, expérience minimale exigée) auxquelles s'appliquent les Critères éliminatoires ; un champ inconnu n'écarte jamais l'Offre.
+_Avoid_: métadonnées, attributs
 
 **Verdict**:
 La conclusion de l'Adéquation : postuler, postuler à condition que…, ou passer.
