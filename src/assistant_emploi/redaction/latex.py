@@ -3,12 +3,13 @@
 import re
 from dataclasses import dataclass
 
+from assistant_emploi.texte import retirer_commentaires_latex
+
 _DEFINITION = re.compile(
     r"\\(?:def|let)\s*\\(?P<def>[A-Za-z@]+)"
     r"|\\(?:re|provide)?newcommand\*?\s*\{?\s*\\(?P<cmd>[A-Za-z@]+)\s*\}?"
 )
 _ARGUMENTS = re.compile(r"(?:\s*\[[^\]]*\])*")
-_COMMENTAIRE = re.compile(r"(?<!\\)%[^\n]*")
 
 
 @dataclass(frozen=True)
@@ -25,7 +26,7 @@ class SourceAnalysee:
 
 
 def analyser_source(source: str) -> SourceAnalysee:
-    texte = _COMMENTAIRE.sub("", source)
+    texte = retirer_commentaires_latex(source)
     macros: list[Macro] = []
     reste: list[str] = []
     position = 0

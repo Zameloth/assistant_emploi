@@ -28,6 +28,17 @@ def similarite(attendu: str, ecrit: str) -> float:
     return 2 * communs / (len(a) + len(b))
 
 
+def entreprise_coherente(attendue: str, ecrite: str) -> bool:
+    """Les mots significatifs du nom de l'Offre se retrouvent tous dans `\\entreprise` (l'agent
+    peut ajouter une filiale ou « .com » : `Lumen` devient `Lumen.com`), ou l'inverse quand
+    `\\entreprise` omet seulement la fin du nom (`Lumen Analytics France` devient
+    `Lumen Analytics`) : elle garde alors son premier mot."""
+    a, b = _mots(attendue), _mots(ecrite)
+    if not a or not b:
+        return False
+    return set(a) <= set(b) or (set(b) <= set(a) and a[0] in b)
+
+
 def _mots(texte: str) -> list[str]:
     nettoye = sans_accents_minuscules(_PARENTHESES.sub(" ", texte_brut(texte)))
     return [m for m in re.findall(r"[a-z0-9]+", nettoye) if m not in _FORMES_JURIDIQUES]

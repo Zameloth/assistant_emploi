@@ -7,8 +7,8 @@ from typing import Literal
 from pydantic import BaseModel, computed_field
 
 
-class IdControle(StrEnum):
-    """Identifiants stables des contrôles : l'API et l'écran de Relecture s'y réfèrent."""
+class CheckId(StrEnum):
+    """Identifiants stables des vérifications : l'API et l'écran de Relecture s'y réfèrent."""
 
     COMPILATION = "compilation"
     UNE_PAGE = "une_page"
@@ -22,37 +22,42 @@ class IdControle(StrEnum):
     LISTES = "listes"
 
 
-class Statut(StrEnum):
+class CheckStatus(StrEnum):
     OK = "ok"
     ECHEC = "echec"
     NON_EVALUE = "non_evalue"
-    """Le contrôle n'a pas pu s'exécuter (TeX absent, donnée manquante) : il ne passe pas."""
+    """La vérification n'a pas pu s'exécuter (TeX absent, donnée manquante) : elle ne passe pas."""
 
 
-Document = Literal["lettre", "cv"]
+Document = Literal["lettre", "cv", "texte_libre"]
 
 
 class Detail(BaseModel):
-    """Un constat localisé : où (document, macro) et quoi (code stable, message en français)."""
+    """Un constat localisé : où (document, macro ou texte libre) et quoi (code stable, message
+    en français). Les constats de citation portent aussi `fiche_id` et `passage`."""
 
     code: str
     message: str
     document: Document | None = None
     macro: str | None = None
+    texte_libre: str | None = None
+    """Le nom du texte libre concerné (`document` vaut alors `texte_libre`)."""
     extrait: str | None = None
+    fiche_id: str | None = None
+    passage: str | None = None
 
 
-class Controle(BaseModel):
-    id: IdControle
-    statut: Statut
+class Check(BaseModel):
+    id: CheckId
+    status: CheckStatus
     details: list[Detail] = []
 
 
 class RapportVerification(BaseModel):
-    controles: list[Controle]
+    checks: list[Check]
 
     @computed_field
     @property
     def reussi(self) -> bool:
-        """Vrai si chaque contrôle passe : un échec ou un contrôle non évalué bloque."""
-        return all(c.statut == Statut.OK for c in self.controles)
+        """Vrai si chaque vérification passe : un échec ou une vérification non évaluée bloque."""
+        return all(c.status == CheckStatus.OK for c in self.checks)

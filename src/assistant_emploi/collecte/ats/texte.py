@@ -4,7 +4,7 @@ import re
 from html import unescape
 from html.parser import HTMLParser
 
-from assistant_emploi.collecte.ats.port import Langue, Teletravail
+from assistant_emploi.collecte.ats.port import Teletravail
 from assistant_emploi.collecte.vocabulaire import Contrat
 
 _BLOCS = {"p", "div", "br", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "section"}
@@ -67,29 +67,6 @@ def html_en_texte(html: str) -> str:
 def html_echappe_en_texte(contenu: str) -> str:
     """Greenhouse renvoie son HTML échappé (`&lt;p&gt;`) : on le déséchappe d'abord."""
     return html_en_texte(unescape(contenu))
-
-
-_MOTS_FR = {
-    "le", "la", "les", "des", "une", "un", "et", "de", "du", "pour", "avec", "vous", "nous",
-    "dans", "est", "sur", "au", "aux", "en", "notre", "votre", "poste", "équipe", "ce", "ces",
-    "que", "qui", "pas", "plus", "ou", "où", "sont", "être",
-}  # fmt: skip
-_MOTS_EN = {
-    "the", "and", "of", "to", "for", "with", "you", "we", "our", "in", "is", "are", "will",
-    "an", "your", "team", "role", "experience", "this", "that", "who", "have", "be", "on", "or",
-}  # fmt: skip
-_ELISION_FR = re.compile(r"\b(?:l|d|qu|n|j|c|m|t|s)['’]\w", re.IGNORECASE)
-
-
-def detecter_langue(texte: str) -> Langue | None:
-    """`fr` ou `en` d'après les mots courants ; `None` si le texte ne tranche pas."""
-    minuscules = texte.lower()
-    mots = re.findall(r"[a-zà-ÿ]+", minuscules)
-    fr = sum(m in _MOTS_FR for m in mots) + len(_ELISION_FR.findall(minuscules))
-    en = sum(m in _MOTS_EN for m in mots)
-    if fr == en or max(fr, en) < 2:
-        return None
-    return "fr" if fr > en else "en"
 
 
 # Une négation ou un « à distance » qui ne parle pas du travail ne doivent pas compter.

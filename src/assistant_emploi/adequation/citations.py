@@ -5,6 +5,8 @@ from collections.abc import Iterable
 
 _TYPOGRAPHIE = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"'})
 _GUILLEMETS_FRANCAIS = re.compile(r"«\s*|\s*»")
+_LIEN_MARKDOWN = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+_EMPHASE_MARKDOWN = re.compile(r"[*`]+")
 
 
 def citations_introuvables(citations: Iterable[str], texte: str) -> list[str]:
@@ -22,5 +24,8 @@ def citations_introuvables(citations: Iterable[str], texte: str) -> list[str]:
 
 
 def _normaliser(texte: str) -> str:
+    """Ramène guillemets et espaces à une forme commune et neutralise le Markdown en ligne
+    (`**gras**`, `*italique*`, `code`, `[texte](url)` ne gardent que leur texte)."""
+    texte = _EMPHASE_MARKDOWN.sub("", _LIEN_MARKDOWN.sub(r"\1", texte))
     texte = _GUILLEMETS_FRANCAIS.sub('"', texte.translate(_TYPOGRAPHIE))
     return " ".join(texte.split())

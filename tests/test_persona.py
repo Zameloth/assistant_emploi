@@ -120,6 +120,7 @@ def _documents_latex() -> list[str]:
     return [p.relative_to(PERSONA).as_posix() for p in _variantes_cv() + _lettres()]
 
 
+@pytest.mark.tex
 @pytest.mark.skipif(shutil.which("latexmk") is None, reason="TeX Live absent")
 @pytest.mark.parametrize("document", _documents_latex())
 def test_les_templates_du_persona_compilent_avec_tex_live(document, tmp_path):

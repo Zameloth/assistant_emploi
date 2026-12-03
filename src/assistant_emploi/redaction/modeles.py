@@ -1,13 +1,12 @@
 """Ce que les vérifications reçoivent : le texte généré et le contexte de l'Offre."""
 
-from pathlib import Path
-from typing import Literal
-
 from pydantic import BaseModel
 
 from assistant_emploi.collecte.vocabulaire import Contrat
-
-Langue = Literal["fr", "en"]
+from assistant_emploi.depot.compilation import ResultatCompilation
+from assistant_emploi.depot.fichiers import FicheProjet
+from assistant_emploi.redaction.rapport import Document
+from assistant_emploi.texte import Langue
 
 
 class OffreVisee(BaseModel):
@@ -26,18 +25,29 @@ class Citation(BaseModel):
     passage: str
 
 
+class TexteLibre(BaseModel):
+    """Un texte libre écrit par l'agent (lettre longue, réponse de formulaire)."""
+
+    nom: str
+    texte: str
+
+
 class EntreeVerification(BaseModel):
     offre: OffreVisee
     lettre_tex: str
     """Contenu du `lettre_*.tex` écrit par l'agent (jamais le template)."""
     cv_tex: str
     """Contenu de la Variante CV `cv_*.tex` écrite par l'agent."""
+    textes_libres: list[TexteLibre] = []
     citations: list[Citation] = []
-    fiches: dict[str, str] = {}
-    """Texte des Fiches projet, par `fiche_id` (nom du fichier sans `.md`)."""
+    fiches: list[FicheProjet] = []
     termes_interdits: list[str] = []
-    """La liste « pas d'expérience » du Dépôt emploi."""
+    """La liste « pas d'expérience » du Dépôt emploi ; vide, la vérification n'est pas évaluée."""
     justifications: dict[str, str] = {}
     """Justification d'une surcharge de `accroche`, `valeur` ou `conclusion`, par macro."""
-    depot: Path | None = None
-    """Racine du Dépôt emploi (templates, contenus) ; requise pour compiler."""
+    compilations: list[ResultatCompilation] | None = None
+    """Résultats de `Depot.compiler` ; absents, la compilation n'est pas évaluée."""
+
+    def sources(self) -> dict[Document, str]:
+        """Les deux sources LaTeX écrites par l'agent, par document."""
+        return {"lettre": self.lettre_tex, "cv": self.cv_tex}

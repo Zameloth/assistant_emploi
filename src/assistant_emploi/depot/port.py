@@ -4,6 +4,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict
 
+from assistant_emploi.depot.compilation import ResultatCompilation
 from assistant_emploi.depot.fichiers import (
     Attentes,
     Coordonnees,
@@ -94,6 +95,14 @@ class Depot(Protocol):
     def coordonnees(self) -> Coordonnees: ...
 
     def fiches_projet(self) -> list[FicheProjet]: ...
+
+    def compiler(self, lettre_tex: str, cv_tex: str) -> list[ResultatCompilation]:
+        """Compile la lettre et la Variante CV avec les templates du Dépôt (ADR 0001).
+
+        Un échec (TeX absent, répertoire manquant, délai, `\\input` final refusé) est un résultat
+        en échec, jamais une exception.
+        """
+        ...
 
     def suivis(self) -> dict[str, SuiviCandidature]:
         """Le `suivi.yaml` de chaque Candidature, par nom de dossier."""

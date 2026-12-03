@@ -4,13 +4,13 @@ import pytest
 
 from assistant_emploi.collecte.ats.texte import (
     deduire_teletravail,
-    detecter_langue,
     extraire_ville,
     html_en_texte,
     normaliser_contrat,
     teletravail_depuis_drapeaux,
     teletravail_depuis_libelle,
 )
+from assistant_emploi.texte import detecter_langue
 
 
 @pytest.mark.parametrize(

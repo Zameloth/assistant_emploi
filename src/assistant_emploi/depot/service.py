@@ -14,6 +14,11 @@ from datetime import date
 from pathlib import Path
 from typing import Literal
 
+from assistant_emploi.depot.compilation import (
+    ConfigCompilation,
+    ResultatCompilation,
+    compiler_documents,
+)
 from assistant_emploi.depot.fichiers import (
     Attentes,
     Coordonnees,
@@ -132,11 +137,16 @@ class ServiceDepot:
     """Le clone du Dépôt emploi et toutes les opérations git, sous un verrou unique."""
 
     def __init__(
-        self, racine: Path, env: dict[str, str] | None = None, timeout: float = TIMEOUT_GIT
+        self,
+        racine: Path,
+        env: dict[str, str] | None = None,
+        timeout: float = TIMEOUT_GIT,
+        compilation: ConfigCompilation | None = None,
     ) -> None:
         self._racine = racine
         self._env = env or {}
         self._timeout = timeout
+        self._compilation = compilation or ConfigCompilation()
         self._verrou = threading.RLock()
         self._etat = Etat()
 
@@ -147,12 +157,13 @@ class ServiceDepot:
         distant: str | Path,
         env: dict[str, str] | None = None,
         timeout: float = TIMEOUT_GIT,
+        compilation: ConfigCompilation | None = None,
     ) -> "ServiceDepot":
         """Ouvre le clone de `racine`, en clonant `distant` si le dossier est vide ou absent."""
         if not racine.exists() or not any(racine.iterdir()):
             racine.mkdir(parents=True, exist_ok=True)
             _git(racine, "clone", str(distant), ".", env=env, timeout=timeout)
-        service = cls(racine, env, timeout)
+        service = cls(racine, env, timeout, compilation)
         service._verifier_le_clone()
         return service
 
@@ -275,6 +286,14 @@ class ServiceDepot:
 
     def fiche_projet(self, id: str) -> FicheProjet | None:
         return next((fiche for fiche in self.fiches_projet() if fiche.id == id), None)
+
+    def compiler(self, lettre_tex: str, cv_tex: str) -> list[ResultatCompilation]:
+        """Compile la lettre et la Variante CV, sous le verrou unique, dans une copie temporaire
+        du clone : le Dépôt n'est pas modifié. Un échec est un résultat, jamais une exception."""
+        with self._verrou:
+            return compiler_documents(
+                self._racine, {"lettre": lettre_tex, "cv": cv_tex}, self._compilation
+            )
 
     def fiches_projet(self) -> list[FicheProjet]:
         with self._lecture():
