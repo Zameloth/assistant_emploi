@@ -4,11 +4,11 @@ import { vi } from "vitest";
 import type { components } from "@/api/schema";
 import { afficher } from "@/test-utils";
 
-type Proposition = components["schemas"]["PropositionAffichee"];
+type Suggestion = components["schemas"]["SuggestionAffichee"];
 
 // Un « backend » en mémoire : le fetch du client d'API y est branché.
 const faux = vi.hoisted(() => ({
-  propositions: [] as Proposition[],
+  suggestions: [] as Suggestion[],
   appels: [] as { methode: string; chemin: string; corps: unknown }[],
   refuser: null as null | { statut: number; detail: string },
 }));
@@ -19,30 +19,30 @@ vi.mock("@/api/client", async (original) => {
     const chemin = new URL(requete.url).pathname;
     const corps = requete.method === "POST" ? await requete.json().catch(() => null) : null;
     faux.appels.push({ methode: requete.method, chemin, corps });
-    const action = /^\/api\/propositions\/(\d+)\/(confirmer|ecarter)$/.exec(chemin);
+    const action = /^\/api\/suggestions\/(\d+)\/(confirmer|ecarter)$/.exec(chemin);
     if (action) {
       if (faux.refuser) {
         return Response.json({ detail: faux.refuser.detail }, { status: faux.refuser.statut });
       }
-      faux.propositions = faux.propositions.filter((p) => p.id !== Number(action[1]));
+      faux.suggestions = faux.suggestions.filter((p) => p.id !== Number(action[1]));
       return new Response(null, { status: 204 });
     }
-    const une = /^\/api\/propositions\/(\d+)$/.exec(chemin);
+    const une = /^\/api\/suggestions\/(\d+)$/.exec(chemin);
     if (une) {
-      const trouvee = faux.propositions.find((p) => p.id === Number(une[1]));
+      const trouvee = faux.suggestions.find((p) => p.id === Number(une[1]));
       return trouvee ? Response.json(trouvee) : Response.json({ detail: "inconnue" }, { status: 404 });
     }
-    return Response.json(faux.propositions);
+    return Response.json(faux.suggestions);
   };
   return { api: creerClient(fetchFaux) };
 });
 
-function proposition(
+function suggestion(
   id: number,
-  type: Proposition["type"],
+  type: Suggestion["type"],
   entreprise = "Brumeval",
-  reste: Partial<Proposition> = {},
-): Proposition {
+  reste: Partial<Suggestion> = {},
+): Suggestion {
   return {
     id,
     dossier: `${entreprise}_2026-11-01`,
@@ -58,14 +58,14 @@ function proposition(
 }
 
 beforeEach(() => {
-  faux.propositions = [];
+  faux.suggestions = [];
   faux.appels = [];
   faux.refuser = null;
 });
 
 describe("onglet À confirmer", () => {
-  it("liste les propositions avec leur Candidature, chacune menant à son détail", async () => {
-    faux.propositions = [proposition(1, "relance"), proposition(2, "sans_reponse", "Cobaltix")];
+  it("liste les suggestions avec leur Candidature, chacune menant à son détail", async () => {
+    faux.suggestions = [suggestion(1, "relance"), suggestion(2, "sans_reponse", "Cobaltix")];
     await afficher("/a-confirmer");
 
     const lien = await screen.findByRole("link", { name: /Cobaltix/ });
@@ -81,8 +81,8 @@ describe("onglet À confirmer", () => {
     expect(await screen.findByText("Rien à confirmer.")).toBeInTheDocument();
   });
 
-  it("confirmer une proposition l'envoie à l'API et la retire de la liste", async () => {
-    faux.propositions = [proposition(1, "sans_reponse")];
+  it("confirmer une suggestion l'envoie à l'API et la retire de la liste", async () => {
+    faux.suggestions = [suggestion(1, "sans_reponse")];
     await afficher("/a-confirmer");
 
     await userEvent.click(await screen.findByRole("button", { name: "Confirmer" }));
@@ -90,34 +90,34 @@ describe("onglet À confirmer", () => {
     await waitFor(() => expect(screen.getByText("Rien à confirmer.")).toBeInTheDocument());
     expect(faux.appels).toContainEqual({
       methode: "POST",
-      chemin: "/api/propositions/1/confirmer",
+      chemin: "/api/suggestions/1/confirmer",
       corps: {},
     });
   });
 
   it("pour une Relance, Confirmer devient « Je l'ai relancé moi-même »", async () => {
-    faux.propositions = [proposition(1, "relance")];
+    faux.suggestions = [suggestion(1, "relance")];
     await afficher("/a-confirmer");
 
     await userEvent.click(await screen.findByRole("button", { name: "Je l'ai relancé moi-même" }));
 
     await waitFor(() => expect(screen.getByText("Rien à confirmer.")).toBeInTheDocument());
-    expect(faux.appels.map((a) => a.chemin)).toContain("/api/propositions/1/confirmer");
+    expect(faux.appels.map((a) => a.chemin)).toContain("/api/suggestions/1/confirmer");
     expect(screen.queryByRole("button", { name: "Confirmer" })).not.toBeInTheDocument();
   });
 
-  it("écarter une proposition l'envoie à l'API et la retire de la liste", async () => {
-    faux.propositions = [proposition(1, "relance")];
+  it("écarter une suggestion l'envoie à l'API et la retire de la liste", async () => {
+    faux.suggestions = [suggestion(1, "relance")];
     await afficher("/a-confirmer");
 
     await userEvent.click(await screen.findByRole("button", { name: "Écarter" }));
 
     await waitFor(() => expect(screen.getByText("Rien à confirmer.")).toBeInTheDocument());
-    expect(faux.appels.map((a) => a.chemin)).toContain("/api/propositions/1/ecarter");
+    expect(faux.appels.map((a) => a.chemin)).toContain("/api/suggestions/1/ecarter");
   });
 
   it("un Entretien se confirme depuis son détail, où l'on saisit sa date et son type", async () => {
-    faux.propositions = [proposition(3, "entretien")];
+    faux.suggestions = [suggestion(3, "entretien")];
     await afficher("/a-confirmer");
 
     const lien = await screen.findByRole("link", { name: /Brumeval/ });
@@ -128,7 +128,7 @@ describe("onglet À confirmer", () => {
     await userEvent.click(screen.getByRole("button", { name: "Confirmer" }));
 
     await waitFor(() => expect(screen.getByText("Rien à confirmer.")).toBeInTheDocument());
-    const envoi = faux.appels.find((a) => a.chemin === "/api/propositions/3/confirmer");
+    const envoi = faux.appels.find((a) => a.chemin === "/api/suggestions/3/confirmer");
     expect(envoi?.corps).toMatchObject({ type_entretien: "technique" });
     expect((envoi?.corps as { date_entretien: string }).date_entretien).toMatch(
       /^2026-12-10T14:30:00/,
@@ -136,14 +136,14 @@ describe("onglet À confirmer", () => {
   });
 
   it("le bouton Confirmer d'un Entretien reste inactif tant que la date manque", async () => {
-    faux.propositions = [proposition(3, "entretien")];
+    faux.suggestions = [suggestion(3, "entretien")];
     await afficher("/a-confirmer/3");
 
     expect(await screen.findByRole("button", { name: "Confirmer" })).toBeDisabled();
   });
 
   it("affiche le refus de l'API quand la Candidature a changé entre-temps", async () => {
-    faux.propositions = [proposition(1, "sans_reponse")];
+    faux.suggestions = [suggestion(1, "sans_reponse")];
     faux.refuser = { statut: 409, detail: "une Candidature « refusee » ne peut pas passer" };
     await afficher("/a-confirmer/1");
 
@@ -170,8 +170,8 @@ describe("date pré-remplie d'un Entretien", () => {
     ["en été", "2026-07-10T12:30:00Z", "2026-07-10T14:30"],
     ["avec un décalage de Paris", "2026-07-10T14:30:00+02:00", "2026-07-10T14:30"],
   ])("%s, l'heure reçue s'affiche à l'heure de Paris", async (_quand, recue, attendue) => {
-    faux.propositions = [
-      proposition(3, "entretien", "Brumeval", { date_entretien: recue, type_entretien: "rh" }),
+    faux.suggestions = [
+      suggestion(3, "entretien", "Brumeval", { date_entretien: recue, type_entretien: "rh" }),
     ];
     await afficher("/a-confirmer/3");
 
@@ -180,13 +180,13 @@ describe("date pré-remplie d'un Entretien", () => {
   });
 });
 
-describe("proposition déjà traitée", () => {
+describe("suggestion déjà traitée", () => {
   it.each([
     ["confirmee", "Confirmée"],
     ["ecartee", "Écartée"],
     ["caduque", "Caduque"],
-  ] as const)("le détail d'une proposition %s affiche son statut, sans boutons", async (statut, texte) => {
-    faux.propositions = [proposition(5, "sans_reponse", "Brumeval", { statut })];
+  ] as const)("le détail d'une suggestion %s affiche son statut, sans boutons", async (statut, texte) => {
+    faux.suggestions = [suggestion(5, "sans_reponse", "Brumeval", { statut })];
     await afficher("/a-confirmer/5");
 
     expect(await screen.findByText(texte)).toBeInTheDocument();

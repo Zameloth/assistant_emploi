@@ -2,34 +2,34 @@ import { expect, type Page, test } from "@playwright/test";
 import type { components } from "../src/api/schema";
 
 // `vite preview` ne sert pas l'API : on la simule au niveau du navigateur, avec les formes de
-// réponse de `/api/propositions` (les contrats sont testés côté Python).
-type Proposition = components["schemas"]["PropositionAffichee"];
+// réponse de `/api/suggestions` (les contrats sont testés côté Python).
+type Suggestion = components["schemas"]["SuggestionAffichee"];
 
-async function simulerApi(page: Page, propositions: Proposition[]) {
+async function simulerApi(page: Page, suggestions: Suggestion[]) {
   const appels: string[] = [];
-  await page.route("**/api/propositions**", async (route) => {
+  await page.route("**/api/suggestions**", async (route) => {
     const requete = route.request();
     const chemin = new URL(requete.url()).pathname;
-    const action = /^\/api\/propositions\/(\d+)\/(confirmer|ecarter)$/.exec(chemin);
+    const action = /^\/api\/suggestions\/(\d+)\/(confirmer|ecarter)$/.exec(chemin);
     if (action && requete.method() === "POST") {
       appels.push(`${action[2]} ${action[1]}`);
-      propositions = propositions.filter((p) => p.id !== Number(action[1]));
+      suggestions = suggestions.filter((p) => p.id !== Number(action[1]));
       return route.fulfill({ status: 204 });
     }
-    const une = /^\/api\/propositions\/(\d+)$/.exec(chemin);
+    const une = /^\/api\/suggestions\/(\d+)$/.exec(chemin);
     if (une) {
-      return route.fulfill({ json: propositions.find((p) => p.id === Number(une[1])) });
+      return route.fulfill({ json: suggestions.find((p) => p.id === Number(une[1])) });
     }
-    return route.fulfill({ json: propositions });
+    return route.fulfill({ json: suggestions });
   });
   return appels;
 }
 
-const proposition = (
+const suggestion = (
   id: number,
-  type: Proposition["type"],
+  type: Suggestion["type"],
   entreprise: string,
-): Proposition => ({
+): Suggestion => ({
   id,
   dossier: `${entreprise}_2026-11-01`,
   type,
@@ -41,8 +41,8 @@ const proposition = (
   type_entretien: null,
 });
 
-test("confirmer une proposition la retire de l'onglet À confirmer", async ({ page }) => {
-  const appels = await simulerApi(page, [proposition(1, "sans_reponse", "Brumeval")]);
+test("confirmer une suggestion la retire de l'onglet À confirmer", async ({ page }) => {
+  const appels = await simulerApi(page, [suggestion(1, "sans_reponse", "Brumeval")]);
   await page.goto("/a-confirmer");
 
   await expect(page.getByRole("link", { name: /Brumeval/ })).toBeVisible();
@@ -52,10 +52,10 @@ test("confirmer une proposition la retire de l'onglet À confirmer", async ({ pa
   expect(appels).toEqual(["confirmer 1"]);
 });
 
-test("écarter une proposition la retire de l'onglet sans la confirmer", async ({ page }) => {
+test("écarter une suggestion la retire de l'onglet sans la confirmer", async ({ page }) => {
   const appels = await simulerApi(page, [
-    proposition(1, "relance", "Brumeval"),
-    proposition(2, "abandon", "Cobaltix"),
+    suggestion(1, "relance", "Brumeval"),
+    suggestion(2, "abandon", "Cobaltix"),
   ]);
   await page.goto("/a-confirmer");
 
@@ -71,7 +71,7 @@ test("écarter une proposition la retire de l'onglet sans la confirmer", async (
 });
 
 test("un Entretien se confirme depuis /a-confirmer/:id avec sa date et son type", async ({ page }) => {
-  const appels = await simulerApi(page, [proposition(3, "entretien", "Brumeval")]);
+  const appels = await simulerApi(page, [suggestion(3, "entretien", "Brumeval")]);
   await page.goto("/a-confirmer/3");
 
   await expect(page.getByRole("button", { name: "Confirmer" })).toBeDisabled();

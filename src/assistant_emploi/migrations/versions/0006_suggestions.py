@@ -1,4 +1,4 @@
-"""Propositions de l'assistant, pour l'onglet « À confirmer ».
+"""Suggestions de l'assistant, pour l'onglet « À confirmer ».
 
 Revision ID: 0006
 Revises: 0005
@@ -18,7 +18,7 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     op.create_table(
-        "proposition",
+        "suggestion",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("dossier", sa.String(), nullable=False),
         sa.Column("type", sa.String(), nullable=False),
@@ -27,11 +27,11 @@ def upgrade() -> None:
         sa.Column("traitee_le", sa.DateTime(timezone=True), nullable=True),
         sa.Column("date_entretien", sa.DateTime(timezone=True), nullable=True),
         sa.Column("type_entretien", sa.String(), nullable=True),
-        sa.PrimaryKeyConstraint("id", name="pk_proposition"),
+        sa.PrimaryKeyConstraint("id", name="pk_suggestion"),
     )
-    op.create_index("ix_proposition_dossier_type", "proposition", ["dossier", "type"])
+    op.create_index("ix_suggestion_dossier_type", "suggestion", ["dossier", "type"])
 
 
 def downgrade() -> None:
-    op.drop_index("ix_proposition_dossier_type", table_name="proposition")
-    op.drop_table("proposition")
+    op.drop_index("ix_suggestion_dossier_type", table_name="suggestion")
+    op.drop_table("suggestion")

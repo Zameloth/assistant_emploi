@@ -1,6 +1,6 @@
 """Sert l'app web contre le vrai backend, pour l'e2e « réel » : le Dépôt emploi est le persona
 dans un dépôt git temporaire, la base un SQLite monté par les migrations, la SPA le build de
-`frontend/dist`. Une Candidature envoyée et sa proposition « sans réponse » sont déjà là.
+`frontend/dist`. Une Candidature envoyée et sa suggestion « sans réponse » sont déjà là.
 
 Usage : `python serveur-reel.py <dossier de travail> <port>` ; le Dépôt est lu par le test dans
 `<dossier de travail>/depot/clone`.
@@ -34,7 +34,7 @@ from assistant_emploi.depot.fichiers import Envoi, OffreSuivie  # noqa: E402
 from assistant_emploi.depot.port import NouvelleCandidature, Transition  # noqa: E402
 from assistant_emploi.horloge import HorlogeReelle  # noqa: E402
 from assistant_emploi.suivi.cache import mettre_a_jour_cache  # noqa: E402
-from assistant_emploi.suivi.models import PropositionEnBase  # noqa: E402
+from assistant_emploi.suivi.models import SuggestionEnBase  # noqa: E402
 from assistant_emploi.web.app import create_app  # noqa: E402
 
 command.upgrade(Config(str(RACINE / "alembic.ini")), "head")
@@ -64,7 +64,7 @@ depot.appliquer_transition(
 mettre_a_jour_cache(depot, engine)
 with Session(engine) as session, session.begin():
     session.add(
-        PropositionEnBase(
+        SuggestionEnBase(
             dossier=dossier, type="sans_reponse", statut="en_attente", creee_le=horloge.maintenant()
         )
     )

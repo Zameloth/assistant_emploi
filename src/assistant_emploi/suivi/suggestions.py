@@ -1,6 +1,6 @@
-"""Les propositions de l'assistant : calcul des délais, file « À confirmer », confirmation.
+"""Les suggestions de l'assistant : calcul des délais, file « À confirmer », confirmation.
 
-Une proposition ne change rien tant que Théo ne la confirme pas ; la confirmer passe par le
+Une suggestion ne change rien tant que Théo ne la confirme pas ; la confirmer passe par le
 service Dépôt, seul écrivain du Dépôt emploi (ADR 0001).
 """
 
@@ -18,22 +18,22 @@ from assistant_emploi.jours_ouvres import ajouter_jours_ouvres
 from assistant_emploi.suivi.etats import EtatCandidature
 from assistant_emploi.suivi.models import (
     CandidatureEnCache,
-    PropositionEnBase,
-    StatutProposition,
-    TypeProposition,
+    StatutSuggestion,
+    SuggestionEnBase,
+    TypeSuggestion,
 )
 
 
-class PropositionInconnue(LookupError):
-    """Aucune proposition de cet identifiant."""
+class SuggestionInconnue(LookupError):
+    """Aucune suggestion de cet identifiant."""
 
 
-class PropositionDejaTraitee(ValueError):
-    """La proposition a déjà été confirmée ou écartée."""
+class SuggestionDejaTraitee(ValueError):
+    """La suggestion a déjà été confirmée ou écartée."""
 
 
-class PropositionCaduque(EcritureRefusee):
-    """La Candidature a changé d'état depuis la proposition, qui ne vaut plus : elle est
+class SuggestionCaduque(EcritureRefusee):
+    """La Candidature a changé d'état depuis la suggestion, qui ne vaut plus : elle est
     marquée `caduque`."""
 
 
@@ -42,30 +42,30 @@ class SaisieIncomplete(ValueError):
 
 
 @dataclass(frozen=True)
-class PropositionResumee:
+class SuggestionResumee:
     id: int
     dossier: str
-    type: TypeProposition
-    statut: StatutProposition
+    type: TypeSuggestion
+    statut: StatutSuggestion
     creee_le: datetime
     date_entretien: datetime | None
     type_entretien: TypeEntretien | None
 
 
-def actualiser_propositions(depot: Depot, engine: Engine, horloge: Horloge) -> int:
-    """Marque caduques les propositions qui ne tiennent plus, puis calcule et enregistre celles
+def actualiser_suggestions(depot: Depot, engine: Engine, horloge: Horloge) -> int:
+    """Marque caduques les suggestions qui ne tiennent plus, puis calcule et enregistre celles
     que les délais rendent dues, en une transaction ; renvoie le nombre de nouvelles."""
     with Session(engine) as session, session.begin():
         marquer_caduques(session, depot, horloge)
-        return len(calculer_propositions(session, depot, horloge))
+        return len(calculer_suggestions(session, depot, horloge))
 
 
 def marquer_caduques(session: Session, depot: Depot, horloge: Horloge) -> int:
-    """Marque `caduque` chaque proposition en attente que l'état actuel de sa Candidature (ou
+    """Marque `caduque` chaque suggestion en attente que l'état actuel de sa Candidature (ou
     sa disparition du Dépôt) ne justifie plus ; renvoie leur nombre."""
     suivis = depot.suivis()
     lignes = session.scalars(
-        select(PropositionEnBase).where(PropositionEnBase.statut == "en_attente")
+        select(SuggestionEnBase).where(SuggestionEnBase.statut == "en_attente")
     ).all()
     caduques = [
         ligne
@@ -77,13 +77,13 @@ def marquer_caduques(session: Session, depot: Depot, horloge: Horloge) -> int:
     return len(caduques)
 
 
-def _marquer_caduque(ligne: PropositionEnBase, horloge: Horloge) -> None:
+def _marquer_caduque(ligne: SuggestionEnBase, horloge: Horloge) -> None:
     ligne.statut = "caduque"
     ligne.traitee_le = horloge.maintenant()
 
 
-def _vaut_encore(type_: TypeProposition, suivi: SuiviCandidature) -> bool:
-    """La proposition tient pour l'état actuel de la Candidature (les délais ne comptent plus :
+def _vaut_encore(type_: TypeSuggestion, suivi: SuiviCandidature) -> bool:
+    """La suggestion tient pour l'état actuel de la Candidature (les délais ne comptent plus :
     ils ont été atteints à la création)."""
     if type_ == "sans_reponse":
         return suivi.etat == "envoyee" and not suivi.a_une_reponse
@@ -94,10 +94,10 @@ def _vaut_encore(type_: TypeProposition, suivi: SuiviCandidature) -> bool:
     return True
 
 
-def calculer_propositions(
+def calculer_suggestions(
     session: Session, depot: Depot, horloge: Horloge
-) -> list[PropositionResumee]:
-    """Crée les propositions que les délais d'`attentes.yaml` rendent dues ; renvoie les
+) -> list[SuggestionResumee]:
+    """Crée les suggestions que les délais d'`attentes.yaml` rendent dues ; renvoie les
     nouvelles. L'appelant valide la session."""
     delais = depot.attentes().delais
     aujourd_hui = horloge.aujourd_hui()
@@ -109,23 +109,23 @@ def calculer_propositions(
         if (
             echeance <= aujourd_hui
             and _relancable(suivi)
-            and not _deja_proposee(session, dossier, "relance")
+            and not _deja_suggeree(session, dossier, "relance")
         ):
             creees.append(_creer(session, dossier, "relance", horloge))
         if (
             suivi.etat == "envoyee"
             and suivi.envoi.date + timedelta(days=delais.sans_reponse_jours) <= aujourd_hui
             and not suivi.a_une_reponse
-            and not _deja_proposee(session, dossier, "sans_reponse")
+            and not _deja_suggeree(session, dossier, "sans_reponse")
         ):
             creees.append(_creer(session, dossier, "sans_reponse", horloge))
     return [_resume(ligne) for ligne in creees]
 
 
-def proposer_abandons(
+def suggerer_abandons(
     session: Session, offre_ids: Iterable[int], horloge: Horloge
-) -> list[PropositionResumee]:
-    """Propose l'abandon des Candidatures encore avant l'Envoi dont l'Offre a disparu de sa
+) -> list[SuggestionResumee]:
+    """Suggère l'abandon des Candidatures encore avant l'Envoi dont l'Offre a disparu de sa
     Source. Le point d'entrée de la détection de disparition, qui n'existe pas encore : la
     collecte (#41) ne note que `derniere_vue_le`. L'appelant valide la session."""
     dossiers = session.scalars(
@@ -139,7 +139,7 @@ def proposer_abandons(
     creees = [
         _creer(session, dossier, "abandon", horloge)
         for dossier in dossiers
-        if not _deja_proposee(session, dossier, "abandon")
+        if not _deja_suggeree(session, dossier, "abandon")
     ]
     return [_resume(ligne) for ligne in creees]
 
@@ -160,42 +160,42 @@ def _instant(moment: datetime) -> datetime:
     return moment if moment.tzinfo else moment.replace(tzinfo=PARIS)
 
 
-def _deja_proposee(session: Session, dossier: str, type_: TypeProposition) -> bool:
-    """Une proposition par Candidature et par type, écartée ou non : l'assistant ne revient
+def _deja_suggeree(session: Session, dossier: str, type_: TypeSuggestion) -> bool:
+    """Une suggestion par Candidature et par type, écartée ou non : l'assistant ne revient
     pas sur une décision de Théo."""
     return (
         session.scalar(
-            select(PropositionEnBase.id).where(
-                PropositionEnBase.dossier == dossier, PropositionEnBase.type == type_
+            select(SuggestionEnBase.id).where(
+                SuggestionEnBase.dossier == dossier, SuggestionEnBase.type == type_
             )
         )
         is not None
     )
 
 
-def ecarter_proposition(session: Session, proposition_id: int, horloge: Horloge) -> None:
-    """Écarte la proposition : rien n'est écrit dans le Dépôt emploi. Lève `PropositionInconnue`
-    ou `PropositionDejaTraitee`. L'appelant valide la session."""
-    ligne = _ligne_en_attente(session, proposition_id)
+def ecarter_suggestion(session: Session, suggestion_id: int, horloge: Horloge) -> None:
+    """Écarte la suggestion : rien n'est écrit dans le Dépôt emploi. Lève `SuggestionInconnue`
+    ou `SuggestionDejaTraitee`. L'appelant valide la session."""
+    ligne = _ligne_en_attente(session, suggestion_id)
     ligne.statut = "ecartee"
     ligne.traitee_le = horloge.maintenant()
 
 
-_TRANSITION_DU_TYPE: dict[TypeProposition, EtatCandidature] = {
+_TRANSITION_DU_TYPE: dict[TypeSuggestion, EtatCandidature] = {
     "sans_reponse": "sans_reponse",
     "abandon": "abandonnee",
 }
 
 
-def proposer_entretien(
+def suggerer_entretien(
     session: Session,
     dossier: str,
     horloge: Horloge,
     *,
     date_entretien: datetime | None = None,
     type_entretien: TypeEntretien | None = None,
-) -> PropositionResumee:
-    """Propose d'enregistrer un Entretien (annoncé par un email relevé, par exemple), avec la
+) -> SuggestionResumee:
+    """Suggère d'enregistrer un Entretien (annoncé par un email relevé, par exemple), avec la
     date et le type que l'email laisse deviner, que Théo corrige à la confirmation."""
     ligne = _creer(session, dossier, "entretien", horloge)
     ligne.date_entretien = date_entretien
@@ -203,29 +203,29 @@ def proposer_entretien(
     return _resume(ligne)
 
 
-def confirmer_proposition(
+def confirmer_suggestion(
     session: Session,
     depot: Depot,
-    proposition_id: int,
+    suggestion_id: int,
     horloge: Horloge,
     *,
     date_entretien: datetime | None = None,
     type_entretien: TypeEntretien | None = None,
 ) -> None:
-    """Confirme la proposition par le service Dépôt : la transition qu'elle porte, l'Entretien
+    """Confirme la suggestion par le service Dépôt : la transition qu'elle porte, l'Entretien
     saisi, ou la Relance que Théo a faite lui-même (événement `relance` du journal).
 
-    Lève `PropositionInconnue`, `PropositionDejaTraitee`, `PropositionCaduque` (la Candidature
-    a changé d'état : la proposition est marquée `caduque`, à valider par l'appelant, et rien
-    n'est écrit), ou les erreurs d'écriture du Dépôt (la proposition reste alors en attente).
+    Lève `SuggestionInconnue`, `SuggestionDejaTraitee`, `SuggestionCaduque` (la Candidature
+    a changé d'état : la suggestion est marquée `caduque`, à valider par l'appelant, et rien
+    n'est écrit), ou les erreurs d'écriture du Dépôt (la suggestion reste alors en attente).
     Un Entretien exige sa date et son type (saisis ici, ou proposés avec lui), sinon
     `SaisieIncomplete`. L'appelant valide la session.
     """
-    ligne = _ligne_en_attente(session, proposition_id)
+    ligne = _ligne_en_attente(session, suggestion_id)
     if not _vaut_encore(ligne.type, depot.suivi(ligne.dossier)):
         _marquer_caduque(ligne, horloge)
-        raise PropositionCaduque(
-            f"la Candidature a changé d'état : la proposition « {ligne.type} » ne vaut plus"
+        raise SuggestionCaduque(
+            f"la Candidature a changé d'état : la suggestion « {ligne.type} » ne vaut plus"
         )
     if ligne.type == "relance":
         depot.ajouter_evenement(
@@ -244,7 +244,7 @@ def confirmer_proposition(
 
 
 def _confirmer_entretien(
-    ligne: PropositionEnBase,
+    ligne: SuggestionEnBase,
     depot: Depot,
     horloge: Horloge,
     date_entretien: datetime | None,
@@ -266,37 +266,37 @@ def _confirmer_entretien(
     ligne.type_entretien = type_confirme
 
 
-def _ligne_en_attente(session: Session, proposition_id: int) -> PropositionEnBase:
-    ligne = session.get(PropositionEnBase, proposition_id, with_for_update=True)
+def _ligne_en_attente(session: Session, suggestion_id: int) -> SuggestionEnBase:
+    ligne = session.get(SuggestionEnBase, suggestion_id, with_for_update=True)
     if ligne is None:
-        raise PropositionInconnue(proposition_id)
+        raise SuggestionInconnue(suggestion_id)
     if ligne.statut != "en_attente":
-        raise PropositionDejaTraitee(proposition_id)
+        raise SuggestionDejaTraitee(suggestion_id)
     return ligne
 
 
-def lire_proposition(session: Session, proposition_id: int) -> PropositionResumee:
-    """La proposition, quel que soit son statut ; lève `PropositionInconnue`."""
-    ligne = session.get(PropositionEnBase, proposition_id)
+def lire_suggestion(session: Session, suggestion_id: int) -> SuggestionResumee:
+    """La suggestion, quel que soit son statut ; lève `SuggestionInconnue`."""
+    ligne = session.get(SuggestionEnBase, suggestion_id)
     if ligne is None:
-        raise PropositionInconnue(proposition_id)
+        raise SuggestionInconnue(suggestion_id)
     return _resume(ligne)
 
 
-def lister_propositions(session: Session) -> list[PropositionResumee]:
-    """Les propositions en attente, des plus anciennes aux plus récentes."""
+def lister_suggestions(session: Session) -> list[SuggestionResumee]:
+    """Les suggestions en attente, des plus anciennes aux plus récentes."""
     lignes = session.scalars(
-        select(PropositionEnBase)
-        .where(PropositionEnBase.statut == "en_attente")
-        .order_by(PropositionEnBase.creee_le, PropositionEnBase.id)
+        select(SuggestionEnBase)
+        .where(SuggestionEnBase.statut == "en_attente")
+        .order_by(SuggestionEnBase.creee_le, SuggestionEnBase.id)
     )
     return [_resume(ligne) for ligne in lignes]
 
 
 def _creer(
-    session: Session, dossier: str, type_: TypeProposition, horloge: Horloge
-) -> PropositionEnBase:
-    ligne = PropositionEnBase(
+    session: Session, dossier: str, type_: TypeSuggestion, horloge: Horloge
+) -> SuggestionEnBase:
+    ligne = SuggestionEnBase(
         dossier=dossier, type=type_, statut="en_attente", creee_le=horloge.maintenant()
     )
     session.add(ligne)
@@ -304,8 +304,8 @@ def _creer(
     return ligne
 
 
-def _resume(ligne: PropositionEnBase) -> PropositionResumee:
-    return PropositionResumee(
+def _resume(ligne: SuggestionEnBase) -> SuggestionResumee:
+    return SuggestionResumee(
         id=ligne.id,
         dossier=ligne.dossier,
         type=ligne.type,

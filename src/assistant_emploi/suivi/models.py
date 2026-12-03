@@ -40,26 +40,26 @@ class CurseurCache(Base):
     commit: Mapped[str] = mapped_column(String, primary_key=True)
 
 
-TypeProposition = Literal["relance", "sans_reponse", "abandon", "entretien"]
-StatutProposition = Literal["en_attente", "confirmee", "ecartee", "caduque"]
-"""`caduque` : la Candidature a changé d'état, la proposition ne vaut plus."""
+TypeSuggestion = Literal["relance", "sans_reponse", "abandon", "entretien"]
+StatutSuggestion = Literal["en_attente", "confirmee", "ecartee", "caduque"]
+"""`caduque` : la Candidature a changé d'état, la suggestion ne vaut plus."""
 
 
-class PropositionEnBase(Base):
-    """Une proposition de l'assistant, que Théo confirme ou écarte dans « À confirmer ».
+class SuggestionEnBase(Base):
+    """Une suggestion de l'assistant, que Théo confirme ou écarte dans « À confirmer ».
 
-    Stockée en base seulement : une confirmation s'écrit dans le Dépôt emploi, une proposition
+    Stockée en base seulement : une confirmation s'écrit dans le Dépôt emploi, une suggestion
     écartée n'y laisse rien. `dossier` n'est pas une clé étrangère : le cache des Candidatures
-    se reconstruit en entier, et les propositions lui survivent.
+    se reconstruit en entier, et les suggestions lui survivent.
     """
 
-    __tablename__ = "proposition"
-    __table_args__ = (Index("ix_proposition_dossier_type", "dossier", "type"),)
+    __tablename__ = "suggestion"
+    __table_args__ = (Index("ix_suggestion_dossier_type", "dossier", "type"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     dossier: Mapped[str] = mapped_column(String)
-    type: Mapped[TypeProposition] = mapped_column(String)
-    statut: Mapped[StatutProposition] = mapped_column(String, default="en_attente")
+    type: Mapped[TypeSuggestion] = mapped_column(String)
+    statut: Mapped[StatutSuggestion] = mapped_column(String, default="en_attente")
     creee_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     traitee_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     date_entretien: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -4,17 +4,17 @@ import { type FormEvent, useState } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 
-type Proposition = components["schemas"]["PropositionAffichee"];
-type TypeEntretien = NonNullable<Proposition["type_entretien"]>;
+type Suggestion = components["schemas"]["SuggestionAffichee"];
+type TypeEntretien = NonNullable<Suggestion["type_entretien"]>;
 
-const LIBELLES: Record<Proposition["type"], string> = {
+const LIBELLES: Record<Suggestion["type"], string> = {
   relance: "Relance",
   sans_reponse: "Passer à « sans réponse »",
   abandon: "Abandonner la Candidature",
   entretien: "Entretien",
 };
 
-const STATUTS: Record<Proposition["statut"], string> = {
+const STATUTS: Record<Suggestion["statut"], string> = {
   en_attente: "En attente",
   confirmee: "Confirmée",
   ecartee: "Écartée",
@@ -30,7 +30,7 @@ const TYPES_ENTRETIEN: readonly (readonly [TypeEntretien, string])[] = [
 ];
 
 /** Théo relance lui-même (brouillon et envoi : #56) : on note qu'il l'a fait. */
-const libelleConfirmer = (type: Proposition["type"]) =>
+const libelleConfirmer = (type: Suggestion["type"]) =>
   type === "relance" ? "Je l'ai relancé moi-même" : "Confirmer";
 
 const PARIS = "Europe/Paris";
@@ -83,14 +83,14 @@ function useDecision(id: number, onSuccess?: () => void) {
       action: "confirmer" | "ecarter";
       saisie?: Saisie;
     }) => {
-      const params = { params: { path: { proposition_id: id } } };
+      const params = { params: { path: { suggestion_id: id } } };
       const { error, response } =
         action === "confirmer"
-          ? await api.POST("/api/propositions/{proposition_id}/confirmer", {
+          ? await api.POST("/api/suggestions/{suggestion_id}/confirmer", {
               ...params,
               body: saisie ?? {},
             })
-          : await api.POST("/api/propositions/{proposition_id}/ecarter", params);
+          : await api.POST("/api/suggestions/{suggestion_id}/ecarter", params);
       if (!response.ok) {
         const detail = (error as { detail?: unknown } | undefined)?.detail;
         throw new Error(typeof detail === "string" ? detail : `Échec (${response.status})`);
@@ -98,7 +98,7 @@ function useDecision(id: number, onSuccess?: () => void) {
     },
     onMutate: () => setErreur(null),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["propositions"] });
+      await queryClient.invalidateQueries({ queryKey: ["suggestions"] });
       onSuccess?.();
     },
     onError: (e: Error) => setErreur(e.message),
@@ -118,24 +118,24 @@ const BOUTON =
   "rounded-md border border-border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50";
 const BOUTON_PRINCIPAL = `${BOUTON} bg-primary text-primary-foreground hover:bg-primary/90`;
 
-function Resume({ proposition }: { proposition: Proposition }) {
+function Resume({ suggestion }: { suggestion: Suggestion }) {
   return (
     <>
-      <span className="font-medium">{LIBELLES[proposition.type]}</span>
+      <span className="font-medium">{LIBELLES[suggestion.type]}</span>
       <span className="block text-sm text-muted-foreground">
-        {proposition.entreprise ?? proposition.dossier}
-        {proposition.intitule ? ` · ${proposition.intitule}` : ""}
+        {suggestion.entreprise ?? suggestion.dossier}
+        {suggestion.intitule ? ` · ${suggestion.intitule}` : ""}
       </span>
     </>
   );
 }
 
 function Boutons({
-  proposition,
+  suggestion,
   decision: { decider, erreur },
   avecConfirmer,
 }: {
-  proposition: Proposition;
+  suggestion: Suggestion;
   decision: Decision;
   avecConfirmer: boolean;
 }) {
@@ -149,7 +149,7 @@ function Boutons({
             disabled={decider.isPending}
             onClick={() => decider.mutate({ action: "confirmer" })}
           >
-            {libelleConfirmer(proposition.type)}
+            {libelleConfirmer(suggestion.type)}
           </button>
         )}
         <button
@@ -166,54 +166,54 @@ function Boutons({
   );
 }
 
-function Ligne({ proposition }: { proposition: Proposition }) {
-  const decision = useDecision(proposition.id);
+function Ligne({ suggestion }: { suggestion: Suggestion }) {
+  const decision = useDecision(suggestion.id);
   return (
     <li className="rounded-lg border border-border p-3">
-      <Link to="/a-confirmer/$id" params={{ id: String(proposition.id) }} className="block">
-        <Resume proposition={proposition} />
+      <Link to="/a-confirmer/$id" params={{ id: String(suggestion.id) }} className="block">
+        <Resume suggestion={suggestion} />
       </Link>
       {/* Un Entretien se confirme depuis son détail, où l'on saisit sa date et son type. */}
       <Boutons
-        proposition={proposition}
+        suggestion={suggestion}
         decision={decision}
-        avecConfirmer={proposition.type !== "entretien"}
+        avecConfirmer={suggestion.type !== "entretien"}
       />
     </li>
   );
 }
 
 export function PageAConfirmer() {
-  const propositions = useQuery({
-    queryKey: ["propositions"],
-    queryFn: async () => (await api.GET("/api/propositions")).data ?? [],
+  const suggestions = useQuery({
+    queryKey: ["suggestions"],
+    queryFn: async () => (await api.GET("/api/suggestions")).data ?? [],
   });
   return (
     <section className="p-6">
       <h1 className="text-2xl font-semibold">À confirmer</h1>
-      {propositions.data?.length === 0 && (
+      {suggestions.data?.length === 0 && (
         <p className="mt-2 text-muted-foreground">Rien à confirmer.</p>
       )}
       <ul className="mt-4 flex flex-col gap-3">
-        {propositions.data?.map((p) => <Ligne key={p.id} proposition={p} />)}
+        {suggestions.data?.map((p) => <Ligne key={p.id} suggestion={p} />)}
       </ul>
     </section>
   );
 }
 
 function FormulaireEntretien({
-  proposition,
+  suggestion,
   onConfirmer,
   desactive,
 }: {
-  proposition: Proposition;
+  suggestion: Suggestion;
   onConfirmer: (saisie: Saisie) => void;
   desactive: boolean;
 }) {
   const [date, setDate] = useState(
-    proposition.date_entretien ? saisieDeParis(proposition.date_entretien) : "",
+    suggestion.date_entretien ? saisieDeParis(suggestion.date_entretien) : "",
   );
-  const [type, setType] = useState<TypeEntretien | "">(proposition.type_entretien ?? "");
+  const [type, setType] = useState<TypeEntretien | "">(suggestion.type_entretien ?? "");
   const soumettre = (e: FormEvent) => {
     e.preventDefault();
     if (date && type) {
@@ -255,38 +255,38 @@ function FormulaireEntretien({
 
 export function PageDetailAConfirmer({ id }: { id: string }) {
   const navigate = useNavigate();
-  const proposition = useQuery({
-    queryKey: ["propositions", id],
+  const suggestion = useQuery({
+    queryKey: ["suggestions", id],
     queryFn: async () =>
       (
-        await api.GET("/api/propositions/{proposition_id}", {
-          params: { path: { proposition_id: Number(id) } },
+        await api.GET("/api/suggestions/{suggestion_id}", {
+          params: { path: { suggestion_id: Number(id) } },
         })
       ).data ?? null,
   });
   const decision = useDecision(Number(id), () => void navigate({ to: "/a-confirmer" }));
-  const p = proposition.data;
+  const p = suggestion.data;
   return (
     <section className="p-6">
       <h1 className="text-2xl font-semibold">À confirmer n° {id}</h1>
       {p && (
         <>
           <p className="mt-2">
-            <Resume proposition={p} />
+            <Resume suggestion={p} />
           </p>
           {p.statut !== "en_attente" ? (
             <p className="mt-4 text-sm font-medium">{STATUTS[p.statut]}</p>
           ) : p.type === "entretien" ? (
             <>
               <FormulaireEntretien
-                proposition={p}
+                suggestion={p}
                 desactive={decision.decider.isPending}
                 onConfirmer={(saisie) => decision.decider.mutate({ action: "confirmer", saisie })}
               />
-              <Boutons proposition={p} decision={decision} avecConfirmer={false} />
+              <Boutons suggestion={p} decision={decision} avecConfirmer={false} />
             </>
           ) : (
-            <Boutons proposition={p} decision={decision} avecConfirmer />
+            <Boutons suggestion={p} decision={decision} avecConfirmer />
           )}
         </>
       )}

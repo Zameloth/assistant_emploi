@@ -41,7 +41,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/propositions": {
+    "/api/suggestions": {
         parameters: {
             query?: never;
             header?: never;
@@ -49,7 +49,7 @@ export interface paths {
             cookie?: never;
         };
         /** Lister */
-        get: operations["lister_api_propositions_get"];
+        get: operations["lister_api_suggestions_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -58,7 +58,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/propositions/{proposition_id}": {
+    "/api/suggestions/{suggestion_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -66,7 +66,7 @@ export interface paths {
             cookie?: never;
         };
         /** Ouvrir */
-        get: operations["ouvrir_api_propositions__proposition_id__get"];
+        get: operations["ouvrir_api_suggestions__suggestion_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -75,7 +75,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/propositions/{proposition_id}/confirmer": {
+    "/api/suggestions/{suggestion_id}/confirmer": {
         parameters: {
             query?: never;
             header?: never;
@@ -86,16 +86,16 @@ export interface paths {
         put?: never;
         /**
          * Confirmer
-         * @description Applique la proposition par le service Dépôt ; un Entretien exige sa date et son type.
+         * @description Applique la suggestion par le service Dépôt ; un Entretien exige sa date et son type.
          */
-        post: operations["confirmer_api_propositions__proposition_id__confirmer_post"];
+        post: operations["confirmer_api_suggestions__suggestion_id__confirmer_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/propositions/{proposition_id}/ecarter": {
+    "/api/suggestions/{suggestion_id}/ecarter": {
         parameters: {
             query?: never;
             header?: never;
@@ -105,7 +105,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Ecarter */
-        post: operations["ecarter_api_propositions__proposition_id__ecarter_post"];
+        post: operations["ecarter_api_suggestions__suggestion_id__ecarter_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -236,8 +236,8 @@ export interface components {
              */
             ville: string;
         };
-        /** PropositionAffichee */
-        PropositionAffichee: {
+        /** SuggestionAffichee */
+        SuggestionAffichee: {
             /**
              * Creee Le
              * Format: date-time
@@ -354,7 +354,7 @@ export interface operations {
             };
         };
     };
-    lister_api_propositions_get: {
+    lister_api_suggestions_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -369,17 +369,17 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PropositionAffichee"][];
+                    "application/json": components["schemas"]["SuggestionAffichee"][];
                 };
             };
         };
     };
-    ouvrir_api_propositions__proposition_id__get: {
+    ouvrir_api_suggestions__suggestion_id__get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                proposition_id: number;
+                suggestion_id: number;
             };
             cookie?: never;
         };
@@ -391,7 +391,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PropositionAffichee"];
+                    "application/json": components["schemas"]["SuggestionAffichee"];
                 };
             };
             /** @description Validation Error */
@@ -405,12 +405,12 @@ export interface operations {
             };
         };
     };
-    confirmer_api_propositions__proposition_id__confirmer_post: {
+    confirmer_api_suggestions__suggestion_id__confirmer_post: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                proposition_id: number;
+                suggestion_id: number;
             };
             cookie?: never;
         };
@@ -438,12 +438,12 @@ export interface operations {
             };
         };
     };
-    ecarter_api_propositions__proposition_id__ecarter_post: {
+    ecarter_api_suggestions__suggestion_id__ecarter_post: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                proposition_id: number;
+                suggestion_id: number;
             };
             cookie?: never;
         };
