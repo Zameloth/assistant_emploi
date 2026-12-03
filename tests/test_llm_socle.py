@@ -394,14 +394,23 @@ def test_en_mode_reel_l_agent_vise_le_modele_openrouter_de_l_etage(engine, monke
 
 
 def test_sans_langfuse_les_traces_ne_sont_pas_exportees(monkeypatch):
-    for variable in ("LANGFUSE_HOST", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
+    for variable in (
+        "LANGFUSE_BASE_URL",
+        "LANGFUSE_HOST",
+        "LANGFUSE_PUBLIC_KEY",
+        "LANGFUSE_SECRET_KEY",
+    ):
         monkeypatch.delenv(variable, raising=False)
 
     assert configurer_traces(Settings(_env_file=None)) is None
 
 
-def test_avec_langfuse_les_traces_sont_exportees(monkeypatch):
-    monkeypatch.setenv("LANGFUSE_HOST", "http://langfuse.local:3000")
+@pytest.mark.parametrize("variable_url", ["LANGFUSE_BASE_URL", "LANGFUSE_HOST"])
+def test_avec_langfuse_les_traces_sont_exportees(variable_url, monkeypatch):
+    # `LANGFUSE_BASE_URL` est le nom actuel des SDK Langfuse ; `LANGFUSE_HOST` reste accepté.
+    for variable in ("LANGFUSE_BASE_URL", "LANGFUSE_HOST"):
+        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setenv(variable_url, "http://langfuse.local:3000")
     monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-lf-test")
     monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-lf-test")
 

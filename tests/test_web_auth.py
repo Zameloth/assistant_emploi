@@ -140,8 +140,18 @@ def test_texte_brut_non_json_refuse():
     assert reponse.status_code == 415
 
 
-@pytest.mark.parametrize("valeur", ["tailscale_typo", ""])
-def test_auth_mode_errone_ou_vide_donne_le_mode_strict_avec_un_log_derreur(valeur, caplog):
+def test_auth_mode_vide_donne_le_mode_strict_sans_log_derreur(caplog):
+    # `.env.example` livre `AUTH_MODE=` vide : c'est le cas normal, pas une erreur.
+    with caplog.at_level(logging.ERROR):
+        client = _client(auth_mode="", tailscale_login=LOGIN)
+
+    assert client.get("/inconnu").status_code == 403
+    assert client.get("/inconnu", headers=AUTH).status_code == 404
+    assert not any("AUTH_MODE" in m for m in caplog.messages)
+
+
+@pytest.mark.parametrize("valeur", ["tailscale_typo", "DEV"])
+def test_auth_mode_errone_donne_le_mode_strict_avec_un_log_derreur(valeur, caplog):
     with caplog.at_level(logging.ERROR):
         client = _client(auth_mode=valeur, tailscale_login=LOGIN)
 

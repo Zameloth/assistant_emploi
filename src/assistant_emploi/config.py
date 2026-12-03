@@ -2,7 +2,7 @@ import logging
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
@@ -53,7 +53,10 @@ class Settings(BaseSettings):
     depot_timeout_api: float = Field(default=30.0, gt=0)
 
     # Traces OTel vers Langfuse : exportées seulement si les trois sont renseignés.
-    langfuse_host: str | None = None
+    # `LANGFUSE_BASE_URL` est le nom actuel des SDK Langfuse ; `LANGFUSE_HOST`, l'ancien.
+    langfuse_host: str | None = Field(
+        default=None, validation_alias=AliasChoices("langfuse_base_url", "langfuse_host")
+    )
     langfuse_public_key: str | None = None
     langfuse_secret_key: SecretStr | None = None
 
@@ -63,6 +66,8 @@ class Settings(BaseSettings):
         """ADR 0003 : toute config absente ou erronée donne le mode strict."""
         if valeur in ("tailscale", "dev", "demo"):
             return valeur
+        if valeur in ("", None):
+            return "tailscale"
         logger.error("AUTH_MODE=%r inconnu : repli sur le mode strict `tailscale`", valeur)
         return "tailscale"
 
