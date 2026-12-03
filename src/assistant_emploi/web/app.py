@@ -10,7 +10,7 @@ from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge, HorlogeReelle
 from assistant_emploi.llm.traces import traces_du_processus
 from assistant_emploi.notifications.port import Push
-from assistant_emploi.notifications.webpush import PushWebPush
+from assistant_emploi.notifications.reglages import depuis_reglages
 from assistant_emploi.travaux import job_queue_depuis_url
 from assistant_emploi.web import travaux
 from assistant_emploi.web.candidatures import router as candidatures_router
@@ -18,12 +18,6 @@ from assistant_emploi.web.notifications import router as notifications_router
 from assistant_emploi.web.offres import router as offres_router
 from assistant_emploi.web.securite import installer_securite
 from assistant_emploi.web.spa import installer_spa
-
-
-def _push_des_reglages(settings: Settings) -> Push | None:
-    if settings.vapid_private_key is None or settings.vapid_sujet is None:
-        return None
-    return PushWebPush(settings.vapid_private_key.get_secret_value(), settings.vapid_sujet)
 
 
 def create_app(
@@ -51,7 +45,7 @@ def create_app(
     installer_securite(app, settings)
     app.state.depot = depot or client_depot(settings)
     app.state.horloge = horloge or HorlogeReelle()
-    app.state.push = push or _push_des_reglages(settings)
+    app.state.push = push or depuis_reglages(settings)
     app.include_router(travaux.router(queue), prefix="/api")
 
     @app.get("/healthz")

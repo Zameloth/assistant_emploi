@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { activerPush, envoyerNotificationDeTest, etatPush } from "@/lib/push";
+import { activerPush, desactiverPush, envoyerNotificationDeTest, etatPush } from "@/lib/push";
 
 const BOUTON =
   "rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50";
@@ -39,17 +39,24 @@ function Notifications() {
         </button>
       )}
       {etat.data === "actif" && (
-        <button
-          className={`${BOUTON} mt-2`}
-          onClick={() =>
-            executer(async () => {
-              const { envoyees } = await envoyerNotificationDeTest();
-              return `${envoyees} appareil(s) notifié(s).`;
-            })
-          }
-        >
-          Envoyer une notification de test
-        </button>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button
+            className={BOUTON}
+            onClick={() =>
+              executer(async () => {
+                const { envoyees, echecs } = await envoyerNotificationDeTest();
+                return echecs
+                  ? `${envoyees} appareil(s) notifié(s), ${echecs} en échec.`
+                  : `${envoyees} appareil(s) notifié(s).`;
+              })
+            }
+          >
+            Envoyer une notification de test
+          </button>
+          <button className={BOUTON} onClick={() => executer(desactiverPush)}>
+            Désactiver les notifications
+          </button>
+        </div>
       )}
       {message && (
         <p role="status" className="mt-2 text-sm">

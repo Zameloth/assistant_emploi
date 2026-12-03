@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_session
 from assistant_emploi.horloge import Horloge
-from assistant_emploi.notifications.port import Notification, Push
+from assistant_emploi.notifications.endpoint import endpoint_autorise, hotes_depuis
+from assistant_emploi.notifications.port import Destinataire, Notification, Push
 from assistant_emploi.notifications.service import (
     ResultatEnvoi,
     abonner,
@@ -58,12 +59,14 @@ def abonnement(
     body: DemandeAbonnement,
     session: Annotated[Session, Depends(get_session)],
     horloge: Annotated[Horloge, Depends(get_horloge)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    _: Annotated[Push, Depends(get_push)],
 ) -> None:
+    if not endpoint_autorise(body.endpoint, hotes_depuis(settings.push_hotes_autorises)):
+        raise HTTPException(422, "Endpoint refusé : ce n'est pas un service de push connu")
     abonner(
         session,
-        endpoint=body.endpoint,
-        p256dh=body.keys.p256dh,
-        auth=body.keys.auth,
+        Destinataire(body.endpoint, body.keys.p256dh, body.keys.auth),
         libelle=body.libelle,
         maintenant=horloge.maintenant(),
     )
@@ -83,12 +86,12 @@ def desabonnement(
     return Response(status_code=204)
 
 
-# Une route qui existe déjà dans la SPA, différente de celle d'ouverture, pour que la
-# vérification sur l'appareil montre que le clic ouvre bien la route profonde.
+# Une route profonde à paramètre (et non l'onglet d'ouverture) : la vérification sur l'appareil
+# prouve ainsi que le clic ouvre bien la route de la notification.
 NOTIFICATION_DE_TEST = Notification(
     titre="Notification de test",
     corps="Le canal de notification fonctionne.",
-    url="/labels",
+    url="/a-confirmer/1",
 )
 
 

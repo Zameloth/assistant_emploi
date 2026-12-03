@@ -5,7 +5,7 @@ Les modules qui notifient (Digest, Alerte immédiate, Dossier prêt, Relance…)
 """
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Literal, Protocol
 
 
 @dataclass(frozen=True)
@@ -14,6 +14,10 @@ class Notification:
     corps: str
     url: str
     """Route profonde de la SPA (ex. `/offres/12`), ouverte au clic sur la notification."""
+    ttl: int = 24 * 3600
+    """Secondes pendant lesquelles le service de push garde le message si l'appareil est
+    injoignable ; à 0, Apple jette le message aussitôt."""
+    urgence: Literal["very-low", "low", "normal", "high"] = "normal"
 
 
 @dataclass(frozen=True)

@@ -1,6 +1,6 @@
 /// Service worker (injectManifest) : push et clic sur notification, page de repli hors ligne.
 /// Aucun cache de données : seule la page de repli est précachée.
-import { afficherNotification, clicSurNotification, type ClientFenetre } from "@/sw-logic";
+import { notificationDuPush, clicSurNotification, type ClientFenetre } from "@/sw-logic";
 
 // Le projet type le DOM, pas WebWorker : on ne déclare que ce que ce fichier utilise.
 interface EvenementAttente extends Event {
@@ -50,7 +50,7 @@ self.addEventListener("fetch", (evenement: Event & { request: Request; respondWi
 });
 
 self.addEventListener("push", (evenement: EvenementAttente & { data: { text(): string } | null }) => {
-  const { titre, options } = afficherNotification(evenement.data?.text() ?? null);
+  const { titre, options } = notificationDuPush(evenement.data?.text() ?? null);
   evenement.waitUntil(self.registration.showNotification(titre, options));
 });
 
@@ -61,7 +61,7 @@ self.addEventListener(
     const url = evenement.notification.data?.url ?? "/";
     evenement.waitUntil(
       self.clients
-        .matchAll({ type: "window", includeUncontrolled: true })
+        .matchAll({ type: "window" })
         .then((fenetres) => clicSurNotification(url, fenetres, (cible) => self.clients.openWindow(cible))),
     );
   },

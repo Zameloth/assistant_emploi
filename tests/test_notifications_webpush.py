@@ -117,3 +117,23 @@ def test_une_autre_erreur_du_service_de_push_remonte(service_push):
         _push().envoyer(_destinataire(service.endpoint), NOTIFICATION)
 
     assert not isinstance(erreur.value, AbonnementExpire)
+
+
+def test_la_notification_porte_un_ttl_et_une_urgence_par_defaut(service_push):
+    service = service_push(201)
+
+    _push().envoyer(_destinataire(service.endpoint), NOTIFICATION)
+
+    entetes = service.requetes[0]["entetes"]
+    assert entetes["ttl"] == str(24 * 3600)
+    assert entetes["urgency"] == "normal"
+
+
+def test_le_ttl_et_l_urgence_sont_ceux_de_la_notification(service_push):
+    service = service_push(201)
+    urgente = Notification(titre="t", corps="c", url="/", ttl=600, urgence="high")
+
+    _push().envoyer(_destinataire(service.endpoint), urgente)
+
+    entetes = service.requetes[0]["entetes"]
+    assert (entetes["ttl"], entetes["urgency"]) == ("600", "high")

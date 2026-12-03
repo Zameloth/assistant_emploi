@@ -2,19 +2,26 @@
 
 export interface ClientFenetre {
   url: string;
+  visibilityState?: string;
+  focused?: boolean;
   focus(): Promise<unknown>;
-  navigate(url: string): Promise<unknown>;
+  /** Absent ou refusé selon le navigateur : voir le repli par `postMessage`. */
+  navigate?(url: string): Promise<unknown>;
+  postMessage(message: unknown): void;
 }
+
+/** Message envoyé à l'application pour qu'elle navigue elle-même (écouteur : `lib/messages-sw.ts`). */
+export const MESSAGE_NAVIGUER = "naviguer";
 
 const TITRE_PAR_DEFAUT = "Assistant emploi";
 
 /** Une route de l'application seulement (chemin absolu, pas `//hote`) : jamais une URL extérieure. */
-function routeInterne(url: unknown): string {
+export function routeInterne(url: unknown): string {
   return typeof url === "string" && /^\/(?!\/)/.test(url) ? url : "/";
 }
 
 /** Traduit la charge du push (`{titre, corps, url}`, voir `PushWebPush`) en notification. */
-export function afficherNotification(charge: string | null) {
+export function notificationDuPush(charge: string | null) {
   let donnees: { titre?: unknown; corps?: unknown; url?: unknown } = {};
   try {
     donnees = charge ? JSON.parse(charge) : {};
@@ -31,22 +38,37 @@ export function afficherNotification(charge: string | null) {
   };
 }
 
-/** Au clic : la PWA déjà ouverte passe au premier plan sur la route, sinon une fenêtre s'ouvre. */
+/** La fenêtre au premier plan si l'on peut la reconnaître, sinon la première. */
+function fenetreCible(fenetres: readonly ClientFenetre[]): ClientFenetre | undefined {
+  return (
+    fenetres.find((f) => f.focused) ?? fenetres.find((f) => f.visibilityState === "visible") ?? fenetres[0]
+  );
+}
+
+/**
+ * Au clic : la PWA déjà ouverte passe au premier plan (`focus` d'abord, il exige l'activation du
+ * clic) puis va à la route ; sans `navigate`, l'application navigue elle-même sur message. Une
+ * fenêtre ne s'ouvre que s'il n'y en a aucune : jamais en double.
+ */
 export async function clicSurNotification(
   url: string,
   fenetres: readonly ClientFenetre[],
   ouvrir: (url: string) => Promise<unknown> | unknown,
 ): Promise<void> {
-  const ouverte = fenetres[0];
-  if (!ouverte) {
+  const cible = fenetreCible(fenetres);
+  if (!cible) {
     await ouvrir(url);
     return;
   }
   try {
-    await ouverte.navigate(url);
-    await ouverte.focus();
+    await cible.focus();
   } catch {
-    // `navigate` est refusé hors du contrôle du worker : une nouvelle fenêtre vaut mieux que rien.
-    await ouvrir(url);
+    // Refusé hors activation : on navigue quand même.
+  }
+  try {
+    if (!cible.navigate) throw new Error("navigate indisponible");
+    await cible.navigate(url);
+  } catch {
+    cible.postMessage({ type: MESSAGE_NAVIGUER, url });
   }
 }

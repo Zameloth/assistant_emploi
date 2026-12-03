@@ -52,8 +52,17 @@ export async function activerPush(): Promise<EtatPush> {
   return "actif";
 }
 
-export async function envoyerNotificationDeTest(): Promise<{ envoyees: number; purgees: number }> {
+export async function envoyerNotificationDeTest(): Promise<{ envoyees: number; purgees: number; echecs: number }> {
   const { data } = await api.POST("/api/push/test");
   if (!data) throw new Error("Envoi de la notification de test impossible");
   return data;
+}
+
+export async function desactiverPush(): Promise<void> {
+  const souscription = await (await registration()).pushManager.getSubscription();
+  if (!souscription) return;
+  const { endpoint } = souscription;
+  await souscription.unsubscribe();
+  const { error } = await api.DELETE("/api/push/abonnements", { body: { endpoint } });
+  if (error) throw new Error("Désabonnement non enregistré par le serveur");
 }

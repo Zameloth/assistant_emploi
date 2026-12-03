@@ -79,10 +79,11 @@ class Settings(BaseSettings):
     # Contact du serveur exigé par les services de push (`mailto:` ou `https:`).
     vapid_sujet: str | None = None
 
-    @field_validator("vapid_public_key", "vapid_private_key", "vapid_sujet", mode="before")
-    @classmethod
-    def _vapid_vide(cls, valeur: object) -> object:
-        return None if valeur == "" else valeur
+    # Hôtes (séparés par des virgules, `*.` accepté) des services de push que l'on accepte comme
+    # endpoint d'abonnement : l'endpoint vient du client, le serveur le contacte (SSRF).
+    push_hotes_autorises: str = (
+        "fcm.googleapis.com,*.push.apple.com,updates.push.services.mozilla.com,*.notify.windows.com"
+    )
 
     @field_validator("auth_mode", mode="before")
     @classmethod
@@ -95,9 +96,11 @@ class Settings(BaseSettings):
         logger.error("AUTH_MODE=%r inconnu : repli sur le mode strict `tailscale`", valeur)
         return "tailscale"
 
-    @field_validator("public_origin", mode="before")
+    @field_validator(
+        "public_origin", "vapid_public_key", "vapid_private_key", "vapid_sujet", mode="before"
+    )
     @classmethod
-    def _origine_vide(cls, valeur: object) -> object:
+    def _vide_donne_none(cls, valeur: object) -> object:
         return None if valeur == "" else valeur
 
     @field_validator("llm_cassettes", mode="before")

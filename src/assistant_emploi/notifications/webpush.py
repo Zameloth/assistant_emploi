@@ -31,6 +31,8 @@ class PushWebPush:
                 data=charge,
                 vapid_private_key=self._vapid,
                 vapid_claims={"sub": self._sujet},
+                ttl=notification.ttl,
+                headers={"Urgency": notification.urgence},
                 timeout=_TIMEOUT_SECONDES,
             )
         except WebPushException as erreur:

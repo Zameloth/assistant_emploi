@@ -10,9 +10,13 @@ function navigateurAvecPush(permission: NotificationPermission, abonne = false) 
   const souscription = {
     endpoint: "https://push.example/a",
     toJSON: () => ({ endpoint: "https://push.example/a", keys: { p256dh: "cp", auth: "ca" } }),
-    unsubscribe: vi.fn(async () => true),
+    unsubscribe: vi.fn(async () => {
+      etat.souscription = null;
+      return true;
+    }),
   };
-  const etat = { souscription: abonne ? souscription : null };
+  const etat: { souscription: typeof souscription | null } = { souscription: null };
+  if (abonne) etat.souscription = souscription;
   const pushManager = {
     getSubscription: vi.fn(async () => etat.souscription),
     subscribe: vi.fn(async (_options: PushSubscriptionOptionsInit) => (etat.souscription = souscription)),
@@ -106,5 +110,20 @@ describe("réglages : notifications", () => {
 
     expect(await screen.findByText(/écran d'accueil/)).toBeVisible();
     expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("désactive les notifications : désabonne l'appareil puis prévient le serveur", async () => {
+    const { souscription } = navigateurAvecPush("granted", true);
+    const appels = serveur();
+    await afficher("/reglages");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Désactiver les notifications" }));
+
+    expect(await screen.findByRole("button", { name: "Activer les notifications" })).toBeVisible();
+    expect(souscription.unsubscribe).toHaveBeenCalledOnce();
+    expect(appels.find((a) => a.methode === "DELETE")).toMatchObject({
+      chemin: "/api/push/abonnements",
+      corps: { endpoint: "https://push.example/a" },
+    });
   });
 });

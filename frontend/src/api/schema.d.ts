@@ -240,6 +240,11 @@ export interface components {
         };
         /** ResultatEnvoi */
         ResultatEnvoi: {
+            /**
+             * Echecs
+             * @default 0
+             */
+            echecs: number;
             /** Envoyees */
             envoyees: number;
             /** Purgees */
