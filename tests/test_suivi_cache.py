@@ -4,13 +4,20 @@ Le Dépôt emploi distant est un dépôt git nu jetable ; « le poste de Théo �
 qui pousse sans passer par le service Dépôt.
 """
 
+import asyncio
 import datetime as dt
+import socket
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 import pytest
+import uvicorn
 from sqlalchemy.orm import Session
 
+from assistant_emploi.db import get_engine
+from assistant_emploi.depot.api import create_app
 from assistant_emploi.depot.factice import creer_depot_distant
 from assistant_emploi.depot.fichiers import OffreSuivie
 from assistant_emploi.depot.port import NouvelleCandidature
@@ -20,6 +27,7 @@ from assistant_emploi.suivi.cache import (
     lire_candidature,
     mettre_a_jour_cache,
 )
+from assistant_emploi.worker.planification import TACHES_PLANIFIEES, _depot
 
 RACINE = Path(__file__).resolve().parents[1]
 PERSONA = RACINE / "tests" / "fixtures" / "persona"
@@ -137,3 +145,71 @@ def test_l_historique_chez_une_entreprise_reconnait_son_nom_sous_une_autre_forme
         ("Lumen-Analytics_2026-10-14", "envoyee", dt.date(2026, 10, 14)),
         ("Lumen-Analytics_2026-12-03", "en_preparation", None),
     ]
+
+
+def test_un_suivi_invalide_est_ignore_sans_bloquer_les_autres_candidatures(
+    service, poste, engine, caplog
+):
+    mettre_a_jour_cache(service, engine)
+    atelier = "Atelier-Quantique_2026-11-03"
+    suivi_atelier = (PERSONA / "Candidatures" / atelier / "suivi.yaml").read_text(encoding="utf-8")
+
+    (poste / "Candidatures" / LUMEN / "suivi.yaml").write_text("etat: [\n", encoding="utf-8")
+    _pousser_depuis_le_poste(
+        poste,
+        f"Candidatures/{atelier}/suivi.yaml",
+        suivi_atelier.replace("etat: prete", "etat: abandonnee")
+        + "  - date: 2026-12-02\n    type: changement_etat\n    vers: abandonnee\n",
+    )
+    service.synchroniser()
+    mettre_a_jour_cache(service, engine)
+
+    assert _lire(engine, atelier).etat == "abandonnee"
+    assert _lire(engine, LUMEN).etat == "envoyee"  # l'ancienne ligne reste
+    assert LUMEN in caplog.text
+
+    # Corrigé par Théo, il est relu à sa prochaine modification.
+    _pousser_depuis_le_poste(poste, f"Candidatures/{LUMEN}/suivi.yaml", _suivi_lumen_refuse())
+    service.synchroniser()
+    mettre_a_jour_cache(service, engine)
+
+    assert _lire(engine, LUMEN).etat == "refusee"
+
+
+@pytest.fixture
+def api_du_depot(service):
+    """Le service Dépôt servi en HTTP sur un port local, comme le container `depot`."""
+    with socket.socket() as prise:
+        prise.bind(("127.0.0.1", 0))
+        port = prise.getsockname()[1]
+    serveur = uvicorn.Server(
+        uvicorn.Config(
+            create_app(service),
+            host="127.0.0.1",
+            port=port,
+            log_level="warning",
+            timeout_graceful_shutdown=1,
+        )
+    )
+    fil = threading.Thread(target=serveur.run, daemon=True)
+    fil.start()
+    while not serveur.started:
+        time.sleep(0.01)
+    yield f"http://127.0.0.1:{port}"
+    serveur.should_exit = True
+    fil.join()
+
+
+def test_la_tache_planifiee_remplit_le_cache_par_l_api_du_service_depot(
+    api_du_depot, engine, monkeypatch
+):
+    monkeypatch.setenv("DEPOT_API_URL", api_du_depot)  # DATABASE_URL : fixture `engine`
+    get_engine.cache_clear()
+    _depot.cache_clear()
+    tache = next(t for t in TACHES_PLANIFIEES if t.nom == "cache_candidatures")
+
+    asyncio.run(tache.executer(None))
+
+    assert _lire(engine, LUMEN).etat == "envoyee"
+    get_engine.cache_clear()
+    _depot.cache_clear()

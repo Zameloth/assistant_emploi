@@ -20,6 +20,7 @@ from assistant_emploi.depot.port import (
     CandidatureInconnue,
     CommitInconnu,
     EcritureRefusee,
+    EcrituresBloquees,
     Modifications,
     NouvelleCandidature,
     Transition,
@@ -83,14 +84,16 @@ class ClientDepot:
     def _verifier(reponse: httpx.Response) -> None:
         """Relève les erreurs du service Dépôt en exceptions du port."""
         json = reponse.headers.get("content-type", "").startswith("application/json")
-        corps = reponse.json() if reponse.status_code == 500 and json else {}
-        if corps.get("erreur") == "fichier_invalide":
-            raise DepotFileError(Path(corps["chemin"]), corps["detail"])
-        erreur = reponse.json().get("erreur") if json and reponse.is_error else None
-        if reponse.status_code == 404 and erreur == "candidature_inconnue":
-            raise CandidatureInconnue(reponse.request.url.path)
-        if reponse.status_code == 409 and erreur == "ecriture_refusee":
-            raise EcritureRefusee(reponse.json()["detail"])
+        corps = reponse.json() if reponse.is_error and json else {}
+        match reponse.status_code, corps.get("erreur") if isinstance(corps, dict) else None:
+            case 500, "fichier_invalide":
+                raise DepotFileError(Path(corps["chemin"]), corps["detail"])
+            case 404, "candidature_inconnue":
+                raise CandidatureInconnue(corps["dossier"])
+            case 409, "ecriture_refusee":
+                raise EcritureRefusee(corps["detail"])
+            case 503, "ecritures_bloquees":
+                raise EcrituresBloquees(corps["branche_conflit"])
         reponse.raise_for_status()
 
 

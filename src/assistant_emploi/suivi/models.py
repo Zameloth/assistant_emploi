@@ -10,6 +10,7 @@ from sqlalchemy import Date, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from assistant_emploi.db import Base
+from assistant_emploi.suivi.etats import EtatCandidature
 
 
 class CandidatureEnCache(Base):
@@ -19,7 +20,7 @@ class CandidatureEnCache(Base):
     """Le nom du dossier dans `Candidatures/`, qui identifie la Candidature."""
     offre_id: Mapped[int | None] = mapped_column(ForeignKey("offre_canonique.id"), unique=True)
     """Une Candidature par Offre : la contrainte unique le garantit."""
-    etat: Mapped[str] = mapped_column(String)
+    etat: Mapped[EtatCandidature] = mapped_column(String)
     entreprise: Mapped[str] = mapped_column(String)
     entreprise_normalisee: Mapped[str] = mapped_column(String, index=True)
     intitule: Mapped[str] = mapped_column(String)
@@ -30,9 +31,8 @@ class CandidatureEnCache(Base):
 
 
 class CurseurCache(Base):
-    """Le dernier commit du Dépôt emploi pris en compte par le cache."""
+    """Le dernier commit du Dépôt emploi pris en compte par le cache : une seule ligne."""
 
     __tablename__ = "curseur_cache_suivi"
 
-    nom: Mapped[str] = mapped_column(String, primary_key=True)
-    commit: Mapped[str] = mapped_column(String)
+    commit: Mapped[str] = mapped_column(String, primary_key=True)

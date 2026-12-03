@@ -97,8 +97,12 @@ La notification périodique qui regroupe les nouvelles Offres jugées pertinente
 La notification envoyée sans attendre le Digest quand l'Adéquation d'une Offre dépasse un seuil élevé.
 
 **Candidature**:
-La démarche de Théo pour une Offre donnée, de la décision de postuler jusqu'à son issue.
+La démarche de Théo pour une Offre donnée, de la décision de postuler jusqu'à son issue ; une seule par Offre.
 _Avoid_: application, dossier
+
+**État d'une Candidature**:
+L'étape où se trouve une Candidature : en préparation, prête, envoyée, en entretien, offre reçue, puis son Issue. Les Relances, les Entretiens, les accusés de réception sont des événements datés de son journal, pas des états.
+_Avoid_: statut, étape
 
 **Dossier de candidature**:
 L'ensemble des pièces préparées pour une Candidature (CV adapté, lettre, réponses aux questions types), prêt à être soumis.
@@ -124,8 +128,12 @@ Le moment où le Dossier de candidature est soumis au recruteur, par Théo lui-m
 _Avoid_: soumission automatique, postuler (désigne la décision, pas l'acte)
 
 **Entretien**:
-Un échange planifié avec le recruteur (RH, technique, cas pratique…) au sein d'une Candidature ; chacun est un événement daté, pas un état.
+Un échange planifié avec le recruteur (RH, technique, cas pratique…) au sein d'une Candidature ; chaque Entretien est un événement daté, et la Candidature passe à l'état « en entretien » au premier.
 _Avoid_: call, rendez-vous
+
+**Offre reçue**:
+L'état d'une Candidature quand l'employeur fait une proposition d'embauche à Théo, avant qu'il l'accepte ou la décline ; à ne pas confondre avec l'Offre, l'annonce à laquelle il a candidaté.
+_Avoid_: proposition, promesse d'embauche (désigne le document, pas l'état)
 
 **Fiche d'entretien**:
 La préparation d'un Entretien donné : l'entreprise, les questions probables, des pistes de réponse ancrées dans les Fiches projet, ce qu'il faut réviser et les questions à poser ; une par Entretien, adaptée à son type.

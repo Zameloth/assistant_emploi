@@ -27,17 +27,20 @@ from assistant_emploi.depot.fichiers import (
     load_entreprises_cibles,
     load_fiches_projet,
     load_suivi,
+    reecrire_suivi,
 )
 from assistant_emploi.depot.port import (
+    CANDIDATURES,
     CandidatureInconnue,
     CommitInconnu,
     EcritureRefusee,
+    EcrituresBloquees,
     Modifications,
     NouvelleCandidature,
     Transition,
     verifier_nom_de_dossier,
 )
-from assistant_emploi.suivi.etats import appliquer_transition
+from assistant_emploi.suivi.etats import TransitionRefusee, appliquer_transition
 
 logger = logging.getLogger(__name__)
 
@@ -64,11 +67,6 @@ class CloneInvalide(RuntimeError):
     """Le volume du clone n'est ni vide ni un clone valide (clone interrompu, autre contenu)."""
 
 
-class EcrituresBloquees(RuntimeError):
-    """Un conflit au rebase attend Théo : aucune écriture n'est faite tant qu'il dure."""
-
-
-CANDIDATURES = "Candidatures"
 _HORS_NOM_DE_DOSSIER = re.compile(r"[^A-Za-z0-9]+")
 
 PREFIXE_CONFLIT = "assistant/conflit-"
@@ -271,7 +269,7 @@ class ServiceDepot:
         with self._lecture():
             return {
                 suivi.parent.name: load_suivi(suivi)
-                for suivi in sorted((self._racine / "Candidatures").glob("*/suivi.yaml"))
+                for suivi in sorted((self._racine / CANDIDATURES).glob("*/suivi.yaml"))
             }
 
     def suivi(self, dossier: str) -> SuiviCandidature:
@@ -322,7 +320,10 @@ class ServiceDepot:
             raise EcritureRefusee("l'Envoi, et lui seul, porte sa date et sa Source")
 
         def changer(suivi: SuiviCandidature) -> dict[str, object]:
-            etat = appliquer_transition(suivi.etat, transition.vers)
+            try:
+                etat = appliquer_transition(suivi.etat, transition.vers)
+            except TransitionRefusee as refus:
+                raise EcritureRefusee(str(refus)) from refus
             evenement = Evenement(
                 date=transition.date, type="changement_etat", vers=etat, note=transition.note
             )
@@ -343,18 +344,20 @@ class ServiceDepot:
         revalide et le commite seul."""
 
         def modifier(racine: Path) -> list[str]:
-            chemin = self._chemin_suivi(dossier)
+            chemin = self._chemin_suivi(dossier, racine)
+            texte = chemin.read_text(encoding="utf-8")
             with self._lecture():
-                suivi = load_suivi(chemin)
-            nouveau = SuiviCandidature.model_validate({**dict(suivi), **changer(suivi)})
-            chemin.write_text(dump_suivi(nouveau), encoding="utf-8")
+                ancien = load_suivi(chemin)
+            nouveau = SuiviCandidature.model_validate({**dict(ancien), **changer(ancien)})
+            chemin.write_text(reecrire_suivi(texte, ancien, nouveau), encoding="utf-8")
             return [chemin.relative_to(racine).as_posix()]
 
         self.ecrire(message, modifier)
 
-    def _chemin_suivi(self, dossier: str) -> Path:
+    def _chemin_suivi(self, dossier: str, racine: Path | None = None) -> Path:
         """Le `suivi.yaml` du dossier, qui doit être un seul composant de chemin existant."""
-        chemin = self._racine / CANDIDATURES / verifier_nom_de_dossier(dossier) / "suivi.yaml"
+        racine = racine or self._racine
+        chemin = racine / CANDIDATURES / verifier_nom_de_dossier(dossier) / "suivi.yaml"
         if not chemin.is_file():
             raise CandidatureInconnue(dossier)
         return chemin

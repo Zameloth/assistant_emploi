@@ -4,11 +4,26 @@ Les événements datés (Relance, Entretien, accusé de réception, profil trans
 états : ils s'ajoutent au journal sans passer par ici.
 """
 
-from assistant_emploi.depot.fichiers import EtatCandidature
-from assistant_emploi.depot.port import EcritureRefusee
+from typing import Any, Literal, get_args
+
+EtatAvantEnvoi = Literal["en_preparation", "prete"]
+IssueAvantEnvoi = Literal["abandonnee"]
+Issue = IssueAvantEnvoi | Literal["acceptee", "refusee", "declinee", "sans_reponse"]
+"""La fin d'une Candidature (GLOSSARY.md)."""
+EtatCandidature = EtatAvantEnvoi | Literal["envoyee", "en_entretien", "offre_recue"] | Issue
+"""Les états d'une Candidature (GLOSSARY.md) ; chaque Entretien est un événement daté du
+journal, et « en entretien » l'étape où la Candidature se trouve à partir du premier."""
 
 
-class TransitionRefusee(EcritureRefusee):
+def valeurs(literal: Any) -> frozenset[str]:
+    """Les valeurs d'un Literal, ou d'une union de Literal."""
+    return frozenset(v for a in get_args(literal) for v in (valeurs(a) if get_args(a) else {a}))
+
+
+ETATS_CANDIDATURE = valeurs(EtatCandidature)
+
+
+class TransitionRefusee(ValueError):
     """La Candidature ne peut pas passer de son état à l'état demandé."""
 
 

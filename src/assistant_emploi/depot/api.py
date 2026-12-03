@@ -19,6 +19,7 @@ from assistant_emploi.depot.port import (
     CandidatureInconnue,
     CommitInconnu,
     EcritureRefusee,
+    EcrituresBloquees,
     Modifications,
     NouvelleCandidature,
     Transition,
@@ -95,11 +96,19 @@ def create_app(service: ServiceDepot) -> FastAPI:
 
     @app.exception_handler(CandidatureInconnue)
     def candidature_inconnue(_: Request, erreur: CandidatureInconnue) -> JSONResponse:
-        return JSONResponse({"erreur": "candidature_inconnue"}, status_code=404)
+        return JSONResponse(
+            {"erreur": "candidature_inconnue", "dossier": str(erreur)}, status_code=404
+        )
 
     @app.exception_handler(EcritureRefusee)
     def ecriture_refusee(_: Request, erreur: EcritureRefusee) -> JSONResponse:
         return JSONResponse({"erreur": "ecriture_refusee", "detail": str(erreur)}, status_code=409)
+
+    @app.exception_handler(EcrituresBloquees)
+    def ecritures_bloquees(_: Request, erreur: EcrituresBloquees) -> JSONResponse:
+        return JSONResponse(
+            {"erreur": "ecritures_bloquees", "branche_conflit": str(erreur)}, status_code=503
+        )
 
     @app.get("/candidatures/{dossier}/suivi")
     def suivi(dossier: str) -> SuiviCandidature:

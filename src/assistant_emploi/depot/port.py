@@ -16,6 +16,9 @@ from assistant_emploi.depot.fichiers import (
     SuiviCandidature,
 )
 
+CANDIDATURES = "Candidatures"
+"""Le dossier du Dépôt emploi qui contient un dossier par Candidature."""
+
 
 class CommitInconnu(Exception):
     """Le commit n'est pas dans l'historique du Dépôt (réécrit) : tout est à reconstruire."""
@@ -23,6 +26,10 @@ class CommitInconnu(Exception):
 
 class CandidatureInconnue(LookupError):
     """Aucun dossier de Candidature de ce nom dans le Dépôt emploi."""
+
+
+class EcrituresBloquees(RuntimeError):
+    """Un conflit au rebase attend Théo : aucune écriture n'est faite tant qu'il dure."""
 
 
 class EcritureRefusee(ValueError):

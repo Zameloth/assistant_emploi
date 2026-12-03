@@ -5,6 +5,7 @@ Testées en direct (adaptateur factice) et à travers l'API HTTP interne (client
 """
 
 import datetime as dt
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -20,6 +21,7 @@ from assistant_emploi.depot.port import (
     CandidatureInconnue,
     Depot,
     EcritureRefusee,
+    EcrituresBloquees,
     NouvelleCandidature,
     Transition,
 )
@@ -211,3 +213,54 @@ def test_la_reouverture_d_une_candidature_sans_reponse_garde_son_envoi(depot):
         "sans_reponse",
         "en_entretien",
     ]
+
+
+def _fichier_du_distant(distant: Path, chemin: str) -> str:
+    return subprocess.run(
+        ["git", "show", f"main:{chemin}"], cwd=distant, check=True, capture_output=True, text=True
+    ).stdout
+
+
+def test_les_commentaires_de_theo_dans_suivi_yaml_survivent_aux_ecritures(tmp_path):
+    persona = shutil.copytree(PERSONA, tmp_path / "persona")
+    suivi = persona / "Candidatures" / LUMEN / "suivi.yaml"
+    texte = suivi.read_text(encoding="utf-8")
+    texte = texte.replace("evenements:\n", "# Relancer après le salon.\nevenements:\n")
+    texte = texte.replace("type: accuse_reception", "type: accuse_reception  # par email")
+    suivi.write_text(texte, encoding="utf-8")
+    depot = depot_factice(persona, tmp_path / "depot")
+
+    depot.ajouter_evenement(LUMEN, Evenement(date=dt.date(2026, 12, 1), type="relance"))
+    depot.appliquer_transition(LUMEN, Transition(vers="refusee", date=dt.date(2026, 12, 2)))
+
+    ecrit = _fichier_du_distant(
+        tmp_path / "depot" / "distant.git", f"Candidatures/{LUMEN}/suivi.yaml"
+    )
+    assert ecrit.startswith("etat: refusee\n")
+    assert ecrit.replace("etat: refusee", "etat: envoyee").startswith(texte)
+    assert ecrit.endswith(
+        "  - date: 2026-12-01\n    type: relance\n"
+        "  - date: 2026-12-02\n    type: changement_etat\n    vers: refusee\n"
+    )
+
+
+def test_une_candidature_inconnue_est_nommee_par_son_dossier(depot):
+    with pytest.raises(CandidatureInconnue) as erreur:
+        depot.ajouter_evenement("Inconnue_2026-12-03", Evenement(date=JOUR, type="note"))
+
+    assert str(erreur.value) == "Inconnue_2026-12-03"
+
+
+def test_des_ecritures_bloquees_par_un_conflit_le_restent_a_travers_l_api(tmp_path, monkeypatch):
+    service = depot_factice(PERSONA, tmp_path / "depot")
+    client = ClientDepot(
+        httpx.Client(base_url="http://depot:8000", transport=_vers_l_app(create_app(service)))
+    )
+
+    def bloquee(*_):
+        raise EcrituresBloquees("assistant/conflit-abc1234")
+
+    monkeypatch.setattr(service, "ecrire", bloquee)
+
+    with pytest.raises(EcrituresBloquees, match="assistant/conflit-abc1234"):
+        client.creer_candidature(_nouvelle())

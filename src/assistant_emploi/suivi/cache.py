@@ -5,26 +5,28 @@ import re
 from dataclasses import dataclass
 from datetime import date, datetime
 
-from sqlalchemy import Engine, delete, select
+from sqlalchemy import Engine, delete, or_, select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.collecte.dedup import normaliser_entreprise
-from assistant_emploi.depot.fichiers import SuiviCandidature
-from assistant_emploi.depot.port import CommitInconnu, Depot
+from assistant_emploi.collecte.models import Apparition, OffreCanonique
+from assistant_emploi.collecte.url import analyser_url, normaliser_url
+from assistant_emploi.depot.fichiers import DepotFileError, SuiviCandidature
+from assistant_emploi.depot.port import CANDIDATURES, CandidatureInconnue, CommitInconnu, Depot
+from assistant_emploi.suivi.etats import EtatCandidature
 from assistant_emploi.suivi.models import CandidatureEnCache, CurseurCache
 
 logger = logging.getLogger(__name__)
 
-CURSEUR = "candidatures"
-_SUIVI = re.compile(r"Candidatures/(?P<dossier>[^/]+)/suivi\.yaml")
+_SUIVI = re.compile(rf"{re.escape(CANDIDATURES)}/(?P<dossier>[^/]+)/suivi\.yaml")
 
 
 @dataclass(frozen=True)
-class Candidature:
-    """Une Candidature telle que le cache la connaît."""
+class CandidatureResumee:
+    """Le résumé d'une Candidature tel que le cache le connaît (Adéquation, Digest, app)."""
 
     dossier: str
-    etat: str
+    etat: EtatCandidature
     entreprise: str
     intitule: str
     url: str | None
@@ -36,21 +38,44 @@ class Candidature:
 def mettre_a_jour_cache(depot: Depot, engine: Engine) -> int:
     """Reconstruit la ligne de chaque Candidature dont le `suivi.yaml` a changé depuis le
     dernier passage ; tout est relu au premier passage ou si l'historique a été réécrit.
-    Renvoie le nombre de Candidatures relues."""
+    Un `suivi.yaml` invalide est journalisé et ignoré. Renvoie le nombre de Candidatures
+    relues."""
     with Session(engine) as session, session.begin():
-        curseur = session.get(CurseurCache, CURSEUR)
+        return _mettre_a_jour(session, depot)
+
+
+def reconstruire_cache(depot: Depot, engine: Engine) -> int:
+    """Vide le cache et relit tous les `suivi.yaml`, en une transaction : le cache se déduit
+    entièrement du Dépôt emploi, rattachement aux Offres compris."""
+    with Session(engine) as session, session.begin():
+        session.execute(delete(CandidatureEnCache))
+        session.execute(delete(CurseurCache))
+        return _mettre_a_jour(session, depot)
+
+
+def _mettre_a_jour(session: Session, depot: Depot) -> int:
+    curseur = session.scalar(select(CurseurCache))
+    try:
+        modifications = depot.modifications_depuis(curseur.commit if curseur else None)
+    except CommitInconnu:
+        logger.warning("Cache des Candidatures : historique réécrit, reconstruction complète")
+        modifications = depot.modifications_depuis(None)
+    a_relire = _dossiers(modifications.chemins)
+    for dossier in _dossiers(modifications.supprimes) - a_relire:
+        session.execute(delete(CandidatureEnCache).where(CandidatureEnCache.dossier == dossier))
+    relues = 0
+    for dossier in sorted(a_relire):
         try:
-            modifications = depot.modifications_depuis(curseur.commit if curseur else None)
-        except CommitInconnu:
-            logger.warning("Cache des Candidatures : historique réécrit, reconstruction complète")
-            modifications = depot.modifications_depuis(None)
-        a_relire = _dossiers(modifications.chemins)
-        for dossier in a_relire:
-            inscrire(session, dossier, depot.suivi(dossier))
-        for dossier in _dossiers(modifications.supprimes) - a_relire:
-            session.execute(delete(CandidatureEnCache).where(CandidatureEnCache.dossier == dossier))
-        session.merge(CurseurCache(nom=CURSEUR, commit=modifications.tete))
-    return len(a_relire)
+            suivi = depot.suivi(dossier)
+        except (DepotFileError, CandidatureInconnue) as erreur:
+            # Un fichier faux n'arrête pas les autres ; il sera relu à sa prochaine modification.
+            logger.error("Cache des Candidatures : %s ignoré (%s)", dossier, erreur)
+            continue
+        inscrire(session, dossier, suivi)
+        relues += 1
+    session.execute(delete(CurseurCache))
+    session.add(CurseurCache(commit=modifications.tete))
+    return relues
 
 
 def _dossiers(chemins: list[str]) -> set[str]:
@@ -64,22 +89,34 @@ def _jour(moment: date | datetime) -> date:
 def inscrire(
     session: Session, dossier: str, suivi: SuiviCandidature, *, offre_id: int | None = None
 ) -> None:
-    """Met à jour (ou crée) la ligne de la Candidature depuis son `suivi.yaml` ; le
-    rattachement à l'Offre déjà connu est gardé."""
+    """Met à jour (ou crée) la ligne de la Candidature depuis son `suivi.yaml`.
+
+    Le rattachement à l'Offre se déduit de l'URL de l'annonce, rapprochée comme le fait la
+    déduplication (URL normalisée, clé ATS). Sans URL reconnue, `offre_id` (l'Offre de « Je
+    postule ») ou le rattachement déjà connu sont gardés. Une Offre déjà rattachée à un autre
+    dossier ne l'est pas une seconde fois : une Candidature par Offre.
+    """
     ligne = session.get(CandidatureEnCache, dossier) or CandidatureEnCache(dossier=dossier)
-    if offre_id is not None:
-        ligne.offre_id = offre_id
+    url = str(suivi.offre.url) if suivi.offre.url else None
+    rattachee = _offre_de_l_url(session, url) if url else None
+    rattachee = rattachee or offre_id or ligne.offre_id
+    if rattachee is not None and _rattachee_ailleurs(session, rattachee, dossier):
+        logger.warning(
+            "Cache des Candidatures : %s vise une Offre déjà candidatée, non rattaché", dossier
+        )
+        rattachee = None
+    ligne.offre_id = rattachee
     ligne.etat = suivi.etat
     ligne.entreprise = suivi.offre.entreprise
     ligne.entreprise_normalisee = normaliser_entreprise(suivi.offre.entreprise)
     ligne.intitule = suivi.offre.intitule
-    ligne.url = str(suivi.offre.url) if suivi.offre.url else None
+    ligne.url = url
     ligne.creee_le = _jour(suivi.evenements[0].date) if suivi.evenements else None
     ligne.envoyee_le = suivi.envoi.date if suivi.envoi else None
     session.add(ligne)
 
 
-def historique_entreprise(session: Session, entreprise: str) -> list[Candidature]:
+def historique_entreprise(session: Session, entreprise: str) -> list[CandidatureResumee]:
     """Les Candidatures chez cette entreprise, des plus anciennes aux plus récentes, pour
     l'Adéquation et le Digest (« déjà candidaté chez X, sans réponse, le … »). Le nom est
     comparé normalisé (casse, accents, forme juridique)."""
@@ -91,13 +128,13 @@ def historique_entreprise(session: Session, entreprise: str) -> list[Candidature
     return [_candidature(ligne) for ligne in lignes]
 
 
-def lire_candidature(session: Session, dossier: str) -> Candidature | None:
+def lire_candidature(session: Session, dossier: str) -> CandidatureResumee | None:
     ligne = session.get(CandidatureEnCache, dossier)
     return _candidature(ligne) if ligne else None
 
 
-def _candidature(ligne: CandidatureEnCache) -> Candidature:
-    return Candidature(
+def _candidature(ligne: CandidatureEnCache) -> CandidatureResumee:
+    return CandidatureResumee(
         dossier=ligne.dossier,
         etat=ligne.etat,
         entreprise=ligne.entreprise,
@@ -106,4 +143,29 @@ def _candidature(ligne: CandidatureEnCache) -> Candidature:
         offre_id=ligne.offre_id,
         creee_le=ligne.creee_le,
         envoyee_le=ligne.envoyee_le,
+    )
+
+
+def _offre_de_l_url(session: Session, url: str) -> int | None:
+    reference = analyser_url(url)
+    conditions = [Apparition.url_normalisee == normaliser_url(url)]
+    if reference and reference.cle_ats:
+        conditions.append(OffreCanonique.cle_ats == reference.cle_ats)
+    return session.scalar(
+        select(OffreCanonique.id)
+        .outerjoin(Apparition)
+        .where(or_(*conditions))
+        .order_by(OffreCanonique.id)
+        .limit(1)
+    )
+
+
+def _rattachee_ailleurs(session: Session, offre_id: int, dossier: str) -> bool:
+    return (
+        session.scalar(
+            select(CandidatureEnCache.dossier).where(
+                CandidatureEnCache.offre_id == offre_id, CandidatureEnCache.dossier != dossier
+            )
+        )
+        is not None
     )

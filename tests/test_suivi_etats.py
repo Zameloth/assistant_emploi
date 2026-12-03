@@ -2,8 +2,7 @@
 
 import pytest
 
-from assistant_emploi.depot.fichiers import ETATS_CANDIDATURE
-from assistant_emploi.suivi.etats import TransitionRefusee, appliquer_transition
+from assistant_emploi.suivi.etats import ETATS_CANDIDATURE, TransitionRefusee, appliquer_transition
 
 
 def test_une_candidature_en_preparation_devient_prete():

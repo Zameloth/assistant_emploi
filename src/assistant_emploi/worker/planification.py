@@ -4,13 +4,15 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
+from functools import lru_cache
 
 from croniter import croniter
 from procrastinate import App
-from sqlalchemy import create_engine
 
 from assistant_emploi.config import Settings
+from assistant_emploi.db import get_engine
 from assistant_emploi.depot.client import client_depot
+from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import PARIS, Horloge, HorlogeReelle
 from assistant_emploi.suivi.cache import mettre_a_jour_cache
 from assistant_emploi.worker.reprise import reprendre_travaux_abandonnes
@@ -53,14 +55,15 @@ async def _demo(app: App) -> None:
     """Tâche de démonstration : prouve la chaîne planification, worker, heartbeat."""
 
 
+@lru_cache
+def _depot() -> Depot:
+    """Le client du service Dépôt du processus (une connexion réutilisée de passage en passage)."""
+    return client_depot(Settings())
+
+
 async def _cache_des_candidatures(app: App) -> None:
     """Reconstruit le cache des Candidatures dont le `suivi.yaml` a changé (ADR 0001)."""
-    settings = Settings()
-    engine = create_engine(settings.database_url)
-    try:
-        await asyncio.to_thread(mettre_a_jour_cache, client_depot(settings), engine)
-    finally:
-        engine.dispose()
+    await asyncio.to_thread(mettre_a_jour_cache, _depot(), get_engine())
 
 
 TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (
