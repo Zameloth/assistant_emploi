@@ -4,6 +4,8 @@ from datetime import timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+from procrastinate import App
 from pydantic import BaseModel, model_validator
 from sqlalchemy.orm import Session
 
@@ -22,7 +24,11 @@ from assistant_emploi.suivi.candidatures import (
     OffreInconnue,
     creer_candidature,
 )
-from assistant_emploi.web.offres import get_settings
+from assistant_emploi.web.offres import (
+    get_job_queue,
+    get_settings,
+    mettre_en_file_adequation_sans_echec,
+)
 
 router = APIRouter()
 
@@ -69,12 +75,27 @@ class CandidatureCreee(BaseModel):
 
 
 @router.post("/candidatures", response_model=CandidatureCreee, status_code=201)
-def postuler(
+async def postuler(
     body: DemandeCandidature,
     session: Annotated[Session, Depends(get_session)],
     depot: Annotated[Depot, Depends(get_depot)],
     horloge: Annotated[Horloge, Depends(get_horloge)],
     settings: Annotated[Settings, Depends(get_settings)],
+    job_queue: Annotated[App, Depends(get_job_queue)],
+) -> CandidatureCreee:
+    """Crée la Candidature, puis met en file l'Adéquation de son Offre (sans effet si l'Offre
+    est déjà évaluée) : une Offre créée à la main n'a pas encore été évaluée."""
+    creee = await run_in_threadpool(_postuler, body, session, depot, horloge, settings)
+    await mettre_en_file_adequation_sans_echec(job_queue, creee.offre_id)
+    return creee
+
+
+def _postuler(
+    body: DemandeCandidature,
+    session: Session,
+    depot: Depot,
+    horloge: Horloge,
+    settings: Settings,
 ) -> CandidatureCreee:
     offre_id = body.offre_id
     if offre_id is None:

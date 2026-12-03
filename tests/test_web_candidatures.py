@@ -6,6 +6,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from procrastinate import App
+from procrastinate.testing import InMemoryConnector
 from sqlalchemy.orm import Session
 
 from assistant_emploi.collecte.models import OffreCanonique
@@ -22,6 +24,7 @@ from assistant_emploi.depot.port import (
 from assistant_emploi.horloge import PARIS, HorlogeReglable
 from assistant_emploi.suivi.cache import lire_candidature, mettre_a_jour_cache, reconstruire_cache
 from assistant_emploi.suivi.models import CandidatureEnCache
+from assistant_emploi.travaux import NOM_TRAVAIL_ADEQUATION
 
 RACINE = Path(__file__).resolve().parents[1]
 PERSONA = RACINE / "tests" / "fixtures" / "persona"
@@ -32,10 +35,27 @@ def depot(tmp_path):
     return depot_factice(PERSONA, tmp_path / "depot")
 
 
+class ConnecteurEnPanne(InMemoryConnector):
+    """Une file de travaux injoignable."""
+
+    async def execute_query_one_async(self, query, **arguments):
+        raise ConnectionError("file de travaux injoignable")
+
+    async def execute_query_all_async(self, query, **arguments):
+        raise ConnectionError("file de travaux injoignable")
+
+
 @pytest.fixture
-def client(engine, client_web, depot):
+def connecteur():
+    return InMemoryConnector()
+
+
+@pytest.fixture
+def client(engine, client_web, depot, connecteur):
     client = client_web(
-        depot=depot, horloge=HorlogeReglable(datetime(2026, 12, 3, 9, tzinfo=PARIS))
+        job_queue=App(connector=connecteur),
+        depot=depot,
+        horloge=HorlogeReglable(datetime(2026, 12, 3, 9, tzinfo=PARIS)),
     )
 
     def session_de_test():
@@ -252,3 +272,19 @@ def test_une_erreur_du_depot_est_traduite_en_statut_http(client, offre_id, compt
 
     assert reponse.status_code == statut
     assert compter(CandidatureEnCache) == 0
+
+
+def test_je_postule_met_l_adequation_de_l_offre_en_file(client, connecteur, offre_id):
+    client.post("/api/candidatures", json={"offre_id": offre_id})
+
+    assert [(j["task_name"], j["args"]) for j in connecteur.jobs.values()] == [
+        (NOM_TRAVAIL_ADEQUATION, {"offre_id": offre_id})
+    ]
+
+
+@pytest.mark.parametrize("connecteur", [ConnecteurEnPanne()])
+def test_une_file_de_travaux_en_panne_n_empeche_pas_la_candidature(client, depot, offre_id):
+    reponse = client.post("/api/candidatures", json={"offre_id": offre_id})
+
+    assert reponse.status_code == 201
+    assert depot.suivi("Pixelia_2026-12-03").etat == "en_preparation"

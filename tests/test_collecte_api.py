@@ -1,17 +1,25 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from procrastinate import App
+from procrastinate.testing import InMemoryConnector
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.collecte.models import Apparition, OffreCanonique
 from assistant_emploi.collecte.service import enregistrer_offre
 from assistant_emploi.db import get_session
+from assistant_emploi.travaux import NOM_TRAVAIL_ADEQUATION
 
 
 @pytest.fixture
-def client(engine, client_web):
-    client = client_web()
+def connecteur():
+    return InMemoryConnector()
+
+
+@pytest.fixture
+def client(engine, client_web, connecteur):
+    client = client_web(job_queue=App(connector=connecteur))
     app = client.app
 
     def session_de_test():
@@ -105,3 +113,15 @@ def test_lapi_applique_la_fenetre_configuree(client, session, fenetre_jours, sta
     )
 
     assert response.status_code == status
+
+
+def test_une_offre_creee_a_la_main_est_mise_en_file_pour_son_adequation(client, connecteur):
+    reponse = client.post(
+        "/api/offres",
+        json={"texte": "Acme recrute un Data Engineer.", "entreprise": "Acme", "titre": "DE"},
+    )
+
+    assert reponse.status_code == 201
+    assert [(j["task_name"], j["args"]) for j in connecteur.jobs.values()] == [
+        (NOM_TRAVAIL_ADEQUATION, {"offre_id": reponse.json()["offre_id"]})
+    ]

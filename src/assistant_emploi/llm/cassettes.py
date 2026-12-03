@@ -3,7 +3,7 @@ import hashlib
 import json
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
@@ -154,10 +154,13 @@ def _lire(chemin: Path) -> ModelResponse | None:
 
 def _ecrire(chemin: Path, appel: Appel, requete: dict[str, Any], reponse: ModelResponse) -> None:
     chemin.parent.mkdir(parents=True, exist_ok=True)
+    # L'identifiant de génération du fournisseur relie la cassette publique au compte qui l'a
+    # enregistrée (ADR 0004) : il n'est pas gardé.
+    enregistree = replace(reponse, provider_response_id=None)
     contenu = {
         "appel": {**asdict(appel), "etage": str(appel.etage)},
         "requete": requete,
-        "reponse": ModelMessagesTypeAdapter.dump_python([reponse], mode="json")[0],
+        "reponse": ModelMessagesTypeAdapter.dump_python([enregistree], mode="json")[0],
     }
     chemin.write_text(json.dumps(contenu, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 

@@ -1,10 +1,12 @@
 import asyncio
+import json
 import threading
 from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
+import httpx2
 import pytest
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -20,6 +22,7 @@ from assistant_emploi.llm import (
     Cassettes,
     Etage,
     JournalCouts,
+    OpenRouter,
     Prompt,
     SocleLLM,
     TotalJournalier,
@@ -143,9 +146,9 @@ class JournalEspion(JournalCouts):
         super().__init__(engine)
         self.threads: list[threading.Thread] = []
 
-    def enregistrer(self, appel, cout):
+    def enregistrer(self, appel, cout, **rattachement):
         self.threads.append(threading.current_thread())
-        super().enregistrer(appel, cout)
+        super().enregistrer(appel, cout, **rattachement)
 
 
 def test_l_ecriture_du_cout_ne_bloque_pas_la_boucle_d_evenements(engine):
@@ -418,3 +421,115 @@ def test_avec_langfuse_les_traces_sont_exportees(variable_url, monkeypatch):
 
     assert isinstance(traces, TracerProvider)
     traces.shutdown()
+
+
+def _completion(contenu: str) -> dict:
+    return {
+        "id": "gen-test",
+        "object": "chat.completion",
+        "created": 0,
+        "model": "fournisseur/modele-triage",
+        "provider": "Fournisseur",
+        "choices": [
+            {
+                "index": 0,
+                "finish_reason": "stop",
+                "message": {"role": "assistant", "content": contenu},
+            }
+        ],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12},
+    }
+
+
+def test_openrouter_route_chaque_etage_vers_ses_fournisseurs_pour_relire_le_cache(engine):
+    corps = []
+
+    def repondre(requete: httpx2.Request) -> httpx2.Response:
+        corps.append(json.loads(requete.content))
+        return httpx2.Response(200, json=_completion("ok"))
+
+    reel = OpenRouter(
+        "sk-or-test",
+        {Etage.TRIAGE: "fournisseur/modele-triage", Etage.REDACTION: "autre/modele"},
+        fournisseurs={Etage.TRIAGE: ["fournisseur", "secours"]},
+        repli=False,
+        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(repondre)),
+    )
+
+    SocleLLM(reel, JournalCouts(engine)).agent(
+        PROMPT, etage=Etage.TRIAGE, variables={"attentes": ""}
+    ).run_sync("Offre")
+
+    assert corps[0]["provider"] == {"order": ["fournisseur", "secours"], "allow_fallbacks": False}
+
+
+def test_par_defaut_un_etage_est_route_vers_le_fournisseur_d_origine_de_son_modele(
+    engine, monkeypatch
+):
+    monkeypatch.setenv("LLM_MODE", "reel")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    monkeypatch.setenv("LLM_MODELE_TRIAGE", "anthropic/claude-haiku-5.5")
+    monkeypatch.setenv("LLM_FOURNISSEURS_REDACTION", '["azure", "anthropic"]')
+    socle = SocleLLM.depuis_reglages(Settings(_env_file=None), engine)
+
+    triage = socle.agent(PROMPT, etage=Etage.TRIAGE, variables={"attentes": ""})
+    redaction = socle.agent(PROMPT, etage=Etage.REDACTION, variables={"attentes": ""})
+
+    assert triage.model.settings["openrouter_provider"] == {
+        "order": ["anthropic"],
+        "allow_fallbacks": True,
+    }
+    assert redaction.model.settings["openrouter_provider"]["order"] == ["azure", "anthropic"]
+
+
+class _ModelesAvecIdentifiant:
+    """Un fournisseur qui renvoie, comme OpenRouter, l'identifiant de sa génération."""
+
+    def modele(self, etage: Etage, prompt: Prompt) -> Model:
+        def repondre(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            appel = ToolCallPart(info.output_tools[0].name, {"elimine": False})
+            return ModelResponse(
+                parts=[appel], model_name="faux", provider_response_id="gen-12345-secret"
+            )
+
+        return FunctionModel(repondre, model_name="faux")
+
+
+def test_l_identifiant_de_generation_du_fournisseur_n_est_pas_ecrit_dans_la_cassette(
+    engine, tmp_path
+):
+    cassettes = tmp_path / "cassettes"
+    socle = SocleLLM(
+        Cassettes(cassettes, NOMS_MODELES, enregistreur=_ModelesAvecIdentifiant()),
+        JournalCouts(engine),
+    )
+
+    _pre_tri(socle)
+
+    [cassette] = (cassettes / "pre_tri").glob("*.json")
+    assert "gen-12345-secret" not in cassette.read_text()
+
+
+def test_chaque_appel_est_rattache_a_son_offre_avec_sa_latence(engine):
+    socle = SocleLLM(FauxModeles(cout=0.01), JournalCouts(engine))
+    agent = socle.agent(
+        PROMPT, etage=Etage.TRIAGE, output_type=PreTri, variables={"attentes": ""}, offre_id=7
+    )
+
+    agent.run_sync("Offre : développeur Python, Paris")
+    _pre_tri(socle)  # sans Offre
+
+    [appel] = JournalCouts(engine).appels_de_l_offre(7)
+    assert (appel.etage, appel.tache, appel.modele, appel.cout) == (
+        Etage.TRIAGE,
+        "pre_tri",
+        "faux/triage",
+        Decimal("0.01"),
+    )
+    assert appel.latence_ms is not None and appel.latence_ms >= 0
+
+
+def test_le_socle_dit_quel_modele_sert_un_etage(engine):
+    socle = SocleLLM(FauxModeles(), JournalCouts(engine))
+
+    assert socle.nom_du_modele(PROMPT, etage=Etage.REDACTION) == "faux/redaction"

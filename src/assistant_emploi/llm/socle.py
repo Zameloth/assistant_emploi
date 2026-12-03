@@ -1,4 +1,5 @@
 import asyncio
+import time
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import asdict
@@ -24,10 +25,11 @@ from assistant_emploi.llm.traces import annoter_span_courant
 class _ModeleJournalise(WrapperModel):
     """Enregistre le coût de chaque réponse du modèle enveloppé."""
 
-    def __init__(self, modele: Model, *, appel: Appel, couts: JournalCouts):
+    def __init__(self, modele: Model, *, appel: Appel, couts: JournalCouts, offre_id: int | None):
         super().__init__(modele)
         self._appel = appel
         self._couts = couts
+        self._offre_id = offre_id
 
     async def request(
         self,
@@ -36,8 +38,9 @@ class _ModeleJournalise(WrapperModel):
         model_request_parameters: ModelRequestParameters,
     ) -> ModelResponse:
         annoter_span_courant(self._appel)
+        debut = time.perf_counter()
         reponse = await super().request(messages, model_settings, model_request_parameters)
-        await self._journaliser(reponse)
+        await self._journaliser(reponse, debut)
         return reponse
 
     @asynccontextmanager
@@ -49,15 +52,23 @@ class _ModeleJournalise(WrapperModel):
         run_context: RunContext[Any] | None = None,
     ) -> AsyncGenerator[StreamedResponse]:
         annoter_span_courant(self._appel)
+        debut = time.perf_counter()
         async with super().request_stream(
             messages, model_settings, model_request_parameters, run_context
         ) as flux:
             yield flux
         # Le coût n'est connu qu'à la fin du flux, dans sa réponse finale.
-        await self._journaliser(flux.get())
+        await self._journaliser(flux.get(), debut)
 
-    async def _journaliser(self, reponse: ModelResponse) -> None:
-        await asyncio.to_thread(self._couts.enregistrer, self._appel, _cout(reponse))
+    async def _journaliser(self, reponse: ModelResponse, debut: float) -> None:
+        latence_ms = round((time.perf_counter() - debut) * 1000)
+        await asyncio.to_thread(
+            self._couts.enregistrer,
+            self._appel,
+            _cout(reponse),
+            latence_ms=latence_ms,
+            offre_id=self._offre_id,
+        )
 
 
 def _cout(reponse: ModelResponse) -> Decimal | None:
@@ -83,6 +94,10 @@ class SocleLLM:
         """Assemble le socle selon `LLM_MODE` : `reel`, `cassette` (sans clé), `enregistrement`."""
         return cls(modeles=_source_modeles(reglages), couts=JournalCouts(engine))
 
+    def nom_du_modele(self, prompt: Prompt, *, etage: Etage) -> str:
+        """Le modèle qui sert cet étage, tel qu'il est enregistré avec chaque résultat."""
+        return self._modeles.modele(etage, prompt).model_name
+
     def agent[SortieT](
         self,
         prompt: Prompt,
@@ -92,6 +107,7 @@ class SocleLLM:
         variables: Mapping[str, str] | None = None,
         cache_prefixe: bool | None = None,
         model_settings: ModelSettings | None = None,
+        offre_id: int | None = None,
         **options: Any,
     ) -> Agent[Any, SortieT]:
         """Un agent dont les instructions sont le `prompt` rendu avec ses `variables`.
@@ -105,13 +121,14 @@ class SocleLLM:
         préfixe sert à des centaines d'Offres, et inactif à `redaction`.
 
         `model_settings` (température…) et `options` (outils, `deps_type`, toolsets…) sont
-        transmis à `pydantic_ai.Agent`.
+        transmis à `pydantic_ai.Agent`. `offre_id` rattache chaque appel du journal des coûts à
+        l'Offre traitée, pour le coût par Offre.
         """
         source = self._modeles.modele(etage, prompt)
         appel = Appel(
             tache=prompt.nom, version_prompt=prompt.version, etage=etage, modele=source.model_name
         )
-        modele = _ModeleJournalise(source, appel=appel, couts=self._couts)
+        modele = _ModeleJournalise(source, appel=appel, couts=self._couts, offre_id=offre_id)
         reglages = ModelSettings(**(model_settings or {}))
         if cache_prefixe if cache_prefixe is not None else etage == Etage.TRIAGE:
             reglages["cache"] = {"messages": False}
@@ -135,7 +152,15 @@ def _source_modeles(reglages: Settings) -> SourceModeles:
         cle = reglages.openrouter_api_key.get_secret_value() if reglages.openrouter_api_key else ""
         if not cle:
             raise ValueError(f"LLM_MODE={reglages.llm_mode} exige OPENROUTER_API_KEY")
-        reel = OpenRouter(cle, modeles)
+        reel = OpenRouter(
+            cle,
+            modeles,
+            fournisseurs={
+                Etage.TRIAGE: reglages.llm_fournisseurs_triage or [],
+                Etage.REDACTION: reglages.llm_fournisseurs_redaction or [],
+            },
+            repli=reglages.llm_fournisseurs_repli,
+        )
         if reglages.llm_mode == "reel":
             return reel
     if reglages.llm_cassettes is None:

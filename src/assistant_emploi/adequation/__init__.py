@@ -14,6 +14,7 @@ from assistant_emploi.adequation.score import (
     calculer_score,
     drapeau_incoherence,
     noter_contrat,
+    noter_langue,
 )
 
 __all__ = [
@@ -28,4 +29,5 @@ __all__ = [
     "drapeau_incoherence",
     "evaluer_criteres_eliminatoires",
     "noter_contrat",
+    "noter_langue",
 ]

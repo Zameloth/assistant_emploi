@@ -82,6 +82,23 @@ services:
 
   worker:
     <<: *app
+    environment:
+      <<: *app-env
+      # Socle LLM (voir .env.example). `cassette` par défaut : sans clé, aucun appel payant.
+      LLM_MODE: ${LLM_MODE:-cassette}
+      LLM_CASSETTES: ${LLM_CASSETTES:-}
+      LLM_MODELE_TRIAGE: ${LLM_MODELE_TRIAGE:-anthropic/claude-haiku-5.5}
+      LLM_MODELE_REDACTION: ${LLM_MODELE_REDACTION:-anthropic/claude-sonnet-5.5}
+      LLM_ETAGE_ADEQUATION: ${LLM_ETAGE_ADEQUATION:-redaction}
+      # Routage OpenRouter par étage ; vide : le fournisseur d'origine du modèle.
+      LLM_FOURNISSEURS_TRIAGE: ${LLM_FOURNISSEURS_TRIAGE:-}
+      LLM_FOURNISSEURS_REDACTION: ${LLM_FOURNISSEURS_REDACTION:-}
+      LLM_FOURNISSEURS_REPLI: ${LLM_FOURNISSEURS_REPLI:-true}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      # Traces vers Langfuse, exportées seulement si les trois sont renseignés.
+      LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
     depends_on:
       postgres:
         condition: service_healthy

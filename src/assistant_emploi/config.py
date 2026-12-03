@@ -48,6 +48,14 @@ class Settings(BaseSettings):
     llm_modele_triage: str = "anthropic/claude-haiku-5.5"
     llm_modele_redaction: str = "anthropic/claude-sonnet-5.5"
     openrouter_api_key: SecretStr | None = None
+    # Étage de l'Adéquation complète ; le Pré-tri est toujours à l'étage `triage`.
+    llm_etage_adequation: Literal["triage", "redaction"] = "redaction"
+    # Routage OpenRouter par étage (`provider.order`, JSON : `["anthropic"]`), pour relire le
+    # cache chez le même fournisseur. Vide : le fournisseur d'origine du modèle.
+    llm_fournisseurs_triage: list[str] | None = None
+    llm_fournisseurs_redaction: list[str] | None = None
+    # Autorise les autres fournisseurs quand ceux de la liste sont indisponibles.
+    llm_fournisseurs_repli: bool = True
 
     # Service Dépôt (ADR 0001). Le clone vit sur un volume ; vide, il est cloné au démarrage
     # depuis `depot_distant` avec la deploy key (clé privée SSH encodée en base64).
@@ -87,6 +95,11 @@ class Settings(BaseSettings):
     @classmethod
     def _origine_vide(cls, valeur: object) -> object:
         return None if valeur == "" else valeur
+
+    @field_validator("llm_fournisseurs_triage", "llm_fournisseurs_redaction", mode="before")
+    @classmethod
+    def _fournisseurs_vides(cls, valeur: object) -> object:
+        return None if valeur in ("", []) else valeur
 
     @field_validator("llm_cassettes", mode="before")
     @classmethod
