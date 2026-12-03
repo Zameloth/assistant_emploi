@@ -10,6 +10,7 @@ from assistant_emploi.travaux import job_queue_depuis_url
 from assistant_emploi.web import travaux
 from assistant_emploi.web.offres import router as offres_router
 from assistant_emploi.web.securite import installer_securite
+from assistant_emploi.web.spa import installer_spa
 
 
 def create_app(job_queue: App | None = None, settings: Settings | None = None) -> FastAPI:
@@ -33,5 +34,6 @@ def create_app(job_queue: App | None = None, settings: Settings | None = None) -
         return {"status": "ok"}
 
     app.include_router(offres_router)
+    installer_spa(app, settings.frontend_dist)  # en dernier : les routes d'API passent avant
 
     return app

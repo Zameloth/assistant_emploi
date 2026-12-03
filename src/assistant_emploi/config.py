@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     # repli CSRF sur `Origin` derrière `tailscale serve` (uvicorn y voit `http`).
     public_origin: str | None = None
 
+    # Build de la SPA (`frontend/dist`), servi par web. Relatif au répertoire courant : `/app`
+    # dans l'image, la racine du dépôt en local.
+    frontend_dist: Path = Path("frontend/dist")
+
     # Socle LLM. `cassette` par défaut : sans configuration, aucun appel payant n'est possible.
     llm_mode: Literal["reel", "cassette", "enregistrement"] = "cassette"
     # Absolu : le package est installé hors du dépôt dans l'image, le répertoire courant varie.
