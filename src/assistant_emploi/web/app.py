@@ -5,16 +5,26 @@ from fastapi import FastAPI
 from procrastinate import App
 
 from assistant_emploi.config import Settings
+from assistant_emploi.depot.client import client_depot
+from assistant_emploi.depot.port import Depot
+from assistant_emploi.horloge import Horloge, HorlogeReelle
 from assistant_emploi.llm.traces import traces_du_processus
 from assistant_emploi.travaux import job_queue_depuis_url
 from assistant_emploi.web import travaux
+from assistant_emploi.web.candidatures import router as candidatures_router
 from assistant_emploi.web.offres import router as offres_router
 from assistant_emploi.web.securite import installer_securite
 
 
-def create_app(job_queue: App | None = None, settings: Settings | None = None) -> FastAPI:
+def create_app(
+    job_queue: App | None = None,
+    settings: Settings | None = None,
+    depot: Depot | None = None,
+    horloge: Horloge | None = None,
+) -> FastAPI:
     """`job_queue` : l'application procrastinate où web met les travaux en file ; par défaut,
-    celle du Postgres de l'environnement. Sa connexion est ouverte au démarrage de l'app."""
+    celle du Postgres de l'environnement. Sa connexion est ouverte au démarrage de l'app.
+    `depot` : le port du Dépôt emploi, par défaut le client du service Dépôt des réglages."""
     settings = settings or Settings()
     queue = job_queue or job_queue_depuis_url(settings.database_url)
 
@@ -26,6 +36,8 @@ def create_app(job_queue: App | None = None, settings: Settings | None = None) -
 
     app = FastAPI(title="Assistant emploi", lifespan=lifespan)
     installer_securite(app, settings)
+    app.state.depot = depot or client_depot(settings)
+    app.state.horloge = horloge or HorlogeReelle()
     app.include_router(travaux.router(queue))
 
     @app.get("/healthz")
@@ -33,5 +45,6 @@ def create_app(job_queue: App | None = None, settings: Settings | None = None) -
         return {"status": "ok"}
 
     app.include_router(offres_router)
+    app.include_router(candidatures_router)
 
     return app

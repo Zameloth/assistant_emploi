@@ -1,0 +1,139 @@
+"""Le cache Postgres des Candidatures, reconstruit depuis les `suivi.yaml` modifiés par un pull.
+
+Le Dépôt emploi distant est un dépôt git nu jetable ; « le poste de Théo » en est un autre clone,
+qui pousse sans passer par le service Dépôt.
+"""
+
+import datetime as dt
+import subprocess
+from pathlib import Path
+
+import pytest
+from sqlalchemy.orm import Session
+
+from assistant_emploi.depot.factice import creer_depot_distant
+from assistant_emploi.depot.fichiers import OffreSuivie
+from assistant_emploi.depot.port import NouvelleCandidature
+from assistant_emploi.depot.service import ServiceDepot
+from assistant_emploi.suivi.cache import (
+    historique_entreprise,
+    lire_candidature,
+    mettre_a_jour_cache,
+)
+
+RACINE = Path(__file__).resolve().parents[1]
+PERSONA = RACINE / "tests" / "fixtures" / "persona"
+LUMEN = "Lumen-Analytics_2026-10-14"
+
+
+def _git(dossier: Path, *arguments: str) -> str:
+    return subprocess.run(
+        ["git", "-c", "user.name=Poste", "-c", "user.email=poste@example.com", *arguments],
+        cwd=dossier,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+
+
+@pytest.fixture
+def distant(tmp_path) -> Path:
+    return creer_depot_distant(PERSONA, tmp_path / "distant.git")
+
+
+@pytest.fixture
+def service(distant, tmp_path) -> ServiceDepot:
+    return ServiceDepot.ouvrir(tmp_path / "clone", distant)
+
+
+@pytest.fixture
+def poste(distant, tmp_path) -> Path:
+    """Le poste de Théo : un autre clone du Dépôt emploi."""
+    _git(tmp_path, "clone", str(distant), "poste")
+    return tmp_path / "poste"
+
+
+def _pousser_depuis_le_poste(poste: Path, chemin: str, contenu: str) -> None:
+    fichier = poste / chemin
+    fichier.parent.mkdir(parents=True, exist_ok=True)
+    fichier.write_text(contenu, encoding="utf-8")
+    _git(poste, "add", "--all")
+    _git(poste, "commit", "--message", f"Poste : {chemin}")
+    _git(poste, "push")
+
+
+def _suivi_lumen_refuse() -> str:
+    suivi = (PERSONA / "Candidatures" / LUMEN / "suivi.yaml").read_text(encoding="utf-8")
+    return suivi.replace("etat: envoyee", "etat: refusee") + (
+        "  - date: 2026-12-02\n    type: changement_etat\n    vers: refusee\n"
+    )
+
+
+def _lire(engine, dossier: str):
+    with Session(engine) as session:
+        return lire_candidature(session, dossier)
+
+
+def test_une_modification_de_suivi_poussee_par_theo_apparait_dans_le_cache_apres_le_pull(
+    service, poste, engine
+):
+    mettre_a_jour_cache(service, engine)
+    assert _lire(engine, LUMEN).etat == "envoyee"
+
+    _pousser_depuis_le_poste(poste, f"Candidatures/{LUMEN}/suivi.yaml", _suivi_lumen_refuse())
+    service.synchroniser()
+    mettre_a_jour_cache(service, engine)
+
+    candidature = _lire(engine, LUMEN)
+    assert candidature.etat == "refusee"
+    assert candidature.entreprise == "Lumen Analytics"
+
+
+def test_une_candidature_supprimee_par_theo_disparait_du_cache(service, poste, engine):
+    mettre_a_jour_cache(service, engine)
+
+    _git(poste, "rm", "-r", "--quiet", f"Candidatures/{LUMEN}")
+    _git(poste, "commit", "--message", "Poste : suppression")
+    _git(poste, "push")
+    service.synchroniser()
+    mettre_a_jour_cache(service, engine)
+
+    assert _lire(engine, LUMEN) is None
+    assert _lire(engine, "Atelier-Quantique_2026-11-03").etat == "prete"
+
+
+def test_un_historique_reecrit_par_theo_fait_tout_relire(service, poste, engine):
+    mettre_a_jour_cache(service, engine)
+
+    # Théo réécrit l'historique : le commit retenu par le cache n'existe plus.
+    _git(poste, "commit", "--amend", "--allow-empty", "--message", "Dépôt initial réécrit")
+    _git(poste, "push", "--force")
+    _pousser_depuis_le_poste(poste, f"Candidatures/{LUMEN}/suivi.yaml", _suivi_lumen_refuse())
+    service.synchroniser()
+    # Le clone du service oublie l'ancien historique (ce que fera un `gc` tôt ou tard).
+    clone = poste.parent / "clone"
+    _git(clone, "reflog", "expire", "--expire=now", "--all")
+    _git(clone, "gc", "--prune=now", "--quiet")
+
+    assert mettre_a_jour_cache(service, engine) == 2
+    assert _lire(engine, LUMEN).etat == "refusee"
+
+
+def test_l_historique_chez_une_entreprise_reconnait_son_nom_sous_une_autre_forme(service, engine):
+    service.creer_candidature(
+        NouvelleCandidature(
+            offre=OffreSuivie(
+                intitule="Ingénieur IA", entreprise="Lumen Analytics", source="manuel"
+            ),
+            date=dt.date(2026, 12, 3),
+        )
+    )
+    mettre_a_jour_cache(service, engine)
+
+    with Session(engine) as session:
+        historique = historique_entreprise(session, "LUMEN ANALYTICS SAS")
+
+    assert [(c.dossier, c.etat, c.envoyee_le) for c in historique] == [
+        ("Lumen-Analytics_2026-10-14", "envoyee", dt.date(2026, 10, 14)),
+        ("Lumen-Analytics_2026-12-03", "en_preparation", None),
+    ]

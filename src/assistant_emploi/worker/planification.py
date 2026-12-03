@@ -1,13 +1,18 @@
 """Les tâches planifiées (cron, Europe/Paris) et la garde de la fenêtre de sauvegarde."""
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 
 from croniter import croniter
 from procrastinate import App
+from sqlalchemy import create_engine
 
+from assistant_emploi.config import Settings
+from assistant_emploi.depot.client import client_depot
 from assistant_emploi.horloge import PARIS, Horloge, HorlogeReelle
+from assistant_emploi.suivi.cache import mettre_a_jour_cache
 from assistant_emploi.worker.reprise import reprendre_travaux_abandonnes
 
 # Aucune tâche planifiée ne se déclenche pendant la sauvegarde de la base.
@@ -48,6 +53,16 @@ async def _demo(app: App) -> None:
     """Tâche de démonstration : prouve la chaîne planification, worker, heartbeat."""
 
 
+async def _cache_des_candidatures(app: App) -> None:
+    """Reconstruit le cache des Candidatures dont le `suivi.yaml` a changé (ADR 0001)."""
+    settings = Settings()
+    engine = create_engine(settings.database_url)
+    try:
+        await asyncio.to_thread(mettre_a_jour_cache, client_depot(settings), engine)
+    finally:
+        engine.dispose()
+
+
 TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (
     TachePlanifiee(nom="demo", cron="0,30 8-20 * * *", executer=_demo),
     # Reprise toutes les 5 minutes, sauf de 3 h 43 à 4 h 16 : les trois crons se complètent
@@ -59,4 +74,8 @@ TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (
     TachePlanifiee(
         "reprise_travaux_abandonnes_4h", "17-57/5 4 * * *", reprendre_travaux_abandonnes
     ),
+    # Le service Dépôt tire toutes les 5 minutes : le cache suit, autour de la sauvegarde.
+    TachePlanifiee("cache_candidatures", "1-56/5 0-2,5-23 * * *", _cache_des_candidatures),
+    TachePlanifiee("cache_candidatures_3h", "1-41/5 3 * * *", _cache_des_candidatures),
+    TachePlanifiee("cache_candidatures_4h", "16-56/5 4 * * *", _cache_des_candidatures),
 )
