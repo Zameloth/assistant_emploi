@@ -41,6 +41,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/propositions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lister */
+        get: operations["lister_api_propositions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/propositions/{proposition_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ouvrir */
+        get: operations["ouvrir_api_propositions__proposition_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/propositions/{proposition_id}/confirmer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirmer
+         * @description Applique la proposition par le service Dépôt ; un Entretien exige sa date et son type.
+         */
+        post: operations["confirmer_api_propositions__proposition_id__confirmer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/propositions/{proposition_id}/ecarter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ecarter */
+        post: operations["ecarter_api_propositions__proposition_id__ecarter_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/travaux/demo": {
         parameters: {
             query?: never;
@@ -85,6 +156,16 @@ export interface components {
             dossier: string;
             /** Offre Id */
             offre_id: number;
+        };
+        /**
+         * Confirmation
+         * @description La saisie d'une confirmation : la date et le type d'un Entretien, pour lui seul.
+         */
+        Confirmation: {
+            /** Date Entretien */
+            date_entretien?: string | null;
+            /** Type Entretien */
+            type_entretien?: ("rh" | "technique" | "cas_pratique" | "manager" | "autre") | null;
         };
         /**
          * DemandeCandidature
@@ -154,6 +235,30 @@ export interface components {
              * @default
              */
             ville: string;
+        };
+        /** PropositionAffichee */
+        PropositionAffichee: {
+            /**
+             * Creee Le
+             * Format: date-time
+             */
+            creee_le: string;
+            /** Date Entretien */
+            date_entretien: string | null;
+            /** Dossier */
+            dossier: string;
+            /** Entreprise */
+            entreprise: string | null;
+            /** Id */
+            id: number;
+            /** Intitule */
+            intitule: string | null;
+            /** Statut */
+            statut: string;
+            /** Type */
+            type: string;
+            /** Type Entretien */
+            type_entretien: string | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -231,6 +336,119 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OffreEnregistree"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lister_api_propositions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PropositionAffichee"][];
+                };
+            };
+        };
+    };
+    ouvrir_api_propositions__proposition_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposition_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PropositionAffichee"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirmer_api_propositions__proposition_id__confirmer_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposition_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Confirmation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ecarter_api_propositions__proposition_id__ecarter_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposition_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

@@ -4,9 +4,9 @@ Le Dépôt l'emporte toujours (ADR 0001) : rien ici n'est écrit autrement que d
 sauf le rattachement à l'Offre canonique, que le fichier ne porte pas.
 """
 
-from datetime import date
+from datetime import date, datetime
 
-from sqlalchemy import Date, ForeignKey, String, Text
+from sqlalchemy import Date, DateTime, ForeignKey, Index, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from assistant_emploi.db import Base
@@ -36,3 +36,27 @@ class CurseurCache(Base):
     __tablename__ = "curseur_cache_suivi"
 
     commit: Mapped[str] = mapped_column(String, primary_key=True)
+
+
+class PropositionEnBase(Base):
+    """Une proposition de l'assistant, que Théo confirme ou écarte dans « À confirmer ».
+
+    Stockée en base seulement : une confirmation s'écrit dans le Dépôt emploi, une proposition
+    écartée n'y laisse rien. `dossier` n'est pas une clé étrangère : le cache des Candidatures
+    se reconstruit en entier, et les propositions lui survivent.
+    """
+
+    __tablename__ = "proposition"
+    __table_args__ = (Index("ix_proposition_dossier_type", "dossier", "type"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    dossier: Mapped[str] = mapped_column(String)
+    type: Mapped[str] = mapped_column(String)
+    """`relance`, `sans_reponse`, `abandon` ou `entretien`."""
+    statut: Mapped[str] = mapped_column(String, default="en_attente")
+    """`en_attente`, `confirmee` ou `ecartee`."""
+    creee_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    traitee_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    date_entretien: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """Pour un Entretien : la date proposée, puis celle que Théo a saisie."""
+    type_entretien: Mapped[str | None] = mapped_column(String)

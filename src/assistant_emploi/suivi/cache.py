@@ -133,6 +133,17 @@ def lire_candidature(session: Session, dossier: str) -> CandidatureResumee | Non
     return _candidature(ligne) if ligne else None
 
 
+def candidatures_en_attente(session: Session) -> list[CandidatureResumee]:
+    """Les Candidatures en préparation ou prêtes, pas encore envoyées, des plus anciennes aux
+    plus récentes : le rappel du Digest les relance."""
+    lignes = session.scalars(
+        select(CandidatureEnCache)
+        .where(CandidatureEnCache.etat.in_(("en_preparation", "prete")))
+        .order_by(CandidatureEnCache.creee_le, CandidatureEnCache.dossier)
+    )
+    return [_candidature(ligne) for ligne in lignes]
+
+
 def _candidature(ligne: CandidatureEnCache) -> CandidatureResumee:
     return CandidatureResumee(
         dossier=ligne.dossier,
