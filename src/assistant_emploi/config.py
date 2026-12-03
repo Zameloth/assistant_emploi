@@ -80,6 +80,19 @@ class Settings(BaseSettings):
     langfuse_public_key: str | None = None
     langfuse_secret_key: SecretStr | None = None
 
+    # Web Push (VAPID). Générer la paire : `uv run python -m assistant_emploi.notifications.vapid`.
+    # La clé privée est un secret ; vides, les routes de push répondent 503.
+    vapid_public_key: str | None = None
+    vapid_private_key: SecretStr | None = None
+    # Contact du serveur exigé par les services de push (`mailto:` ou `https:`).
+    vapid_sujet: str | None = None
+
+    # Hôtes (séparés par des virgules, `*.` accepté) des services de push que l'on accepte comme
+    # endpoint d'abonnement : l'endpoint vient du client, le serveur le contacte (SSRF).
+    push_hotes_autorises: str = (
+        "fcm.googleapis.com,*.push.apple.com,updates.push.services.mozilla.com,*.notify.windows.com"
+    )
+
     @field_validator("auth_mode", mode="before")
     @classmethod
     def _auth_mode_errone_donne_strict(cls, valeur: object) -> object:
@@ -91,9 +104,11 @@ class Settings(BaseSettings):
         logger.error("AUTH_MODE=%r inconnu : repli sur le mode strict `tailscale`", valeur)
         return "tailscale"
 
-    @field_validator("public_origin", mode="before")
+    @field_validator(
+        "public_origin", "vapid_public_key", "vapid_private_key", "vapid_sujet", mode="before"
+    )
     @classmethod
-    def _origine_vide(cls, valeur: object) -> object:
+    def _vide_donne_none(cls, valeur: object) -> object:
         return None if valeur == "" else valeur
 
     @field_validator("llm_fournisseurs_triage", "llm_fournisseurs_redaction", mode="before")

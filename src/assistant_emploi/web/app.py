@@ -9,9 +9,12 @@ from assistant_emploi.depot.client import client_depot
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge, HorlogeReelle
 from assistant_emploi.llm.traces import traces_du_processus
+from assistant_emploi.notifications.port import Push
+from assistant_emploi.notifications.reglages import depuis_reglages
 from assistant_emploi.travaux import job_queue_depuis_url
 from assistant_emploi.web import travaux
 from assistant_emploi.web.candidatures import router as candidatures_router
+from assistant_emploi.web.notifications import router as notifications_router
 from assistant_emploi.web.offres import router as offres_router
 from assistant_emploi.web.securite import installer_securite
 from assistant_emploi.web.spa import installer_spa
@@ -22,10 +25,13 @@ def create_app(
     settings: Settings | None = None,
     depot: Depot | None = None,
     horloge: Horloge | None = None,
+    push: Push | None = None,
 ) -> FastAPI:
     """`job_queue` : l'application procrastinate où web met les travaux en file ; par défaut,
     celle du Postgres de l'environnement. Sa connexion est ouverte au démarrage de l'app.
-    `depot` : le port du Dépôt emploi, par défaut le client du service Dépôt des réglages."""
+    `depot` : le port du Dépôt emploi, par défaut le client du service Dépôt des réglages.
+    `push` : le port Web Push, par défaut l'adaptateur VAPID si les clés sont configurées, sinon
+    aucun (les routes de push répondent 503)."""
     settings = settings or Settings()
     queue = job_queue or job_queue_depuis_url(settings.database_url)
 
@@ -40,6 +46,7 @@ def create_app(
     app.state.depot = depot or client_depot(settings)
     app.state.horloge = horloge or HorlogeReelle()
     app.state.job_queue = queue
+    app.state.push = push or depuis_reglages(settings)
     app.include_router(travaux.router(queue), prefix="/api")
 
     @app.get("/healthz")
@@ -48,6 +55,7 @@ def create_app(
 
     app.include_router(offres_router, prefix="/api")
     app.include_router(candidatures_router, prefix="/api")
+    app.include_router(notifications_router, prefix="/api")
     installer_spa(app, settings.frontend_dist)  # en dernier : les routes d'API passent avant
 
     return app

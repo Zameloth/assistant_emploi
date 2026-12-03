@@ -23,7 +23,7 @@ from assistant_emploi.web.securite import CHEMINS_EXEMPTES
 logger = logging.getLogger(__name__)
 
 PREFIXE_API = "/api"
-CACHE_COQUILLE = "no-cache"
+CACHE_COQUILLE = "no-cache"  # aussi pour `sw.js`, que le navigateur doit revalider
 CACHE_ASSETS = "public, max-age=31536000, immutable"
 
 
@@ -38,7 +38,7 @@ class FichiersSpa(StaticFiles):
             reponse = await super().get_response("index.html", scope)
         if path.startswith("assets/"):
             reponse.headers["Cache-Control"] = CACHE_ASSETS
-        elif reponse.headers.get("content-type", "").startswith("text/html"):
+        elif path == "sw.js" or reponse.headers.get("content-type", "").startswith("text/html"):
             reponse.headers["Cache-Control"] = CACHE_COQUILLE
         return reponse
 

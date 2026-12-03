@@ -11,6 +11,7 @@ import { MotionConfig, motion } from "motion/react";
 import { cn } from "@/lib/utils";
 import { Onglets, QUERY_PC } from "@/components/onglets";
 import { useMediaQuery } from "@/hooks/use-media-query";
+import { PageReglages } from "@/pages/reglages";
 import {
   PageAConfirmer,
   PageCandidatures,
@@ -74,6 +75,11 @@ const detailAConfirmer = createRoute({
   },
 });
 const labels = createRoute({ getParentRoute: () => racine, path: "/labels", component: PageLabels });
+const reglages = createRoute({
+  getParentRoute: () => racine,
+  path: "/reglages",
+  component: PageReglages,
+});
 const offre = createRoute({
   getParentRoute: () => racine,
   path: "/offres/$id",
@@ -82,7 +88,7 @@ const offre = createRoute({
   },
 });
 
-const arbre = racine.addChildren([accueil, tri, candidatures, aConfirmer, detailAConfirmer, labels, offre]);
+const arbre = racine.addChildren([accueil, tri, candidatures, aConfirmer, detailAConfirmer, labels, offre, reglages]);
 
 export function createAppRouter(history: RouterHistory) {
   return createRouter({ routeTree: arbre, history });

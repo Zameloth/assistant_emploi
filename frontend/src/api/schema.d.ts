@@ -41,6 +41,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/push/abonnements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Abonnement */
+        post: operations["abonnement_api_push_abonnements_post"];
+        /** Desabonnement */
+        delete: operations["desabonnement_api_push_abonnements_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/push/cle-publique": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cle Publique */
+        get: operations["cle_publique_api_push_cle_publique_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/push/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Notification De Test */
+        post: operations["notification_de_test_api_push_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/travaux/demo": {
         parameters: {
             query?: never;
@@ -86,6 +138,32 @@ export interface components {
             /** Offre Id */
             offre_id: number;
         };
+        /** ClePublique */
+        ClePublique: {
+            /** Cle */
+            cle: string;
+        };
+        /** Cles */
+        Cles: {
+            /** Auth */
+            auth: string;
+            /** P256Dh */
+            p256dh: string;
+        };
+        /**
+         * DemandeAbonnement
+         * @description La forme de `PushSubscription.toJSON()`, plus le libellé de l'appareil.
+         */
+        DemandeAbonnement: {
+            /** Endpoint */
+            endpoint: string;
+            keys: components["schemas"]["Cles"];
+            /**
+             * Libelle
+             * @default
+             */
+            libelle: string;
+        };
         /**
          * DemandeCandidature
          * @description « Je postule » sur une Offre connue (`offre_id`), ou une Candidature à la main depuis
@@ -118,6 +196,11 @@ export interface components {
         DemandeDemo: {
             /** Nom */
             nom: string;
+        };
+        /** DemandeDesabonnement */
+        DemandeDesabonnement: {
+            /** Endpoint */
+            endpoint: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -154,6 +237,18 @@ export interface components {
              * @default
              */
             ville: string;
+        };
+        /** ResultatEnvoi */
+        ResultatEnvoi: {
+            /**
+             * Echecs
+             * @default 0
+             */
+            echecs: number;
+            /** Envoyees */
+            envoyees: number;
+            /** Purgees */
+            purgees: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -239,6 +334,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    abonnement_api_push_abonnements_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DemandeAbonnement"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    desabonnement_api_push_abonnements_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DemandeDesabonnement"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cle_publique_api_push_cle_publique_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClePublique"];
+                };
+            };
+        };
+    };
+    notification_de_test_api_push_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultatEnvoi"];
                 };
             };
         };

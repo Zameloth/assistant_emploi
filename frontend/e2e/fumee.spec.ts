@@ -51,3 +51,14 @@ test("un onglet cliqué change de page", async ({ page }) => {
   await expect(page).toHaveURL(/\/labels$/);
   await expect(page.getByRole("heading", { name: "Labels" })).toBeVisible();
 });
+
+test("le service worker s'installe et sert la page de repli hors ligne", async ({ page, context }) => {
+  await page.goto("/tri");
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await page.reload(); // la page est alors contrôlée par le service worker
+
+  await context.setOffline(true);
+  await page.goto("/candidatures").catch(() => undefined);
+
+  await expect(page.getByRole("heading", { name: "Hors ligne" })).toBeVisible();
+});

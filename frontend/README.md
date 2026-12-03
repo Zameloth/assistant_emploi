@@ -19,6 +19,8 @@ données). La CI relance la génération et échoue si `schema.d.ts` diffère.
 
 ## Notes
 
-- Le manifeste est statique (`public/manifest.webmanifest`). `vite-plugin-pwa` (service worker,
-  Web Push) viendra avec l'issue dédiée.
+- Le manifeste est statique (`public/manifest.webmanifest`). `vite-plugin-pwa` (injectManifest)
+  n'émet que le service worker `src/sw.ts` (`/sw.js`, en production seulement) : push, clic sur
+  notification, page de repli `public/offline.html`, aucun cache de données. Sa logique testable
+  est dans `src/sw-logic.ts`. Le push se règle sur `/reglages` ; les clés VAPID : `.env.example`.
 - Les composants shadcn/ui sont ajoutés à la main au format shadcn (`components.json`, `src/components/ui`).
