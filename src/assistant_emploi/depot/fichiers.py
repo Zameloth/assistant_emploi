@@ -364,7 +364,7 @@ def _resumer(erreur: ValidationError) -> str:
     )
 
 
-def _lire_texte(chemin: Path) -> str:
+def lire_texte(chemin: Path) -> str:
     try:
         return chemin.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as erreur:
@@ -379,7 +379,7 @@ def _parser_yaml(chemin: Path, contenu: str) -> Any:
 
 
 def _load_yaml[T](schema: type[T], chemin: Path) -> T:
-    return _valider(schema, chemin, _parser_yaml(chemin, _lire_texte(chemin)))
+    return _valider(schema, chemin, _parser_yaml(chemin, lire_texte(chemin)))
 
 
 def load_attentes(chemin: Path) -> Attentes:
@@ -395,7 +395,7 @@ def load_suivi(chemin: Path) -> SuiviCandidature:
 
 
 def load_coordonnees(chemin: Path) -> Coordonnees:
-    macros = {m["macro"]: m["valeur"].strip() for m in _NEWCOMMAND.finditer(_lire_texte(chemin))}
+    macros = {m["macro"]: m["valeur"].strip() for m in _NEWCOMMAND.finditer(lire_texte(chemin))}
     champs = {champ: macros.get(macro) for champ, macro in _MACROS_DES_COORDONNEES.items()}
     return Coordonnees(**champs, macros=macros)
 
@@ -405,7 +405,7 @@ def load_fiches_projet(dossier: Path) -> list[FicheProjet]:
 
 
 def _load_fiche_projet(chemin: Path) -> FicheProjet:
-    texte = _lire_texte(chemin)
+    texte = lire_texte(chemin)
     titre = _TITRE_MARKDOWN.search(texte)
     if titre is None:
         raise DepotFileError(chemin, "titre « # … » attendu")
@@ -424,7 +424,7 @@ _FRONT_MATTER = re.compile(
 
 
 def _load_offre_labellisee(chemin: Path) -> OffreLabellisee:
-    trouve = _FRONT_MATTER.match(_lire_texte(chemin))
+    trouve = _FRONT_MATTER.match(lire_texte(chemin))
     if trouve is None:
         raise DepotFileError(chemin, "front matter YAML attendu entre deux lignes « --- »")
     metadonnees = _parser_yaml(chemin, trouve["front_matter"])

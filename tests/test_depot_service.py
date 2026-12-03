@@ -387,3 +387,13 @@ def test_une_suppression_et_un_renommage_sont_distingues_des_modifications(servi
         "projets/assistant_recherche_documentaire.md",
         "projets/detection_anomalies_capteurs.md",
     ]
+
+
+def test_le_service_lit_le_claude_md_du_depot(tmp_path):
+    from assistant_emploi.depot.factice import depot_factice
+
+    service = depot_factice(PERSONA, tmp_path)
+
+    texte = service.claude_md()
+
+    assert texte == (PERSONA / "CLAUDE.md").read_text(encoding="utf-8")

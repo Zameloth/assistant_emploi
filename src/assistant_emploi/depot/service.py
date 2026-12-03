@@ -17,6 +17,7 @@ from assistant_emploi.depot.fichiers import (
     EntrepriseCible,
     FicheProjet,
     SuiviCandidature,
+    lire_texte,
     load_attentes,
     load_coordonnees,
     load_entreprises_cibles,
@@ -244,6 +245,11 @@ class ServiceDepot:
     def coordonnees(self) -> Coordonnees:
         with self._lecture():
             return load_coordonnees(self._racine / "lettre_motivation" / "profil.tex")
+
+    def claude_md(self) -> str:
+        """Le `CLAUDE.md` du Dépôt : règles de style, liste « pas d'expérience », interdits."""
+        with self._lecture():
+            return lire_texte(self._racine / "CLAUDE.md")
 
     def fiches_projet(self) -> list[FicheProjet]:
         with self._lecture():

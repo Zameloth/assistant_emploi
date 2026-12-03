@@ -2,10 +2,13 @@
 
 import logging
 import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
+from assistant_emploi.depot.facade_mcp import creer_facade_mcp
 from assistant_emploi.depot.fichiers import (
     Attentes,
     Coordonnees,
@@ -23,7 +26,15 @@ SHA = re.compile(r"[0-9a-f]{7,40}")
 
 
 def create_app(service: ServiceDepot) -> FastAPI:
-    app = FastAPI(title="Service Dépôt")
+    """L'API interne et, sur le même port, la façade MCP des agents (`/mcp`, lecture seule)."""
+    mcp_app = creer_facade_mcp(service).streamable_http_app(streamable_http_path="/mcp")
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        async with mcp_app.router.lifespan_context(mcp_app):
+            yield
+
+    app = FastAPI(title="Service Dépôt", lifespan=lifespan)
 
     @app.exception_handler(DepotFileError)
     def fichier_invalide(_: Request, erreur: DepotFileError) -> JSONResponse:
@@ -94,4 +105,5 @@ def create_app(service: ServiceDepot) -> FastAPI:
         except CommitInconnu as erreur:
             raise HTTPException(404, f"commit inconnu : {depuis}") from erreur
 
+    app.mount("/", mcp_app)  # en dernier : les routes ci-dessus ont la priorité
     return app

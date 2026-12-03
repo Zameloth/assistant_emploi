@@ -40,3 +40,15 @@ def test_web_et_worker_demarrent_apres_le_depot_et_postgres():
         depend = services[nom]["depends_on"]
         assert depend["depot"]["condition"] == "service_healthy", nom
         assert depend["postgres"]["condition"] == "service_healthy", nom
+
+
+def test_la_facade_mcp_n_est_joignable_que_par_le_port_interne_du_depot():
+    """La façade MCP est servie sur `/mcp` par le service Dépôt : mêmes garanties que l'API."""
+    from assistant_emploi.config import Settings
+
+    depot = _compose()["services"]["depot"]
+    url = Settings(_env_file=None).depot_api_url
+
+    assert url == "http://depot:8000"
+    assert url.rsplit(":", 1)[1] in depot["expose"]
+    assert "ports" not in depot

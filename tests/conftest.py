@@ -1,7 +1,10 @@
+import threading
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+import uvicorn
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
@@ -9,6 +12,8 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.config import Settings
+from assistant_emploi.depot.api import create_app as create_app_depot
+from assistant_emploi.depot.factice import depot_factice
 from assistant_emploi.web.app import create_app
 
 RACINE = Path(__file__).resolve().parents[1]
@@ -69,3 +74,24 @@ def en_utc(moment: datetime) -> datetime:
 def persona() -> Path:
     """Le Dépôt emploi factice du persona inventé (ADR 0004)."""
     return RACINE / "tests" / "fixtures" / "persona"
+
+
+@pytest.fixture
+def url_depot(persona, tmp_path):
+    """L'URL du service Dépôt du persona (API interne et façade MCP), servi par uvicorn."""
+    serveur = uvicorn.Server(
+        uvicorn.Config(
+            create_app_depot(depot_factice(persona, tmp_path)),
+            host="127.0.0.1",
+            port=0,
+            log_level="warning",
+        )
+    )
+    fil = threading.Thread(target=serveur.run, daemon=True)
+    fil.start()
+    while not serveur.started:
+        time.sleep(0.01)
+    port = serveur.servers[0].sockets[0].getsockname()[1]
+    yield f"http://127.0.0.1:{port}"
+    serveur.should_exit = True
+    fil.join(timeout=5)
