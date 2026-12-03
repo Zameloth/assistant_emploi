@@ -4,6 +4,7 @@ Chaque loader lit un fichier, le valide et renvoie un modèle Pydantic immuable.
 """
 
 import datetime as dt
+import io
 import re
 from collections.abc import Iterator
 from pathlib import Path
@@ -19,6 +20,15 @@ from pydantic import (
     ValidationError,
     field_validator,
     model_validator,
+)
+from ruamel.yaml import YAML
+
+from assistant_emploi.suivi.etats import (
+    EtatAvantEnvoi,
+    EtatCandidature,
+    Issue,
+    IssueAvantEnvoi,
+    valeurs,
 )
 
 
@@ -171,21 +181,8 @@ class EntrepriseCible(_Schema):
 
 # --- Candidatures/<Entreprise>_<AAAA-MM-JJ>/suivi.yaml ------------------------
 
-_EtatAvantEnvoi = Literal["en_preparation", "prete"]
-_IssueAvantEnvoi = Literal["abandonnee"]
-Issue = _IssueAvantEnvoi | Literal["acceptee", "refusee", "declinee", "sans_reponse"]
-"""La fin d'une Candidature (GLOSSARY.md)."""
-EtatCandidature = _EtatAvantEnvoi | Literal["envoyee"] | Issue
-"""Les états d'une Candidature ; un Entretien est un événement daté, pas un état."""
-
-
-def _valeurs(literal: Any) -> frozenset[str]:
-    """Les valeurs d'un Literal, ou d'une union de Literal."""
-    return frozenset(v for a in get_args(literal) for v in (_valeurs(a) if get_args(a) else {a}))
-
-
-_ISSUES = _valeurs(Issue)
-_SANS_ENVOI = _valeurs(_EtatAvantEnvoi) | _valeurs(_IssueAvantEnvoi)
+_ISSUES = valeurs(Issue)
+_SANS_ENVOI = valeurs(EtatAvantEnvoi) | valeurs(IssueAvantEnvoi)
 TypeEntretien = Literal["rh", "technique", "cas_pratique", "manager", "autre"]
 
 
@@ -211,7 +208,8 @@ class Contact(_Schema):
 
 
 class Evenement(_Schema):
-    date: dt.datetime | dt.date
+    date: dt.date | dt.datetime
+    """Un jour, ou un instant quand l'heure compte (Entretien)."""
     type: Literal[
         "envoi",
         "accuse_reception",
@@ -402,6 +400,64 @@ def load_claude_md(chemin: Path) -> str:
 def load_profil(chemin: Path) -> str:
     """Le contenu d'un CV (`cv/<langue>_content.tex`) : compétences, expériences, formation."""
     return _lire_texte(chemin)
+
+
+def _yaml_aller_retour() -> YAML:
+    """YAML en aller-retour : commentaires et mise en forme de Théo gardés, au format du Dépôt
+    (listes indentées sous leur clé)."""
+    yaml_ = YAML()
+    yaml_.indent(mapping=2, sequence=4, offset=2)
+    yaml_.preserve_quotes = True
+    yaml_.width = 4096
+    return yaml_
+
+
+def _texte_yaml(donnees: Any) -> str:
+    sortie = io.StringIO()
+    _yaml_aller_retour().dump(donnees, sortie)
+    return sortie.getvalue()
+
+
+def _en_yaml(suivi: SuiviCandidature) -> dict[str, Any]:
+    """Les champs du suivi en types YAML (URL en texte ; dates et heures gardées), sans vide."""
+    return _types_yaml(suivi.model_dump(mode="python", exclude_none=True))
+
+
+def _types_yaml(valeur: Any) -> Any:
+    if isinstance(valeur, dict):
+        return {cle: _types_yaml(v) for cle, v in valeur.items()}
+    if isinstance(valeur, list):
+        return [_types_yaml(v) for v in valeur]
+    if isinstance(valeur, str | int | float | bool | dt.date | dt.datetime):
+        return valeur
+    return str(valeur)
+
+
+def dump_suivi(suivi: SuiviCandidature) -> str:
+    """Le texte YAML d'un nouveau `suivi.yaml`."""
+    return _texte_yaml(_en_yaml(suivi))
+
+
+def reecrire_suivi(texte: str, ancien: SuiviCandidature, nouveau: SuiviCandidature) -> str:
+    """Le texte `texte` du `suivi.yaml` qui valait `ancien`, réécrit pour valoir `nouveau` en ne
+    touchant que les champs changés : les événements nouveaux s'ajoutent à la fin du journal,
+    et les commentaires de Théo restent."""
+    document = _yaml_aller_retour().load(texte)
+    avant, apres = _en_yaml(ancien), _en_yaml(nouveau)
+    ordre = list(SuiviCandidature.model_fields)
+    for cle in ordre:
+        if avant.get(cle) == apres.get(cle):
+            continue
+        if cle not in apres:
+            del document[cle]
+        elif cle == "evenements" and apres[cle][: len(avant.get(cle, []))] == avant.get(cle, []):
+            document.setdefault(cle, []).extend(apres[cle][len(avant.get(cle, [])) :])
+        elif cle in document:
+            document[cle] = apres[cle]
+        else:
+            precedentes = set(ordre[: ordre.index(cle)])
+            document.insert(sum(c in precedentes for c in document), cle, apres[cle])
+    return _texte_yaml(document)
 
 
 def load_coordonnees(chemin: Path) -> Coordonnees:

@@ -13,6 +13,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel
 
 from assistant_emploi.depot.fichiers import Attentes, Coordonnees, SuiviCandidature
+from assistant_emploi.depot.port import CandidatureInconnue
 from assistant_emploi.depot.service import ServiceDepot
 
 CHEMIN_MCP = "/mcp"
@@ -66,10 +67,10 @@ def creer_facade_mcp(service: ServiceDepot) -> MCPServer:
     @facade.tool()
     def lire_suivi_candidature(candidature: str) -> SuiviCandidature:
         """Le `suivi.yaml` d'une Candidature, par son dossier (`<Entreprise>_<date>`)."""
-        suivi = service.suivi(candidature)
-        if suivi is None:
-            raise ToolError(f"Candidature inconnue : {candidature}")
-        return suivi
+        try:
+            return service.suivi(candidature)
+        except CandidatureInconnue as erreur:
+            raise ToolError(f"Candidature inconnue : {candidature}") from erreur
 
     return facade
 

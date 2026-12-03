@@ -2,12 +2,15 @@
 
 import logging
 import os
+import re
 import signal
 import subprocess
 import threading
+import unicodedata
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from datetime import date
 from pathlib import Path
 from typing import Literal
 
@@ -16,8 +19,10 @@ from assistant_emploi.depot.fichiers import (
     Coordonnees,
     DepotFileError,
     EntrepriseCible,
+    Evenement,
     FicheProjet,
     SuiviCandidature,
+    dump_suivi,
     load_attentes,
     load_claude_md,
     load_coordonnees,
@@ -25,8 +30,20 @@ from assistant_emploi.depot.fichiers import (
     load_fiches_projet,
     load_profil,
     load_suivi,
+    reecrire_suivi,
 )
-from assistant_emploi.depot.port import CommitInconnu, Modifications
+from assistant_emploi.depot.port import (
+    CANDIDATURES,
+    CandidatureInconnue,
+    CommitInconnu,
+    EcritureRefusee,
+    EcrituresBloquees,
+    Modifications,
+    NouvelleCandidature,
+    Transition,
+    verifier_nom_de_dossier,
+)
+from assistant_emploi.suivi.etats import TransitionRefusee, appliquer_transition
 
 logger = logging.getLogger(__name__)
 
@@ -53,9 +70,7 @@ class CloneInvalide(RuntimeError):
     """Le volume du clone n'est ni vide ni un clone valide (clone interrompu, autre contenu)."""
 
 
-class EcrituresBloquees(RuntimeError):
-    """Un conflit au rebase attend Théo : aucune écriture n'est faite tant qu'il dure."""
-
+_HORS_NOM_DE_DOSSIER = re.compile(r"[^A-Za-z0-9]+")
 
 PREFIXE_CONFLIT = "assistant/conflit-"
 REFUS_NON_FAST_FORWARD = ("(fetch first)", "(non-fast-forward)")
@@ -261,10 +276,6 @@ class ServiceDepot:
     def fiche_projet(self, id: str) -> FicheProjet | None:
         return next((fiche for fiche in self.fiches_projet() if fiche.id == id), None)
 
-    def suivi(self, candidature: str) -> SuiviCandidature | None:
-        """Le `suivi.yaml` d'une Candidature par son dossier, ou None si elle n'existe pas."""
-        return self.suivis().get(candidature)
-
     def fiches_projet(self) -> list[FicheProjet]:
         with self._lecture():
             return load_fiches_projet(self._racine / "projets")
@@ -274,8 +285,98 @@ class ServiceDepot:
         with self._lecture():
             return {
                 suivi.parent.name: load_suivi(suivi)
-                for suivi in sorted((self._racine / "Candidatures").glob("*/suivi.yaml"))
+                for suivi in sorted((self._racine / CANDIDATURES).glob("*/suivi.yaml"))
             }
+
+    def suivi(self, dossier: str) -> SuiviCandidature:
+        with self._lecture():
+            return load_suivi(self._chemin_suivi(dossier))
+
+    def creer_candidature(self, nouvelle: NouvelleCandidature) -> str:
+        """Crée `Candidatures/<Entreprise>_<AAAA-MM-JJ>/suivi.yaml` « en préparation »."""
+        suivi = SuiviCandidature(
+            etat="en_preparation",
+            offre=nouvelle.offre,
+            evenements=[
+                Evenement(
+                    date=nouvelle.date,
+                    type="changement_etat",
+                    vers="en_preparation",
+                    note=nouvelle.note,
+                )
+            ],
+        )
+        cree: list[str] = []
+
+        def creer(racine: Path) -> list[str]:
+            dossier = _dossier_libre(
+                racine / CANDIDATURES, _nom_de_dossier(nouvelle.offre.entreprise, nouvelle.date)
+            )
+            chemin = racine / CANDIDATURES / dossier / "suivi.yaml"
+            chemin.parent.mkdir(parents=True)
+            chemin.write_text(dump_suivi(suivi), encoding="utf-8")
+            cree.append(dossier)
+            return [chemin.relative_to(racine).as_posix()]
+
+        self.ecrire(f"Candidature : création chez {nouvelle.offre.entreprise}", creer)
+        return cree[0]
+
+    def ajouter_evenement(self, dossier: str, evenement: Evenement) -> None:
+        """Lève `EcritureRefusee` pour un changement d'état : il passe par une transition."""
+        if evenement.type == "changement_etat":
+            raise EcritureRefusee("un changement d'état passe par une transition, pas le journal")
+        self._modifier_suivi(
+            dossier,
+            f"Candidature {dossier} : {evenement.type}",
+            lambda suivi: {"evenements": [*suivi.evenements, evenement]},
+        )
+
+    def appliquer_transition(self, dossier: str, transition: Transition) -> None:
+        if (transition.vers == "envoyee") != (transition.envoi is not None):
+            raise EcritureRefusee("l'Envoi, et lui seul, porte sa date et sa Source")
+
+        def changer(suivi: SuiviCandidature) -> dict[str, object]:
+            try:
+                etat = appliquer_transition(suivi.etat, transition.vers)
+            except TransitionRefusee as refus:
+                raise EcritureRefusee(str(refus)) from refus
+            evenement = Evenement(
+                date=transition.date, type="changement_etat", vers=etat, note=transition.note
+            )
+            champs: dict[str, object] = {"etat": etat, "evenements": [*suivi.evenements, evenement]}
+            if transition.envoi is not None:
+                champs["envoi"] = transition.envoi
+            return champs
+
+        self._modifier_suivi(dossier, f"Candidature {dossier} : {transition.vers}", changer)
+
+    def _modifier_suivi(
+        self,
+        dossier: str,
+        message: str,
+        changer: Callable[[SuiviCandidature], dict[str, object]],
+    ) -> None:
+        """Relit le `suivi.yaml` à jour, y applique `changer` (les champs à remplacer), le
+        revalide et le commite seul."""
+
+        def modifier(racine: Path) -> list[str]:
+            chemin = self._chemin_suivi(dossier, racine)
+            texte = chemin.read_text(encoding="utf-8")
+            with self._lecture():
+                ancien = load_suivi(chemin)
+            nouveau = SuiviCandidature.model_validate({**dict(ancien), **changer(ancien)})
+            chemin.write_text(reecrire_suivi(texte, ancien, nouveau), encoding="utf-8")
+            return [chemin.relative_to(racine).as_posix()]
+
+        self.ecrire(message, modifier)
+
+    def _chemin_suivi(self, dossier: str, racine: Path | None = None) -> Path:
+        """Le `suivi.yaml` du dossier, qui doit être un seul composant de chemin existant."""
+        racine = racine or self._racine
+        chemin = racine / CANDIDATURES / verifier_nom_de_dossier(dossier) / "suivi.yaml"
+        if not chemin.is_file():
+            raise CandidatureInconnue(dossier)
+        return chemin
 
     def _verifier_le_clone(self) -> None:
         try:
@@ -383,3 +484,19 @@ class ServiceDepot:
 
     def _git(self, *arguments: str) -> str:
         return _git(self._racine, *arguments, env=self._env, timeout=self._timeout)
+
+
+def _nom_de_dossier(entreprise: str, jour: date) -> str:
+    """`<Entreprise>_<AAAA-MM-JJ>` : l'entreprise en ASCII, mots reliés par des tirets."""
+    ascii_ = unicodedata.normalize("NFKD", entreprise).encode("ascii", "ignore").decode()
+    nom = _HORS_NOM_DE_DOSSIER.sub("-", ascii_).strip("-") or "Entreprise"
+    return f"{nom}_{jour.isoformat()}"
+
+
+def _dossier_libre(candidatures: Path, nom: str) -> str:
+    """`nom`, ou `nom_2`, `nom_3`… s'il existe déjà (même entreprise, même jour)."""
+    dossier, rang = nom, 1
+    while (candidatures / dossier).exists():
+        rang += 1
+        dossier = f"{nom}_{rang}"
+    return dossier

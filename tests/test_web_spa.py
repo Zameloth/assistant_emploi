@@ -20,14 +20,15 @@ def dist(tmp_path):
 def client(creer_app, dist):
     app = creer_app(auth_mode="dev", frontend_dist=dist)
 
-    # Routes d'API à venir (#45, #46) : mêmes chemins que des routes de la SPA, sous /api.
+    # Routes d'API à venir (#46, #68) : mêmes chemins que des routes de la SPA, sous /api.
+    # `POST /api/candidatures` (#45) existe déjà et joue le même rôle pour `/candidatures`.
     @app.get("/api/offres/{offre_id}")
     def offre(offre_id: int) -> dict[str, int]:
         return {"id": offre_id}
 
-    @app.post("/api/candidatures")
-    def candidature() -> dict[str, str]:
-        return {"statut": "creee"}
+    @app.post("/api/labels")
+    def label() -> dict[str, str]:
+        return {"statut": "enregistre"}
 
     return TestClient(app, headers={"Sec-Fetch-Site": "same-origin"})
 
@@ -57,7 +58,7 @@ def test_la_spa_ne_depend_pas_de_laccept_du_navigateur(client):
 
 def test_une_route_dapi_de_meme_nom_que_la_spa_reste_a_lapi(client):
     assert client.get("/api/offres/123").json() == {"id": 123}
-    assert client.post("/api/candidatures").json() == {"statut": "creee"}
+    assert client.post("/api/labels").json() == {"statut": "enregistre"}
 
 
 def test_les_fichiers_statiques_sont_servis_tels_quels(client):

@@ -77,3 +77,19 @@ def test_la_reprise_des_travaux_n_est_coupee_qu_autour_de_la_sauvegarde():
 
     assert {"03:42", "04:17", "02:57", "05:02"} <= heures
     assert not {"03:47", "04:02", "04:12"} & heures
+
+
+def test_le_cache_des_candidatures_suit_le_depot_toutes_les_5_minutes_hors_sauvegarde():
+    debut = datetime(2026, 6, 1, tzinfo=PARIS)
+    fin = debut + timedelta(days=1)
+    instants = sorted(
+        instant
+        for tache in TACHES_PLANIFIEES
+        if tache.nom.startswith("cache_candidatures")
+        for instant in _declenchements(tache.cron, debut, fin)
+    )
+
+    ecarts = [b - a for a, b in zip(instants, instants[1:], strict=False)]
+    assert instants
+    assert max(ecarts) <= timedelta(minutes=35)  # la fenêtre de sauvegarde seulement
+    assert sorted(ecarts)[-2] <= timedelta(minutes=5)
