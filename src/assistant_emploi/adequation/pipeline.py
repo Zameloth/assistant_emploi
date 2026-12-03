@@ -52,8 +52,7 @@ from assistant_emploi.collecte.ats.enrichissement import (
     appliquer_enrichissement,
     recuperer_par_lien,
 )
-from assistant_emploi.collecte.ats.port import Ats, ErreurAts, Langue
-from assistant_emploi.collecte.ats.texte import detecter_langue
+from assistant_emploi.collecte.ats.port import Ats, ErreurAts
 from assistant_emploi.collecte.models import Apparition, OffreCanonique
 from assistant_emploi.collecte.service import en_utc
 from assistant_emploi.config import Settings
@@ -61,6 +60,7 @@ from assistant_emploi.depot.fichiers import FicheProjet
 from assistant_emploi.horloge import Horloge, HorlogeReelle
 from assistant_emploi.llm import Etage, SocleLLM
 from assistant_emploi.suivi.cache import CandidatureResumee, historique_entreprise
+from assistant_emploi.texte import Langue, detecter_langue
 
 logger = logging.getLogger(__name__)
 

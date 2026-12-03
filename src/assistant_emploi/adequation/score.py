@@ -4,8 +4,8 @@ from collections.abc import Mapping
 from typing import Literal
 
 from assistant_emploi.adequation.criteres import Contrat
-from assistant_emploi.collecte.ats.port import Langue
 from assistant_emploi.depot.fichiers import Poids
+from assistant_emploi.texte import Langue
 
 Appreciation = Literal["colle", "inconnu", "coince"]
 """Le jugement d'un Critère pondéré."""

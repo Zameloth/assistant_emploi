@@ -13,8 +13,8 @@ from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, Stri
 from sqlalchemy.orm import Mapped, mapped_column
 
 from assistant_emploi.adequation.score import Verdict
-from assistant_emploi.collecte.ats.port import Langue
 from assistant_emploi.db import Base
+from assistant_emploi.texte import Langue
 
 EtapeAdequation = Literal["pre_tri_fait", "terminee"]
 """Où en est l'évaluation : Pré-tri enregistré, Adéquation complète à faire ; ou terminée

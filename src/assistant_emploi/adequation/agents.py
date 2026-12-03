@@ -9,8 +9,8 @@ from pydantic import BaseModel, Field
 from assistant_emploi.adequation.contexte import Contexte
 from assistant_emploi.adequation.criteres import ChampsExtraits
 from assistant_emploi.adequation.score import Appreciation, Verdict
-from assistant_emploi.collecte.ats.port import Langue
 from assistant_emploi.llm import Prompt
+from assistant_emploi.texte import Langue
 
 DOSSIER_PROMPTS = Path(__file__).parent / "prompts"
 

@@ -11,10 +11,10 @@ from typing import Any, Protocol, get_args
 from mcp import Client
 from mcp.server.mcpserver import MCPServer
 
-from assistant_emploi.collecte.ats.port import Langue
 from assistant_emploi.config import Settings
 from assistant_emploi.depot.facade_mcp import CHEMIN_MCP
 from assistant_emploi.depot.fichiers import Attentes, FicheProjet
+from assistant_emploi.texte import Langue
 
 
 class ContexteIndisponible(RuntimeError):
