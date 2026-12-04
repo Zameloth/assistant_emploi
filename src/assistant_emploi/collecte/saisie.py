@@ -95,7 +95,8 @@ async def enregistrer_offre_saisie(
 ) -> Result:
     """Enregistre l'Offre ; lève `InformationsManquantes` quand ni la saisie ni l'extraction ne
     donnent l'entreprise et le titre, `ExtractionImpossible` quand l'extraction elle-même échoue
-    (page inaccessible ou vide, modèle indisponible) et que la saisie ne suffit pas."""
+    (page inaccessible ou vide, corps de l'Offre introuvable, modèle indisponible) et que la saisie
+    ne suffit pas."""
     saisis = {"entreprise": entreprise, "titre": titre, "ville": ville}
 
     def enregistrer(extraite: OffreExtraite, requis: tuple[str, ...]) -> Result:
@@ -146,8 +147,15 @@ async def _extraire(
                 raise
             logger.info("Modèle indisponible : les champs structurés et la saisie suffisent")
     extraite = _fusion(structuree, du_modele)
-    if not texte and not extraite.texte:  # exception : le texte brut de la page, navigation incluse
-        extraite = extraite.model_copy(update={"texte": source})
+    # Jamais le texte brut de la page : c'est surtout de la navigation. Sans corps d'Offre,
+    # l'entreprise et le titre doivent venir de la saisie ou d'une source structurée.
+    sans_corps = not texte and not extraite.texte
+    if sans_corps and not all(saisis[c] or getattr(structuree, c, None) for c in ESSENTIELS):
+        raise ExtractionImpossible(
+            "Le texte de l'Offre n'a pas pu être lu sur la page : collez le texte de l'Offre.",
+            statut=422,
+            champs=tuple(c for c in ESSENTIELS if not saisis[c]),
+        )
     return extraite
 
 

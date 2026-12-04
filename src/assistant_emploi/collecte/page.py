@@ -31,11 +31,8 @@ _BLOCS = {
 _BRUIT = {"nav", "footer", "aside", "button", "select", "dialog"}
 
 
-_VIDES = {"meta", "link", "br", "img", "hr", "input", "source", "wbr"}
-
-
 class _LecteurHtml(HTMLParser):
-    """Texte lisible d'une page, blocs JSON-LD et microdata `JobPosting` rencontrés."""
+    """Texte lisible d'une page, blocs JSON-LD rencontrés."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -45,60 +42,8 @@ class _LecteurHtml(HTMLParser):
         self._json_ld = False
         self.titre = ""
         self.blocs_json_ld: list[str] = []
-        self.microdata: dict[tuple[str | None, str], str] = {}
-        """Valeurs `itemprop` de la microdata `JobPosting`, par (propriété parente, propriété)."""
-        self._micro: list[dict[str, Any]] = []
-        self._micro_trouvee = False
-
-    def _micro_debut(self, tag: str, attrs: dict[str, str | None]) -> None:
-        propriete = attrs.get("itemprop")
-        type_item = attrs.get("itemtype") or ""
-        racine = not self._micro and not self._micro_trouvee and "JobPosting" in type_item
-        if not self._micro and not racine:
-            return
-        if tag in _VIDES:
-            if propriete and attrs.get("content"):
-                self._micro_valeur(propriete, attrs["content"] or "")
-            return
-        self._micro.append(
-            {
-                "tag": tag,
-                "propriete": propriete,
-                "portee": "itemscope" in attrs,
-                "morceaux": [],
-                "racine": racine,
-            }
-        )
-        if racine:
-            self._micro_trouvee = True
-
-    def _micro_valeur(self, propriete: str, valeur: str) -> None:
-        parents = [e["propriete"] for e in self._micro if e["portee"] and e["propriete"]]
-        parent = parents[-1] if parents else None
-        self.microdata.setdefault((parent, propriete), valeur)
-
-    def _micro_fin(self, tag: str) -> None:
-        for i in range(len(self._micro) - 1, -1, -1):
-            if self._micro[i]["tag"] == tag:
-                break
-        else:
-            return
-        while len(self._micro) > i:
-            element = self._micro[-1]
-            self._micro.pop()
-            if element["propriete"]:
-                lignes = (
-                    " ".join(ligne.split()) for ligne in "".join(element["morceaux"]).splitlines()
-                )
-                texte = "\n".join(ligne for ligne in lignes if ligne)
-                if texte:
-                    self._micro_valeur(element["propriete"], texte)
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        self._micro_debut(tag, dict(attrs))
-        if self._micro and tag in _BLOCS:
-            for element in self._micro:
-                element["morceaux"].append("\n")
         if tag == "title":
             self._titre = True
         if tag == "body":
@@ -112,10 +57,6 @@ class _LecteurHtml(HTMLParser):
             self._morceaux.append("\n")
 
     def handle_endtag(self, tag: str) -> None:
-        if self._micro and tag in _BLOCS:
-            for element in self._micro:
-                element["morceaux"].append("\n")
-        self._micro_fin(tag)
         if tag == "title":
             self._titre = False
         if tag == "script":
@@ -126,8 +67,6 @@ class _LecteurHtml(HTMLParser):
             self._morceaux.append("\n")
 
     def handle_data(self, data: str) -> None:
-        for element in self._micro:
-            element["morceaux"].append(data)
         if self._json_ld:
             self.blocs_json_ld[-1] += data
         elif self._titre:
@@ -220,24 +159,6 @@ def _offre_du_noeud(noeud: dict[str, Any]) -> OffreExtraite:
         contrat=_CONTRATS_JSON_LD.get(str(contrat).lower()) if contrat else None,
         teletravail="full_remote" if str(teletravail).upper() == "TELECOMMUTE" else None,
         texte=_texte_de_description(description),
-    )
-
-
-def _offre_microdata(valeurs: dict[tuple[str | None, str], str]) -> OffreExtraite | None:
-    """Les champs de la microdata `JobPosting` (France Travail la balise ainsi, sans JSON-LD)."""
-    if not valeurs:
-        return None
-    ville = next((v for (_, p), v in valeurs.items() if p == "addressLocality"), None)
-    contrat = valeurs.get((None, "employmentType"), "")
-    return OffreExtraite(
-        entreprise=valeurs.get(("hiringOrganization", "name")),
-        titre=valeurs.get((None, "title")) or valeurs.get((None, "name")),
-        ville=extraire_ville(ville) if ville else None,
-        contrat=_CONTRATS_JSON_LD.get(contrat.lower()),
-        teletravail="full_remote"
-        if "TELECOMMUTE" in valeurs.get((None, "jobLocationType"), "").upper()
-        else None,
-        texte=valeurs.get((None, "description")),
     )
 
 
@@ -343,5 +264,5 @@ class PagesHttpx:
             r"\x00", "", bytes(octets[:TAILLE_MAX]).decode(reponse.encoding or "utf-8", "replace")
         )
         lecteur = _lire(html)
-        offre = _offre_json_ld(lecteur.blocs_json_ld) or _offre_microdata(lecteur.microdata)
+        offre = _offre_json_ld(lecteur.blocs_json_ld)
         return Page(texte=_texte(lecteur), offre=offre)
