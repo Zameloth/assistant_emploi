@@ -34,6 +34,9 @@ LETTRES_D_EXEMPLE = frozenset({"lettre_exemple.tex"})
 """Des lettres de démonstration du template, commitées mais jamais envoyées : ce ne sont pas des
 lettres validées, et elles ne servent pas d'exemples de style."""
 
+TEMPLATES_CV = frozenset({"cv/cv_main.tex"})
+"""Le template du CV, que chaque Variante CV charge : ce n'en est pas une."""
+
 MACROS_LETTRE = frozenset(
     {"motivation", "entreprise", "poste", "recruteur", "formuleappel", "dateenvoi"}
 )

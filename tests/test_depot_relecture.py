@@ -1,0 +1,205 @@
+"""Le Dépôt emploi au bout de la Relecture (#60) : « Marquer prête » copie les PDF dans le dossier
+de la Candidature et commite le tout ; un abandon avant « prête » supprime les brouillons.
+
+Testés en direct (adaptateur factice) et à travers l'API HTTP interne (client HTTP réel). Les PDF
+compilés sont simulés : la compilation a ses propres tests (`test_depot_brouillons`).
+"""
+
+import datetime as dt
+from pathlib import Path
+
+import pytest
+
+from assistant_emploi.depot.factice import depot_factice
+from assistant_emploi.depot.fichiers import Brouillons, OffreSuivie
+from assistant_emploi.depot.port import (
+    CANDIDATURES,
+    Depot,
+    EcritureRefusee,
+    NouvelleCandidature,
+    Transition,
+)
+
+RACINE = Path(__file__).resolve().parents[1]
+PERSONA = RACINE / "tests" / "fixtures" / "persona"
+JOUR = dt.date(2026, 12, 4)
+PDF_CV = b"%PDF-1.5 cv"
+PDF_LETTRE = b"%PDF-1.5 lettre"
+
+
+@pytest.fixture(params=["factice", "http"])
+def depot(request, tmp_path, client_depot_http) -> Depot:
+    service = depot_factice(PERSONA, tmp_path / "depot")
+    return service if request.param == "factice" else client_depot_http(service)
+
+
+@pytest.fixture
+def clone(tmp_path) -> Path:
+    return tmp_path / "depot" / "clone"
+
+
+def _candidature(depot: Depot, entreprise: str = "Pixelia") -> str:
+    return depot.creer_candidature(
+        NouvelleCandidature(
+            offre=OffreSuivie(intitule="Ingénieur ML", entreprise=entreprise, source="LinkedIn"),
+            date=JOUR,
+        )
+    )
+
+
+def _brouillons_compiles(depot: Depot, clone: Path, dossier: str, *, pdf: bool = True) -> None:
+    """Écrit les deux brouillons et pose à côté d'eux un PDF, comme une compilation réussie."""
+    cv = depot.ecrire_variante_cv(
+        dossier, langue="fr", contenu="fr_content", jobtitle="ML", cvaccroche="Accroche."
+    )
+    lettre = depot.ecrire_lettre(dossier, macros={"motivation": "Motivation."})
+    if pdf:
+        (clone / cv).with_suffix(".pdf").write_bytes(PDF_CV)
+        (clone / lettre).with_suffix(".pdf").write_bytes(PDF_LETTRE)
+
+
+def test_marquer_prete_copie_les_pdf_sous_les_noms_actuels_et_commite_le_tout(depot, clone):
+    dossier = _candidature(depot)
+    _brouillons_compiles(depot, clone, dossier)
+
+    depot.marquer_prete(dossier, JOUR)
+
+    suivi = depot.suivi(dossier)
+    assert suivi.etat == "prete"
+    assert suivi.evenements[-1].vers == "prete"
+    suivis = depot.modifications_depuis(None).chemins
+    candidature = f"{CANDIDATURES}/{dossier}"
+    assert f"{candidature}/CV Camille Martin.pdf" in suivis
+    assert f"{candidature}/Lettre de motivation Camille Martin.pdf" in suivis
+    assert (clone / candidature / "CV Camille Martin.pdf").read_bytes() == PDF_CV
+    assert (clone / candidature / "Lettre de motivation Camille Martin.pdf").read_bytes() == (
+        PDF_LETTRE
+    )
+    # Les brouillons deviennent la Variante CV et la lettre validée de la Candidature.
+    assert {"cv/cv_fr_pixelia.tex", "lettre_motivation/lettre_pixelia.tex"} <= set(suivis)
+    dernier = _git(clone, "log", "-1", "--format=%s%n%H")
+    assert dernier.splitlines()[0] == "Candidature Pixelia"
+    fichiers_du_commit = _git(clone, "show", "--name-only", "--format=", "HEAD").splitlines()
+    assert f"{candidature}/suivi.yaml" in fichiers_du_commit
+    assert "cv/cv_fr_pixelia.tex" in fichiers_du_commit
+
+
+def _git(clone: Path, *arguments: str) -> str:
+    import subprocess
+
+    return subprocess.run(
+        ["git", "-c", "core.quotePath=false", *arguments],
+        cwd=clone,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+
+
+def test_marquer_prete_sans_pdf_compile_est_refuse_et_ne_change_rien(depot, clone):
+    dossier = _candidature(depot)
+    _brouillons_compiles(depot, clone, dossier, pdf=False)
+
+    with pytest.raises(EcritureRefusee, match="PDF"):
+        depot.marquer_prete(dossier, JOUR)
+
+    assert depot.suivi(dossier).etat == "en_preparation"
+    assert depot.brouillons(dossier).cv is not None
+
+
+def test_marquer_prete_hors_preparation_est_refuse(depot, clone):
+    dossier = _candidature(depot)
+    _brouillons_compiles(depot, clone, dossier)
+    depot.appliquer_transition(dossier, Transition(vers="abandonnee", date=JOUR))
+
+    with pytest.raises(EcritureRefusee):
+        depot.marquer_prete(dossier, JOUR)
+
+
+def test_un_abandon_avant_prete_supprime_les_brouillons_et_leurs_pdf(depot, clone):
+    dossier = _candidature(depot)
+    _brouillons_compiles(depot, clone, dossier)
+    autre = _candidature(depot, entreprise="Nébuleuse")
+    _brouillons_compiles(depot, clone, autre)
+
+    depot.appliquer_transition(dossier, Transition(vers="abandonnee", date=JOUR))
+
+    assert depot.suivi(dossier).etat == "abandonnee"
+    assert depot.brouillons(dossier) == Brouillons()
+    for fichier in ("cv/cv_fr_pixelia", "lettre_motivation/lettre_pixelia"):
+        assert not (clone / f"{fichier}.tex").exists()
+        assert not (clone / f"{fichier}.pdf").exists()
+    # Les brouillons d'une autre Candidature restent.
+    assert depot.brouillons(autre).cv.pdf is not None
+
+
+def test_un_abandon_apres_prete_garde_la_variante_cv_et_la_lettre_commitees(depot, clone):
+    dossier = _candidature(depot)
+    _brouillons_compiles(depot, clone, dossier)
+    depot.marquer_prete(dossier, JOUR)
+
+    depot.appliquer_transition(dossier, Transition(vers="abandonnee", date=JOUR))
+
+    assert (clone / "cv" / "cv_fr_pixelia.tex").exists()
+    assert (clone / "lettre_motivation" / "lettre_pixelia.tex").exists()
+
+
+def test_le_pdf_compile_d_un_brouillon_se_lit_pour_la_relecture(depot, clone):
+    dossier = _candidature(depot)
+    _brouillons_compiles(depot, clone, dossier)
+
+    assert depot.pdf_brouillon(dossier, "cv") == PDF_CV
+    assert depot.pdf_brouillon(dossier, "lettre") == PDF_LETTRE
+
+
+def test_sans_pdf_compile_aucun_pdf_n_est_lu(depot, clone):
+    dossier = _candidature(depot)
+    _brouillons_compiles(depot, clone, dossier, pdf=False)
+
+    assert depot.pdf_brouillon(dossier, "cv") is None
+    assert depot.pdf_brouillon(_candidature(depot, "Nébuleuse"), "lettre") is None
+
+
+def test_le_contexte_de_redaction_donne_les_variantes_cv_commitees_sans_les_brouillons(
+    depot, clone
+):
+    dossier = _candidature(depot)
+    _brouillons_compiles(depot, clone, dossier)
+
+    variantes = {v.chemin: v.tex for v in depot.contexte_redaction(dossier).variantes_cv}
+
+    assert set(variantes) == {"cv/cv_eng_ml.tex", "cv/cv_fr_data.tex", "cv/cv_fr_ml.tex"}
+    assert variantes["cv/cv_fr_ml.tex"] == (PERSONA / "cv" / "cv_fr_ml.tex").read_text()
+
+
+def test_une_modification_de_contenu_acceptee_est_commitee_sur_son_fichier(depot, clone):
+    dossier = _candidature(depot)
+    avant = (PERSONA / "cv" / "fr_content.tex").read_text()
+    passage = avant.splitlines()[0]
+
+    depot.appliquer_modification_de_contenu(
+        dossier, fichier="cv/fr_content.tex", avant=passage, apres="% Passage réécrit"
+    )
+
+    assert (clone / "cv" / "fr_content.tex").read_text() == avant.replace(
+        passage, "% Passage réécrit", 1
+    )
+    assert _git(clone, "status", "--porcelain", "--", "cv/fr_content.tex") == ""
+    assert _git(clone, "log", "-1", "--format=%s").startswith(f"Candidature {dossier} : ")
+
+
+@pytest.mark.parametrize(
+    ("fichier", "avant"),
+    [
+        ("cv/fr_content.tex", "un passage qui n'y est pas"),
+        ("cv/cv_main.tex", "\\documentclass"),
+        ("../attentes.yaml", "criteres"),
+    ],
+)
+def test_une_modification_hors_d_un_fichier_de_contenu_ou_introuvable_est_refusee(
+    depot, fichier, avant
+):
+    dossier = _candidature(depot)
+
+    with pytest.raises(EcritureRefusee):
+        depot.appliquer_modification_de_contenu(dossier, fichier=fichier, avant=avant, apres="x")

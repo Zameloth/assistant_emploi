@@ -33,6 +33,7 @@ from assistant_emploi.depot.fichiers import (
     FicheProjet,
     LettreValidee,
     SuiviCandidature,
+    VarianteCvCommitee,
     dump_suivi,
     load_attentes,
     load_claude_md,
@@ -350,23 +351,53 @@ class ServiceDepot:
         )
 
     def appliquer_transition(self, dossier: str, transition: Transition) -> None:
+        """Un abandon avant « prête » supprime aussi les brouillons non commités de la
+        Candidature et leurs PDF : il ne reste que son suivi (#17)."""
         if (transition.vers == "envoyee") != (transition.envoi is not None):
             raise EcritureRefusee("l'Envoi, et lui seul, porte sa date et sa Source")
-
-        def changer(suivi: SuiviCandidature) -> dict[str, object]:
-            try:
-                etat = appliquer_transition(suivi.etat, transition.vers)
-            except TransitionRefusee as refus:
-                raise EcritureRefusee(str(refus)) from refus
-            evenement = Evenement(
-                date=transition.date, type="changement_etat", vers=etat, note=transition.note
+        with self._verrou:
+            avant = self.suivi(dossier).etat
+            self._modifier_suivi(
+                dossier, f"Candidature {dossier} : {transition.vers}", _transition(transition)
             )
-            champs: dict[str, object] = {"etat": etat, "evenements": [*suivi.evenements, evenement]}
-            if transition.envoi is not None:
-                champs["envoi"] = transition.envoi
-            return champs
+            if transition.vers == "abandonnee" and avant == "en_preparation":
+                self._supprimer_brouillons(dossier)
 
-        self._modifier_suivi(dossier, f"Candidature {dossier} : {transition.vers}", changer)
+    def _supprimer_brouillons(self, dossier: str) -> None:
+        brouillons = self.brouillons(dossier)
+        for brouillon in (brouillons.cv, brouillons.lettre):
+            if brouillon is not None:
+                (self._racine / brouillon.chemin).unlink()
+                if brouillon.pdf is not None:
+                    (self._racine / brouillon.pdf).unlink(missing_ok=True)
+
+    def marquer_prete(self, dossier: str, jour: date) -> None:
+        """Passe la Candidature à « prête » en un commit « Candidature <Entreprise> » : les PDF
+        compilés des brouillons sont copiés dans son dossier sous les noms actuels (`CV <nom>.pdf`,
+        `Lettre de motivation <nom>.pdf`), et les brouillons commités deviennent sa Variante CV
+        et sa lettre validée. Lève `EcritureRefusee` si un brouillon ou son PDF manque, ou si la
+        Candidature n'est pas « en préparation »."""
+        with self._verrou:
+            entreprise = self._entreprise(dossier)
+            nom = self.coordonnees().nom
+
+            def preparer(racine: Path) -> list[str]:
+                brouillons = self.brouillons(dossier)
+                prete = _transition(Transition(vers="prete", date=jour))
+                chemins = [self._changer_suivi(racine, dossier, prete)]
+                for document, brouillon in (("CV", brouillons.cv), ("lettre", brouillons.lettre)):
+                    if brouillon is None or brouillon.pdf is None:
+                        raise EcritureRefusee(
+                            f"PDF {'du' if document == 'CV' else 'de la'} {document} absent :"
+                            " compiler les brouillons avant « prête »"
+                        )
+                    titre = "CV" if document == "CV" else "Lettre de motivation"
+                    copie = Path(CANDIDATURES) / dossier / _nom_de_pdf(titre, nom)
+                    (racine / copie).write_bytes((racine / brouillon.pdf).read_bytes())
+                    chemins += [copie.as_posix(), brouillon.chemin]
+                return chemins
+
+            self.ecrire(f"Candidature {entreprise}", preparer)
 
     def contexte_redaction(self, dossier: str) -> ContexteRedaction:
         """Ce que la rédaction du Dossier de la Candidature lit du Dépôt, en une lecture."""
@@ -379,6 +410,7 @@ class ServiceDepot:
                 contenus_cv=fichiers_brouillons.contenus_cv(self._racine),
                 lettres_validees=self._lettres_validees(),
                 template_lettre=fichiers_brouillons.template_lettre(self._racine),
+                variantes_cv=self._variantes_cv(),
             )
 
     def ecrire_variante_cv(
@@ -430,6 +462,43 @@ class ServiceDepot:
                 lettre=emplacements.lire(lettre) if lettre else None,
             )
 
+    def appliquer_modification_de_contenu(
+        self, dossier: str, *, fichier: str, avant: str, apres: str
+    ) -> None:
+        """Remplace `avant` par `apres` dans le fichier de contenu du CV (`cv/fr_content.tex`…),
+        en un commit : la modification que l'agent a proposée pour la Candidature et que Théo
+        accepte. Lève `EcritureRefusee` hors d'un fichier de contenu suivi, ou si `avant` n'y
+        figure pas mot pour mot."""
+        chemin = Path(fichier)
+        if (
+            chemin.parent.as_posix() != REPERTOIRES["cv"]
+            or chemin.suffix != ".tex"
+            or fichiers_brouillons.langue_du_contenu(chemin.stem) is None
+        ):
+            raise EcritureRefusee(f"{fichier} n'est pas un fichier de contenu du CV")
+        self._entreprise(dossier)  # la Candidature existe
+
+        def modifier(racine: Path) -> list[str]:
+            if not self._est_suivi(fichier):
+                raise EcritureRefusee(f"fichier de contenu absent du Dépôt : {fichier}")
+            texte = (racine / fichier).read_text(encoding="utf-8")
+            if not avant or avant not in texte:
+                raise EcritureRefusee(f"le passage à remplacer ne figure plus dans {fichier}")
+            (racine / fichier).write_text(texte.replace(avant, apres, 1), encoding="utf-8")
+            return [fichier]
+
+        self.ecrire(f"Candidature {dossier} : proposition acceptée sur {fichier}", modifier)
+
+    def pdf_brouillon(self, dossier: str, document: DocumentCompile) -> bytes | None:
+        """Le PDF compilé du brouillon de la Variante CV (`cv`) ou de la lettre, ou `None` tant
+        que le brouillon n'est pas écrit ou compilé."""
+        with self._verrou:
+            brouillons = self.brouillons(dossier)
+            brouillon = brouillons.cv if document == "cv" else brouillons.lettre
+            if brouillon is None or brouillon.pdf is None:
+                return None
+            return (self._racine / brouillon.pdf).read_bytes()
+
     def compiler(self, lettre_tex: str, cv_tex: str) -> list[ResultatCompilation]:
         """Compile la lettre et la Variante CV, sous le verrou unique, dans une copie temporaire
         du clone : le Dépôt n'est pas modifié. Un échec est un résultat, jamais une exception."""
@@ -464,6 +533,19 @@ class ServiceDepot:
     ) -> list[ResultatCompilation]:
         with self._verrou:
             return compiler_documents(self._racine, sources, self._compilation, pdfs)
+
+    def _variantes_cv(self) -> list[VarianteCvCommitee]:
+        variantes = []
+        for chemin in sorted(self._liste("ls-files", "-z", "--", "cv/cv_*.tex")):
+            if chemin in fichiers_brouillons.TEMPLATES_CV:
+                continue
+            tex = (self._racine / chemin).read_text(encoding="utf-8")
+            variantes.append(
+                VarianteCvCommitee(
+                    chemin=chemin, tex=tex, candidature=fichiers_brouillons.candidature_de(tex)
+                )
+            )
+        return variantes
 
     def _lettres_validees(self) -> list[LettreValidee]:
         """Les lettres commitées, la plus récente en tête, sans les lettres d'exemple."""
@@ -502,16 +584,22 @@ class ServiceDepot:
         """Relit le `suivi.yaml` à jour, y applique `changer` (les champs à remplacer), le
         revalide et le commite seul."""
 
-        def modifier(racine: Path) -> list[str]:
-            chemin = self._chemin_suivi(dossier, racine)
-            texte = chemin.read_text(encoding="utf-8")
-            with self._lecture():
-                ancien = load_suivi(chemin)
-            nouveau = SuiviCandidature.model_validate({**dict(ancien), **changer(ancien)})
-            chemin.write_text(reecrire_suivi(texte, ancien, nouveau), encoding="utf-8")
-            return [chemin.relative_to(racine).as_posix()]
+        self.ecrire(message, lambda racine: [self._changer_suivi(racine, dossier, changer)])
 
-        self.ecrire(message, modifier)
+    def _changer_suivi(
+        self,
+        racine: Path,
+        dossier: str,
+        changer: Callable[[SuiviCandidature], dict[str, object]],
+    ) -> str:
+        """Réécrit le `suivi.yaml` du dossier sous `racine` ; renvoie son chemin relatif."""
+        chemin = self._chemin_suivi(dossier, racine)
+        texte = chemin.read_text(encoding="utf-8")
+        with self._lecture():
+            ancien = load_suivi(chemin)
+        nouveau = SuiviCandidature.model_validate({**dict(ancien), **changer(ancien)})
+        chemin.write_text(reecrire_suivi(texte, ancien, nouveau), encoding="utf-8")
+        return chemin.relative_to(racine).as_posix()
 
     def _chemin_suivi(self, dossier: str, racine: Path | None = None) -> Path:
         """Le `suivi.yaml` du dossier, qui doit être un seul composant de chemin existant."""
@@ -627,6 +715,31 @@ class ServiceDepot:
 
     def _git(self, *arguments: str) -> str:
         return _git(self._racine, *arguments, env=self._env, timeout=self._timeout)
+
+
+def _transition(transition: Transition) -> Callable[[SuiviCandidature], dict[str, object]]:
+    """Les champs du `suivi.yaml` que la transition change, après la machine à états."""
+
+    def changer(suivi: SuiviCandidature) -> dict[str, object]:
+        try:
+            etat = appliquer_transition(suivi.etat, transition.vers)
+        except TransitionRefusee as refus:
+            raise EcritureRefusee(str(refus)) from refus
+        evenement = Evenement(
+            date=transition.date, type="changement_etat", vers=etat, note=transition.note
+        )
+        champs: dict[str, object] = {"etat": etat, "evenements": [*suivi.evenements, evenement]}
+        if transition.envoi is not None:
+            champs["envoi"] = transition.envoi
+        return champs
+
+    return changer
+
+
+def _nom_de_pdf(titre: str, nom: str | None) -> str:
+    """`CV Camille Martin.pdf`, `Lettre de motivation Camille Martin.pdf` : les noms des PDF
+    envoyés jusqu'ici ; sans nom dans `profil.tex`, le titre seul."""
+    return f"{titre} {nom}.pdf" if nom else f"{titre}.pdf"
 
 
 def _nom_de_dossier(entreprise: str, jour: date) -> str:
