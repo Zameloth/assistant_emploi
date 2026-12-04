@@ -60,6 +60,8 @@ const tri = createRoute({ getParentRoute: () => racine, path: "/tri", component:
 const candidatures = createRoute({
   getParentRoute: () => racine,
   path: "/candidatures",
+  validateSearch: (search: Record<string, unknown>): { dossier?: string } =>
+    typeof search.dossier === "string" ? { dossier: search.dossier } : {},
   component: PageCandidatures,
 });
 const aConfirmer = createRoute({
