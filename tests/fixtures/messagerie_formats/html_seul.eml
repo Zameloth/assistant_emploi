@@ -1,0 +1,9 @@
+From: rh@brumeval.example.org
+To: candidat@example.com
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+Subject: html
+Message-ID: <f04@example.org>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+
+<html><head><style>p{color:red}</style></head><body><p>Bonjour <b>Théo</b></p><a href="https://offres.example.net/1">Voir</a></body></html>

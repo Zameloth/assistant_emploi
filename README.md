@@ -22,7 +22,7 @@ Les migrations ne tournent jamais au démarrage de `web` : le service `migrate` 
 
 ### Messagerie (Proton Bridge)
 
-Le container `bridge` est un Proton Mail Bridge headless dont rien ne dépend : `up --wait` réussit sans compte connecté, et la relève IMAP échoue alors sans bruit (son heartbeat vieillit). Premier login, à faire une fois à la main :
+Le container `bridge` est un Proton Mail Bridge headless dont rien ne dépend : `up --wait` réussit sans compte connecté, et la Relève IMAP échoue alors sans bruit (son heartbeat vieillit). Premier login, à faire une fois à la main :
 
 ```sh
 docker compose stop bridge          # un seul Bridge à la fois sur le compte

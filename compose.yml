@@ -60,7 +60,7 @@ services:
       start_period: 30s
 
   # Proton Mail Bridge headless (IMAP, SMTP). Rien n'en dépend : sans compte connecté, il tourne à
-  # vide et la relève IMAP échoue proprement. Premier login, une fois :
+  # vide et la Relève IMAP échoue proprement. Premier login, une fois :
   #   docker compose stop bridge && docker compose run --rm bridge init   (puis `login`, `info`, `exit`)
   # Image construite ici depuis les sources de Proton (`docker/bridge/`) : Proton n'en publie
   # pas, et l'image de la communauté n'est plus publiée sur Docker Hub depuis avril 2025.

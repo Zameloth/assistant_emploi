@@ -8,8 +8,11 @@ dossiers ouverts en lecture seule, corps lus avec `BODY.PEEK`.
 
 import contextlib
 import imaplib
+import re
 import ssl
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
 from typing import Any
 
 from assistant_emploi.config import Settings
@@ -47,41 +50,75 @@ class MessagerieImap:
         self._taille_lot = taille_lot
         self._connecter = connecter
 
-    def lire(self, dossier: str, apres_uid: int) -> Lot:
+    @contextmanager
+    def ouvrir(self) -> Iterator["_BoiteImap"]:
         if not self._utilisateur or not self._mot_de_passe:
             raise MessagerieInjoignable(
                 "identifiants Bridge absents (BRIDGE_UTILISATEUR, BRIDGE_MOT_DE_PASSE)"
             )
         try:
             connexion = self._connecter(self._hote, self._port)
-            try:
-                connexion.starttls(ssl_context=_contexte_bridge())
-                connexion.login(self._utilisateur, self._mot_de_passe)
-                return self._lire_dossier(connexion, dossier, apres_uid)
-            finally:
-                with contextlib.suppress(imaplib.IMAP4.error, OSError):
-                    connexion.logout()
+            connexion.starttls(ssl_context=_contexte_bridge())
+            connexion.login(self._utilisateur, self._mot_de_passe)
+        except (imaplib.IMAP4.error, OSError, ssl.SSLError) as erreur:
+            raise MessagerieInjoignable(f"Bridge : {erreur}") from erreur
+        try:
+            yield _BoiteImap(connexion, self._taille_lot)
+        finally:
+            with contextlib.suppress(imaplib.IMAP4.error, OSError):
+                connexion.logout()
+
+
+_UID = re.compile(rb"UID (\d+)")
+_DATE_INTERNE = re.compile(rb'INTERNALDATE "([^"]+)"')
+
+
+def _date_interne(entete: bytes) -> datetime | None:
+    trouve = _DATE_INTERNE.search(entete)
+    if trouve is None:
+        return None
+    try:
+        return datetime.strptime(trouve[1].decode(), "%d-%b-%Y %H:%M:%S %z").astimezone(UTC)
+    except ValueError:
+        return None
+
+
+class _BoiteImap:
+    """Une connexion ouverte : un dossier à la fois, en lecture seule."""
+
+    def __init__(self, connexion: Any, taille_lot: int) -> None:
+        self._connexion = connexion
+        self._taille_lot = taille_lot
+
+    def lire(self, dossier: str, apres_uid: int) -> Lot:
+        connexion = self._connexion
+        try:
+            etat, _ = connexion.select(dossier, readonly=True)
+            if etat != "OK":
+                raise MessagerieInjoignable(f"dossier {dossier!r} introuvable sur Bridge")
+            uidvalidity = int(connexion.response("UIDVALIDITY")[1][0])
+            _, reponse = connexion.uid("SEARCH", None, f"UID {apres_uid + 1}:*")
+            # `n:*` rend au moins le dernier message, même quand son UID est inférieur à `n`.
+            uids = sorted(u for u in map(int, (reponse[0] or b"").split()) if u > apres_uid)
+            return Lot(uidvalidity, self._lire_messages(uids[: self._taille_lot]))
         except (imaplib.IMAP4.error, OSError, ssl.SSLError) as erreur:
             raise MessagerieInjoignable(f"Bridge : {erreur}") from erreur
 
-    def _lire_dossier(self, connexion: Any, dossier: str, apres_uid: int) -> Lot:
-        etat, _ = connexion.select(dossier, readonly=True)
-        if etat != "OK":
-            raise MessagerieInjoignable(f"dossier {dossier!r} introuvable sur Bridge")
-        uidvalidity = int(connexion.response("UIDVALIDITY")[1][0])
-        _, reponse = connexion.uid("SEARCH", None, f"UID {apres_uid + 1}:*")
-        # `n:*` rend au moins le dernier message, même quand son UID est inférieur à `n`.
-        uids = sorted(u for u in map(int, (reponse[0] or b"").split()) if u > apres_uid)
-        return Lot(uidvalidity, tuple(self._lire_messages(connexion, uids[: self._taille_lot])))
-
-    @staticmethod
-    def _lire_messages(connexion: Any, uids: list[int]) -> list[MessageBrut]:
+    def _lire_messages(self, uids: list[int]) -> tuple[MessageBrut, ...]:
+        if not uids:
+            return ()
+        _, donnees = self._connexion.uid(
+            "FETCH", ",".join(map(str, uids)), "(UID INTERNALDATE BODY.PEEK[])"
+        )
         messages = []
-        for uid in uids:
-            _, donnees = connexion.uid("FETCH", str(uid), "(BODY.PEEK[])")
-            brut = next(d[1] for d in donnees if isinstance(d, tuple))
-            messages.append(analyser_eml(uid, brut))
-        return messages
+        for element in donnees:
+            if not isinstance(element, tuple):
+                continue  # la parenthèse fermante de la réponse
+            entete, brut = element
+            uid = _UID.search(entete)
+            if uid:  # un message disparu entre SEARCH et FETCH n'a pas de réponse : ignoré
+                messages.append(analyser_eml(int(uid[1]), brut, _date_interne(entete)))
+        return tuple(sorted(messages, key=lambda m: m.uid))
 
 
 def messagerie_depuis_reglages(reglages: Settings) -> MessagerieImap:

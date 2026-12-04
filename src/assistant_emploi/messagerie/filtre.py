@@ -6,9 +6,20 @@ Une entrée est une adresse complète, un domaine (lui et ses sous-domaines) ou 
 écartées, des recruteurs s'en servent ; Proton écrit depuis des sous-domaines (`*.proton.me`).
 """
 
+# Les adresses d'envoi de Proton, d'après sa page officielle sur l'hameçonnage
+# (https://protonvpn.com/support/phishing) : les sous-domaines de proton.me (news, offers,
+# notify, mail, verify…), `contact@proton.me` sur le domaine nu, et news., offer. et notify. de
+# protonvpn.com. Aucune source ne cite d'envoi depuis protonmail.com.
+
 from dataclasses import dataclass
 
-EXPEDITEURS_PROTON = ("*.proton.me", "*.protonmail.com")
+EXPEDITEURS_PROTON = (
+    "*.proton.me",
+    "contact@proton.me",
+    "news.protonvpn.com",
+    "offer.protonvpn.com",
+    "notify.protonvpn.com",
+)
 MOTIF_EXPEDITEUR_ECARTE = "expéditeur écarté"
 
 

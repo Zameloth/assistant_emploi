@@ -197,3 +197,33 @@ def test_les_reglages_lisent_les_expediteurs_ecartes_separes_par_des_virgules(mo
         "*.pub.example.org",
     ]
     assert reglages.bridge_utilisateur is None
+
+
+def test_les_pubs_de_proton_publiees_par_proton_sont_ecartees_mais_pas_les_adresses_personnelles(
+    engine, horloge
+):
+    boite = MessagerieFactice()
+    for numero, expediteur in enumerate(
+        [
+            "Proton <contact@proton.me>",
+            "Proton VPN <news@news.protonvpn.com>",
+            "Proton VPN <offers@offer.protonvpn.com>",
+            "Proton <no-reply@notify.proton.me>",
+            "rh@proton.me",
+            "rh@protonmail.com",
+            "rh@mail.protonmail.com",
+        ]
+    ):
+        boite.deposer(BOITE_DE_RECEPTION, _eml(expediteur, "Objet", f"<p-{numero}>"))
+
+    relever(boite, engine, horloge)
+
+    assert [m.statut for m in _messages(engine)] == [
+        "ecarte",
+        "ecarte",
+        "ecarte",
+        "ecarte",
+        "a_traiter",
+        "a_traiter",
+        "a_traiter",
+    ]

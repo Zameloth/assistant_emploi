@@ -77,7 +77,7 @@ class Settings(BaseSettings):
     depot_timeout_api: float = Field(default=30.0, gt=0)
 
     # Relève IMAP via Proton Bridge. Les identifiants sont ceux que `info` affiche dans Bridge
-    # (après `docker compose run --rm bridge init`), pas ceux du compte Proton. Vides, la relève
+    # (après `docker compose run --rm bridge init`), pas ceux du compte Proton. Vides, la Relève
     # échoue proprement et son heartbeat vieillit.
     bridge_hote: str = "bridge"
     bridge_port_imap: int = Field(default=143, gt=0)
