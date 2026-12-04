@@ -1,4 +1,5 @@
 import datetime as dt
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -7,12 +8,14 @@ from pydantic import BaseModel, ConfigDict
 from assistant_emploi.depot.compilation import ResultatCompilation
 from assistant_emploi.depot.fichiers import (
     Attentes,
+    Brouillons,
     Coordonnees,
     EntrepriseCible,
     Envoi,
     EtatCandidature,
     Evenement,
     FicheProjet,
+    LettreValidee,
     OffreSuivie,
     SuiviCandidature,
 )
@@ -80,6 +83,26 @@ class Transition(BaseModel):
     """Exigé pour passer à « envoyée », et seulement pour elle."""
 
 
+class VarianteCv(BaseModel):
+    """Ce que l'agent écrit dans une Variante CV : le fichier de contenu de base, `\\jobtitle`
+    et `\\cvaccroche`."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    contenu: str
+    jobtitle: str
+    cvaccroche: str
+
+
+class SourcesACompiler(BaseModel):
+    """La lettre et la Variante CV à compiler, telles que l'agent les a écrites."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    lettre_tex: str
+    cv_tex: str
+
+
 class Depot(Protocol):
     """Port `Depot` : lecture du Dépôt emploi, dont le service Dépôt est le seul détenteur.
 
@@ -125,6 +148,34 @@ class Depot(Protocol):
 
         Lève `EcritureRefusee` si la machine à états refuse la transition.
         """
+        ...
+
+    def ecrire_variante_cv(
+        self, dossier: str, *, contenu: str, jobtitle: str, cvaccroche: str
+    ) -> str:
+        """Écrit la Variante CV de la Candidature en brouillon, sans commit ; renvoie son chemin.
+
+        Lève `CandidatureInconnue`, ou `EcritureRefusee` (contenu inconnu, accolades non
+        équilibrées).
+        """
+        ...
+
+    def ecrire_lettre(self, dossier: str, *, macros: Mapping[str, str]) -> str:
+        """Écrit la lettre de la Candidature en brouillon (ses macros, puis le template du
+        Dépôt), sans commit ; renvoie son chemin."""
+        ...
+
+    def brouillons(self, dossier: str) -> Brouillons:
+        """Les brouillons de la Candidature (Variante CV, lettre), non commités."""
+        ...
+
+    def compiler_brouillons(self, dossier: str) -> list[ResultatCompilation]:
+        """Compile les brouillons de la Candidature et laisse chaque PDF à côté de son
+        brouillon, sans commit ; un échec est un résultat, jamais une exception."""
+        ...
+
+    def lettres_validees(self) -> list[LettreValidee]:
+        """Les lettres commitées de `lettre_motivation/`, la plus récente en tête."""
         ...
 
     def modifications_depuis(self, commit: str | None) -> Modifications:

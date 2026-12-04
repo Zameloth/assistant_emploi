@@ -7,25 +7,29 @@ import signal
 import subprocess
 import threading
 import unicodedata
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Literal
 
+from assistant_emploi.depot import brouillons as fichiers_brouillons
 from assistant_emploi.depot.compilation import (
     ConfigCompilation,
+    DocumentCompile,
     ResultatCompilation,
     compiler_documents,
 )
 from assistant_emploi.depot.fichiers import (
     Attentes,
+    Brouillons,
     Coordonnees,
     DepotFileError,
     EntrepriseCible,
     Evenement,
     FicheProjet,
+    LettreValidee,
     SuiviCandidature,
     dump_suivi,
     load_attentes,
@@ -368,6 +372,124 @@ class ServiceDepot:
             return champs
 
         self._modifier_suivi(dossier, f"Candidature {dossier} : {transition.vers}", changer)
+
+    def ecrire_variante_cv(
+        self, dossier: str, *, contenu: str, jobtitle: str, cvaccroche: str
+    ) -> str:
+        """Écrit la Variante CV de la Candidature en brouillon, sans commit ; renvoie son chemin.
+
+        `contenu` est le fichier de contenu de base (`fr_content`, `eng_content`…), qui fixe la
+        langue du nom (`cv/cv_<langue>_<entreprise>.tex`).
+        """
+        langue = fichiers_brouillons.langue_du_contenu(contenu)
+        with self._verrou:
+            entreprise = self.suivi(dossier).offre.entreprise
+            if not (self._racine / "cv" / f"{contenu}.tex").is_file():
+                raise EcritureRefusee(f"fichier de contenu absent du Dépôt : cv/{contenu}.tex")
+            source = fichiers_brouillons.source_variante_cv(dossier, contenu, jobtitle, cvaccroche)
+            chemin = fichiers_brouillons.chemin_libre(
+                self._racine,
+                dossier,
+                fichiers_brouillons.base_variante_cv(langue, entreprise),
+                self._est_suivi,
+            )
+            (self._racine / chemin).write_text(source, encoding="utf-8")
+            return chemin
+
+    def ecrire_lettre(self, dossier: str, *, macros: Mapping[str, str]) -> str:
+        """Écrit la lettre de la Candidature en brouillon, sans commit ; renvoie son chemin.
+
+        Les `macros` sont définies par `\\def`, puis le template de lettre du Dépôt est chargé
+        (`template_v2`, sinon `template`) ; les templates ne sont jamais modifiés.
+        """
+        with self._verrou:
+            entreprise = self.suivi(dossier).offre.entreprise
+            repertoire = self._racine / "lettre_motivation"
+            template = next(
+                (
+                    t
+                    for t in fichiers_brouillons.TEMPLATES_LETTRE
+                    if (repertoire / f"{t}.tex").is_file()
+                ),
+                None,
+            )
+            if template is None:
+                raise EcritureRefusee("aucun template de lettre dans lettre_motivation/")
+            source = fichiers_brouillons.source_lettre(dossier, macros, template)
+            chemin = fichiers_brouillons.chemin_libre(
+                self._racine, dossier, fichiers_brouillons.base_lettre(entreprise), self._est_suivi
+            )
+            (self._racine / chemin).write_text(source, encoding="utf-8")
+            return chemin
+
+    def brouillons(self, dossier: str) -> Brouillons:
+        """Les brouillons de la Candidature, chacun absent tant qu'il n'est pas écrit."""
+        with self._verrou:
+            entreprise = self.suivi(dossier).offre.entreprise
+            cv = next(
+                (
+                    chemin
+                    for langue in fichiers_brouillons.PREFIXE_CONTENU
+                    if (
+                        chemin := fichiers_brouillons.chemin_existant(
+                            self._racine,
+                            dossier,
+                            fichiers_brouillons.base_variante_cv(langue, entreprise),
+                            self._est_suivi,
+                        )
+                    )
+                ),
+                None,
+            )
+            lettre = fichiers_brouillons.chemin_existant(
+                self._racine, dossier, fichiers_brouillons.base_lettre(entreprise), self._est_suivi
+            )
+            return Brouillons(
+                cv=fichiers_brouillons.lire_brouillon(self._racine, cv) if cv else None,
+                lettre=fichiers_brouillons.lire_brouillon(self._racine, lettre) if lettre else None,
+            )
+
+    def compiler_brouillons(self, dossier: str) -> list[ResultatCompilation]:
+        """Compile la lettre et la Variante CV en brouillon de la Candidature et laisse chaque
+        PDF à côté de son brouillon, sans commit. Un échec (brouillon absent, erreur TeX) est un
+        résultat, jamais une exception."""
+        with self._verrou:
+            brouillons = self.brouillons(dossier)
+            sources: dict[DocumentCompile, str] = {}
+            pdfs: dict[DocumentCompile, Path] = {}
+            absents: list[ResultatCompilation] = []
+            for document, brouillon in (("lettre", brouillons.lettre), ("cv", brouillons.cv)):
+                if brouillon is None:
+                    absents.append(
+                        ResultatCompilation(
+                            document=document, reussie=False, erreur="brouillon pas encore écrit"
+                        )
+                    )
+                    continue
+                sources[document] = brouillon.tex
+                pdfs[document] = (self._racine / brouillon.chemin).with_suffix(".pdf")
+            for pdf in pdfs.values():
+                pdf.unlink(missing_ok=True)  # pas de PDF périmé si la compilation échoue
+            compiles = compiler_documents(self._racine, sources, self._compilation, pdfs)
+            return sorted([*compiles, *absents], key=lambda r: r.document != "lettre")
+
+    def lettres_validees(self) -> list[LettreValidee]:
+        """Les lettres commitées (`lettre_motivation/lettre_*.tex`), la plus récente en tête."""
+        with self._verrou:
+            lettres = []
+            for chemin in self._liste("ls-files", "-z", "--", "lettre_motivation/lettre_*.tex"):
+                horodatage = self._git("log", "-1", "--format=%cI", "--", chemin).strip()
+                lettres.append(
+                    LettreValidee(
+                        chemin=chemin,
+                        tex=(self._racine / chemin).read_text(encoding="utf-8"),
+                        date=datetime.fromisoformat(horodatage),
+                    )
+                )
+            return sorted(lettres, key=lambda lettre: (lettre.date, lettre.chemin), reverse=True)
+
+    def _est_suivi(self, chemin: str) -> bool:
+        return bool(self._git("ls-files", "--", chemin).strip())
 
     def _modifier_suivi(
         self,

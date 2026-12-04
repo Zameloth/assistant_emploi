@@ -3,6 +3,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
+import httpx
 import pytest
 import uvicorn
 from alembic import command
@@ -15,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from assistant_emploi.config import Settings
 from assistant_emploi.depot.api import create_app as create_app_depot
+from assistant_emploi.depot.client import ClientDepot
 from assistant_emploi.depot.factice import depot_factice
 from assistant_emploi.web.app import create_app
 
@@ -90,6 +92,32 @@ def en_utc(moment: datetime) -> datetime:
 def persona() -> Path:
     """Le Dépôt emploi factice du persona inventé (ADR 0004)."""
     return RACINE / "tests" / "fixtures" / "persona"
+
+
+@pytest.fixture
+def client_depot_http():
+    """Fabrique le client HTTP réel du service Dépôt, servi en mémoire par son API interne."""
+
+    def _client(service) -> ClientDepot:
+        api = TestClient(create_app_depot(service))
+
+        def servir(requete: httpx.Request) -> httpx.Response:
+            reponse = api.request(
+                requete.method,
+                requete.url.path,
+                params=requete.url.params,
+                content=requete.content,
+                headers=requete.headers,
+            )
+            return httpx.Response(
+                reponse.status_code, headers=reponse.headers, content=reponse.content
+            )
+
+        return ClientDepot(
+            httpx.Client(base_url="http://depot:8000", transport=httpx.MockTransport(servir))
+        )
+
+    return _client
 
 
 @pytest.fixture

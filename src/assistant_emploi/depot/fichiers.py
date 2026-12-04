@@ -298,6 +298,35 @@ _MACROS_DES_COORDONNEES = {
 _NEWCOMMAND = re.compile(r"\\newcommand\{\\(?P<macro>\w+)\}\{(?P<valeur>[^{}]*)\}")
 
 
+# --- cv/, lettre_motivation/ : brouillons du Dossier de candidature --------------------------
+
+
+class Brouillon(_Schema):
+    """Un brouillon de la Variante CV ou de la lettre, non commité."""
+
+    chemin: str
+    """Relatif à la racine du Dépôt emploi, par exemple `cv/cv_fr_lumen_analytics.tex`."""
+    tex: str
+    pdf: str | None = None
+    """Le chemin du PDF compilé à côté du brouillon, s'il l'a été."""
+
+
+class Brouillons(_Schema):
+    """Les brouillons d'une Candidature ; un document pas encore écrit est absent."""
+
+    cv: Brouillon | None = None
+    lettre: Brouillon | None = None
+
+
+class LettreValidee(_Schema):
+    """Une lettre commitée dans `lettre_motivation/` : un exemple de style pour la rédaction."""
+
+    chemin: str
+    tex: str
+    date: dt.datetime
+    """La date de son dernier commit."""
+
+
 # --- projets/<id>.md -------------------------------------------------------
 
 

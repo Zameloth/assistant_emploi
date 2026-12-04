@@ -1,5 +1,6 @@
 """Client HTTP de l'API interne du service Dépôt : l'adaptateur réel du port `Depot`."""
 
+from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import quote
 
@@ -10,11 +11,13 @@ from assistant_emploi.config import Settings
 from assistant_emploi.depot.compilation import ResultatCompilation
 from assistant_emploi.depot.fichiers import (
     Attentes,
+    Brouillons,
     Coordonnees,
     DepotFileError,
     EntrepriseCible,
     Evenement,
     FicheProjet,
+    LettreValidee,
     SuiviCandidature,
 )
 from assistant_emploi.depot.port import (
@@ -24,7 +27,9 @@ from assistant_emploi.depot.port import (
     EcrituresBloquees,
     Modifications,
     NouvelleCandidature,
+    SourcesACompiler,
     Transition,
+    VarianteCv,
     verifier_nom_de_dossier,
 )
 
@@ -48,7 +53,9 @@ class ClientDepot:
         return self._lire(list[FicheProjet], "/fiches-projet")
 
     def compiler(self, lettre_tex: str, cv_tex: str) -> list[ResultatCompilation]:
-        raise NotImplementedError("la compilation n'est pas encore exposée sur l'API interne (#58)")
+        sources = SourcesACompiler(lettre_tex=lettre_tex, cv_tex=cv_tex)
+        reponse = self._http.post("/compilation", json=sources.model_dump(), timeout=None)
+        return self._valider(list[ResultatCompilation], reponse)
 
     def suivis(self) -> dict[str, SuiviCandidature]:
         return self._lire(dict[str, SuiviCandidature], "/candidatures/suivis")
@@ -68,6 +75,29 @@ class ClientDepot:
     def appliquer_transition(self, dossier: str, transition: Transition) -> None:
         chemin = f"{_candidature(dossier)}/transitions"
         self._verifier(self._http.post(chemin, json=transition.model_dump(mode="json")))
+
+    def ecrire_variante_cv(
+        self, dossier: str, *, contenu: str, jobtitle: str, cvaccroche: str
+    ) -> str:
+        variante = VarianteCv(contenu=contenu, jobtitle=jobtitle, cvaccroche=cvaccroche)
+        reponse = self._http.post(
+            f"{_candidature(dossier)}/brouillons/cv", json=variante.model_dump(mode="json")
+        )
+        return self._valider(dict[str, str], reponse)["chemin"]
+
+    def ecrire_lettre(self, dossier: str, *, macros: Mapping[str, str]) -> str:
+        reponse = self._http.post(f"{_candidature(dossier)}/brouillons/lettre", json=dict(macros))
+        return self._valider(dict[str, str], reponse)["chemin"]
+
+    def brouillons(self, dossier: str) -> Brouillons:
+        return self._valider(Brouillons, self._http.get(f"{_candidature(dossier)}/brouillons"))
+
+    def compiler_brouillons(self, dossier: str) -> list[ResultatCompilation]:
+        reponse = self._http.post(f"{_candidature(dossier)}/brouillons/compilation", timeout=None)
+        return self._valider(list[ResultatCompilation], reponse)
+
+    def lettres_validees(self) -> list[LettreValidee]:
+        return self._lire(list[LettreValidee], "/lettres-validees")
 
     def modifications_depuis(self, commit: str | None) -> Modifications:
         parametres = {} if commit is None else {"depuis": commit}

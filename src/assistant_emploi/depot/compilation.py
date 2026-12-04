@@ -13,6 +13,7 @@ import shutil
 import signal
 import subprocess
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal
 
@@ -61,14 +62,19 @@ def tex_disponible() -> bool:
 
 
 def compiler_documents(
-    racine: Path, sources: dict[DocumentCompile, str], config: ConfigCompilation
+    racine: Path,
+    sources: dict[DocumentCompile, str],
+    config: ConfigCompilation,
+    pdfs: Mapping[DocumentCompile, Path] | None = None,
 ) -> list[ResultatCompilation]:
     """Compile chaque source dans une copie temporaire de son répertoire ; jamais d'exception :
-    toute impossibilité est un résultat en échec, avec sa raison."""
+    toute impossibilité est un résultat en échec, avec sa raison. Le PDF d'une compilation
+    réussie est copié vers `pdfs[document]` quand il est demandé."""
+    pdfs = pdfs or {}
     try:
         with tempfile.TemporaryDirectory(prefix="compilation-") as travail:
             return [
-                _compiler(racine, Path(travail), document, source, config)
+                _compiler(racine, Path(travail), document, source, config, pdfs.get(document))
                 for document, source in sources.items()
             ]
     except OSError as erreur:
@@ -76,7 +82,12 @@ def compiler_documents(
 
 
 def _compiler(
-    racine: Path, travail: Path, document: DocumentCompile, source: str, config: ConfigCompilation
+    racine: Path,
+    travail: Path,
+    document: DocumentCompile,
+    source: str,
+    config: ConfigCompilation,
+    pdf: Path | None,
 ) -> ResultatCompilation:
     def echec(erreur: str) -> ResultatCompilation:
         return ResultatCompilation(document=document, reussie=False, erreur=erreur)
@@ -94,7 +105,10 @@ def _compiler(
         shutil.copytree(origine, copie, ignore=_IGNORES)
         fichier = copie / f"{_NOM_DU_FICHIER}.tex"
         fichier.write_text(source, encoding="utf-8")
-        return _lancer(document, fichier, config)
+        resultat = _lancer(document, fichier, config)
+        if resultat.reussie and pdf is not None:
+            shutil.copyfile(fichier.with_suffix(".pdf"), pdf)
+        return resultat
     except OSError as erreur:
         return echec(f"compilation impossible : {erreur}")
 
