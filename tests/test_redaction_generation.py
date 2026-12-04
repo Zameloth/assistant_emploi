@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session
 
 from assistant_emploi.adequation.models import Adequation
 from assistant_emploi.collecte.service import enregistrer_offre
+from assistant_emploi.collecte.vocabulaire import ChampsCollectes
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_session
 from assistant_emploi.depot.compilation import ConfigCompilation
@@ -170,7 +171,7 @@ def _offre(
         titre=titre,
         ville="Paris",
         texte=texte,
-        contrat=contrat_stocke,
+        collectes=ChampsCollectes(contrat=contrat_stocke),
         vue_le=datetime(2026, 12, 1, tzinfo=UTC),
     ).offre
     session.add(

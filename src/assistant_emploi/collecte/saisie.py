@@ -3,9 +3,10 @@
 C'est le chemin commun de `POST /offres` et de `POST /candidatures` : les champs que Théo a
 saisis l'emportent ; ceux qui manquent à une Offre inconnue (entreprise, titre, ville) viennent,
 dans l'ordre, de l'API de l'ATS que l'URL révèle, du bloc JSON-LD de la page, puis du modèle
-(sur le texte collé ou le texte de la page). L'Offre passe ensuite par la déduplication en
-cascade comme une Offre saisie en entier. Une Offre déjà connue (même URL, même clé) ne
-déclenche ni extraction ni appel réseau.
+(sur le texte collé ou le texte de la page). Le contrat et le télétravail suivent les mêmes
+sources ; quand Théo a tout saisi, seuls l'ATS et le JSON-LD les donnent (jamais le modèle).
+L'Offre passe ensuite par la déduplication en cascade comme une Offre saisie en entier.
+Une Offre déjà connue (même URL, même clé) ne déclenche ni extraction ni appel réseau.
 """
 
 import asyncio
@@ -108,17 +109,20 @@ async def enregistrer_offre_saisie(
             ville=ville or extraite.ville or "",
             url=url,
             texte=texte or extraite.texte,
-            contrat=extraite.contrat,
-            teletravail=extraite.teletravail,
+            collectes=extraite.champs,
             vue_le=vue_le,
             fenetre=fenetre,
             champs_requis=requis,
         )
 
     try:
-        return await asyncio.to_thread(enregistrer, OffreExtraite(), tuple(saisis))
+        result = await asyncio.to_thread(enregistrer, OffreExtraite(), tuple(saisis))
     except InformationsManquantes as manquantes:
         a_extraire = manquantes.champs
+    else:
+        if result.creee and url and not texte:
+            await _completer_par_le_structure(session, result, extraction, url, entreprise)
+        return result
     essentiels = tuple(c for c in ESSENTIELS if c in a_extraire)
     try:
         extraite = await _extraire(extraction, texte=texte, url=url, saisis=saisis)
@@ -130,6 +134,22 @@ async def enregistrer_offre_saisie(
         logger.info("Extraction impossible, Offre créée avec la seule saisie : %s", echec)
         extraite = OffreExtraite()
     return await asyncio.to_thread(enregistrer, extraite, ESSENTIELS)
+
+
+async def _completer_par_le_structure(
+    session: Session, result: Result, extraction: Extraction, url: str, entreprise: str
+) -> None:
+    """Théo a tout saisi : l'URL ne sert plus qu'à trouver, sans le modèle, le contrat et le
+    télétravail que l'API de l'ATS ou le JSON-LD de la page donnent. Un échec de lecture n'empêche
+    rien : l'Offre est déjà créée."""
+    try:
+        structuree, _, _ = await _lire_url(extraction, url, entreprise)
+    except ExtractionImpossible as echec:
+        logger.info("Contrat et télétravail non lus sur %s : %s", url, echec)
+        return
+    if structuree is not None:
+        await asyncio.to_thread(result.offre.completer_champs, structuree.champs)
+        await asyncio.to_thread(session.flush)
 
 
 async def _extraire(

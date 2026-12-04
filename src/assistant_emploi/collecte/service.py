@@ -15,7 +15,7 @@ from assistant_emploi.collecte.dedup import (
 )
 from assistant_emploi.collecte.models import Apparition, OffreCanonique
 from assistant_emploi.collecte.url import analyser_url, normaliser_url
-from assistant_emploi.collecte.vocabulaire import Contrat, Teletravail
+from assistant_emploi.collecte.vocabulaire import INCONNUS, ChampsCollectes
 
 
 class InformationsManquantes(ValueError):
@@ -39,22 +39,6 @@ class Result:
 def en_utc(moment: datetime) -> datetime:
     # SQLite rend des datetimes naïfs ; on les relit comme de l'UTC.
     return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
-
-
-@dataclass(frozen=True)
-class _ChampsCollectes:
-    contrat: Contrat | None
-    teletravail: Teletravail | None
-
-
-def completer_champs(
-    offre: OffreCanonique, *, contrat: Contrat | None, teletravail: Teletravail | None
-) -> None:
-    """Comble le contrat et le télétravail inconnus de l'Offre ; une valeur connue reste."""
-    if offre.contrat is None:
-        offre.contrat = contrat
-    if offre.teletravail is None:
-        offre.teletravail = teletravail
 
 
 def _offres_connues(
@@ -105,8 +89,7 @@ def enregistrer_offre(
     ville: str = "",
     url: str | None = None,
     texte: str | None = None,
-    contrat: Contrat | None = None,
-    teletravail: Teletravail | None = None,
+    collectes: ChampsCollectes = INCONNUS,
     fenetre: timedelta = FENETRE_PAR_DEFAUT,
     champs_requis: tuple[str, ...] = ("entreprise", "titre"),
 ) -> Result:
@@ -116,8 +99,9 @@ def enregistrer_offre(
     si l'Offre est inconnue et que l'un des `champs_requis` (parmi `entreprise`, `titre`, `ville`)
     est vide ; seuls l'entreprise et le titre sont nécessaires pour créer une Offre.
 
-    `contrat` et `teletravail`, quand la collecte les connaît, sont posés sur l'Offre créée ; sur
-    une Offre existante ils ne comblent que ce qui était inconnu (jamais d'écrasement).
+    Les champs `collectes` (contrat, télétravail), quand la collecte les connaît, sont posés sur
+    l'Offre créée ; sur une Offre existante ils ne comblent que ce qui était inconnu (jamais
+    d'écrasement).
 
     Si un autre worker insère la même Offre entre la lecture et l'écriture (contrainte unique
     sur `cle_ats`), la création est annulée et la déduplication rejouée une seule fois.
@@ -134,12 +118,15 @@ def enregistrer_offre(
         cle_source=reference.cle_source if reference else None,
         url=normaliser_url(url) if url else None,
     )
-    champs = _ChampsCollectes(contrat, teletravail)
     source = source or (reference.source if reference else "manuel")
     try:
-        return _enregistrer(session, entrante, source, url, texte, champs, fenetre, champs_requis)
+        return _enregistrer(
+            session, entrante, source, url, texte, collectes, fenetre, champs_requis
+        )
     except IntegrityError:
-        return _enregistrer(session, entrante, source, url, texte, champs, fenetre, champs_requis)
+        return _enregistrer(
+            session, entrante, source, url, texte, collectes, fenetre, champs_requis
+        )
 
 
 def _enregistrer(
@@ -148,7 +135,7 @@ def _enregistrer(
     source: str,
     url: str | None,
     texte: str | None,
-    champs: "_ChampsCollectes",
+    collectes: ChampsCollectes,
     fenetre: timedelta,
     champs_requis: tuple[str, ...],
 ) -> Result:
@@ -162,7 +149,7 @@ def _enregistrer(
             offre.derniere_vue_le = max(en_utc(offre.derniere_vue_le), entrante.vue_le)
             if offre.cle_ats is None:
                 offre.cle_ats = entrante.cle_ats
-            completer_champs(offre, contrat=champs.contrat, teletravail=champs.teletravail)
+            offre.completer_champs(collectes)
             creee = False
         else:
             manquants = tuple(
@@ -181,8 +168,8 @@ def _enregistrer(
                 titre=entrante.titre,
                 ville=entrante.ville,
                 cle_ats=entrante.cle_ats,
-                contrat=champs.contrat,
-                teletravail=champs.teletravail,
+                contrat=collectes.contrat,
+                teletravail=collectes.teletravail,
                 creee_le=entrante.vue_le,
                 derniere_vue_le=entrante.vue_le,
             )

@@ -1,13 +1,13 @@
 """Critères éliminatoires : règles de code, jamais de LLM."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Annotated
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 from assistant_emploi.collecte.models import OffreCanonique
-from assistant_emploi.collecte.vocabulaire import Contrat, Teletravail
+from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Contrat, Teletravail, libelle
 from assistant_emploi.depot.fichiers import CriteresEliminatoires, NomCritereEliminatoire
 from assistant_emploi.texte import sans_accents_minuscules
 
@@ -72,6 +72,12 @@ class ChampsOffre(ChampsExtraits):
 
     titre: str | None = None
 
+    def avec_connus(self, connus: ChampsCollectes) -> "ChampsOffre":
+        """Ces champs, où ceux que la collecte a stockés sur l'Offre l'emportent sur ceux que le
+        modèle a extraits (règle de `ChampsCollectes.completer`)."""
+        stockes = connus.completer(ChampsCollectes(self.contrat, self.teletravail))
+        return self.model_copy(update=asdict(stockes))
+
     @classmethod
     def depuis_offre_canonique(
         cls,
@@ -82,14 +88,15 @@ class ChampsOffre(ChampsExtraits):
         region: str | None = None,
         experience_min_ans: float | None = None,
     ) -> "ChampsOffre":
-        """Les champs que porte déjà l'Offre canonique, complétés par ceux extraits de son texte."""
+        """Les champs que porte déjà l'Offre canonique, complétés par ceux extraits de son texte
+        (les siens priment)."""
         return cls(
             titre=offre.titre,
             contrat=contrat,
             teletravail=teletravail,
             region=region,
             experience_min_ans=experience_min_ans,
-        )
+        ).avec_connus(offre.champs)
 
 
 @dataclass(frozen=True)
@@ -138,5 +145,5 @@ def _motif_lieu(offre: ChampsOffre, criteres: CriteresEliminatoires) -> str | No
     region = _cle(offre.region)
     # Une région non reconnue (« Paris », « IDF »…) vaut « inconnu » : elle n'élimine pas.
     if region in REGIONS and region != _cle(criteres.lieu.region):
-        return f"{offre.teletravail.replace('_', ' ')} hors {criteres.lieu.region}"
+        return f"{libelle(offre.teletravail)} hors {criteres.lieu.region}"
     return None

@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from assistant_emploi.collecte.ats.port import Ats, OffreAts
 from assistant_emploi.collecte.ats.texte import extraire_ville
 from assistant_emploi.collecte.models import Apparition, OffreCanonique
-from assistant_emploi.collecte.service import completer_champs, en_utc
+from assistant_emploi.collecte.service import en_utc
 from assistant_emploi.collecte.url import analyser_url, normaliser_url
 
 
@@ -63,7 +63,7 @@ def appliquer_enrichissement(
     apparition.texte = trouvee.texte
     if not offre.ville and (ville := extraire_ville(trouvee.lieu)):
         offre.ville = ville
-    completer_champs(offre, contrat=trouvee.contrat, teletravail=trouvee.teletravail)
+    offre.completer_champs(trouvee.champs)
     session.flush()
     return apparition
 

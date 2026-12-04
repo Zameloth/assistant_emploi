@@ -69,6 +69,23 @@ def test_greenhouse_deduit_le_teletravail_du_lieu_ou_d_une_phrase_explicite_seul
     assert [o.teletravail for o in offres] == ["hybride", "full_remote", None]
 
 
+@pytest.mark.parametrize(
+    ("valeur", "attendu"),
+    [("Hybrid", "hybride"), ("Onsite", "sur_site"), ("Remote", "full_remote"), ("Autre", None)],
+)
+def test_greenhouse_lit_le_workplace_type_des_metadonnees(valeur, attendu):
+    board = _json("greenhouse_board.json")
+    board["jobs"][2]["metadata"] = [
+        {"id": 2, "name": "Workplace Type", "value": valeur, "value_type": "single_select"}
+    ]
+    client = ClientEnregistre({f"{_GH}?content=true": Reponse(200, board)})
+
+    offre = Greenhouse(client).lister("exemple-robotique")[2]
+
+    assert offre.teletravail == attendu
+    assert offre.contrat is None  # « Workplace Type » n'est pas un contrat
+
+
 def test_greenhouse_lit_le_contrat_dans_les_metadonnees_quand_il_y_en_a():
     board = _json("greenhouse_board.json")
     board["jobs"][0]["metadata"] = [
@@ -203,6 +220,20 @@ def test_ashby_liste_un_board_et_retrouve_une_offre_par_son_id():
     assert ashby.recuperer("atelier-exemple", "absent") is None
 
 
+def test_le_drapeau_is_remote_d_ashby_ne_dit_pas_full_remote():
+    board = _json("ashby_board.json")
+    for job in board["jobs"]:
+        job.update(workplaceType=None, isRemote=True, title="Ingénieur ML", location="Paris")
+        job["descriptionPlain"] = "Poste au sein de l'équipe data."
+    client = ClientEnregistre(
+        {"https://api.ashbyhq.com/posting-api/job-board/atelier-exemple": Reponse(200, board)}
+    )
+
+    offres = Ashby(client).lister("atelier-exemple")
+
+    assert [o.teletravail for o in offres] == [None] * len(offres)
+
+
 # --- SmartRecruiters ------------------------------------------------------------------------
 
 _SR = "https://api.smartrecruiters.com/v1/companies"
@@ -293,6 +324,14 @@ def test_smartrecruiters_slug_inconnu_est_une_liste_vide_distincte_d_une_erreur(
         smartrecruiters.lister("Panne")
 
 
+def test_le_drapeau_remote_de_smartrecruiters_ne_dit_pas_full_remote():
+    offre = _json("smartrecruiters_offre.json")
+    offre["location"].update(remote=True, hybrid=False)
+    client = ClientEnregistre({f"{_SR}/conseilexemple/postings/{_SR_1}": Reponse(200, offre)})
+
+    assert SmartRecruiters(client).recuperer("conseilexemple", _SR_1).teletravail != "full_remote"
+
+
 def test_smartrecruiters_recupere_une_offre_par_son_id():
     client = _sr_client(
         **{
@@ -336,7 +375,7 @@ def test_workable_liste_le_board_et_retrouve_une_offre_par_son_shortcode():
     assert premiere.entreprise == "Laboratoire Exemple"
     assert premiere.lieu == "Paris, Île-de-France, France"
     assert premiere.contrat is None  # « Full-time » est un temps de travail
-    assert premiere.teletravail == "full_remote"  # `telecommuting`
+    assert premiere.teletravail == "full_remote"  # « Remote » dans l'intitulé, pas le drapeau
     assert premiere.langue == "en"
     assert "- Build pipelines" in premiere.texte
     assert premiere.url_candidature.endswith("/apply")
@@ -347,9 +386,35 @@ def test_workable_liste_le_board_et_retrouve_une_offre_par_son_shortcode():
         workable.lister("absent")
 
 
+def test_le_drapeau_telecommuting_de_workable_ne_dit_pas_full_remote():
+    board = _json("workable_board.json")
+    for job in board["jobs"]:
+        job["title"] = "Ingénieur ML"
+        job["description"] = "<p>Poste au sein de l'équipe data.</p>"
+        job["telecommuting"] = True
+    client = ClientEnregistre({f"{_WORKABLE}/labo-exemple?details=true": Reponse(200, board)})
+
+    offres = Workable(client).lister("labo-exemple")
+
+    assert [o.teletravail for o in offres] == [None] * len(offres)
+
+
 # --- Teamtailor -----------------------------------------------------------------------------
 
 _TT = "https://studio-exemple.teamtailor.com/jobs.json"
+
+
+def test_telecommute_de_teamtailor_ne_dit_pas_full_remote():
+    flux = _json("teamtailor_board.json")
+    for item in flux["items"]:
+        item["_jobposting"]["jobLocationType"] = "TELECOMMUTE"
+        item["title"] = "Ingénieur ML"
+        item["content_html"] = "<p>Poste au sein de l'équipe data.</p>"
+    client = ClientEnregistre({_TT: Reponse(200, flux)})
+
+    offres = Teamtailor(client).lister("studio-exemple")
+
+    assert [o.teletravail for o in offres] == [None, None, None]
 
 
 def test_teamtailor_liste_le_flux_et_prend_l_id_numerique_des_urls():
@@ -394,6 +459,17 @@ def test_teamtailor_retrouve_l_offre_d_une_url_de_la_page_carriere():
 # --- Recruitee ------------------------------------------------------------------------------
 
 _RC = "https://atelier-fictif.recruitee.com/api/offers"
+
+
+def test_le_drapeau_remote_de_recruitee_ne_dit_pas_full_remote():
+    board = _json("recruitee_board.json")
+    for offre in board["offers"]:
+        offre.update(remote=True, hybrid=False, on_site=False, title="Ingénieur ML")
+    client = ClientEnregistre({f"{_RC}/": Reponse(200, board)})
+
+    offres = Recruitee(client).lister("atelier-fictif")
+
+    assert "full_remote" not in {o.teletravail for o in offres}
 
 
 def test_recruitee_liste_le_board_et_recupere_une_offre_par_son_slug():

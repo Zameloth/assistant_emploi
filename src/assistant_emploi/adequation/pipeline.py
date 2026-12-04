@@ -55,7 +55,7 @@ from assistant_emploi.collecte.ats.enrichissement import (
 from assistant_emploi.collecte.ats.port import Ats, ErreurAts
 from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.collecte.service import en_utc
-from assistant_emploi.collecte.vocabulaire import Contrat, Teletravail
+from assistant_emploi.collecte.vocabulaire import INCONNUS, ChampsCollectes, libelle
 from assistant_emploi.config import Settings
 from assistant_emploi.depot.fichiers import FicheProjet
 from assistant_emploi.horloge import Horloge, HorlogeReelle
@@ -155,9 +155,8 @@ class _Offre:
     entreprise: str
     ville: str
     historique: tuple[CandidatureResumee, ...]
-    contrat: Contrat | None = None
-    teletravail: Teletravail | None = None
-    """Ce que la collecte a stocké sur l'Offre canonique : connu, donc jamais redemandé."""
+    collectes: ChampsCollectes = INCONNUS
+    """Ce que la collecte a stocké sur l'Offre canonique : connu, donc il prime sur le modèle."""
 
     def resume(self) -> str:
         lignes = [
@@ -165,16 +164,11 @@ class _Offre:
             f"Entreprise : {self.entreprise}",
             f"Lieu : {self.ville or 'inconnu'}",
         ]
-        if self.contrat:
-            lignes.append(f"Contrat : {self.contrat}")
-        if self.teletravail:
-            lignes.append(f"Télétravail : {self.teletravail.replace('_', ' ')}")
+        if self.collectes.contrat:
+            lignes.append(f"Contrat : {libelle(self.collectes.contrat)}")
+        if self.collectes.teletravail:
+            lignes.append(f"Télétravail : {libelle(self.collectes.teletravail)}")
         return "\n".join(lignes)
-
-    def connus(self) -> dict[str, str]:
-        """Les Champs de l'Offre déjà connus : ils l'emportent sur ceux que le modèle extrait."""
-        champs = {"contrat": self.contrat, "teletravail": self.teletravail}
-        return {nom: valeur for nom, valeur in champs.items() if valeur is not None}
 
     def pour_adequation_complete(self, texte: str | None) -> str:
         corps = texte or "(Texte complet indisponible : seul le résumé ci-dessus est connu.)"
@@ -277,8 +271,8 @@ class PipelineAdequation:
         )
         pre_tri = (await agent.run(offre.resume())).output
         champs = ChampsOffre(
-            titre=offre.titre, **{**pre_tri.model_dump(exclude={"estimation"}), **offre.connus()}
-        )
+            titre=offre.titre, **pre_tri.model_dump(exclude={"estimation"})
+        ).avec_connus(offre.collectes)
         eliminations = evaluer_criteres_eliminatoires(
             champs, contexte.attentes.criteres_eliminatoires
         )
@@ -314,11 +308,11 @@ class PipelineAdequation:
         )
         sortie = (await agent.run(offre.pour_adequation_complete(texte))).output
 
-        # Le texte complet précise le résumé : ses champs l'emportent, le Pré-tri comble les trous.
-        # Les champs que la collecte a stockés sur l'Offre l'emportent sur les deux passes.
+        # Le texte complet précise le résumé : ses champs l'emportent, le Pré-tri comble les trous ;
+        # les champs stockés sur l'Offre priment sur les deux.
         champs = champs_pre_tri.model_copy(
-            update={**sortie.champs.model_dump(exclude_none=True), **offre.connus()}
-        )
+            update=sortie.champs.model_dump(exclude_none=True)
+        ).avec_connus(offre.collectes)
         eliminations = evaluer_criteres_eliminatoires(
             champs, contexte.attentes.criteres_eliminatoires
         )
@@ -367,8 +361,7 @@ class PipelineAdequation:
                 entreprise=offre.entreprise,
                 ville=offre.ville,
                 historique=tuple(historique),
-                contrat=offre.contrat,
-                teletravail=offre.teletravail,
+                collectes=offre.champs,
             )
 
     def _texte_complet(self, offre_id: int) -> str | None:

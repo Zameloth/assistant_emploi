@@ -131,9 +131,34 @@ def test_le_json_ld_job_posting_donne_les_champs_de_l_offre():
     assert page.offre.titre == "Ingénieur data"
     assert page.offre.ville == "Lyon"
     assert page.offre.contrat == "freelance"
-    assert page.offre.teletravail == "full_remote"
+    assert page.offre.teletravail is None  # TELECOMMUTE couvre aussi le télétravail partiel
     assert "Pipelines & qualité" in page.offre.texte
     assert "Python" in page.offre.texte
+
+
+@pytest.mark.parametrize(
+    ("employment_type", "attendu"),
+    [
+        ('"PERMANENT"', "cdi"),
+        ('"INTERNSHIP"', "stage"),
+        ('"Apprenticeship"', "alternance"),
+        ('"Fixed-term"', "cdd"),
+        ('["FULL_TIME", "PERMANENT"]', "cdi"),  # le temps de travail ne cache pas le contrat
+        ('"FULL_TIME"', None),
+        ("null", None),
+    ],
+)
+def test_le_contrat_du_json_ld_suit_le_vocabulaire_des_ats(employment_type, attendu):
+    html = f"""<script type="application/ld+json">
+{{"@type": "JobPosting", "title": "Ingénieur data", "employmentType": {employment_type}}}
+</script>"""
+
+    page = _recuperer(
+        lambda requete: httpx.Response(200, text=html, headers={"content-type": "text/html"}),
+        "https://carrieres.exemple.example/offre",
+    )
+
+    assert page.offre.contrat == attendu
 
 
 def test_une_page_sans_json_ld_job_posting_n_a_pas_de_champs_structures():

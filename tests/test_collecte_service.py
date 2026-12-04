@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from assistant_emploi.collecte.models import Apparition, OffreCanonique
 from assistant_emploi.collecte.service import InformationsManquantes, enregistrer_offre
+from assistant_emploi.collecte.vocabulaire import ChampsCollectes
 
 T0 = datetime(2026, 12, 2, 9, 0, tzinfo=UTC)
 
@@ -239,7 +240,7 @@ def _vue(session, jours, source, **champs):
 
 def test_une_nouvelle_apparition_complete_le_contrat_et_le_teletravail_inconnus(session):
     premiere = _vue(session, 0, "linkedin")
-    seconde = _vue(session, 1, "indeed", contrat="cdi", teletravail="hybride")
+    seconde = _vue(session, 1, "indeed", collectes=ChampsCollectes("cdi", "hybride"))
     session.commit()
 
     assert seconde.offre.id == premiere.offre.id
@@ -247,15 +248,15 @@ def test_une_nouvelle_apparition_complete_le_contrat_et_le_teletravail_inconnus(
 
 
 def test_une_nouvelle_apparition_n_ecrase_pas_une_valeur_connue(session):
-    _vue(session, 0, "linkedin", contrat="cdi")
-    seconde = _vue(session, 1, "indeed", contrat="cdd", teletravail="full_remote")
+    _vue(session, 0, "linkedin", collectes=ChampsCollectes(contrat="cdi"))
+    seconde = _vue(session, 1, "indeed", collectes=ChampsCollectes("cdd", "full_remote"))
     session.commit()
 
     assert (seconde.offre.contrat, seconde.offre.teletravail) == ("cdi", "full_remote")
 
 
 def test_une_apparition_sans_contrat_ni_teletravail_ne_les_efface_pas(session):
-    _vue(session, 0, "linkedin", contrat="cdi", teletravail="sur_site")
+    _vue(session, 0, "linkedin", collectes=ChampsCollectes("cdi", "sur_site"))
     seconde = _vue(session, 1, "indeed")
     session.commit()
 

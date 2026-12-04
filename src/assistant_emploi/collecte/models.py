@@ -3,7 +3,7 @@ from datetime import datetime
 from sqlalchemy import DateTime, ForeignKey, Index, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from assistant_emploi.collecte.vocabulaire import Contrat, Teletravail
+from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Contrat, Teletravail
 from assistant_emploi.db import Base
 
 
@@ -28,6 +28,15 @@ class OffreCanonique(Base):
     apparitions: Mapped[list["Apparition"]] = relationship(
         back_populates="offre", order_by="Apparition.id"
     )
+
+    @property
+    def champs(self) -> ChampsCollectes:
+        return ChampsCollectes(self.contrat, self.teletravail)
+
+    def completer_champs(self, trouves: ChampsCollectes) -> None:
+        """Comble le contrat et le télétravail inconnus ; une valeur connue reste."""
+        complets = self.champs.completer(trouves)
+        self.contrat, self.teletravail = complets.contrat, complets.teletravail
 
     @property
     def urls(self) -> list[str]:

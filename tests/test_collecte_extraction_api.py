@@ -315,6 +315,46 @@ def test_le_json_ld_donne_le_contrat_et_le_teletravail_de_l_offre(monter, engine
         assert (offre.contrat, offre.teletravail) == ("cdd", "full_remote")
 
 
+SAISIE_COMPLETE = {
+    "url": URL,
+    "entreprise": "Brasserie SAS",
+    "titre": "Data Engineer",
+    "ville": "Nantes",
+}
+
+
+def test_le_json_ld_donne_le_contrat_meme_quand_entreprise_titre_et_ville_sont_saisis(
+    monter, engine
+):
+    ld = OffreExtraite(entreprise="Autre", titre="Autre titre", contrat="cdd", texte="Texte LD")
+    extracteur = ExtracteurSimule(ExtractionIndisponible("ne doit pas être appelé"))
+    pages = PagesSimulees(Page("Texte de la page", offre=ld))
+
+    reponse = monter(extracteur, pages).post("/api/offres", json=SAISIE_COMPLETE)
+
+    assert reponse.status_code == 201
+    assert extracteur.textes == []  # le modèle n'est pas appelé : le JSON-LD est déterministe
+    with Session(engine) as session:
+        offre = session.scalars(select(OffreCanonique)).one()
+        assert (offre.entreprise, offre.titre, offre.ville) == (
+            "Brasserie SAS",
+            "Data Engineer",
+            "Nantes",
+        )
+        assert offre.contrat == "cdd"
+        assert session.scalars(select(Apparition)).one().texte is None
+
+
+def test_une_page_inaccessible_n_empeche_pas_une_offre_saisie_en_entier(monter, engine):
+    pages = PagesSimulees(PageInaccessible("réseau"))
+
+    reponse = monter(ExtracteurSimule(), pages).post("/api/offres", json=SAISIE_COMPLETE)
+
+    assert reponse.status_code == 201
+    with Session(engine) as session:
+        assert session.scalars(select(OffreCanonique)).one().contrat is None
+
+
 def test_le_modele_ne_complete_que_ce_qui_manque_au_json_ld(monter, engine):
     ld = OffreExtraite(entreprise="Brasserie Numérique", titre="Ingénieur data")
     extracteur = ExtracteurSimule(OffreExtraite(entreprise="Autre", ville="Lyon"))

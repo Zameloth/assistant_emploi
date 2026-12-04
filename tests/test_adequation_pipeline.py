@@ -34,6 +34,7 @@ from assistant_emploi.adequation.pipeline import PipelineAdequation, derniere_ad
 from assistant_emploi.collecte.ats import ClientEnregistre, Greenhouse, Reponse
 from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.collecte.service import enregistrer_offre
+from assistant_emploi.collecte.vocabulaire import ChampsCollectes
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_session
 from assistant_emploi.depot.facade_mcp import creer_facade_mcp
@@ -511,7 +512,7 @@ def test_un_contrat_d_apprentissage_extrait_est_normalise_en_alternance(engine, 
 
 
 def test_le_contrat_stocke_sur_l_offre_elimine_au_pre_tri_et_est_donne_au_modele(engine, evaluer):
-    offre_id = _offre(engine, titre="Data Scientist", contrat="stage")
+    offre_id = _offre(engine, titre="Data Scientist", collectes=ChampsCollectes(contrat="stage"))
 
     adequation, modeles = evaluer(offre_id, {"pre_tri": {**PRE_TRI_RETENUE, "contrat": "cdi"}})
 
@@ -521,7 +522,7 @@ def test_le_contrat_stocke_sur_l_offre_elimine_au_pre_tri_et_est_donne_au_modele
 
 
 def test_le_contrat_et_le_teletravail_stockes_l_emportent_sur_le_texte_complet(engine, evaluer):
-    offre_id = _offre(engine, titre="Data Scientist", contrat="cdi", teletravail="sur_site")
+    offre_id = _offre(engine, titre="Data Scientist", collectes=ChampsCollectes("cdi", "sur_site"))
     complete = {**ADEQUATION_POSTULER, "champs": {"contrat": "stage", "teletravail": "full_remote"}}
 
     adequation, modeles = evaluer(

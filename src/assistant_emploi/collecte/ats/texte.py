@@ -118,11 +118,11 @@ def teletravail_depuis_libelle(libelle: str | None) -> Teletravail | None:
 
 
 def teletravail_depuis_drapeaux(
-    *, remote: bool = False, hybrid: bool = False, on_site: bool = False
+    *, hybrid: bool = False, on_site: bool = False
 ) -> Teletravail | None:
-    """Les drapeaux booléens de SmartRecruiters et Recruitee ; le plus ouvert l'emporte."""
-    if remote:
-        return "full_remote"
+    """Les drapeaux `hybrid` et `on_site` de SmartRecruiters et Recruitee. Le drapeau `remote`
+    (comme `telecommuting` ou `TELECOMMUTE`) n'est pas lu : il couvre aussi le télétravail partiel,
+    donc ne prouve pas le « 100 % à distance » ; le texte, lu par le modèle, tranche."""
     if hybrid:
         return "hybride"
     return "sur_site" if on_site else None
@@ -137,7 +137,7 @@ _CONTRATS: list[tuple[Contrat, set[str]]] = [
     ("stage", {"intern", "interns", "internship", "stage", "stagiaire"}),
     ("interim", {"interim", "intérim", "temp", "staffing"}),
     ("freelance", {"freelance", "contractor", "indépendant", "independant", "independent"}),
-    ("cdd", {"cdd", "temporary", "fixed"}),
+    ("cdd", {"cdd", "temporary", "fixed", "short"}),
     ("cdi", {"cdi", "permanent", "permanente"}),
 ]  # fmt: skip
 
