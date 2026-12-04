@@ -46,6 +46,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/offres/{offre_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fiche */
+        get: operations["fiche_api_offres__offre_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/offres/{offre_id}/ecarter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pas Interesse
+         * @description « Pas intéressé » : Label no-go, Offre écartée.
+         */
+        post: operations["pas_interesse_api_offres__offre_id__ecarter_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/offres/{offre_id}/plus-tard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Je Vois Plus Tard
+         * @description « Je vois plus tard » : aucun Label.
+         */
+        post: operations["je_vois_plus_tard_api_offres__offre_id__plus_tard_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/push/abonnements": {
         parameters: {
             query?: never;
@@ -186,6 +243,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tri": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tri */
+        get: operations["tri_api_tri_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -207,12 +281,45 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AdequationAffichee
+         * @description L'Adéquation dépliée : vide (score, Verdict…) pour une Offre éliminée.
+         */
+        AdequationAffichee: {
+            /** Alerte Immediate */
+            alerte_immediate: boolean;
+            /** Condition */
+            condition: string | null;
+            /** Criteres */
+            criteres: components["schemas"]["CritereApprecie"][];
+            /** Eliminations */
+            eliminations: string[];
+            /** Score */
+            score: number | null;
+            /** Synthese */
+            synthese: string | null;
+            /** Verdict */
+            verdict: ("postuler" | "postuler_sous_condition" | "passer") | null;
+        };
         /** CandidatureCreee */
         CandidatureCreee: {
             /** Dossier */
             dossier: string;
             /** Offre Id */
             offre_id: number;
+        };
+        /** CitationFicheProjet */
+        CitationFicheProjet: {
+            /**
+             * Extrait
+             * @description Un extrait recopié mot pour mot de la Fiche projet.
+             */
+            extrait: string;
+            /**
+             * Fiche Projet
+             * @description L'identifiant de la Fiche projet citée.
+             */
+            fiche_projet: string;
         };
         /** ClePublique */
         ClePublique: {
@@ -235,6 +342,29 @@ export interface components {
             date_entretien?: string | null;
             /** Type Entretien */
             type_entretien?: ("rh" | "technique" | "cas_pratique" | "manager" | "autre") | null;
+        };
+        /**
+         * CritereApprecie
+         * @description Un Critère pondéré de l'Adéquation : son Appréciation (ou la note du code dans [0, 1]
+         *     pour le contrat), sa justification et ses citations.
+         */
+        CritereApprecie: {
+            /** Appreciation */
+            appreciation: ("colle" | "inconnu" | "coince") | number;
+            /**
+             * Citations Fiches Projet
+             * @default []
+             */
+            citations_fiches_projet: components["schemas"]["CitationFicheProjet"][];
+            /**
+             * Citations Offre
+             * @default []
+             */
+            citations_offre: string[];
+            /** Critere */
+            critere: string;
+            /** Justification */
+            justification: string;
         };
         /**
          * DemandeAbonnement
@@ -288,10 +418,60 @@ export interface components {
             /** Endpoint */
             endpoint: string;
         };
+        /** Ecart */
+        Ecart: {
+            /** Motif */
+            motif?: string | null;
+        };
+        /** FicheAffichee */
+        FicheAffichee: {
+            adequation: components["schemas"]["AdequationAffichee"];
+            /** Decision */
+            decision: ("plus_tard" | "ecartee" | "postulee" | "ignoree") | null;
+            /** Entreprise */
+            entreprise: string;
+            /** Id */
+            id: number;
+            label: components["schemas"]["LabelAffiche"] | null;
+            /** Texte */
+            texte: string | null;
+            /** Titre */
+            titre: string;
+            /** Url */
+            url: string | null;
+            /** Ville */
+            ville: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** LabelAffiche */
+        LabelAffiche: {
+            /** Motif */
+            motif: string | null;
+            /**
+             * Valeur
+             * @enum {string}
+             */
+            valeur: "go" | "no_go";
+        };
+        /** OffreAffichee */
+        OffreAffichee: {
+            adequation: components["schemas"]["AdequationAffichee"];
+            /** Entreprise */
+            entreprise: string;
+            /** Id */
+            id: number;
+            /** Texte */
+            texte: string | null;
+            /** Titre */
+            titre: string;
+            /** Url */
+            url: string | null;
+            /** Ville */
+            ville: string;
         };
         /** OffreEnregistree */
         OffreEnregistree: {
@@ -323,6 +503,17 @@ export interface components {
              * @default
              */
             ville: string;
+        };
+        /** PileDeTri */
+        PileDeTri: {
+            /** Eliminees */
+            eliminees: number;
+            /** Passer */
+            passer: number;
+            /** Pile */
+            pile: components["schemas"]["OffreAffichee"][];
+            /** Plus Tard */
+            plus_tard: components["schemas"]["OffreAffichee"][];
         };
         /** ResultatEnvoi */
         ResultatEnvoi: {
@@ -442,6 +633,99 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OffreEnregistree"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fiche_api_offres__offre_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                offre_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FicheAffichee"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pas_interesse_api_offres__offre_id__ecarter_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                offre_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Ecart"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    je_vois_plus_tard_api_offres__offre_id__plus_tard_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                offre_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -702,6 +986,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tri_api_tri_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PileDeTri"];
                 };
             };
         };

@@ -1,0 +1,107 @@
+import { act, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { vi } from "vitest";
+import type { components } from "@/api/schema";
+import { afficher } from "@/test-utils";
+
+type Fiche = components["schemas"]["FicheAffichee"];
+
+const faux = vi.hoisted(() => ({
+  fiche: null as Fiche | null,
+  appels: [] as string[],
+}));
+
+vi.mock("@/api/client", async (original) => {
+  const { creerClient } = await original<typeof import("@/api/client")>();
+  const fetchFaux = async (requete: Request) => {
+    const chemin = new URL(requete.url).pathname;
+    if (requete.method === "POST") {
+      faux.appels.push(chemin);
+      if (faux.fiche && chemin === "/api/candidatures") {
+        faux.fiche = { ...faux.fiche, decision: "postulee", label: { valeur: "go", motif: null } };
+        return Response.json({ dossier: "x", offre_id: faux.fiche.id }, { status: 201 });
+      }
+      return new Response(null, { status: 204 });
+    }
+    return faux.fiche && chemin === `/api/offres/${faux.fiche.id}`
+      ? Response.json(faux.fiche)
+      : Response.json({ detail: "Offre inconnue" }, { status: 404 });
+  };
+  return { api: creerClient(fetchFaux) };
+});
+
+function fiche(reste: Partial<Fiche> = {}): Fiche {
+  return {
+    id: 4,
+    entreprise: "Pixelia",
+    titre: "Ingénieur data",
+    ville: "Paris",
+    url: "https://example.com/pixelia/1",
+    texte: "Nous cherchons un ingénieur data.\nPython, SQL.",
+    adequation: {
+      score: 72,
+      verdict: "postuler_sous_condition",
+      condition: "que le télétravail soit possible",
+      synthese: "Un poste qui colle.",
+      alerte_immediate: true,
+      criteres: [],
+      eliminations: [],
+    },
+    decision: null,
+    label: null,
+    ...reste,
+  };
+}
+
+beforeEach(() => {
+  faux.fiche = null;
+  faux.appels = [];
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("fiche de l'Offre", () => {
+  it("montre l'Offre, son Adéquation, le texte et le lien de l'annonce", async () => {
+    faux.fiche = fiche();
+    await afficher("/offres/4");
+
+    expect(await screen.findByRole("heading", { name: "Pixelia" })).toBeInTheDocument();
+    expect(screen.getByText("Alerte immédiate")).toBeInTheDocument();
+    expect(screen.getByText(/que le télétravail soit possible/)).toBeInTheDocument();
+    expect(screen.getByText(/Nous cherchons un ingénieur data/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Voir l'annonce/ })).toHaveAttribute(
+      "href",
+      "https://example.com/pixelia/1",
+    );
+  });
+
+  it("une Offre écartée montre son Label et son motif, sans les gestes", async () => {
+    faux.fiche = fiche({ decision: "ecartee", label: { valeur: "no_go", motif: "trop loin" } });
+    await afficher("/offres/4");
+
+    expect(await screen.findByText(/Pas intéressé · trop loin/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Je postule" })).not.toBeInTheDocument();
+  });
+
+  it("une Offre gardée pour plus tard se décide depuis sa fiche", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    faux.fiche = fiche({ decision: "plus_tard" });
+    await afficher("/offres/4");
+
+    await user.click(await screen.findByRole("button", { name: "Je postule" }));
+    expect(screen.getByRole("status")).toHaveTextContent(/Je postule · Pixelia/);
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+
+    await waitFor(() => expect(faux.appels).toEqual(["/api/candidatures"]));
+    expect(await screen.findByText(/Je postule · Candidature créée/)).toBeInTheDocument();
+  });
+
+  it("une Offre inconnue le dit", async () => {
+    await afficher("/offres/99");
+
+    expect(await screen.findByText(/Offre inconnue/)).toBeInTheDocument();
+  });
+});

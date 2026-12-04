@@ -1,0 +1,307 @@
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { vi } from "vitest";
+import type { components } from "@/api/schema";
+import { afficher } from "@/test-utils";
+
+type Offre = components["schemas"]["OffreAffichee"];
+
+// Un « backend » en mémoire : le fetch du client d'API y est branché.
+const faux = vi.hoisted(() => ({
+  pile: [] as Offre[],
+  plusTard: [] as Offre[],
+  passer: 0,
+  eliminees: 0,
+  appels: [] as { methode: string; chemin: string; corps: unknown }[],
+  refuser: null as null | { statut: number; detail: string },
+}));
+
+vi.mock("@/api/client", async (original) => {
+  const { creerClient } = await original<typeof import("@/api/client")>();
+  const fetchFaux = async (requete: Request) => {
+    const chemin = new URL(requete.url).pathname;
+    const corps = requete.method === "POST" ? await requete.json().catch(() => null) : null;
+    faux.appels.push({ methode: requete.method, chemin, corps });
+    if (requete.method === "POST" && faux.refuser) {
+      return Response.json({ detail: faux.refuser.detail }, { status: faux.refuser.statut });
+    }
+    if (requete.method === "POST" && chemin === "/api/candidatures") {
+      return Response.json({ dossier: "x", offre_id: (corps as { offre_id: number }).offre_id }, { status: 201 });
+    }
+    if (requete.method === "POST") return new Response(null, { status: 204 });
+    return Response.json({
+      pile: faux.pile,
+      plus_tard: faux.plusTard,
+      passer: faux.passer,
+      eliminees: faux.eliminees,
+    });
+  };
+  return { api: creerClient(fetchFaux) };
+});
+
+function offre(id: number, entreprise: string, reste: Partial<Offre["adequation"]> = {}): Offre {
+  return {
+    id,
+    entreprise,
+    titre: "Ingénieur data",
+    ville: "Paris",
+    url: `https://example.com/${entreprise.toLowerCase()}/1`,
+    texte: `Annonce de ${entreprise} : Python, SQL.`,
+    adequation: {
+      score: 72,
+      verdict: "postuler",
+      condition: null,
+      synthese: `Un poste qui colle, chez ${entreprise}.`,
+      alerte_immediate: false,
+      criteres: [
+        {
+          critere: "stack",
+          appreciation: "colle",
+          justification: "Python et SQL au quotidien.",
+          citations_offre: ["Python, SQL"],
+          citations_fiches_projet: [],
+        },
+      ],
+      eliminations: [],
+      ...reste,
+    },
+  };
+}
+
+const ecrits = () => faux.appels.filter((a) => a.methode === "POST");
+
+/** Horloge factice : le toast « Annuler » retient l'écriture 5 s. */
+function horlogeFactice() {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  return userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+beforeEach(() => {
+  faux.pile = [];
+  faux.plusTard = [];
+  faux.passer = 0;
+  faux.eliminees = 0;
+  faux.appels = [];
+  faux.refuser = null;
+});
+
+describe("pile de Tri", () => {
+  it("présente la première Offre avec son Adéquation dépliée et la jauge de progression", async () => {
+    faux.pile = [offre(1, "Pixelia"), offre(2, "Cobaltix")];
+    await afficher("/tri");
+
+    const carte = await screen.findByRole("article", { name: /Pixelia/ });
+
+    expect(within(carte).getByText("72")).toBeInTheDocument();
+    expect(within(carte).getByText("Postuler")).toBeInTheDocument();
+    expect(within(carte).getByText(/Python et SQL au quotidien/)).toBeInTheDocument();
+    expect(within(carte).getByText(/« Python, SQL »/)).toBeInTheDocument();
+    expect(screen.queryByRole("article", { name: /Cobaltix/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "0 sur 2");
+  });
+});
+
+describe("gestes et annulation", () => {
+  it("« Pas intéressé » passe à l'Offre suivante et n'écrit qu'après les 5 s du toast", async () => {
+    const user = horlogeFactice();
+    faux.pile = [offre(1, "Pixelia", { verdict: "postuler_sous_condition" }), offre(2, "Cobaltix")];
+    await afficher("/tri");
+
+    await user.click(await screen.findByRole("button", { name: "Pas intéressé" }));
+
+    expect(await screen.findByRole("article", { name: /Cobaltix/ })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/Pas intéressé · Pixelia/);
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "1 sur 2");
+    await act(() => vi.advanceTimersByTimeAsync(4900));
+    expect(ecrits()).toEqual([]);
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    await waitFor(() =>
+      expect(ecrits()).toEqual([{ methode: "POST", chemin: "/api/offres/1/ecarter", corps: {} }]),
+    );
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("« Annuler » remet l'Offre en tête de pile sans rien écrire", async () => {
+    const user = horlogeFactice();
+    faux.pile = [offre(1, "Pixelia"), offre(2, "Cobaltix")];
+    await afficher("/tri");
+
+    await user.click(await screen.findByRole("button", { name: "Je postule" }));
+    await user.click(screen.getByRole("button", { name: "Annuler" }));
+    await act(() => vi.advanceTimersByTimeAsync(6000));
+
+    expect(screen.getByRole("article", { name: /Pixelia/ })).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "0 sur 2");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(ecrits()).toEqual([]);
+  });
+
+  it("un nouveau geste écrit aussitôt le précédent ; « Je postule » crée la Candidature", async () => {
+    const user = horlogeFactice();
+    faux.pile = [offre(1, "Pixelia"), offre(2, "Cobaltix")];
+    await afficher("/tri");
+
+    await user.click(await screen.findByRole("button", { name: "Je postule" }));
+    await user.click(await screen.findByRole("button", { name: "Je vois plus tard" }));
+
+    await waitFor(() =>
+      expect(ecrits()).toEqual([
+        { methode: "POST", chemin: "/api/candidatures", corps: expect.objectContaining({ offre_id: 1 }) },
+      ]),
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(/Je vois plus tard · Cobaltix/);
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await waitFor(() => expect(ecrits().map((a) => a.chemin)).toContain("/api/offres/2/plus-tard"));
+  });
+
+  it("écarter une Offre au Verdict « postuler » demande un motif facultatif", async () => {
+    const user = horlogeFactice();
+    faux.pile = [offre(1, "Pixelia"), offre(2, "Cobaltix")];
+    await afficher("/tri");
+
+    await user.click(await screen.findByRole("button", { name: "Pas intéressé" }));
+    const dialogue = screen.getByRole("dialog", { name: /motif/i });
+    await user.type(within(dialogue).getByLabelText(/Motif/), "trop loin");
+    await user.click(within(dialogue).getByRole("button", { name: "Écarter" }));
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+
+    await waitFor(() =>
+      expect(ecrits()).toEqual([
+        { methode: "POST", chemin: "/api/offres/1/ecarter", corps: { motif: "trop loin" } },
+      ]),
+    );
+  });
+
+  it("le motif peut rester vide, et « Retour » laisse l'Offre en place", async () => {
+    const user = horlogeFactice();
+    faux.pile = [offre(1, "Pixelia"), offre(2, "Cobaltix")];
+    await afficher("/tri");
+
+    await user.click(await screen.findByRole("button", { name: "Pas intéressé" }));
+    await user.click(screen.getByRole("button", { name: "Retour" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("article", { name: /Pixelia/ })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Pas intéressé" }));
+    await user.click(screen.getByRole("button", { name: "Écarter" }));
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await waitFor(() =>
+      expect(ecrits()).toEqual([{ methode: "POST", chemin: "/api/offres/1/ecarter", corps: {} }]),
+    );
+  });
+});
+
+describe("écriture refusée", () => {
+  it("l'Offre revient dans la pile et le refus de l'API s'affiche", async () => {
+    const user = horlogeFactice();
+    faux.pile = [offre(1, "Pixelia"), offre(2, "Cobaltix")];
+    faux.refuser = { statut: 409, detail: "cette Offre a déjà sa Candidature : Pixelia_2026-12-01" };
+    await afficher("/tri");
+
+    await user.click(await screen.findByRole("button", { name: "Je postule" }));
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("déjà sa Candidature");
+    expect(screen.getByRole("article", { name: /Pixelia/ })).toBeInTheDocument();
+  });
+});
+
+describe("fin de pile", () => {
+  it("les Offres « passer » ou éliminées sont seulement comptées", async () => {
+    faux.pile = [offre(1, "Pixelia")];
+    faux.passer = 3;
+    faux.eliminees = 2;
+    await afficher("/tri");
+
+    expect(await screen.findByText(/3 à passer · 2 éliminées/)).toBeInTheDocument();
+  });
+
+  it("une fois la pile vide, la liste « Plus tard » mène à la fiche de chaque Offre", async () => {
+    const user = horlogeFactice();
+    faux.pile = [offre(1, "Pixelia")];
+    faux.plusTard = [offre(7, "Ondalis")];
+    await afficher("/tri");
+
+    expect(screen.queryByRole("heading", { name: "Plus tard" })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Je vois plus tard" }));
+
+    expect(await screen.findByText("La pile est vide.")).toBeInTheDocument();
+    const liste = screen.getByRole("list", { name: "Plus tard" });
+    expect(within(liste).getByRole("link", { name: /Ondalis/ })).toHaveAttribute("href", "/offres/7");
+    expect(within(liste).getByRole("link", { name: /Pixelia/ })).toHaveAttribute("href", "/offres/1");
+  });
+});
+
+describe("sur PC", () => {
+  const PC = 1280;
+
+  it("la pile est une liste à gauche et le détail, avec le texte de l'annonce, à droite", async () => {
+    faux.pile = [offre(1, "Pixelia"), offre(2, "Cobaltix")];
+    await afficher("/tri", PC);
+
+    const liste = await screen.findByRole("list", { name: "Pile" });
+    expect(within(liste).getAllByRole("listitem")).toHaveLength(2);
+    const detail = screen.getByRole("article", { name: /Pixelia/ });
+    expect(within(detail).getByText("Annonce de Pixelia : Python, SQL.")).toBeInTheDocument();
+
+    await userEvent.click(within(liste).getByRole("button", { name: /Cobaltix/ }));
+    expect(screen.getByRole("article", { name: /Cobaltix/ })).toBeInTheDocument();
+  });
+
+  it("J et K passent d'une Offre à l'autre", async () => {
+    faux.pile = [offre(1, "Pixelia"), offre(2, "Cobaltix")];
+    await afficher("/tri", PC);
+    await screen.findByRole("article", { name: /Pixelia/ });
+
+    await userEvent.keyboard("j");
+    expect(screen.getByRole("article", { name: /Cobaltix/ })).toBeInTheDocument();
+    await userEvent.keyboard("j");
+    expect(screen.getByRole("article", { name: /Cobaltix/ })).toBeInTheDocument();
+    await userEvent.keyboard("k");
+    expect(screen.getByRole("article", { name: /Pixelia/ })).toBeInTheDocument();
+  });
+
+  it("X, L et P font les trois gestes sur l'Offre affichée", async () => {
+    const user = horlogeFactice();
+    faux.pile = [
+      offre(1, "Pixelia", { verdict: "postuler_sous_condition" }),
+      offre(2, "Cobaltix"),
+      offre(3, "Brumeval"),
+    ];
+    await afficher("/tri", PC);
+    await screen.findByRole("article", { name: /Pixelia/ });
+
+    await user.keyboard("x");
+    expect(screen.getByRole("status")).toHaveTextContent(/Pas intéressé · Pixelia/);
+    await user.keyboard("l");
+    expect(screen.getByRole("status")).toHaveTextContent(/Je vois plus tard · Cobaltix/);
+    await user.keyboard("p");
+    expect(screen.getByRole("status")).toHaveTextContent(/Je postule · Brumeval/);
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+
+    await waitFor(() =>
+      expect(ecrits().map((a) => a.chemin)).toEqual([
+        "/api/offres/1/ecarter",
+        "/api/offres/2/plus-tard",
+        "/api/candidatures",
+      ]),
+    );
+  });
+
+  it("X sur une Offre au Verdict « postuler » ouvre le motif, où les lettres s'écrivent", async () => {
+    const user = horlogeFactice();
+    faux.pile = [offre(1, "Pixelia"), offre(2, "Cobaltix")];
+    await afficher("/tri", PC);
+    await screen.findByRole("article", { name: /Pixelia/ });
+
+    await user.keyboard("x");
+    await user.keyboard("plj");
+
+    expect(screen.getByLabelText(/Motif/)).toHaveValue("plj");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+});

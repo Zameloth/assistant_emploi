@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 
 export { PageAConfirmer, PageDetailAConfirmer } from "@/pages/a-confirmer";
+export { PageOffre } from "@/pages/offre";
+export { PageTri } from "@/pages/tri";
 
 function PageVide({ titre, children }: { titre: string; children?: ReactNode }) {
   return (
@@ -11,7 +13,5 @@ function PageVide({ titre, children }: { titre: string; children?: ReactNode }) 
   );
 }
 
-export const PageTri = () => <PageVide titre="Tri" />;
 export const PageCandidatures = () => <PageVide titre="Candidatures" />;
 export const PageLabels = () => <PageVide titre="Labels" />;
-export const PageOffre = ({ id }: { id: string }) => <PageVide titre={`Offre ${id}`} />;
