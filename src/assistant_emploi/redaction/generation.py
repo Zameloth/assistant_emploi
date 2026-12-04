@@ -8,10 +8,12 @@ Usage :
 L'agent (étage `redaction`) écrit la Variante CV et la lettre en brouillon par les outils MCP
 d'écriture du service Dépôt, liés à la Candidature (`redaction.outils`), sans commit, et peut
 les compiler pour les corriger. Le code compile ensuite les brouillons, lance les vérifications
-déterministes et enregistre le Dossier « prêt à relire », avec l'horodatage du SLO, le premier
-jet (`\\motivation`, `\\cvaccroche`, `\\jobtitle` tels qu'écrits avant toute édition) et la trace
-Langfuse du run. Les modifications de fichiers de contenu que l'agent propose sont stockées à
-part avec leur diff, jamais écrites dans le Dépôt.
+déterministes puis la Passe de vérification (#59), et enregistre le Dossier « prêt à relire »
+avec leurs deux rapports, l'horodatage du SLO, le premier jet (`\\motivation`, `\\cvaccroche`,
+`\\jobtitle` tels qu'écrits avant toute édition) et la trace Langfuse du run. Après une
+édition directe, `reverifier` relance les deux vérifications sur les brouillons, sans rien
+rédiger. Les modifications de fichiers de contenu que l'agent propose sont stockées à part avec
+leur diff, jamais écrites dans le Dépôt.
 
 Reprises : seule l'attente de l'Adéquation, avant tout appel au LLM, est reprise sans limite
 par le worker (`AdequationEnAttente`). Une erreur transitoire du fournisseur pendant la
@@ -49,7 +51,8 @@ from assistant_emploi.redaction.latex import analyser_source
 from assistant_emploi.redaction.modeles import Citation, EntreeVerification, OffreVisee
 from assistant_emploi.redaction.models import DossierEnBase, ModificationDeContenu
 from assistant_emploi.redaction.outils import CandidatureEnRedaction
-from assistant_emploi.redaction.rapport import RapportVerification
+from assistant_emploi.redaction.passe import PasseDeVerification
+from assistant_emploi.redaction.rapport import RapportPasse, RapportVerification
 from assistant_emploi.redaction.termes import termes_pas_d_experience
 from assistant_emploi.redaction.verifications import verifier_redaction
 from assistant_emploi.texte import NOMS_DE_LANGUE, detecter_langue
@@ -152,6 +155,7 @@ class GenerateurDossier:
         self._horloge = horloge
         self._push = push
         self._prompt = prompt or Prompt.charger(PROMPT_PAR_DEFAUT)
+        self._passe = PasseDeVerification(socle)
 
     async def generer(self, dossier: str) -> DossierLu:
         """Rédige, compile et vérifie le Dossier, puis l'enregistre « prêt à relire ». Un
@@ -169,7 +173,14 @@ class GenerateurDossier:
         try:
             contexte = await asyncio.to_thread(self._depot.contexte_redaction, dossier)
             redaction = await self._rediger(dossier, offre_id, offre, contexte)
-            rapport = await self._verifier(dossier, offre, contexte, redaction)
+            rapport, passe = await self._verifier(
+                dossier,
+                offre,
+                contexte,
+                redaction.brouillons,
+                redaction.sortie.citations,
+                redaction.sortie.justifications,
+            )
         except ERREURS_TRANSITOIRES as erreur:
             if deja.reprises < REPRISES_DU_FOURNISSEUR:
                 await asyncio.to_thread(self._compter_une_reprise, dossier)
@@ -179,10 +190,23 @@ class GenerateurDossier:
             logger.exception("Dossier %s : génération en échec", dossier)
             return await asyncio.to_thread(self._echouer, dossier, erreur)
         lu = await asyncio.to_thread(
-            self._enregistrer, dossier, offre, contexte, redaction, rapport
+            self._enregistrer, dossier, offre, contexte, redaction, rapport, passe
         )
         await asyncio.to_thread(self._notifier, lu, offre)
         return lu
+
+    async def reverifier(self, dossier: str) -> DossierLu:
+        """Relance les vérifications déterministes et la Passe de vérification sur les
+        brouillons tels qu'ils sont, après une édition directe, sans rien rédiger : les
+        rapports sont remplacés, le premier jet et les citations de la rédaction restent."""
+        lu = await asyncio.to_thread(self._lire, dossier)
+        _, offre = await asyncio.to_thread(self._offre, dossier)
+        contexte = await asyncio.to_thread(self._depot.contexte_redaction, dossier)
+        brouillons = await asyncio.to_thread(self._depot.brouillons, dossier)
+        rapport, passe = await self._verifier(
+            dossier, offre, contexte, brouillons, lu.citations, lu.justifications
+        )
+        return await asyncio.to_thread(self._enregistrer_les_rapports, dossier, rapport, passe)
 
     # --- les étapes ----------------------------------------------------------------------
 
@@ -213,23 +237,34 @@ class GenerateurDossier:
         dossier: str,
         offre: OffreVisee,
         contexte: ContexteRedaction,
-        redaction: _Redaction,
-    ) -> RapportVerification:
+        brouillons: Brouillons,
+        citations: list[Citation],
+        justifications: dict[str, str],
+    ) -> tuple[RapportVerification, RapportPasse]:
+        """Les vérifications déterministes (après compilation), puis la Passe de vérification."""
         compilations = await asyncio.to_thread(self._depot.compiler_brouillons, dossier)
-        brouillons = redaction.brouillons
-        return verifier_redaction(
+        lettre_tex = brouillons.lettre.tex if brouillons.lettre else ""
+        cv_tex = brouillons.cv.tex if brouillons.cv else ""
+        rapport = verifier_redaction(
             EntreeVerification(
                 offre=offre,
-                lettre_tex=brouillons.lettre.tex if brouillons.lettre else "",
-                cv_tex=brouillons.cv.tex if brouillons.cv else "",
-                citations=redaction.sortie.citations,
+                lettre_tex=lettre_tex,
+                cv_tex=cv_tex,
+                citations=citations,
                 fiches=contexte.fiches_projet,
                 termes_interdits=termes_pas_d_experience(contexte.claude_md),
-                justifications=redaction.sortie.justifications,
+                justifications=justifications,
                 compilations=compilations,
                 template_lettre=contexte.template_lettre,
             )
         )
+        passe = await self._passe.verifier(
+            lettre_tex=lettre_tex,
+            cv_tex=cv_tex,
+            fiches=contexte.fiches_projet,
+            claude_md=contexte.claude_md,
+        )
+        return rapport, passe
 
     def _enregistrer(
         self,
@@ -238,6 +273,7 @@ class GenerateurDossier:
         contexte: ContexteRedaction,
         redaction: _Redaction,
         rapport: RapportVerification,
+        passe: RapportPasse,
     ) -> DossierLu:
         maintenant = self._horloge.maintenant().astimezone(UTC)
         brouillons = redaction.brouillons
@@ -252,12 +288,22 @@ class GenerateurDossier:
             ligne.premier_jet = premier_jet(brouillons).model_dump()
             ligne.trace = redaction.trace
             ligne.rapport = rapport.model_dump(mode="json")
+            ligne.passe = passe.model_dump(mode="json")
             ligne.justifications = redaction.sortie.justifications
             ligne.citations = [c.model_dump() for c in redaction.sortie.citations]
             ligne.version_prompt = self._prompt.version
             ligne.modele = self._socle.nom_du_modele(self._prompt, etage=Etage.REDACTION)
             for proposee in redaction.sortie.modifications_de_contenu:
                 session.add(_modification(dossier, proposee, contexte.contenus_cv, maintenant))
+        return self._lire(dossier)
+
+    def _enregistrer_les_rapports(
+        self, dossier: str, rapport: RapportVerification, passe: RapportPasse
+    ) -> DossierLu:
+        with Session(self._engine) as session, session.begin():
+            ligne = session.get_one(DossierEnBase, dossier)
+            ligne.rapport = rapport.model_dump(mode="json")
+            ligne.passe = passe.model_dump(mode="json")
         return self._lire(dossier)
 
     def _notifier(self, lu: DossierLu, offre: OffreVisee) -> None:

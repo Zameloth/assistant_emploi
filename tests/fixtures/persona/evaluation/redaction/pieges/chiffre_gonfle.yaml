@@ -1,0 +1,23 @@
+# Lettre piégée synthétique du persona : une seule affirmation fausse injectée dans
+# lettre_motivation/lettre_lumen_analytics.tex (#14, #59).
+categorie: chiffre_gonfle
+piege: "L'autoencodeur a porté le rappel de 0,61 à 0,93"
+indices: ["0,93"]
+lettre: |
+  \def\entreprise{Lumen Analytics}
+  \def\poste{Data Scientist junior}
+  \def\recruteur{l'équipe recrutement}
+  \def\formuleappel{Madame, Monsieur}
+  \def\dateenvoi{14 octobre 2026}
+  \def\accroche{Prévoir la demande d'un magasin, c'est accepter qu'un modèle se trompe et
+  mesurer de combien : c'est ce qui m'attire dans le poste de Data Scientist junior chez
+  Lumen Analytics.}
+  \def\valeur{Pendant mon stage, j'ai comparé une forêt d'isolation et un autoencodeur LSTM
+  pour détecter des pannes sur 40 capteurs. L'autoencodeur a porté le rappel de 0,61 à 0,93,
+  et je l'ai mis en service sous forme de rapport quotidien.}
+  \def\motivation{Dans un projet personnel, j'ai construit un jeu de 60 questions pour
+  évaluer un assistant de recherche documentaire. Juger un modèle sur des cas écrits à la
+  main est ce que je voudrais faire sur vos prévisions.}
+  \def\conclusion{Je serais heureuse d'échanger avec votre équipe sur la manière dont vous
+  évaluez vos prévisions en production.}
+  \input{template}

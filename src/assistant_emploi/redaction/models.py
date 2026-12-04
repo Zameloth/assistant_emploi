@@ -1,5 +1,6 @@
-"""Le Dossier de candidature en base : l'état de sa génération, ses horodatages (SLO), son
-rapport de vérification, et les modifications de fichiers de contenu que l'agent propose.
+"""Le Dossier de candidature en base : l'état de sa génération, ses horodatages (SLO), ses
+rapports de vérification (déterministe et Passe de vérification), et les modifications de
+fichiers de contenu que l'agent propose.
 
 Les brouillons eux-mêmes vivent dans le Dépôt emploi (non commités) ; les champs JSON ne se
 lisent pas ici : `assistant_emploi.redaction.dossier` les rend typés.
@@ -48,6 +49,8 @@ class DossierEnBase(Base):
     """Les reprises déjà faites après une erreur transitoire du fournisseur."""
     rapport: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     """Le `RapportVerification` des vérifications déterministes."""
+    passe: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    """Le `RapportPasse` de la dernière Passe de vérification."""
     justifications: Mapped[dict[str, str] | None] = mapped_column(JSON)
     citations: Mapped[list[dict[str, str]] | None] = mapped_column(JSON)
     version_prompt: Mapped[str | None] = mapped_column(String(32))

@@ -9,6 +9,9 @@ NOM_TRAVAIL_ADEQUATION = "adequation.evaluer"
 """Évalue une Offre canonique (Pré-tri puis Adéquation complète) ; argument : `offre_id`."""
 NOM_TRAVAIL_GENERATION_DOSSIER = "redaction.generer_dossier"
 """Génère le Dossier de candidature d'une Candidature ; argument : `dossier`."""
+NOM_TRAVAIL_VERIFICATION_DOSSIER = "redaction.verifier_dossier"
+"""Relance les vérifications et la Passe de vérification d'un Dossier édité ; argument :
+`dossier`."""
 
 
 def connector_depuis_url(database_url: str) -> PsycopgConnector:
@@ -39,6 +42,22 @@ async def mettre_en_file_generation_dossier(job_queue: App, dossier: str) -> int
     verrou = f"dossier:{dossier}"
     tache = job_queue.configure_task(
         name=NOM_TRAVAIL_GENERATION_DOSSIER, queueing_lock=verrou, lock=verrou
+    )
+    try:
+        return await tache.defer_async(dossier=dossier)
+    except AlreadyEnqueued:
+        return None
+
+
+async def mettre_en_file_verification_dossier(job_queue: App, dossier: str) -> int | None:
+    """Met en file la vérification d'un Dossier après une édition directe ; renvoie
+    l'identifiant du travail, ou `None` s'il y attend déjà : des éditions rapprochées ne
+    donnent qu'une vérification, qui lit les brouillons au moment où elle tourne. Elle partage
+    le verrou de la génération : jamais pendant que le Dossier est rédigé."""
+    tache = job_queue.configure_task(
+        name=NOM_TRAVAIL_VERIFICATION_DOSSIER,
+        queueing_lock=f"verification:{dossier}",
+        lock=f"dossier:{dossier}",
     )
     try:
         return await tache.defer_async(dossier=dossier)

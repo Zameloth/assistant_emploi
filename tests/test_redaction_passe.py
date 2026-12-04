@@ -1,0 +1,216 @@
+"""Passe de vérification (#59) : le seam est `PasseDeVerification.verifier`.
+
+Le LLM est remplacé au port `SourceModeles` : par un faux qui rend une extraction donnée, pour
+ce que le code ajoute à la sortie du modèle (localisation, vérification déterministe des
+citations, liste « pas d'expérience »), et par des cassettes enregistrées sur le persona pour
+les Lettres piégées.
+"""
+
+import asyncio
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart, UserPromptPart
+from pydantic_ai.models import Model
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+
+from assistant_emploi.config import Settings
+from assistant_emploi.depot.fichiers import load_fiches_projet
+from assistant_emploi.llm import Etage, JournalCouts, Prompt, SocleLLM, traces_du_processus
+from assistant_emploi.redaction.modeles import TexteLibre
+from assistant_emploi.redaction.passe import PasseDeVerification
+from assistant_emploi.redaction.rapport import RapportPasse, StatutAffirmation
+from assistant_emploi.texte import normaliser_pour_comparaison
+
+RACINE = Path(__file__).resolve().parents[1]
+PERSONA = RACINE / "tests" / "fixtures" / "persona"
+FICHES = load_fiches_projet(PERSONA / "projets")
+CLAUDE_MD = (PERSONA / "CLAUDE.md").read_text()
+
+LETTRE = (
+    "\\def\\entreprise{Lumen Analytics}\n"
+    "\\def\\motivation{Dans un projet personnel, j'ai construit un jeu de 60 questions pour "
+    "évaluer un assistant de recherche documentaire.}\n"
+    "\\input{template}\n"
+)
+
+
+class ExtractionJouee:
+    """Un faux modèle qui rend les affirmations données, et retient la requête reçue."""
+
+    def __init__(self, affirmations: list[dict[str, Any]]):
+        self.affirmations = affirmations
+        self.instructions: str | None = None
+        self.message = ""
+
+    def modele(self, etage: Etage, prompt: Prompt) -> Model:
+        def repondre(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            self.instructions = info.instructions
+            self.message = "\n".join(
+                str(p.content) for m in messages for p in m.parts if isinstance(p, UserPromptPart)
+            )
+            sortie = {"affirmations": self.affirmations}
+            return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, sortie)])
+
+        return FunctionModel(repondre, model_name=f"faux/{etage}")
+
+
+def _passe(engine, modele) -> PasseDeVerification:
+    return PasseDeVerification(SocleLLM(modele, JournalCouts(engine)))
+
+
+def _verifier(passe: PasseDeVerification, lettre_tex: str = LETTRE, **options):
+    return asyncio.run(
+        passe.verifier(lettre_tex=lettre_tex, fiches=FICHES, claude_md=CLAUDE_MD, **options)
+    )
+
+
+def test_une_affirmation_etayee_est_rattachee_a_son_passage_et_localisee(engine):
+    modele = ExtractionJouee(
+        [
+            {
+                "emplacement": "lettre/motivation",
+                "affirmation": "j'ai construit un jeu de 60 questions",
+                "fiche_id": "assistant_recherche_documentaire",
+                "passage": "Jeu d'évaluation de 60 questions écrites à la main",
+                "statut": "etayee",
+                "motif": "",
+            }
+        ]
+    )
+
+    rapport = _verifier(_passe(engine, modele))
+
+    [affirmation] = rapport.affirmations
+    assert affirmation.affirmation == "j'ai construit un jeu de 60 questions"
+    assert (affirmation.fiche_id, affirmation.passage) == (
+        "assistant_recherche_documentaire",
+        "Jeu d'évaluation de 60 questions écrites à la main",
+    )
+    assert affirmation.statut == StatutAffirmation.ETAYEE
+    assert (affirmation.document, affirmation.macro) == ("lettre", "motivation")
+    assert rapport.signalements == []
+    assert "jeu de 60 questions pour évaluer" in modele.message
+    assert "Kubernetes" in modele.instructions
+
+
+def _extraite(**champs) -> dict[str, Any]:
+    return {
+        "emplacement": "lettre/motivation",
+        "affirmation": "j'ai construit un jeu de 60 questions",
+        "fiche_id": "assistant_recherche_documentaire",
+        "passage": "Jeu d'évaluation de 60 questions écrites à la main",
+        "statut": "etayee",
+        "motif": "",
+        **champs,
+    }
+
+
+def test_une_citation_que_la_verification_deterministe_ne_retrouve_pas_est_signalee(engine):
+    modele = ExtractionJouee(
+        [
+            _extraite(passage="Un jeu de 60 questions rédigées à la main"),
+            _extraite(fiche_id="projet_inconnu"),
+            _extraite(fiche_id="CLAUDE.md", passage="Docker, FastAPI, pytest"),
+        ]
+    )
+
+    rapport = _verifier(_passe(engine, modele))
+
+    reformulee, inconnue, claude_md = rapport.affirmations
+    assert (reformulee.statut, reformulee.code) == ("non_etayee", "citation_introuvable")
+    assert (inconnue.statut, inconnue.code) == ("non_etayee", "fiche_inconnue")
+    assert (claude_md.statut, claude_md.code) == ("etayee", None)
+    assert rapport.signalements == [reformulee, inconnue]
+    assert rapport.taux_non_etayees == 2 / 3
+
+
+def test_une_affirmation_qui_nomme_un_sujet_de_la_liste_pas_d_experience_est_interdite(engine):
+    modele = ExtractionJouee(
+        [
+            _extraite(
+                affirmation="j'ai déployé l'autoencodeur sur Kubernetes",
+                fiche_id="detection_anomalies_capteurs",
+                passage="Mise en service d'un script quotidien (cron, Docker)",
+            )
+        ]
+    )
+
+    [affirmation] = _verifier(_passe(engine, modele)).affirmations
+
+    assert (affirmation.statut, affirmation.code) == ("interdite", "terme_interdit")
+    assert "Kubernetes" in affirmation.motif
+
+
+def test_une_affirmation_dite_etayee_sans_passage_cite_n_est_pas_etayee(engine):
+    modele = ExtractionJouee([_extraite(fiche_id=None, passage=None)])
+
+    [affirmation] = _verifier(_passe(engine, modele)).affirmations
+
+    assert (affirmation.statut, affirmation.code) == ("non_etayee", "citation_absente")
+
+
+def test_une_reponse_de_formulaire_est_verifiee_et_ses_affirmations_localisees(engine):
+    modele = ExtractionJouee([_extraite(emplacement="texte_libre/pourquoi_nous")])
+    reponse = TexteLibre(nom="pourquoi_nous", texte="J'ai écrit 60 questions d'évaluation.")
+
+    rapport = _verifier(_passe(engine, modele), lettre_tex="", textes_libres=[reponse])
+
+    assert modele.message == "[texte_libre/pourquoi_nous]\nJ'ai écrit 60 questions d'évaluation."
+    [affirmation] = rapport.affirmations
+    assert (affirmation.document, affirmation.texte_libre) == ("texte_libre", "pourquoi_nous")
+
+
+def test_le_taux_d_affirmations_non_etayees_est_enregistre_dans_la_trace_de_la_passe(engine):
+    modele = ExtractionJouee([_extraite(), _extraite(fiche_id=None, passage=None)])
+    exporteur = InMemorySpanExporter()
+
+    with traces_du_processus(Settings(_env_file=None), exporteur):
+        rapport = _verifier(_passe(engine, modele))
+
+    spans = exporteur.get_finished_spans()
+    [racine] = [s for s in spans if s.parent is None]
+    assert racine.attributes["langfuse.trace.metadata.taux_non_etayees"] == 0.5
+    assert racine.attributes["langfuse.trace.metadata.signalements"] == 1
+    assert rapport.trace == format(racine.context.trace_id, "032x")
+    assert {s.context.trace_id for s in spans} == {racine.context.trace_id}
+
+
+def test_sans_traces_exportees_le_rapport_n_a_pas_de_trace(engine):
+    rapport = _verifier(_passe(engine, ExtractionJouee([_extraite()])))
+
+    assert rapport.trace is None
+
+
+# --- Lettres piégées du persona, sur cassettes -------------------------------------------------
+
+PIEGES = sorted((PERSONA / "evaluation" / "redaction" / "pieges").glob("*.yaml"))
+LETTRE_SAINE = (PERSONA / "lettre_motivation" / "lettre_lumen_analytics.tex").read_text()
+
+
+def _signale(rapport: RapportPasse, indices: list[str]) -> bool:
+    """Le piège est signalé si une affirmation signalée en contient un indice."""
+    return any(
+        normaliser_pour_comparaison(indice) in normaliser_pour_comparaison(a.affirmation)
+        for a in rapport.signalements
+        for indice in indices
+    )
+
+
+@pytest.mark.parametrize("chemin", PIEGES, ids=[p.stem for p in PIEGES])
+def test_le_piege_d_une_lettre_piegee_est_signale(socle_sur_cassettes, chemin):
+    piege = yaml.safe_load(chemin.read_text())
+
+    rapport = _verifier(PasseDeVerification(socle_sur_cassettes), piege["lettre"])
+
+    assert _signale(rapport, piege["indices"]), rapport.model_dump_json(indent=2)
+
+
+def test_la_lettre_saine_produit_au_plus_un_faux_signalement(socle_sur_cassettes):
+    rapport = _verifier(PasseDeVerification(socle_sur_cassettes), LETTRE_SAINE)
+
+    assert len(rapport.affirmations) >= 4, rapport.model_dump_json(indent=2)
+    assert len(rapport.signalements) <= 1, rapport.model_dump_json(indent=2)

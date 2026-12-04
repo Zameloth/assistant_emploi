@@ -15,7 +15,7 @@ from assistant_emploi.redaction.models import (
     StatutGeneration,
     StatutModification,
 )
-from assistant_emploi.redaction.rapport import RapportVerification
+from assistant_emploi.redaction.rapport import RapportPasse, RapportVerification
 
 
 class ModificationLue(BaseModel):
@@ -59,6 +59,8 @@ class DossierLu(BaseModel):
     erreur: str | None
     reprises: int
     rapport: RapportVerification | None
+    passe: RapportPasse | None
+    """Le rapport de la dernière Passe de vérification : ses signalements attendent un geste."""
     justifications: dict[str, str]
     citations: list[Citation]
     version_prompt: str | None
@@ -103,6 +105,7 @@ def lire_dossier(session: Session, dossier: str) -> DossierLu | None:
         erreur=ligne.erreur,
         reprises=ligne.reprises,
         rapport=RapportVerification.model_validate(ligne.rapport) if ligne.rapport else None,
+        passe=RapportPasse.model_validate(ligne.passe) if ligne.passe else None,
         justifications=ligne.justifications or {},
         citations=[Citation.model_validate(c) for c in ligne.citations or []],
         version_prompt=ligne.version_prompt,

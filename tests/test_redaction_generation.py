@@ -52,7 +52,10 @@ from assistant_emploi.redaction.generation import (
 )
 from assistant_emploi.redaction.outils import toolset_redaction
 from assistant_emploi.suivi.candidatures import creer_candidature
-from assistant_emploi.travaux import mettre_en_file_generation_dossier
+from assistant_emploi.travaux import (
+    mettre_en_file_generation_dossier,
+    mettre_en_file_verification_dossier,
+)
 from assistant_emploi.worker.app import construire_app
 
 RACINE = Path(__file__).resolve().parents[1]
@@ -98,8 +101,11 @@ class AgentJoue:
         sortie: dict[str, Any],
         panne: Exception | None = None,
         puis: list[tuple[str, dict[str, Any]]] | None = None,
+        affirmations: list[dict[str, Any]] | None = None,
     ):
         self.appels = appels
+        self.affirmations = affirmations or []
+        self.verifie: list[str] = []
         self.puis = puis or []
         self.sortie = sortie
         self.panne = panne
@@ -109,6 +115,9 @@ class AgentJoue:
         self.retours: list[ToolReturnPart] = []
 
     def modele(self, etage: Etage, prompt: Prompt) -> Model:
+        if prompt.nom == "passe_verification":
+            return FunctionModel(self._verifier, model_name=f"faux/{etage}")
+
         def repondre(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
             if len(messages) == 1:
                 self.runs += 1
@@ -127,6 +136,16 @@ class AgentJoue:
             return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, self.sortie)])
 
         return FunctionModel(repondre, model_name=f"faux/{etage}")
+
+    def _verifier(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        """La Passe de vérification : rend `affirmations` et retient les textes vérifiés."""
+        self.verifie.append(
+            "\n".join(
+                str(p.content) for m in messages for p in m.parts if isinstance(p, UserPromptPart)
+            )
+        )
+        sortie = {"affirmations": self.affirmations}
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, sortie)])
 
 
 def _offre(
@@ -259,6 +278,60 @@ def test_le_dossier_est_redige_par_les_outils_de_l_agent_verifie_puis_pret_a_rel
         "jobtitle": "Ingénieure ML junior",
     }
     assert lu.trace is None  # aucune trace exportée sans Langfuse
+
+
+INVENTEE = {
+    "emplacement": "lettre/motivation",
+    "affirmation": "j'ai déployé un moteur de recommandation",
+    "statut": "non_etayee",
+    "motif": "Aucune Fiche projet ne parle de recommandation.",
+}
+
+
+def test_la_passe_de_verification_suit_la_generation_et_son_rapport_est_stocke_avec_le_dossier(
+    engine, service, generateur
+):
+    dossier = _je_postule(engine, service)
+    agent = AgentJoue(_ecritures(dossier), SORTIE, affirmations=[INVENTEE])
+
+    lu = asyncio.run(generateur(agent).generer(dossier))
+
+    [verifie] = agent.verifie
+    assert "[lettre/motivation]" in verifie and MOTIVATION in verifie
+    assert "[cv/cvaccroche]" in verifie
+    [signalement] = lu.passe.signalements
+    assert signalement.affirmation == "j'ai déployé un moteur de recommandation"
+    assert (signalement.statut, signalement.document, signalement.macro) == (
+        "non_etayee",
+        "lettre",
+        "motivation",
+    )
+    assert lu.passe.version_prompt == "v1"
+    assert lu.statut == "pret_a_relire"
+
+
+def test_une_edition_relance_les_verifications_et_la_passe_sur_le_texte_modifie_sans_rediger(
+    engine, service, generateur
+):
+    dossier = _je_postule(engine, service)
+    asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE)).generer(dossier))
+    editee = MOTIVATION + " J'ai aussi déployé un moteur de recommandation — en production."
+    service.ecrire_lettre(
+        dossier,
+        macros={"entreprise": "Pixelia", "poste": "Ingénieur ML junior", "motivation": editee},
+    )
+    agent = AgentJoue([], SORTIE, affirmations=[INVENTEE])
+
+    lu = asyncio.run(generateur(agent).reverifier(dossier))
+
+    assert agent.runs == 0
+    [verifie] = agent.verifie
+    assert "moteur de recommandation" in verifie
+    assert [a.affirmation for a in lu.passe.signalements] == [INVENTEE["affirmation"]]
+    tirets = next(c for c in lu.rapport.checks if c.id == "tirets")
+    assert tirets.status == "echec"
+    assert lu.premier_jet.motivation == MOTIVATION
+    assert lu.citations[0].fiche_id == "assistant_recherche_documentaire"
 
 
 def test_le_premier_jet_garde_la_derniere_valeur_ecrite_avant_pret_a_relire_et_sa_trace(
@@ -523,6 +596,29 @@ def test_une_generation_qui_attend_l_adequation_est_remise_en_file(engine):
     assert (travail["status"], travail["attempts"]) == ("todo", 1)
 
 
+def test_la_verification_d_un_dossier_edite_tourne_dans_le_worker(engine):
+    connector = InMemoryConnector()
+    file = App(connector=connector)
+    reverifies = []
+
+    class GenerateurQuiReverifie:
+        async def reverifier(self, dossier: str):
+            reverifies.append(dossier)
+
+    worker = construire_app(connector, Mock(), (), generateur_dossier=GenerateurQuiReverifie)
+
+    async def scenario():
+        async with file.open_async():
+            await mettre_en_file_verification_dossier(file, "Pixelia_2026-12-04")
+        await worker.run_worker_async(wait=False, install_signal_handlers=False)
+
+    asyncio.run(scenario())
+
+    assert reverifies == ["Pixelia_2026-12-04"]
+    [travail] = connector.jobs.values()
+    assert travail["status"] == "succeeded"
+
+
 # --- De bout en bout, sur cassettes et sur le persona ----------------------------------------
 
 CASSETTES = RACINE / "tests" / "fixtures" / "llm" / "cassettes"
@@ -597,6 +693,7 @@ def test_de_bout_en_bout_deux_pdf_compiles_passent_les_verifications_sans_touche
     assert lu.modele == "anthropic/claude-sonnet-5.5"
     assert lu.premier_jet.motivation and lu.premier_jet.cvaccroche and lu.premier_jet.jobtitle
     assert lu.premier_jet.motivation in brouillons.lettre.tex
+    assert lu.passe.affirmations, "la Passe de vérification a suivi la génération"
 
 
 @pytest.mark.tex

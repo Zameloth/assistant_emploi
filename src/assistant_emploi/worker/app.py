@@ -32,6 +32,7 @@ from assistant_emploi.travaux import (
     NOM_TRAVAIL_ADEQUATION,
     NOM_TRAVAIL_DEMO,
     NOM_TRAVAIL_GENERATION_DOSSIER,
+    NOM_TRAVAIL_VERIFICATION_DOSSIER,
     connector_depuis_url,
 )
 from assistant_emploi.worker.planification import TACHES_PLANIFIEES, TachePlanifiee
@@ -105,6 +106,11 @@ def construire_app(
     async def generer_dossier(dossier: str) -> None:
         """Rédige, compile et vérifie le Dossier de candidature, dès « Je postule »."""
         await generateur_dossier().generer(dossier)
+
+    @app.task(name=NOM_TRAVAIL_VERIFICATION_DOSSIER)
+    async def verifier_dossier(dossier: str) -> None:
+        """Relance les vérifications et la Passe de vérification après une édition directe."""
+        await generateur_dossier().reverifier(dossier)
 
     for tache in taches:
         _enregistrer_planifiee(app, heartbeats, tache)

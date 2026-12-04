@@ -14,6 +14,7 @@ from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExport
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
+from opentelemetry.trace import INVALID_SPAN, Span
 from pydantic_ai import Agent
 from pydantic_ai.models.instrumented import InstrumentationSettings
 
@@ -39,17 +40,42 @@ def traces_du_processus(
     reglages: Settings, exporteur: SpanExporter | None = None
 ) -> Iterator[TracerProvider | None]:
     """Instrumente tous les agents pendant la vie du processus, puis vide et ferme l'export."""
+    global _traces_courantes
     traces = configurer_traces(reglages, exporteur)
     if traces is None:
         yield None
         return
     Agent.instrument_all(InstrumentationSettings(tracer_provider=traces))
+    _traces_courantes = traces
     try:
         yield traces
     finally:
+        _traces_courantes = None
         Agent.instrument_all(False)
         traces.force_flush()
         traces.shutdown()
+
+
+_traces_courantes: TracerProvider | None = None
+"""Le `TracerProvider` installé par `traces_du_processus`, s'il y en a un."""
+
+
+@contextmanager
+def span_de_tache(nom: str) -> Iterator[Span]:
+    """Un span racine qui regroupe dans une même trace les runs d'agent d'une tâche, et sur
+    lequel la tâche pose ses propres résultats (`langfuse.trace.metadata.*`). Sans traces
+    exportées, le span ne fait rien et son identifiant de trace est invalide."""
+    if _traces_courantes is None:
+        yield INVALID_SPAN
+        return
+    with _traces_courantes.get_tracer("assistant_emploi").start_as_current_span(nom) as span:
+        yield span
+
+
+def identifiant_de_trace(span: Span) -> str | None:
+    """L'identifiant de trace d'un span (32 chiffres hexadécimaux), `None` s'il est invalide."""
+    contexte = span.get_span_context()
+    return format(contexte.trace_id, "032x") if contexte.is_valid else None
 
 
 def annoter_span_courant(appel: Appel) -> None:
