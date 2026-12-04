@@ -7,6 +7,7 @@ from assistant_emploi.collecte.page import (
     TAILLE_MAX,
     PageInaccessible,
     PagesHttpx,
+    lire_page,
     texte_de_page,
 )
 
@@ -226,3 +227,40 @@ def test_un_hote_qui_ne_se_resout_pas_donne_un_message_explicite():
 
     with pytest.raises(PageInaccessible, match="introuvable"):
         _recuperer(lambda r: httpx.Response(200), "https://nexiste.example/x", resoudre)
+
+
+AVEC_CARTES = """<html><head><title>Data Engineer - Atelier Fictif | Portail</title>
+<meta name="description" content="Atelier Fictif recrute un Data Engineer à Lyon">
+<meta property="og:title" content="Offre Data Engineer">
+</head><body>
+<div>Accueil</div>
+<article><h2>Développeur web</h2><p>29 - BREST</p></article>
+<article><h2>Chargé de projet</h2><p>44 - NANTES</p></article>
+<h1>Data Engineer (H/F)</h1>
+<p>Atelier Fictif recrute à Lyon.</p>
+<footer>Mentions légales</footer></body></html>"""
+
+
+def test_le_texte_commence_au_seul_h1_de_la_page():
+    page = lire_page(AVEC_CARTES)
+
+    assert page.texte.splitlines()[0] == "Data Engineer (H/F)"
+    assert "Développeur web" not in page.texte
+    assert "Atelier Fictif recrute à Lyon." in page.texte
+
+
+def test_sans_h1_ou_avec_plusieurs_le_texte_est_celui_de_toute_la_page():
+    sans = lire_page("<div>Accueil</div><p>Offre</p>")
+    plusieurs = lire_page("<div>Accueil</div><h1>A</h1><p>Offre</p><h1>B</h1>")
+
+    assert "Accueil" in sans.texte and sans.indices.h1 is None
+    assert "Accueil" in plusieurs.texte and plusieurs.indices.h1 is None
+
+
+def test_les_indices_de_la_page_sont_le_titre_le_h1_et_les_meta():
+    indices = lire_page(AVEC_CARTES).indices
+
+    assert indices.titre_page == "Data Engineer - Atelier Fictif | Portail"
+    assert indices.h1 == "Data Engineer (H/F)"
+    assert indices.description == "Atelier Fictif recrute un Data Engineer à Lyon"
+    assert indices.og_title == "Offre Data Engineer"

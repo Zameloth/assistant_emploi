@@ -24,6 +24,7 @@ from assistant_emploi.collecte.extraction import (
     Extracteur,
     ExtractionEchouee,
     ExtractionIndisponible,
+    IndicesPage,
     OffreExtraite,
 )
 from assistant_emploi.collecte.page import PageInaccessible, Pages
@@ -133,15 +134,15 @@ async def _extraire(
     extraction: Extraction, *, texte: str | None, url: str | None, saisis: dict[str, str]
 ) -> OffreExtraite:
     structuree: OffreExtraite | None = None
-    source = texte or ""
+    source, indices = texte or "", None
     if not texte:
         assert url is not None
-        structuree, source = await _lire_url(extraction, url, saisis["entreprise"])
+        structuree, source, indices = await _lire_url(extraction, url, saisis["entreprise"])
     a_chercher = [c for c, v in saisis.items() if not v and not getattr(structuree, c, None)]
     du_modele = None
     if a_chercher:
         try:
-            du_modele = await _par_le_modele(extraction, source)
+            du_modele = await _par_le_modele(extraction, source, indices)
         except ExtractionImpossible:
             if any(not saisis[c] and not getattr(structuree, c, None) for c in ESSENTIELS):
                 raise
@@ -159,13 +160,17 @@ async def _extraire(
     return extraite
 
 
-async def _par_le_modele(extraction: Extraction, source: str) -> OffreExtraite:
+async def _par_le_modele(
+    extraction: Extraction, source: str, indices: IndicesPage | None
+) -> OffreExtraite:
     try:
-        return await extraction.extracteur.extraire(source)
+        return await extraction.extracteur.extraire(source, indices)
     except ExtractionEchouee as erreur:
         logger.warning("Sortie du modèle inutilisable", exc_info=erreur)
         raise ExtractionImpossible(
-            "Le modèle n'a pas pu lire cette Offre.", statut=422, champs=()
+            "Le modèle n'a pas pu lire cette Offre : collez le texte de l'Offre.",
+            statut=422,
+            champs=(),
         ) from erreur
     except ExtractionIndisponible as erreur:
         logger.warning("Extraction indisponible", exc_info=erreur)
@@ -176,8 +181,9 @@ async def _par_le_modele(extraction: Extraction, source: str) -> OffreExtraite:
 
 async def _lire_url(
     extraction: Extraction, url: str, entreprise: str
-) -> tuple[OffreExtraite | None, str]:
-    """Les champs structurés de l'URL (API de l'ATS, sinon JSON-LD de la page) et son texte."""
+) -> tuple[OffreExtraite | None, str, IndicesPage | None]:
+    """Les champs structurés de l'URL (API de l'ATS, sinon JSON-LD de la page), son texte et,
+    pour une page, ses indices."""
     try:
         offre_ats = await asyncio.to_thread(
             recuperer_par_lien, url, extraction.registre_ats, entreprise=entreprise or None
@@ -186,7 +192,7 @@ async def _lire_url(
         logger.info("ATS indisponible pour %s, repli sur la page : %s", url, erreur)
         offre_ats = None
     if offre_ats is not None:
-        return _depuis_ats(offre_ats), offre_ats.texte
+        return _depuis_ats(offre_ats), offre_ats.texte, None
     try:
         page = await extraction.pages.recuperer(url)
     except PageInaccessible as erreur:
@@ -198,4 +204,4 @@ async def _lire_url(
             statut=422,
             champs=(),
         )
-    return page.offre, page.texte
+    return page.offre, page.texte, page.indices

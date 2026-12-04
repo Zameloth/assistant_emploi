@@ -18,6 +18,7 @@ from assistant_emploi.collecte.extraction import (
     ExtracteurLLM,
     ExtractionEchouee,
     ExtractionIndisponible,
+    IndicesPage,
     OffreExtraite,
 )
 from assistant_emploi.collecte.models import Apparition, OffreCanonique
@@ -449,3 +450,27 @@ def test_une_sortie_inutilisable_du_modele_est_journalisee(monter, caplog):
     monter(ExtracteurSimule(erreur)).post("/api/offres", json={"texte": TEXTE_OFFRE})
 
     assert any("inutilisable" in m for m in caplog.messages)
+
+
+def test_les_indices_de_la_page_sont_transmis_au_modele(monter):
+    indices = IndicesPage(titre_page="Ingénieur data", h1="Ingénieur data (H/F)")
+    extracteur = ExtracteurSimule(COMPLETE)
+    pages = PagesSimulees(
+        Page("Ingénieur data (H/F)\n" + "Texte de l'Offre. " * 20, indices=indices)
+    )
+
+    monter(extracteur, pages).post("/api/offres", json={"url": URL})
+
+    assert extracteur.indices == [indices]
+
+
+def test_un_titre_d_une_autre_offre_ne_cree_jamais_d_offre_et_demande_le_texte(monter, compter):
+    echec = ExtractionEchouee("titre sans rapport avec le h1")
+
+    reponse = monter(ExtracteurSimule(echec)).post("/api/offres", json={"url": URL})
+
+    assert reponse.status_code == 422
+    detail = reponse.json()["detail"]
+    assert "collez le texte" in detail["message"]
+    assert detail["champs_manquants"] == ["entreprise", "titre"]
+    assert compter(OffreCanonique) == 0
