@@ -325,14 +325,51 @@ def test_une_page_vide_n_empeche_pas_une_offre_saisie_en_entier(monter, compter)
     assert reponse.status_code == 201
 
 
-def test_le_texte_brut_de_la_page_n_est_garde_que_si_le_modele_ne_rend_pas_le_texte(monter, engine):
-    page = "Menu. Ingénieur data chez Brasserie Numérique. " * 10
-    sans_texte = OffreExtraite(entreprise="Brasserie Numérique", titre="Ingénieur data")
+SANS_TEXTE = OffreExtraite(entreprise="Brasserie Numérique", titre="Ingénieur data", ville="Lyon")
+PAGE_SANS_OFFRE = "Menu. Rechercher une offre. Mon espace. " * 10
 
-    monter(ExtracteurSimule(sans_texte), PagesSimulees(page)).post("/api/offres", json={"url": URL})
 
+def test_une_page_sans_corps_d_offre_n_est_jamais_stockee_comme_texte(monter, compter):
+    reponse = monter(ExtracteurSimule(SANS_TEXTE), PagesSimulees(PAGE_SANS_OFFRE)).post(
+        "/api/offres", json={"url": URL}
+    )
+
+    assert reponse.status_code == 422
+    detail = reponse.json()["detail"]
+    assert "collez le texte" in detail["message"]
+    assert detail["champs_manquants"] == ["entreprise", "titre"]
+    assert compter(OffreCanonique) == 0
+
+
+def test_une_page_sans_corps_d_offre_cree_l_offre_saisie_sans_texte(monter, engine):
+    reponse = monter(ExtracteurSimule(SANS_TEXTE), PagesSimulees(PAGE_SANS_OFFRE)).post(
+        "/api/offres", json={"url": URL, "entreprise": "Acme", "titre": "Data Engineer"}
+    )
+
+    assert reponse.status_code == 201
     with Session(engine) as session:
-        assert session.scalars(select(Apparition)).one().texte == page
+        assert session.scalars(select(Apparition)).one().texte is None
+        assert session.scalars(select(OffreCanonique)).one().ville == "Lyon"
+
+
+def test_un_json_ld_sans_description_cree_l_offre_sans_texte(monter, engine):
+    ld = OffreExtraite(entreprise="Brasserie Numérique", titre="Ingénieur data", ville="Lyon")
+
+    reponse = monter(ExtracteurSimule(), PagesSimulees(Page(PAGE_SANS_OFFRE, offre=ld))).post(
+        "/api/offres", json={"url": URL}
+    )
+
+    assert reponse.status_code == 201
+    with Session(engine) as session:
+        assert session.scalars(select(Apparition)).one().texte is None
+
+
+def test_un_texte_colle_reste_tel_quel_meme_sans_corps_extrait(monter, engine):
+    reponse = monter(ExtracteurSimule(SANS_TEXTE)).post("/api/offres", json={"texte": TEXTE_OFFRE})
+
+    assert reponse.status_code == 201
+    with Session(engine) as session:
+        assert session.scalars(select(Apparition)).one().texte == TEXTE_OFFRE
 
 
 @pytest.fixture

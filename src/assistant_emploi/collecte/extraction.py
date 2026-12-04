@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Protocol
 
 from pydantic import BaseModel, Field
+from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior
 from pydantic_ai.settings import ModelSettings
 
@@ -69,21 +70,28 @@ def _motif(repere: str) -> re.Pattern[str] | None:
     return re.compile(r"\s+".join(re.escape(mot) for mot in mots), re.IGNORECASE)
 
 
-def decouper(source: str, debut: str, fin: str) -> str | None:
-    """Le corps de l'Offre : de `debut` à `fin` dans `source`, repères tolérants à la casse et aux
-    espaces. `None` si un repère est introuvable, s'ils sont inversés ou si la tranche est trop
-    courte (moins de `TAILLE_MIN_TEXTE` caractères ou de `FRACTION_MIN_TEXTE` de la source)."""
+def _decouper(source: str, debut: str, fin: str) -> tuple[str | None, str]:
+    """La tranche et, à défaut, la raison de son absence."""
     motif_debut, motif_fin = _motif(debut), _motif(fin)
     if motif_debut is None or motif_fin is None:
-        return None
+        return None, "repères vides"
     premier = motif_debut.search(source)
     derniers = list(motif_fin.finditer(source))
-    if premier is None or not derniers or derniers[-1].end() <= premier.start():
-        return None
+    if premier is None or not derniers:
+        return None, "repères introuvables"
+    if derniers[-1].end() <= premier.start():
+        return None, "repères inversés"
     tranche = source[premier.start() : derniers[-1].end()]
     if len(tranche) < max(TAILLE_MIN_TEXTE, FRACTION_MIN_TEXTE * len(source)):
-        return None
-    return tranche
+        return None, "tranche trop courte"
+    return tranche, ""
+
+
+def decouper(source: str, debut: str, fin: str) -> str | None:
+    """Le corps de l'Offre : de `debut` à `fin` dans `source`, repères tolérants à la casse et aux
+    espaces. `None` si un repère est vide ou introuvable, s'ils sont inversés ou si la tranche est
+    trop courte (moins de `TAILLE_MIN_TEXTE` caractères ou de `FRACTION_MIN_TEXTE` de la source)."""
+    return _decouper(source, debut, fin)[0]
 
 
 class ExtractionEchouee(Exception):
@@ -112,25 +120,44 @@ class ExtracteurLLM:
         self._prompt = prompt or Prompt.charger(PROMPT)
 
     async def extraire(self, texte: str) -> OffreExtraite:
+        source = texte[:TEXTE_MAX]
         agent = self._socle.agent(
             self._prompt,
             etage=Etage.TRIAGE,
             output_type=_SortieDuModele,
             model_settings=REGLAGES_EXTRACTION,
+            retries=1,
         )
+
+        @agent.output_validator
+        def exiger_les_reperes(ctx: RunContext[None], sortie: _SortieDuModele) -> _SortieDuModele:
+            """Des champs remplis sans corps délimité sont contradictoires : une seule relance."""
+            champs = (sortie.entreprise, sortie.titre, sortie.ville)
+            if ctx.retry >= 1 or not any(champs):
+                return sortie
+            corps, raison = _decouper(source, sortie.debut_texte, sortie.fin_texte)
+            if corps is None:
+                raise ModelRetry(
+                    f"Tu as reconnu une Offre, mais ses repères sont inutilisables ({raison}). "
+                    "Rends `debut_texte` et `fin_texte` : mots recopiés à l'identique depuis une "
+                    "seule ligne du texte (sans enjamber un saut de ligne), début et fin du corps "
+                    "entier de l'Offre : de l'intitulé du poste à la dernière ligne de profil ou "
+                    "de conditions."
+                )
+            return sortie
+
         try:
-            source = texte[:TEXTE_MAX]
             sortie = (await agent.run(source)).output
         except UnexpectedModelBehavior as erreur:
             raise ExtractionEchouee(f"sortie inutilisable : {erreur}") from erreur
         except ModelAPIError as erreur:
             raise ExtractionIndisponible(f"modèle injoignable : {erreur}") from erreur
-        corps = decouper(source, sortie.debut_texte, sortie.fin_texte)
-        if corps is None and (sortie.debut_texte or sortie.fin_texte):
+        corps, raison = _decouper(source, sortie.debut_texte, sortie.fin_texte)
+        if corps is None:  # les repères sont des mots de l'Offre : ni eux ni le texte au journal
             logger.warning(
-                "Les repères du texte de l'Offre sont introuvables ou tranche trop courte : "
-                "le texte brut est gardé (%r … %r)",
-                sortie.debut_texte,
-                sortie.fin_texte,
+                "Corps de l'Offre non délimité : %s (%d et %d mots)",
+                raison,
+                len(sortie.debut_texte.split()),
+                len(sortie.fin_texte.split()),
             )
         return OffreExtraite(**sortie.model_dump(exclude={"debut_texte", "fin_texte"}), texte=corps)
