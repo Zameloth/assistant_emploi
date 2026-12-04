@@ -18,7 +18,14 @@ from assistant_emploi.collecte.url import analyser_url, normaliser_url
 
 
 class InformationsManquantes(ValueError):
-    """L'Offre est inconnue et il manque l'entreprise ou le titre pour la créer."""
+    """L'Offre est inconnue et il manque l'entreprise ou le titre pour la créer.
+
+    `champs` nomme ce qui manque (`entreprise`, `titre`), pour que l'appelant le demande.
+    """
+
+    def __init__(self, champs: tuple[str, ...], message: str | None = None) -> None:
+        super().__init__(message or f"{' et '.join(champs)} requis pour une Offre inconnue")
+        self.champs = champs
 
 
 @dataclass(frozen=True)
@@ -82,11 +89,13 @@ def enregistrer_offre(
     url: str | None = None,
     texte: str | None = None,
     fenetre: timedelta = FENETRE_PAR_DEFAUT,
+    champs_requis: tuple[str, ...] = ("entreprise", "titre"),
 ) -> Result:
     """Rattache une Offre vue à son Offre canonique, qu'elle crée si elle est inconnue.
 
     `vue_le` est fourni par l'appelant et doit porter un fuseau. Lève `InformationsManquantes`
-    si l'Offre est inconnue sans entreprise ou sans titre.
+    si l'Offre est inconnue et que l'un des `champs_requis` (parmi `entreprise`, `titre`, `ville`)
+    est vide ; seuls l'entreprise et le titre sont nécessaires pour créer une Offre.
 
     Si un autre worker insère la même Offre entre la lecture et l'écriture (contrainte unique
     sur `cle_ats`), la création est annulée et la déduplication rejouée une seule fois.
@@ -105,9 +114,9 @@ def enregistrer_offre(
     )
     source = source or (reference.source if reference else "manuel")
     try:
-        return _enregistrer(session, entrante, source, url, texte, fenetre)
+        return _enregistrer(session, entrante, source, url, texte, fenetre, champs_requis)
     except IntegrityError:
-        return _enregistrer(session, entrante, source, url, texte, fenetre)
+        return _enregistrer(session, entrante, source, url, texte, fenetre, champs_requis)
 
 
 def _enregistrer(
@@ -117,6 +126,7 @@ def _enregistrer(
     url: str | None,
     texte: str | None,
     fenetre: timedelta,
+    champs_requis: tuple[str, ...],
 ) -> Result:
     correspondance = dedupliquer(
         entrante, _offres_connues(session, entrante, fenetre), fenetre=fenetre
@@ -130,10 +140,17 @@ def _enregistrer(
                 offre.cle_ats = entrante.cle_ats
             creee = False
         else:
-            if not entrante.entreprise.strip() or not entrante.titre.strip():
-                raise InformationsManquantes(
-                    "entreprise et titre sont requis pour une Offre inconnue"
+            manquants = tuple(
+                nom
+                for nom, valeur in (
+                    ("entreprise", entrante.entreprise),
+                    ("titre", entrante.titre),
+                    ("ville", entrante.ville),
                 )
+                if nom in champs_requis and not valeur.strip()
+            )
+            if manquants:
+                raise InformationsManquantes(manquants)
             offre = OffreCanonique(
                 entreprise=entrante.entreprise,
                 titre=entrante.titre,

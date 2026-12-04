@@ -1,0 +1,193 @@
+"""Enregistrement d'une Offre saisie à la main : texte collé ou URL, avec extraction au besoin.
+
+C'est le chemin commun de `POST /offres` et de `POST /candidatures` : les champs que Théo a
+saisis l'emportent ; ceux qui manquent à une Offre inconnue (entreprise, titre, ville) viennent,
+dans l'ordre, de l'API de l'ATS que l'URL révèle, du bloc JSON-LD de la page, puis du modèle
+(sur le texte collé ou le texte de la page). L'Offre passe ensuite par la déduplication en
+cascade comme une Offre saisie en entier. Une Offre déjà connue (même URL, même clé) ne
+déclenche ni extraction ni appel réseau.
+"""
+
+import asyncio
+import logging
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from sqlalchemy.orm import Session
+
+from assistant_emploi.collecte.ats.enrichissement import recuperer_par_lien
+from assistant_emploi.collecte.ats.port import Ats, BoardInconnu, ErreurAts
+from assistant_emploi.collecte.ats.texte import extraire_ville
+from assistant_emploi.collecte.dedup import FENETRE_PAR_DEFAUT
+from assistant_emploi.collecte.extraction import (
+    Extracteur,
+    ExtractionEchouee,
+    ExtractionIndisponible,
+    OffreExtraite,
+)
+from assistant_emploi.collecte.page import PageInaccessible, Pages
+from assistant_emploi.collecte.service import InformationsManquantes, Result, enregistrer_offre
+
+logger = logging.getLogger(__name__)
+
+SEUIL_TEXTE_PAGE = 200
+"""Caractères en dessous desquels une page sans JSON-LD est vide : rendue par JavaScript."""
+ESSENTIELS = ("entreprise", "titre")
+"""Les champs sans lesquels une Offre inconnue ne peut pas être créée."""
+
+
+@dataclass(frozen=True)
+class Extraction:
+    """Les ports de l'extraction : le modèle, les pages web et les API des ATS."""
+
+    extracteur: Extracteur
+    pages: Pages
+    registre_ats: Mapping[str, Ats]
+
+
+class ExtractionImpossible(Exception):
+    """Les champs manquants n'ont pas pu être extraits, et rien ne permet de s'en passer.
+
+    `statut` est le code HTTP qui convient : 422 (le texte ne donne rien d'exploitable),
+    502 (la page de l'URL est inaccessible), 503 (le modèle est indisponible ou non configuré).
+    `champs` reste à saisir à la main.
+    """
+
+    def __init__(self, message: str, *, statut: int, champs: tuple[str, ...]) -> None:
+        super().__init__(message)
+        self.statut = statut
+        self.champs = champs
+
+
+def _depuis_ats(offre) -> OffreExtraite:
+    return OffreExtraite(
+        entreprise=offre.entreprise or None,
+        titre=offre.intitule or None,
+        ville=extraire_ville(offre.lieu) or None,
+        contrat=offre.contrat,
+        teletravail=offre.teletravail,
+        texte=offre.texte or None,
+    )
+
+
+def _fusion(*sources: OffreExtraite | None) -> OffreExtraite:
+    """Les champs de la première source qui les donne."""
+    return OffreExtraite(
+        **{
+            nom: next((v for s in sources if s and (v := getattr(s, nom))), None)
+            for nom in OffreExtraite.model_fields
+        }
+    )
+
+
+async def enregistrer_offre_saisie(
+    session: Session,
+    *,
+    extraction: Extraction,
+    vue_le: datetime,
+    entreprise: str = "",
+    titre: str = "",
+    ville: str = "",
+    url: str | None = None,
+    texte: str | None = None,
+    fenetre: timedelta = FENETRE_PAR_DEFAUT,
+) -> Result:
+    """Enregistre l'Offre ; lève `InformationsManquantes` quand ni la saisie ni l'extraction ne
+    donnent l'entreprise et le titre, `ExtractionImpossible` quand l'extraction elle-même échoue
+    (page inaccessible ou vide, modèle indisponible) et que la saisie ne suffit pas."""
+    saisis = {"entreprise": entreprise, "titre": titre, "ville": ville}
+
+    def enregistrer(extraite: OffreExtraite, requis: tuple[str, ...]) -> Result:
+        return enregistrer_offre(
+            session,
+            entreprise=entreprise or extraite.entreprise or "",
+            titre=titre or extraite.titre or "",
+            ville=ville or extraite.ville or "",
+            url=url,
+            texte=texte or extraite.texte,
+            vue_le=vue_le,
+            fenetre=fenetre,
+            champs_requis=requis,
+        )
+
+    try:
+        return await asyncio.to_thread(enregistrer, OffreExtraite(), tuple(saisis))
+    except InformationsManquantes as manquantes:
+        a_extraire = manquantes.champs
+    essentiels = tuple(c for c in ESSENTIELS if c in a_extraire)
+    try:
+        extraite = await _extraire(extraction, texte=texte, url=url, saisis=saisis)
+    except ExtractionImpossible as echec:
+        if essentiels:
+            raise ExtractionImpossible(
+                str(echec), statut=echec.statut, champs=essentiels
+            ) from echec
+        logger.info("Extraction impossible, Offre créée avec la seule saisie : %s", echec)
+        extraite = OffreExtraite()
+    return await asyncio.to_thread(enregistrer, extraite, ESSENTIELS)
+
+
+async def _extraire(
+    extraction: Extraction, *, texte: str | None, url: str | None, saisis: dict[str, str]
+) -> OffreExtraite:
+    structuree: OffreExtraite | None = None
+    source = texte or ""
+    if not texte:
+        assert url is not None
+        structuree, source = await _lire_url(extraction, url, saisis["entreprise"])
+    a_chercher = [c for c, v in saisis.items() if not v and not getattr(structuree, c, None)]
+    du_modele = None
+    if a_chercher:
+        try:
+            du_modele = await _par_le_modele(extraction, source)
+        except ExtractionImpossible:
+            if any(not saisis[c] and not getattr(structuree, c, None) for c in ESSENTIELS):
+                raise
+            logger.info("Modèle indisponible : les champs structurés et la saisie suffisent")
+    extraite = _fusion(structuree, du_modele)
+    if not texte and not extraite.texte:  # exception : le texte brut de la page, navigation incluse
+        extraite = extraite.model_copy(update={"texte": source})
+    return extraite
+
+
+async def _par_le_modele(extraction: Extraction, source: str) -> OffreExtraite:
+    try:
+        return await extraction.extracteur.extraire(source)
+    except ExtractionEchouee as erreur:
+        logger.warning("Sortie du modèle inutilisable", exc_info=erreur)
+        raise ExtractionImpossible(
+            "Le modèle n'a pas pu lire cette Offre.", statut=422, champs=()
+        ) from erreur
+    except ExtractionIndisponible as erreur:
+        logger.warning("Extraction indisponible", exc_info=erreur)
+        raise ExtractionImpossible(
+            "L'extraction par le modèle est indisponible pour le moment.", statut=503, champs=()
+        ) from erreur
+
+
+async def _lire_url(
+    extraction: Extraction, url: str, entreprise: str
+) -> tuple[OffreExtraite | None, str]:
+    """Les champs structurés de l'URL (API de l'ATS, sinon JSON-LD de la page) et son texte."""
+    try:
+        offre_ats = await asyncio.to_thread(
+            recuperer_par_lien, url, extraction.registre_ats, entreprise=entreprise or None
+        )
+    except (ErreurAts, BoardInconnu) as erreur:
+        logger.info("ATS indisponible pour %s, repli sur la page : %s", url, erreur)
+        offre_ats = None
+    if offre_ats is not None:
+        return _depuis_ats(offre_ats), offre_ats.texte
+    try:
+        page = await extraction.pages.recuperer(url)
+    except PageInaccessible as erreur:
+        raise ExtractionImpossible(str(erreur), statut=502, champs=()) from erreur
+    if page.offre is None and len(page.texte) < SEUIL_TEXTE_PAGE:
+        raise ExtractionImpossible(
+            "La page ne contient presque pas de texte (rendue par JavaScript ?) : "
+            "collez le texte de l'Offre.",
+            statut=422,
+            champs=(),
+        )
+    return page.offre, page.texte

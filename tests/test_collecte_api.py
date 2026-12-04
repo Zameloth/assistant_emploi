@@ -1,6 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from extraction_simulee import ExtracteurSimule, PagesSimulees
 from procrastinate import App
 from procrastinate.testing import InMemoryConnector
 from sqlalchemy import select
@@ -19,7 +20,12 @@ def connecteur():
 
 @pytest.fixture
 def client(engine, client_web, connecteur):
-    client = client_web(job_queue=App(connector=connecteur))
+    client = client_web(
+        job_queue=App(connector=connecteur),
+        extracteur=ExtracteurSimule(),
+        pages=PagesSimulees(""),
+        registre_ats={},
+    )
     app = client.app
 
     def session_de_test():

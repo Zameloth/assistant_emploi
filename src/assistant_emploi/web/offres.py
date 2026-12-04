@@ -4,16 +4,18 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from procrastinate import App
 from pydantic import BaseModel, model_validator
 from sqlalchemy.orm import Session
 
-from assistant_emploi.collecte.service import InformationsManquantes, enregistrer_offre
+from assistant_emploi.collecte.saisie import ExtractionImpossible, enregistrer_offre_saisie
+from assistant_emploi.collecte.service import InformationsManquantes, Result
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_session
 from assistant_emploi.travaux import mettre_en_file_adequation
+from assistant_emploi.web.saisie import ExtractionDeLApp, erreur_de_saisie
 
 logger = logging.getLogger(__name__)
 
@@ -65,30 +67,35 @@ async def creer_offre(
     session: Annotated[Session, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_settings)],
     job_queue: Annotated[App, Depends(get_job_queue)],
+    extraction: ExtractionDeLApp,
 ) -> OffreEnregistree:
     """Crée une Offre à la main ; si elle est déjà connue, ajoute une Apparition (200). Son
-    Adéquation est ensuite mise en file (sans effet si l'Offre est déjà évaluée)."""
-    enregistree = await run_in_threadpool(_enregistrer, body, session, settings)
+    Adéquation est ensuite mise en file (sans effet si l'Offre est déjà évaluée).
+
+    Les champs que l'Offre inconnue n'a pas reçus sont extraits du texte collé ou de la page de
+    l'URL (voir `erreur_de_saisie` pour les réponses d'erreur)."""
+    try:
+        result = await enregistrer_offre_saisie(
+            session,
+            extraction=extraction,
+            vue_le=datetime.now(UTC),
+            entreprise=body.entreprise,
+            titre=body.titre,
+            ville=body.ville,
+            url=body.url,
+            texte=body.texte,
+            fenetre=timedelta(days=settings.fenetre_deduplication_jours),
+        )
+    except (InformationsManquantes, ExtractionImpossible) as erreur:
+        raise erreur_de_saisie(erreur) from erreur
+    enregistree = await run_in_threadpool(_commiter_et_repondre, result, session)
     if not enregistree.creee:
         response.status_code = 200
     await mettre_en_file_adequation_sans_echec(job_queue, enregistree.offre_id)
     return enregistree
 
 
-def _enregistrer(body: OffreManuelle, session: Session, settings: Settings) -> OffreEnregistree:
-    try:
-        result = enregistrer_offre(
-            session,
-            entreprise=body.entreprise,
-            titre=body.titre,
-            ville=body.ville,
-            url=body.url,
-            texte=body.texte,
-            vue_le=datetime.now(UTC),
-            fenetre=timedelta(days=settings.fenetre_deduplication_jours),
-        )
-    except InformationsManquantes as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
+def _commiter_et_repondre(result: Result, session: Session) -> OffreEnregistree:
     session.commit()
     return OffreEnregistree(
         offre_id=result.offre.id, apparition_id=result.apparition.id, creee=result.creee
