@@ -14,6 +14,7 @@ const carte = (dossier: string, etat: Candidature["etat"], entreprise: string): 
   creee_le: "2026-11-01",
   envoyee_le: null,
   suggestions_en_attente: [],
+  a_relire: false,
 });
 
 async function simulerApi(page: Page) {

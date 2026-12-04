@@ -1,0 +1,541 @@
+"""API de l'écran de Relecture (#60) : le Dossier « prêt à relire » (PDF, rapport de vérification,
+diff de l'accroche, propositions), les gestes sur les signalements, « Marquer prête » et
+l'abandon.
+
+Le Dépôt emploi est le persona (adaptateur factice) ; le Dossier est posé en base tel que la
+génération l'enregistre, avec des PDF simulés à côté des brouillons.
+"""
+
+import datetime as dt
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+from procrastinate import App
+from procrastinate.testing import InMemoryConnector
+from sqlalchemy.orm import Session
+
+from assistant_emploi.db import get_session
+from assistant_emploi.depot.factice import depot_factice
+from assistant_emploi.depot.fichiers import OffreSuivie
+from assistant_emploi.depot.port import CANDIDATURES, NouvelleCandidature
+from assistant_emploi.horloge import PARIS, HorlogeReglable
+from assistant_emploi.redaction.dossier import empreinte_des_brouillons
+from assistant_emploi.redaction.models import DossierEnBase, ModificationDeContenu
+from assistant_emploi.redaction.rapport import (
+    Affirmation,
+    Check,
+    CheckId,
+    CheckStatus,
+    Detail,
+    RapportPasse,
+    RapportVerification,
+    StatutAffirmation,
+)
+from assistant_emploi.redaction.relecture import lister_gestes
+from assistant_emploi.suivi.cache import mettre_a_jour_cache
+
+RACINE = Path(__file__).resolve().parents[1]
+PERSONA = RACINE / "tests" / "fixtures" / "persona"
+HORLOGE = HorlogeReglable(datetime(2026, 12, 4, 10, tzinfo=PARIS))
+ACCROCHE = (
+    "Ingénieure ML junior, j'entraîne des modèles, je les évalue sur des jeux construits à la "
+    "main et je les livre en production."
+)
+MOTIVATION = "J'ai construit un jeu de 60 questions pour évaluer un assistant documentaire."
+
+NON_ETAYEE = Affirmation(
+    id="a1",
+    affirmation="j'ai déployé un modèle en production",
+    statut=StatutAffirmation.NON_ETAYEE,
+    motif="Aucune Fiche projet ne parle de production.",
+    document="cv",
+    macro="cvaccroche",
+)
+INTERDITE = Affirmation(
+    id="a2",
+    affirmation="une expérience de Kubernetes",
+    statut=StatutAffirmation.INTERDITE,
+    motif="Kubernetes est dans la liste « pas d'expérience ».",
+    code="terme_interdit",
+    document="lettre",
+    macro="motivation",
+)
+ETAYEE = Affirmation(
+    id="a3",
+    affirmation="un jeu de 60 questions",
+    fiche_id="assistant_recherche_documentaire",
+    passage="un jeu de 60 questions",
+    statut=StatutAffirmation.ETAYEE,
+    motif="La Fiche projet le dit.",
+    document="lettre",
+    macro="motivation",
+)
+REUSSI = RapportVerification(checks=[Check(id=CheckId.COMPILATION, status=CheckStatus.OK)])
+EN_ECHEC = RapportVerification(
+    checks=[
+        Check(id=CheckId.COMPILATION, status=CheckStatus.OK),
+        Check(
+            id=CheckId.UNE_PAGE,
+            status=CheckStatus.ECHEC,
+            details=[Detail(code="pages", message="La lettre fait 2 pages.", document="lettre")],
+        ),
+    ]
+)
+
+
+@pytest.fixture
+def clone(tmp_path) -> Path:
+    return tmp_path / "depot" / "clone"
+
+
+@pytest.fixture
+def depot(tmp_path):
+    return depot_factice(PERSONA, tmp_path / "depot")
+
+
+@pytest.fixture
+def file_de_travaux() -> InMemoryConnector:
+    return InMemoryConnector()
+
+
+def _travaux(file_de_travaux: InMemoryConnector) -> list[tuple[str, dict]]:
+    return [(j["task_name"], j["args"]) for j in file_de_travaux.jobs.values()]
+
+
+@pytest.fixture
+def client(engine, client_web, depot, file_de_travaux):
+    client = client_web(depot=depot, horloge=HORLOGE, job_queue=App(connector=file_de_travaux))
+
+    def session_de_test():
+        with Session(engine) as session:
+            yield session
+
+    client.app.dependency_overrides[get_session] = session_de_test
+    return client
+
+
+@pytest.fixture
+def preparer(engine, depot, clone, evaluer):
+    """Une Candidature « en préparation » dont le Dossier est prêt à relire : brouillons écrits
+    et compilés (PDF simulés), rapports enregistrés comme par la génération."""
+
+    def _preparer(
+        entreprise: str = "Pixelia",
+        *,
+        rapport: RapportVerification = REUSSI,
+        affirmations: tuple[Affirmation, ...] = (NON_ETAYEE, INTERDITE, ETAYEE),
+        passe: bool = True,
+        pdf: bool = True,
+        justifications: dict[str, str] | None = None,
+        macros: dict[str, str] | None = None,
+    ) -> str:
+        offre_id = evaluer(entreprise)
+        dossier = depot.creer_candidature(
+            NouvelleCandidature(
+                offre=OffreSuivie(
+                    intitule="Ingénieur ML",
+                    entreprise=entreprise,
+                    url=f"https://example.com/{entreprise.lower()}/1",
+                    source="LinkedIn",
+                ),
+                date=dt.date(2026, 12, 3),
+            )
+        )
+        cv = depot.ecrire_variante_cv(
+            dossier,
+            langue="fr",
+            contenu="fr_content",
+            jobtitle="Ingénieure ML junior",
+            cvaccroche=ACCROCHE,
+        )
+        lettre = depot.ecrire_lettre(
+            dossier, macros={"entreprise": entreprise, "motivation": MOTIVATION, **(macros or {})}
+        )
+        if pdf:
+            (clone / cv).with_suffix(".pdf").write_bytes(b"%PDF-1.5 cv")
+            (clone / lettre).with_suffix(".pdf").write_bytes(b"%PDF-1.5 lettre")
+        rapport_passe = RapportPasse(
+            affirmations=list(affirmations), version_prompt="v2", modele="modele-de-test"
+        )
+        with Session(engine) as session, session.begin():
+            session.add(
+                DossierEnBase(
+                    dossier=dossier,
+                    offre_id=offre_id,
+                    statut="pret_a_relire",
+                    je_postule_le=HORLOGE.maintenant(),
+                    pret_a_relire_le=HORLOGE.maintenant(),
+                    langue="fr",
+                    variante_cv=cv,
+                    lettre=lettre,
+                    reprises=0,
+                    rapport=rapport.model_dump(mode="json"),
+                    passe=rapport_passe.model_dump(mode="json") if passe else None,
+                    erreur_passe=None if passe else "ModelAPIError : indisponible",
+                    empreinte_passe=(
+                        empreinte_des_brouillons(depot.brouillons(dossier)) if passe else None
+                    ),
+                    justifications=justifications or {},
+                    citations=[],
+                )
+            )
+        mettre_a_jour_cache(depot, engine)
+        return dossier
+
+    return _preparer
+
+
+def _relecture(client, dossier: str) -> dict:
+    reponse = client.get(f"/api/candidatures/{dossier}/relecture")
+    assert reponse.status_code == 200, reponse.text
+    return reponse.json()
+
+
+def test_la_relecture_presente_les_signalements_en_tete_sans_geste(client, preparer):
+    dossier = preparer()
+
+    relecture = _relecture(client, dossier)
+
+    assert [(s["id"], s["statut"], s["geste"]) for s in relecture["signalements"]] == [
+        ("a1", "non_etayee", None),
+        ("a2", "interdite", None),
+    ]
+    assert [a["id"] for a in relecture["affirmations_etayees"]] == ["a3"]
+    assert relecture["affirmations_etayees"][0]["passage"] == "un jeu de 60 questions"
+    assert relecture["pdf"] == {"cv": True, "lettre": True}
+    assert relecture["prete_possible"] is False
+    assert any("geste" in motif for motif in relecture["motifs_de_refus"])
+
+
+def _geste(client, dossier: str, affirmation_id: str, geste: str):
+    return client.put(
+        f"/api/candidatures/{dossier}/signalements/{affirmation_id}", json={"geste": geste}
+    )
+
+
+def test_un_geste_sur_un_signalement_est_enregistre_pour_l_evaluation(client, preparer, engine):
+    dossier = preparer()
+
+    reponse = _geste(client, dossier, "a2", "faux_signalement")
+
+    assert reponse.status_code == 204, reponse.text
+    gestes = {s["id"]: s["geste"] for s in _relecture(client, dossier)["signalements"]}
+    assert gestes == {"a1": None, "a2": "faux_signalement"}
+    with Session(engine) as session:
+        [enregistre] = lister_gestes(session)
+    assert enregistre.model_dump() == {
+        "dossier": dossier,
+        "affirmation_id": "a2",
+        "geste": "faux_signalement",
+        "affirmation": "une expérience de Kubernetes",
+        "statut": "interdite",
+        "code": "terme_interdit",
+        "fiche_id": None,
+        "document": "lettre",
+        "macro": "motivation",
+        "version_prompt": "v2",
+        "modele": "modele-de-test",
+        "trace": None,
+        "fait_le": HORLOGE.maintenant(),
+    }
+
+
+def test_un_geste_se_change_tant_que_le_dossier_est_en_relecture(client, preparer, engine):
+    dossier = preparer()
+    _geste(client, dossier, "a1", "a_corriger")
+
+    _geste(client, dossier, "a1", "fait_nouveau")
+
+    gestes = {s["id"]: s["geste"] for s in _relecture(client, dossier)["signalements"]}
+    assert gestes["a1"] == "fait_nouveau"
+    with Session(engine) as session:
+        assert [g.geste for g in lister_gestes(session)] == ["fait_nouveau"]
+
+
+@pytest.mark.parametrize("affirmation_id", ["a3", "inconnue"])
+def test_un_geste_ne_porte_que_sur_un_signalement_de_la_passe(client, preparer, affirmation_id):
+    dossier = preparer()
+
+    assert _geste(client, dossier, affirmation_id, "a_corriger").status_code == 404
+
+
+def _tous_les_gestes(client, dossier: str) -> None:
+    for signalement in _relecture(client, dossier)["signalements"]:
+        assert _geste(client, dossier, signalement["id"], "a_corriger").status_code == 204
+
+
+def test_marquer_prete_copie_les_pdf_commite_et_passe_la_candidature_a_prete(
+    client, preparer, depot, clone
+):
+    dossier = preparer()
+    _tous_les_gestes(client, dossier)
+    assert _relecture(client, dossier)["prete_possible"] is True
+
+    reponse = client.post(f"/api/candidatures/{dossier}/prete")
+
+    assert reponse.status_code == 204, reponse.text
+    assert depot.suivi(dossier).etat == "prete"
+    assert (clone / CANDIDATURES / dossier / "CV Camille Martin.pdf").read_bytes() == (
+        b"%PDF-1.5 cv"
+    )
+    pipeline = {c["dossier"]: c["etat"] for c in client.get("/api/candidatures").json()}
+    assert pipeline[dossier] == "prete"
+
+
+def test_marquer_prete_est_refuse_tant_qu_un_signalement_n_a_pas_de_geste(client, preparer, depot):
+    dossier = preparer()
+    _geste(client, dossier, "a1", "a_corriger")
+
+    reponse = client.post(f"/api/candidatures/{dossier}/prete")
+
+    assert reponse.status_code == 409
+    assert "1 signalement" in reponse.json()["detail"]
+    assert depot.suivi(dossier).etat == "en_preparation"
+
+
+def test_l_echec_d_une_verification_deterministe_bloque_prete_meme_avec_tous_les_gestes(
+    client, preparer, depot
+):
+    dossier = preparer(rapport=EN_ECHEC)
+    _tous_les_gestes(client, dossier)
+
+    relecture = _relecture(client, dossier)
+    reponse = client.post(f"/api/candidatures/{dossier}/prete")
+
+    assert relecture["prete_possible"] is False
+    assert any("une_page" in motif for motif in relecture["motifs_de_refus"])
+    assert reponse.status_code == 409
+    assert depot.suivi(dossier).etat == "en_preparation"
+
+
+def test_sans_passe_de_verification_reussie_prete_est_refusee(client, preparer, depot):
+    dossier = preparer(passe=False)
+
+    relecture = _relecture(client, dossier)
+    reponse = client.post(f"/api/candidatures/{dossier}/prete")
+
+    assert relecture["signalements"] == []
+    assert relecture["erreur_passe"] == "ModelAPIError : indisponible"
+    assert any("Passe de vérification" in motif for motif in relecture["motifs_de_refus"])
+    assert reponse.status_code == 409
+
+
+def test_une_passe_perimee_par_une_edition_des_brouillons_bloque_prete(client, preparer, depot):
+    dossier = preparer()
+    _tous_les_gestes(client, dossier)
+    depot.ecrire_lettre(dossier, macros={"motivation": "Une motivation éditée depuis."})
+
+    relecture = _relecture(client, dossier)
+
+    assert relecture["passe_a_jour"] is False
+    assert any("Passe de vérification" in motif for motif in relecture["motifs_de_refus"])
+    assert client.post(f"/api/candidatures/{dossier}/prete").status_code == 409
+
+
+def test_apres_prete_les_gestes_ne_changent_plus(client, preparer):
+    dossier = preparer()
+    _tous_les_gestes(client, dossier)
+    client.post(f"/api/candidatures/{dossier}/prete")
+
+    assert _geste(client, dossier, "a1", "faux_signalement").status_code == 409
+
+
+def test_l_abandon_avant_prete_supprime_les_brouillons_et_donne_l_issue_abandonnee(
+    client, preparer, depot, clone
+):
+    dossier = preparer()
+    brouillons = depot.brouillons(dossier)
+
+    reponse = client.post(f"/api/candidatures/{dossier}/abandon")
+
+    assert reponse.status_code == 204, reponse.text
+    assert depot.suivi(dossier).etat == "abandonnee"
+    assert not (clone / brouillons.cv.chemin).exists()
+    assert not (clone / brouillons.lettre.pdf).exists()
+    pipeline = {c["dossier"]: c["etat"] for c in client.get("/api/candidatures").json()}
+    assert pipeline[dossier] == "abandonnee"
+    assert client.post(f"/api/candidatures/{dossier}/abandon").status_code == 409
+
+
+def test_les_pdf_compiles_se_lisent_dans_le_navigateur(client, preparer):
+    dossier = preparer()
+
+    reponse = client.get(f"/api/candidatures/{dossier}/pdf/lettre")
+
+    assert reponse.status_code == 200
+    assert reponse.headers["content-type"] == "application/pdf"
+    assert reponse.headers["content-disposition"].startswith("inline")
+    assert reponse.content == b"%PDF-1.5 lettre"
+
+
+def test_un_pdf_pas_encore_compile_est_introuvable(client, preparer):
+    dossier = preparer(pdf=False)
+
+    assert client.get(f"/api/candidatures/{dossier}/pdf/cv").status_code == 404
+    assert client.get(f"/api/candidatures/{dossier}/pdf/autre").status_code == 422
+
+
+def test_l_accroche_se_compare_a_la_variante_cv_de_base_la_plus_proche(client, preparer):
+    dossier = preparer()
+
+    accroche = _relecture(client, dossier)["accroche"]
+
+    assert accroche["base"] == "cv/cv_fr_ml.tex"
+    assert accroche["segments"] == [
+        {
+            "type": "egal",
+            "texte": "Ingénieure ML junior, j'entraîne des modèles, je les évalue sur des jeux "
+            "construits à la main et je les livre",
+        },
+        {"type": "retrait", "texte": "sous forme de services testés."},
+        {"type": "ajout", "texte": "en production."},
+    ]
+
+
+def _modification(engine, dossier: str, avant: str, apres: str, diff: str | None = "d") -> int:
+    with Session(engine) as session, session.begin():
+        ligne = ModificationDeContenu(
+            dossier=dossier,
+            fichier="cv/fr_content.tex",
+            avant=avant,
+            apres=apres,
+            diff=diff,
+            justification="Mettre en avant l'évaluation.",
+            statut="proposee",
+            proposee_le=HORLOGE.maintenant(),
+        )
+        session.add(ligne)
+        session.flush()
+        return ligne.id
+
+
+def test_une_modification_de_contenu_acceptee_est_ecrite_puis_le_dossier_reverifie(
+    client, preparer, engine, clone, file_de_travaux
+):
+    dossier = preparer()
+    passage = (PERSONA / "cv" / "fr_content.tex").read_text().splitlines()[0]
+    id_ = _modification(engine, dossier, passage, "% Passage réécrit")
+
+    reponse = client.post(
+        f"/api/candidatures/{dossier}/modifications/{id_}", json={"decision": "acceptee"}
+    )
+
+    assert reponse.status_code == 204, reponse.text
+    [modification] = _relecture(client, dossier)["modifications_de_contenu"]
+    assert (modification["id"], modification["statut"]) == (id_, "acceptee")
+    assert (clone / "cv" / "fr_content.tex").read_text().startswith("% Passage réécrit")
+    assert _travaux(file_de_travaux) == [("redaction.verifier_dossier", {"dossier": dossier})]
+
+
+def test_une_modification_de_contenu_refusee_ne_touche_pas_au_depot(
+    client, preparer, engine, clone, file_de_travaux
+):
+    dossier = preparer()
+    avant = (clone / "cv" / "fr_content.tex").read_text()
+    id_ = _modification(engine, dossier, avant.splitlines()[0], "% Passage réécrit")
+
+    reponse = client.post(
+        f"/api/candidatures/{dossier}/modifications/{id_}", json={"decision": "refusee"}
+    )
+
+    assert reponse.status_code == 204
+    assert _relecture(client, dossier)["modifications_de_contenu"][0]["statut"] == "refusee"
+    assert (clone / "cv" / "fr_content.tex").read_text() == avant
+    assert _travaux(file_de_travaux) == []
+
+
+def test_une_modification_sans_diff_ne_peut_pas_etre_acceptee(client, preparer, engine):
+    dossier = preparer()
+    id_ = _modification(engine, dossier, "introuvable", "x", diff=None)
+
+    reponse = client.post(
+        f"/api/candidatures/{dossier}/modifications/{id_}", json={"decision": "acceptee"}
+    )
+
+    assert reponse.status_code == 409
+    assert _relecture(client, dossier)["modifications_de_contenu"][0]["statut"] == "proposee"
+
+
+def _surcharge(client, dossier: str, macro: str, decision: str):
+    return client.post(
+        f"/api/candidatures/{dossier}/surcharges/{macro}", json={"decision": decision}
+    )
+
+
+def test_une_surcharge_justifiee_se_presente_avec_sa_justification(client, preparer):
+    dossier = preparer(
+        macros={"valeur": "Je mesure avant d'optimiser."},
+        justifications={"valeur": "L'Offre insiste sur la mesure."},
+    )
+
+    assert _relecture(client, dossier)["surcharges"] == [
+        {
+            "macro": "valeur",
+            "valeur": "Je mesure avant d'optimiser.",
+            "justification": "L'Offre insiste sur la mesure.",
+            "decision": None,
+        }
+    ]
+
+
+def test_une_surcharge_refusee_est_retiree_de_la_lettre_puis_le_dossier_reverifie(
+    client, preparer, depot, file_de_travaux
+):
+    dossier = preparer(
+        macros={"valeur": "Je mesure avant d'optimiser."},
+        justifications={"valeur": "L'Offre insiste sur la mesure."},
+    )
+
+    reponse = _surcharge(client, dossier, "valeur", "refusee")
+
+    assert reponse.status_code == 204, reponse.text
+    lettre = depot.brouillons(dossier).lettre.tex
+    assert "\\def\\valeur" not in lettre
+    assert f"\\def\\motivation{{{MOTIVATION}}}" in lettre
+    assert "\\def\\entreprise{Pixelia}" in lettre
+    assert _relecture(client, dossier)["surcharges"][0]["decision"] == "refusee"
+    assert _travaux(file_de_travaux) == [("redaction.verifier_dossier", {"dossier": dossier})]
+
+
+def test_une_surcharge_acceptee_reste_dans_la_lettre(client, preparer, depot, file_de_travaux):
+    dossier = preparer(
+        macros={"valeur": "Je mesure avant d'optimiser."},
+        justifications={"valeur": "L'Offre insiste sur la mesure."},
+    )
+
+    assert _surcharge(client, dossier, "valeur", "acceptee").status_code == 204
+
+    assert "\\def\\valeur" in depot.brouillons(dossier).lettre.tex
+    assert _relecture(client, dossier)["surcharges"][0]["decision"] == "acceptee"
+    assert _travaux(file_de_travaux) == []
+    assert _surcharge(client, dossier, "conclusion", "acceptee").status_code == 404
+
+
+def test_la_verification_se_relance_depuis_la_relecture(client, preparer, file_de_travaux):
+    dossier = preparer(passe=False)
+
+    reponse = client.post(f"/api/candidatures/{dossier}/verification")
+
+    assert reponse.status_code == 202
+    assert _travaux(file_de_travaux) == [("redaction.verifier_dossier", {"dossier": dossier})]
+
+
+def test_la_carte_d_une_candidature_au_dossier_pret_a_relire_porte_un_badge(
+    client, preparer, depot, engine
+):
+    a_relire = preparer()
+    sans_dossier = depot.creer_candidature(
+        NouvelleCandidature(
+            offre=OffreSuivie(intitule="Data Analyst", entreprise="Cobaltix", source="LinkedIn"),
+            date=dt.date(2026, 12, 1),
+        )
+    )
+    mettre_a_jour_cache(depot, engine)
+
+    pipeline = {c["dossier"]: c["a_relire"] for c in client.get("/api/candidatures").json()}
+
+    assert (pipeline[a_relire], pipeline[sans_dossier]) == (True, False)
+    _tous_les_gestes(client, a_relire)
+    client.post(f"/api/candidatures/{a_relire}/prete")
+    assert client.get(f"/api/candidatures/{a_relire}").json()["a_relire"] is False

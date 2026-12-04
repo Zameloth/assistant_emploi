@@ -360,7 +360,7 @@ class GenerateurDossier:
                 Notification(
                     titre="Dossier prêt à relire",
                     corps=f"{offre.intitule} chez {offre.entreprise}",
-                    url=f"/candidatures?{urlencode({'dossier': lu.dossier})}",
+                    url=f"/candidatures?{urlencode({'dossier': lu.dossier, 'vue': 'relecture'})}",
                 ),
                 maintenant=self._horloge.maintenant().astimezone(UTC),
             )

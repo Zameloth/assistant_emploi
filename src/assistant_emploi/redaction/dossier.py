@@ -12,6 +12,7 @@ from assistant_emploi.collecte.service import en_utc
 from assistant_emploi.depot.fichiers import Brouillons
 from assistant_emploi.redaction.modeles import Citation
 from assistant_emploi.redaction.models import (
+    DecisionSurcharge,
     DossierEnBase,
     ModificationDeContenu,
     StatutGeneration,
@@ -74,6 +75,8 @@ class DossierLu(BaseModel):
     version_prompt: str | None
     modele: str | None
     modifications_de_contenu: list[ModificationLue]
+    decisions_surcharges: dict[str, DecisionSurcharge]
+    """La décision de Théo sur chaque surcharge justifiée de la lettre, par macro."""
 
     def passe_a_jour(self, brouillons: Brouillons) -> bool:
         """Vrai si `passe` porte sur ces brouillons, tels qu'ils sont dans le Dépôt : après
@@ -151,4 +154,15 @@ def lire_dossier(session: Session, dossier: str) -> DossierLu | None:
             )
             for m in modifications
         ],
+        decisions_surcharges=ligne.decisions_surcharges or {},
+    )
+
+
+def dossiers_prets_a_relire(session: Session) -> set[str]:
+    """Les Candidatures dont le Dossier est prêt à relire (le badge de leur carte, tant qu'elles
+    sont en préparation)."""
+    return set(
+        session.scalars(
+            select(DossierEnBase.dossier).where(DossierEnBase.statut == "pret_a_relire")
+        )
     )

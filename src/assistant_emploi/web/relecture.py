@@ -1,0 +1,229 @@
+"""API de l'écran de Relecture d'un Dossier de candidature (#60)."""
+
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import Response
+from procrastinate import App
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from assistant_emploi.db import get_session
+from assistant_emploi.depot.compilation import DocumentCompile
+from assistant_emploi.depot.port import Depot
+from assistant_emploi.horloge import Horloge
+from assistant_emploi.redaction.models import Geste
+from assistant_emploi.redaction.relecture import (
+    DossierInconnu,
+    PreteRefusee,
+    PropositionInconnue,
+    PropositionRefusee,
+    Relecture,
+    RelectureTerminee,
+    SignalementInconnu,
+    abandonner,
+    decider_modification,
+    decider_surcharge,
+    enregistrer_geste,
+    marquer_prete,
+    relire_dans_le_depot,
+)
+from assistant_emploi.travaux import mettre_en_file_verification_dossier
+from assistant_emploi.web.candidatures import get_depot, get_horloge
+from assistant_emploi.web.erreurs_depot import ERREURS_DU_DEPOT, STATUTS_DU_DEPOT, statut_de
+from assistant_emploi.web.offres import get_job_queue
+
+router = APIRouter()
+
+_STATUTS: dict[type[Exception], int] = {
+    DossierInconnu: 404,
+    SignalementInconnu: 404,
+    PreteRefusee: 409,
+    PropositionInconnue: 404,
+    PropositionRefusee: 409,
+    RelectureTerminee: 409,
+    **STATUTS_DU_DEPOT,
+}
+
+
+def _http(erreur: Exception) -> HTTPException:
+    return HTTPException(statut_de(erreur, _STATUTS), str(erreur))
+
+
+@router.get("/candidatures/{dossier}/relecture")
+async def relire(
+    dossier: str,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+) -> Relecture:
+    """Le Dossier tel que l'écran de Relecture le présente : PDF compilés, signalements en tête
+    avec leur geste, rapport des vérifications déterministes, et ce qui refuserait « prête »."""
+
+    try:
+        return await run_in_threadpool(relire_dans_le_depot, session, depot, dossier)
+    except (DossierInconnu, *ERREURS_DU_DEPOT) as erreur:
+        raise _http(erreur) from erreur
+
+
+class GesteDemande(BaseModel):
+    geste: Geste
+
+
+@router.put("/candidatures/{dossier}/signalements/{affirmation_id}", status_code=204)
+async def faire_un_geste(
+    dossier: str,
+    affirmation_id: str,
+    body: GesteDemande,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+    horloge: Annotated[Horloge, Depends(get_horloge)],
+) -> None:
+    """Le geste de Théo sur un signalement : À corriger, Faux signalement ou Fait nouveau. Il
+    se change tant que la Candidature est en préparation."""
+
+    def enregistrer() -> None:
+        etat = depot.suivi(dossier).etat
+        enregistrer_geste(
+            session, dossier, affirmation_id, body.geste, etat=etat, moment=horloge.maintenant()
+        )
+
+    try:
+        await run_in_threadpool(enregistrer)
+    except (DossierInconnu, SignalementInconnu, RelectureTerminee, *ERREURS_DU_DEPOT) as erreur:
+        raise _http(erreur) from erreur
+    session.commit()
+
+
+@router.post("/candidatures/{dossier}/prete", status_code=204)
+async def prete(
+    dossier: str,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+    horloge: Annotated[Horloge, Depends(get_horloge)],
+) -> None:
+    """« Marquer prête » : refusé (409, avec ses motifs) tant qu'un signalement n'a pas de geste,
+    qu'une vérification déterministe échoue ou que la Passe de vérification n'est pas à jour."""
+    try:
+        await run_in_threadpool(marquer_prete, session, depot, dossier, horloge)
+    except (DossierInconnu, PreteRefusee, *ERREURS_DU_DEPOT) as erreur:
+        session.rollback()
+        raise _http(erreur) from erreur
+    session.commit()
+
+
+@router.post("/candidatures/{dossier}/abandon", status_code=204)
+async def abandon(
+    dossier: str,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+    horloge: Annotated[Horloge, Depends(get_horloge)],
+) -> None:
+    """Abandonne la Candidature ; avant « prête », ses brouillons sont supprimés."""
+    try:
+        await run_in_threadpool(abandonner, session, depot, dossier, horloge)
+    except ERREURS_DU_DEPOT as erreur:
+        session.rollback()
+        raise _http(erreur) from erreur
+    session.commit()
+
+
+@router.get(
+    "/candidatures/{dossier}/pdf/{document}",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}}},
+)
+async def pdf(
+    dossier: str, document: DocumentCompile, depot: Annotated[Depot, Depends(get_depot)]
+) -> Response:
+    """Le PDF compilé du brouillon (`cv` ou `lettre`), affiché dans l'écran de Relecture."""
+    try:
+        contenu = await run_in_threadpool(depot.pdf_brouillon, dossier, document)
+    except ERREURS_DU_DEPOT as erreur:
+        raise _http(erreur) from erreur
+    if contenu is None:
+        raise HTTPException(404, f"le PDF ({document}) de {dossier} n'est pas compilé")
+    return Response(
+        contenu,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{document}.pdf"'},
+    )
+
+
+class Decision(BaseModel):
+    decision: Literal["acceptee", "refusee"]
+
+
+@router.post("/candidatures/{dossier}/modifications/{modification_id}", status_code=204)
+async def decider_d_une_modification(
+    dossier: str,
+    modification_id: int,
+    body: Decision,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+    job_queue: Annotated[App, Depends(get_job_queue)],
+) -> None:
+    """Accepte ou refuse une modification de fichier de contenu proposée par l'agent. Acceptée,
+    elle est commitée dans le Dépôt emploi, puis le Dossier est recompilé et revérifié."""
+
+    def decider() -> None:
+        etat = depot.suivi(dossier).etat
+        decider_modification(session, depot, dossier, modification_id, body.decision, etat=etat)
+
+    try:
+        await run_in_threadpool(decider)
+    except (RelectureTerminee, PropositionInconnue, PropositionRefusee, *ERREURS_DU_DEPOT) as e:
+        session.rollback()
+        raise _http(e) from e
+    session.commit()
+    if body.decision == "acceptee":
+        await mettre_en_file_verification_dossier(job_queue, dossier)
+
+
+@router.post("/candidatures/{dossier}/surcharges/{macro}", status_code=204)
+async def decider_d_une_surcharge(
+    dossier: str,
+    macro: str,
+    body: Decision,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+    job_queue: Annotated[App, Depends(get_job_queue)],
+) -> None:
+    """Accepte ou refuse une surcharge justifiée de la lettre (`accroche`, `valeur`,
+    `conclusion`). Refusée, elle est retirée de la lettre, puis le Dossier est recompilé et
+    revérifié."""
+
+    def decider() -> None:
+        etat = depot.suivi(dossier).etat
+        decider_surcharge(
+            session,
+            depot,
+            dossier,
+            macro,
+            body.decision,
+            etat=etat,
+            brouillons=depot.brouillons(dossier),
+        )
+
+    try:
+        await run_in_threadpool(decider)
+    except (
+        RelectureTerminee,
+        DossierInconnu,
+        PropositionInconnue,
+        *ERREURS_DU_DEPOT,
+    ) as erreur:
+        session.rollback()
+        raise _http(erreur) from erreur
+    session.commit()
+    if body.decision == "refusee":
+        await mettre_en_file_verification_dossier(job_queue, dossier)
+
+
+@router.post("/candidatures/{dossier}/verification", status_code=202)
+async def relancer_la_verification(
+    dossier: str, job_queue: Annotated[App, Depends(get_job_queue)]
+) -> None:
+    """Remet en file les vérifications et la Passe de vérification du Dossier, sur ses
+    brouillons tels qu'ils sont (après un échec de la passe, ou une passe périmée)."""
+    await mettre_en_file_verification_dossier(job_queue, dossier)

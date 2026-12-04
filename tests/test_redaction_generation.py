@@ -614,7 +614,7 @@ def test_le_dossier_pret_a_relire_est_annonce_par_web_push(engine, service, gene
 
     [envoi] = push.envoyees
     assert envoi.notification.titre == "Dossier prêt à relire"
-    assert envoi.notification.url == f"/candidatures?dossier={dossier}"
+    assert envoi.notification.url == f"/candidatures?dossier={dossier}&vue=relecture"
     assert "Pixelia" in envoi.notification.corps
 
 

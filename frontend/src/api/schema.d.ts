@@ -46,6 +46,173 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/candidatures/{dossier}/abandon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Abandon
+         * @description Abandonne la Candidature ; avant « prête », ses brouillons sont supprimés.
+         */
+        post: operations["abandon_api_candidatures__dossier__abandon_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidatures/{dossier}/modifications/{modification_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decider D Une Modification
+         * @description Accepte ou refuse une modification de fichier de contenu proposée par l'agent. Acceptée,
+         *     elle est commitée dans le Dépôt emploi, puis le Dossier est recompilé et revérifié.
+         */
+        post: operations["decider_d_une_modification_api_candidatures__dossier__modifications__modification_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidatures/{dossier}/pdf/{document}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pdf
+         * @description Le PDF compilé du brouillon (`cv` ou `lettre`), affiché dans l'écran de Relecture.
+         */
+        get: operations["pdf_api_candidatures__dossier__pdf__document__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidatures/{dossier}/prete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prete
+         * @description « Marquer prête » : refusé (409, avec ses motifs) tant qu'un signalement n'a pas de geste,
+         *     qu'une vérification déterministe échoue ou que la Passe de vérification n'est pas à jour.
+         */
+        post: operations["prete_api_candidatures__dossier__prete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidatures/{dossier}/relecture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Relire
+         * @description Le Dossier tel que l'écran de Relecture le présente : PDF compilés, signalements en tête
+         *     avec leur geste, rapport des vérifications déterministes, et ce qui refuserait « prête ».
+         */
+        get: operations["relire_api_candidatures__dossier__relecture_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidatures/{dossier}/signalements/{affirmation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Faire Un Geste
+         * @description Le geste de Théo sur un signalement : À corriger, Faux signalement ou Fait nouveau. Il
+         *     se change tant que la Candidature est en préparation.
+         */
+        put: operations["faire_un_geste_api_candidatures__dossier__signalements__affirmation_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidatures/{dossier}/surcharges/{macro}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decider D Une Surcharge
+         * @description Accepte ou refuse une surcharge justifiée de la lettre (`accroche`, `valeur`,
+         *     `conclusion`). Refusée, elle est retirée de la lettre, puis le Dossier est recompilé et
+         *     revérifié.
+         */
+        post: operations["decider_d_une_surcharge_api_candidatures__dossier__surcharges__macro__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidatures/{dossier}/verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Relancer La Verification
+         * @description Remet en file les vérifications et la Passe de vérification du Dossier, sur ses
+         *     brouillons tels qu'ils sont (après un échec de la passe, ou une passe périmée).
+         */
+        post: operations["relancer_la_verification_api_candidatures__dossier__verification_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/offres": {
         parameters: {
             query?: never;
@@ -325,6 +492,39 @@ export interface components {
             /** Verdict */
             verdict: ("postuler" | "postuler_sous_condition" | "passer") | null;
         };
+        /**
+         * Affirmation
+         * @description Une affirmation factuelle d'un texte du Dossier, rattachée à sa source.
+         *
+         *     `id` identifie l'affirmation dans son rapport (hash de l'emplacement et du fragment). Il
+         *     n'est pas stable d'une passe à l'autre : le modèle ne découpe pas toujours le même texte
+         *     en affirmations de la même façon. Pour garder un geste de Théo après une édition, #61
+         *     devra le reporter par position ou recouvrement du fragment dans le texte.
+         */
+        Affirmation: {
+            /** Affirmation */
+            affirmation: string;
+            /** Code */
+            code?: string | null;
+            /** Document */
+            document?: ("lettre" | "cv" | "texte_libre") | null;
+            /** Fiche Id */
+            fiche_id?: string | null;
+            /** Id */
+            id: string;
+            /** Macro */
+            macro?: string | null;
+            /**
+             * Motif
+             * @default
+             */
+            motif: string;
+            /** Passage */
+            passage?: string | null;
+            statut: components["schemas"]["StatutAffirmation"];
+            /** Texte Libre */
+            texte_libre?: string | null;
+        };
         /** CandidatureCreee */
         CandidatureCreee: {
             /** Dossier */
@@ -334,6 +534,8 @@ export interface components {
         };
         /** CandidatureDetaillee */
         CandidatureDetaillee: {
+            /** A Relire */
+            a_relire: boolean;
             /** Creee Le */
             creee_le: string | null;
             /** Dossier */
@@ -355,6 +557,8 @@ export interface components {
         };
         /** CandidatureDuPipeline */
         CandidatureDuPipeline: {
+            /** A Relire */
+            a_relire: boolean;
             /** Creee Le */
             creee_le: string | null;
             /** Dossier */
@@ -372,6 +576,27 @@ export interface components {
             /** Url */
             url: string | null;
         };
+        /** Check */
+        Check: {
+            /**
+             * Details
+             * @default []
+             */
+            details: components["schemas"]["Detail"][];
+            id: components["schemas"]["CheckId"];
+            status: components["schemas"]["CheckStatus"];
+        };
+        /**
+         * CheckId
+         * @description Identifiants stables des vérifications : l'API et l'écran de Relecture s'y réfèrent.
+         * @enum {string}
+         */
+        CheckId: "compilation" | "une_page" | "macros_autorisees" | "fiches_citees" | "termes_interdits" | "entreprise_poste" | "langue" | "longueur_motivation" | "tirets" | "listes" | "conclusion";
+        /**
+         * CheckStatus
+         * @enum {string}
+         */
+        CheckStatus: "ok" | "echec" | "non_evalue";
         /** CitationFicheProjet */
         CitationFicheProjet: {
             /**
@@ -430,6 +655,14 @@ export interface components {
             /** Justification */
             justification: string;
         };
+        /** Decision */
+        Decision: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "acceptee" | "refusee";
+        };
         /**
          * DemandeAbonnement
          * @description La forme de `PushSubscription.toJSON()`, plus le libellé de l'appareil.
@@ -482,6 +715,39 @@ export interface components {
             /** Endpoint */
             endpoint: string;
         };
+        /**
+         * Detail
+         * @description Un constat localisé : où (document, macro ou texte libre) et quoi (code stable, message
+         *     en français). Les constats de citation portent aussi `fiche_id` et `passage`.
+         */
+        Detail: {
+            /** Code */
+            code: string;
+            /** Document */
+            document?: ("lettre" | "cv" | "texte_libre") | null;
+            /** Extrait */
+            extrait?: string | null;
+            /** Fiche Id */
+            fiche_id?: string | null;
+            /** Macro */
+            macro?: string | null;
+            /** Message */
+            message: string;
+            /** Passage */
+            passage?: string | null;
+            /** Texte Libre */
+            texte_libre?: string | null;
+        };
+        /**
+         * DiffAccroche
+         * @description Le diff mot à mot de `\cvaccroche` par rapport à la Variante CV de base.
+         */
+        DiffAccroche: {
+            /** Base */
+            base: string | null;
+            /** Segments */
+            segments: components["schemas"]["Segment"][];
+        };
         /** Evenement */
         Evenement: {
             /** Date */
@@ -524,6 +790,14 @@ export interface components {
             /** Ville */
             ville: string;
         };
+        /** GesteDemande */
+        GesteDemande: {
+            /**
+             * Geste
+             * @enum {string}
+             */
+            geste: "a_corriger" | "faux_signalement" | "fait_nouveau";
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -540,6 +814,31 @@ export interface components {
              * @enum {string}
              */
             valeur: "go" | "no_go";
+        };
+        /** ModificationLue */
+        ModificationLue: {
+            /** Apres */
+            apres: string;
+            /** Avant */
+            avant: string;
+            /** Diff */
+            diff: string | null;
+            /** Fichier */
+            fichier: string;
+            /** Id */
+            id: number;
+            /** Justification */
+            justification: string;
+            /**
+             * Proposee Le
+             * Format: date-time
+             */
+            proposee_le: string;
+            /**
+             * Statut
+             * @enum {string}
+             */
+            statut: "proposee" | "acceptee" | "refusee";
         };
         /**
          * MotifPasInteresse
@@ -599,6 +898,13 @@ export interface components {
              */
             ville: string;
         };
+        /** PdfCompiles */
+        PdfCompiles: {
+            /** Cv */
+            cv: boolean;
+            /** Lettre */
+            lettre: boolean;
+        };
         /** PileDeTri */
         PileDeTri: {
             /** Nb Eliminees */
@@ -609,6 +915,57 @@ export interface components {
             pile: components["schemas"]["OffreDuTri"][];
             /** Plus Tard */
             plus_tard: components["schemas"]["OffreDuTri"][];
+        };
+        /** RapportVerification */
+        RapportVerification: {
+            /**
+             * Avertissements
+             * @default []
+             */
+            avertissements: components["schemas"]["Detail"][];
+            /** Checks */
+            checks: components["schemas"]["Check"][];
+            /**
+             * Reussi
+             * @description Vrai si chaque vérification passe : un échec ou une vérification non évaluée bloque.
+             */
+            readonly reussi: boolean;
+        };
+        /**
+         * Relecture
+         * @description Ce que l'écran de Relecture présente d'un Dossier de candidature.
+         */
+        Relecture: {
+            accroche: components["schemas"]["DiffAccroche"] | null;
+            /** Affirmations Etayees */
+            affirmations_etayees: components["schemas"]["Affirmation"][];
+            /** Dossier */
+            dossier: string;
+            /** Erreur */
+            erreur: string | null;
+            /** Erreur Passe */
+            erreur_passe: string | null;
+            /** Etat */
+            etat: ("en_preparation" | "prete") | ("envoyee" | "en_entretien" | "offre_recue") | "abandonnee" | ("acceptee" | "refusee" | "declinee" | "sans_reponse");
+            /** Modifications De Contenu */
+            modifications_de_contenu: components["schemas"]["ModificationLue"][];
+            /** Motifs De Refus */
+            motifs_de_refus: string[];
+            /** Passe A Jour */
+            passe_a_jour: boolean;
+            pdf: components["schemas"]["PdfCompiles"];
+            /** Prete Possible */
+            readonly prete_possible: boolean;
+            rapport: components["schemas"]["RapportVerification"] | null;
+            /** Signalements */
+            signalements: components["schemas"]["Signalement"][];
+            /**
+             * Statut
+             * @enum {string}
+             */
+            statut: "en_attente" | "pret_a_relire" | "echec";
+            /** Surcharges */
+            surcharges: components["schemas"]["Surcharge"][];
         };
         /** ResultatEnvoi */
         ResultatEnvoi: {
@@ -622,6 +979,55 @@ export interface components {
             /** Purgees */
             purgees: number;
         };
+        /**
+         * Segment
+         * @description Un morceau du diff de l'accroche : inchangé, ajouté ou retiré par rapport à la base.
+         */
+        Segment: {
+            /** Texte */
+            texte: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "egal" | "ajout" | "retrait";
+        };
+        /**
+         * Signalement
+         * @description Une affirmation signalée par la Passe de vérification, et le geste de Théo s'il y en a.
+         */
+        Signalement: {
+            /** Affirmation */
+            affirmation: string;
+            /** Code */
+            code?: string | null;
+            /** Document */
+            document?: ("lettre" | "cv" | "texte_libre") | null;
+            /** Fiche Id */
+            fiche_id?: string | null;
+            /** Geste */
+            geste?: ("a_corriger" | "faux_signalement" | "fait_nouveau") | null;
+            /** Id */
+            id: string;
+            /** Macro */
+            macro?: string | null;
+            /**
+             * Motif
+             * @default
+             */
+            motif: string;
+            /** Passage */
+            passage?: string | null;
+            statut: components["schemas"]["StatutAffirmation"];
+            /** Texte Libre */
+            texte_libre?: string | null;
+        };
+        /**
+         * StatutAffirmation
+         * @description Le statut d'une affirmation factuelle après la Passe de vérification.
+         * @enum {string}
+         */
+        StatutAffirmation: "etayee" | "non_etayee" | "interdite";
         /** SuggestionAffichee */
         SuggestionAffichee: {
             /**
@@ -664,6 +1070,21 @@ export interface components {
              * @enum {string}
              */
             type: "relance" | "sans_reponse" | "abandon" | "entretien";
+        };
+        /**
+         * Surcharge
+         * @description Une surcharge justifiée de la lettre (`\accroche`, `\valeur`, `\conclusion`) : une
+         *     proposition de l'agent, que Théo accepte ou refuse.
+         */
+        Surcharge: {
+            /** Decision */
+            decision: ("acceptee" | "refusee") | null;
+            /** Justification */
+            justification: string | null;
+            /** Macro */
+            macro: string;
+            /** Valeur */
+            valeur: string | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -758,6 +1179,260 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CandidatureDetaillee"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    abandon_api_candidatures__dossier__abandon_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decider_d_une_modification_api_candidatures__dossier__modifications__modification_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+                modification_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Decision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pdf_api_candidatures__dossier__pdf__document__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+                document: "lettre" | "cv";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    prete_api_candidatures__dossier__prete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    relire_api_candidatures__dossier__relecture_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Relecture"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    faire_un_geste_api_candidatures__dossier__signalements__affirmation_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+                affirmation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GesteDemande"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decider_d_une_surcharge_api_candidatures__dossier__surcharges__macro__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+                macro: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Decision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    relancer_la_verification_api_candidatures__dossier__verification_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
