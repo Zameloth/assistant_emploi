@@ -38,6 +38,10 @@ Profil : 2 ans d'expérience.
 Mentions légales | Cookies | Plan du site | Contact
 """
 
+TEXTE_OFFRE_SEUL = """Atelier Fictif recrute un Ingénieur data en CDI à Lyon, en télétravail partiel.
+Missions : maintenir les pipelines de données (Python, SQL).
+Profil : 2 ans d'expérience."""
+
 
 class SourceEnPanne:
     """Un `SourceModeles` dont le modèle répond mal ou ne répond pas."""
@@ -66,13 +70,11 @@ def test_un_texte_colle_donne_entreprise_intitule_ville_contrat_et_teletravail(
     assert "pipelines de données" in offre.texte
 
 
-def test_le_texte_de_l_offre_extrait_est_sans_navigation(socle_sur_cassettes):
+def test_le_texte_de_l_offre_est_la_tranche_entre_les_reperes_du_modele(socle_sur_cassettes):
     offre = asyncio.run(ExtracteurLLM(socle_sur_cassettes).extraire(TEXTE_AVEC_NAVIGATION))
 
     assert offre.titre == "Ingénieur data"
-    assert "pipelines de données" in offre.texte
-    assert "Mentions légales" not in offre.texte
-    assert "Filtres" not in offre.texte
+    assert offre.texte == TEXTE_OFFRE_SEUL
 
 
 def test_un_texte_sans_offre_ne_donne_aucun_champ(socle_sur_cassettes):
@@ -110,10 +112,71 @@ def test_un_fournisseur_injoignable_rend_l_extraction_indisponible(engine):
         asyncio.run(_extracteur(engine, injoignable).extraire(TEXTE_OFFRE))
 
 
-def test_une_sortie_sans_texte_d_offre_est_refusee(engine):
-    def sans_texte(messages, info):
+def _repondre(**champs):
+    def fonction(messages, info):
+        sortie = {"debut_texte": "", "fin_texte": "", **champs}
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, sortie)])
+
+    return fonction
+
+
+def test_les_reperes_tolerent_la_casse_et_les_espaces(engine):
+    extracteur = _extracteur(
+        engine,
+        _repondre(
+            entreprise="Atelier Fictif",
+            titre="Ingénieur data",
+            debut_texte="atelier   fictif RECRUTE un ingénieur data",
+            fin_texte="Profil :  2 ans d'EXPÉRIENCE.",
+        ),
+    )
+
+    offre = asyncio.run(extracteur.extraire(TEXTE_AVEC_NAVIGATION))
+
+    assert offre.texte.startswith("Atelier Fictif recrute")
+    assert offre.texte.endswith("Profil : 2 ans d'expérience.")
+    assert "Mentions légales" not in offre.texte
+
+
+def test_des_reperes_introuvables_laissent_le_texte_vide_et_sont_journalises(engine, caplog):
+    extracteur = _extracteur(
+        engine,
+        _repondre(titre="Ingénieur data", debut_texte="mots inventés", fin_texte="par le modèle"),
+    )
+
+    offre = asyncio.run(extracteur.extraire(TEXTE_AVEC_NAVIGATION))
+
+    assert offre.texte is None
+    assert any("repères" in message for message in caplog.messages)
+
+
+def test_des_reperes_inverses_laissent_le_texte_vide(engine):
+    extracteur = _extracteur(
+        engine,
+        _repondre(
+            titre="Ingénieur data",
+            debut_texte="Profil : 2 ans d'expérience.",
+            fin_texte="Atelier Fictif recrute",
+        ),
+    )
+
+    assert asyncio.run(extracteur.extraire(TEXTE_AVEC_NAVIGATION)).texte is None
+
+
+def test_une_tranche_trop_courte_pour_la_page_laisse_le_texte_vide(engine):
+    page = TEXTE_AVEC_NAVIGATION + "Autres offres. " * 400
+    extracteur = _extracteur(
+        engine,
+        _repondre(titre="Ingénieur data", debut_texte="Atelier Fictif recrute", fin_texte="en CDI"),
+    )
+
+    assert asyncio.run(extracteur.extraire(page)).texte is None
+
+
+def test_une_sortie_sans_reperes_est_refusee(engine):
+    def sans_reperes(messages, info):
         champs = {"entreprise": "Atelier Fictif", "titre": "Ingénieur data"}
         return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, champs)])
 
     with pytest.raises(ExtractionEchouee):
-        asyncio.run(_extracteur(engine, sans_texte).extraire(TEXTE_OFFRE))
+        asyncio.run(_extracteur(engine, sans_reperes).extraire(TEXTE_OFFRE))
