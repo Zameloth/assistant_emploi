@@ -1,33 +1,56 @@
-"""Récupération d'une page web et réduction de son HTML en texte, pour une URL inconnue."""
+"""Récupération d'une page web et réduction de son HTML : texte lisible et données structurées.
 
+La page d'une Offre peut porter un bloc JSON-LD `JobPosting` (schema.org) : ses champs sont
+exacts, ils valent mieux que ce que le modèle devine du texte. La récupération est bornée (délai,
+taille, redirections) et refuse les adresses non publiques : le service web est joignable des
+autres conteneurs (Dépôt, base) et une URL saisie ne doit pas pouvoir les atteindre.
+"""
+
+import asyncio
+import ipaddress
+import json
 import re
+import socket
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from html import unescape
 from html.parser import HTMLParser
-from typing import Protocol
-from urllib.parse import urlsplit
+from typing import Any, Protocol
+from urllib.parse import urljoin, urlsplit
 
 import httpx
+
+from assistant_emploi.collecte.ats.texte import extraire_ville
+from assistant_emploi.collecte.extraction import OffreExtraite
 
 _IGNORES = {"script", "style", "noscript", "svg", "template", "head"}
 _BLOCS = {
     "p", "div", "br", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "section",
     "article", "header", "footer", "nav", "main", "table", "dt", "dd", "pre", "blockquote",
 }  # fmt: skip
-_BRUIT = {"nav", "footer"}
+_BRUIT = {"nav", "footer", "aside", "button", "select", "dialog"}
 
 
-class _Extracteur(HTMLParser):
+class _LecteurHtml(HTMLParser):
+    """Texte lisible d'une page, et blocs JSON-LD rencontrés."""
+
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self._morceaux: list[str] = []
         self._ignore = 0
         self._titre = False
+        self._json_ld = False
         self.titre = ""
+        self.blocs_json_ld: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag == "title":
             self._titre = True
         if tag == "body":
             self._ignore = 0  # un <head> jamais fermé ne doit pas masquer toute la page
+        if tag == "script" and "ld+json" in (dict(attrs).get("type") or "").lower():
+            self._json_ld = True
+            self.blocs_json_ld.append("")
         if tag in _IGNORES | _BRUIT:
             self._ignore += 1
         if tag in _BLOCS:
@@ -36,13 +59,17 @@ class _Extracteur(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if tag == "title":
             self._titre = False
+        if tag == "script":
+            self._json_ld = False
         if tag in _IGNORES | _BRUIT and self._ignore:
             self._ignore -= 1
         if tag in _BLOCS:
             self._morceaux.append("\n")
 
     def handle_data(self, data: str) -> None:
-        if self._titre:
+        if self._json_ld:
+            self.blocs_json_ld[-1] += data
+        elif self._titre:
             self.titre += data
         elif not self._ignore:
             self._morceaux.append(data)
@@ -52,15 +79,94 @@ class _Extracteur(HTMLParser):
         return "\n".join(ligne for ligne in lignes if ligne)
 
 
+def _lire(html: str) -> _LecteurHtml:
+    lecteur = _LecteurHtml()
+    lecteur.feed(html)
+    lecteur.close()
+    return lecteur
+
+
+def _texte(lecteur: _LecteurHtml) -> str:
+    corps = lecteur.texte()
+    titre = " ".join(lecteur.titre.split())
+    return f"{titre}\n{corps}" if titre and titre not in corps else corps
+
+
 def texte_de_page(html: str) -> str:
     """Le texte lisible d'une page : sans scripts, styles, navigation ni pied de page, un bloc
     par ligne, le titre de la page en tête (il donne souvent l'intitulé et l'entreprise)."""
-    extracteur = _Extracteur()
-    extracteur.feed(html)
-    extracteur.close()
-    corps = extracteur.texte()
-    titre = " ".join(extracteur.titre.split())
-    return f"{titre}\n{corps}" if titre and titre not in corps else corps
+    return _texte(_lire(html))
+
+
+_CONTRATS_JSON_LD = {
+    "contractor": "freelance",
+    "temporary": "cdd",
+    "intern": "stage",
+    "cdi": "cdi",
+    "cdd": "cdd",
+}
+"""`employmentType` de schema.org ; `FULL_TIME` ne dit pas si le contrat est un CDI."""
+
+
+def _noeuds(donnees: Any) -> list[dict[str, Any]]:
+    if isinstance(donnees, list):
+        return [n for element in donnees for n in _noeuds(element)]
+    if isinstance(donnees, dict):
+        return [donnees, *_noeuds(donnees.get("@graph", []))]
+    return []
+
+
+def _est_job_posting(noeud: dict[str, Any]) -> bool:
+    types = noeud.get("@type")
+    return "JobPosting" in (types if isinstance(types, list) else [types])
+
+
+def _premier(valeur: Any) -> Any:
+    return valeur[0] if isinstance(valeur, list) and valeur else valeur
+
+
+def _offre_json_ld(blocs: list[str]) -> OffreExtraite | None:
+    for bloc in blocs:
+        try:
+            donnees = json.loads(bloc)
+        except ValueError:
+            continue
+        for noeud in _noeuds(donnees):
+            if _est_job_posting(noeud):
+                return _offre_du_noeud(noeud)
+    return None
+
+
+def _texte_de_description(description: Any) -> str | None:
+    if not isinstance(description, str):
+        return None
+    if "<" not in description:
+        description = unescape(description)  # certains sites y mettent du HTML échappé
+    return _texte(_lire(description)) or None
+
+
+def _offre_du_noeud(noeud: dict[str, Any]) -> OffreExtraite:
+    employeur = _premier(noeud.get("hiringOrganization"))
+    adresse = (_premier(noeud.get("jobLocation")) or {}).get("address") or {}
+    description = noeud.get("description")
+    contrat = _premier(noeud.get("employmentType"))
+    teletravail = noeud.get("jobLocationType")
+    ville = adresse.get("addressLocality") if isinstance(adresse, dict) else None
+    return OffreExtraite(
+        entreprise=(employeur.get("name") if isinstance(employeur, dict) else employeur) or None,
+        titre=noeud.get("title") or None,
+        ville=extraire_ville(ville) if isinstance(ville, str) else None,
+        contrat=_CONTRATS_JSON_LD.get(str(contrat).lower()) if contrat else None,
+        teletravail="full_remote" if str(teletravail).upper() == "TELECOMMUTE" else None,
+        texte=_texte_de_description(description),
+    )
+
+
+@dataclass(frozen=True)
+class Page:
+    texte: str
+    offre: OffreExtraite | None = None
+    """Les champs du bloc JSON-LD `JobPosting` de la page, quand elle en porte un."""
 
 
 class PageInaccessible(Exception):
@@ -68,41 +174,94 @@ class PageInaccessible(Exception):
 
 
 class Pages(Protocol):
-    """Port : le texte de la page d'une URL."""
+    """Port : la page d'une URL."""
 
-    async def recuperer(self, url: str) -> str: ...
+    async def recuperer(self, url: str) -> Page: ...
 
 
 DELAI_PAR_DEFAUT = 10.0
 TAILLE_MAX = 2_000_000
+"""Octets lus d'une page ; le reste est ignoré."""
+REDIRECTIONS_MAX = 5
+
+Resolveur = Callable[[str], Awaitable[list[str]]]
+
+
+async def resoudre_hote(hote: str) -> list[str]:
+    infos = await asyncio.get_running_loop().getaddrinfo(hote, None, type=socket.SOCK_STREAM)
+    return [str(info[4][0]) for info in infos]
+
+
+def _est_publique(adresse: str) -> bool:
+    ip = ipaddress.ip_address(adresse.split("%")[0])
+    return ip.is_global and not ip.is_multicast
 
 
 class PagesHttpx:
-    """Adaptateur réel du port `Pages` : `httpx`, délai borné, redirections suivies."""
+    """Adaptateur réel du port `Pages` : `httpx`, délai, taille et redirections bornés.
 
-    def __init__(self, client: httpx.AsyncClient | None = None) -> None:
+    Chaque hôte, y compris celui d'une redirection, est résolu puis refusé s'il pointe vers une
+    adresse non publique (loopback, lien local, réseau privé). Garde simple : elle ne couvre pas
+    un DNS qui répond autre chose entre la vérification et la connexion.
+    """
+
+    def __init__(
+        self, client: httpx.AsyncClient | None = None, *, resoudre: Resolveur = resoudre_hote
+    ) -> None:
         self._client = client or httpx.AsyncClient(
             timeout=DELAI_PAR_DEFAUT,
-            follow_redirects=True,
             headers={"User-Agent": "assistant-emploi", "Accept": "text/html"},
         )
+        self._resoudre = resoudre
 
-    async def recuperer(self, url: str) -> str:
-        schema = urlsplit(url).scheme.lower()
-        if schema not in {"http", "https"}:
+    async def aclose(self) -> None:
+        await self._client.aclose()
+
+    async def recuperer(self, url: str) -> Page:
+        for _ in range(REDIRECTIONS_MAX + 1):
+            hote = await self._verifier(url)
+            try:
+                async with self._client.stream("GET", url, follow_redirects=False) as reponse:
+                    if reponse.is_redirect and (suite := reponse.headers.get("location")):
+                        url = urljoin(url, suite)
+                        continue
+                    return await self._lire(reponse, url, hote)
+            except httpx.TimeoutException as erreur:
+                raise PageInaccessible(
+                    f"Le délai est dépassé en lisant la page de {hote}."
+                ) from erreur
+            except httpx.HTTPError as erreur:
+                raise PageInaccessible(
+                    f"La page de {hote} est injoignable ({type(erreur).__name__})."
+                ) from erreur
+        raise PageInaccessible(f"Trop de redirections (plus de {REDIRECTIONS_MAX}) depuis {url}.")
+
+    async def _verifier(self, url: str) -> str:
+        morceaux = urlsplit(url)
+        if morceaux.scheme.lower() not in {"http", "https"} or not morceaux.hostname:
             raise PageInaccessible(f"L'adresse {url} n'est pas une URL http(s).")
-        hote = urlsplit(url).hostname or url
+        hote = morceaux.hostname
         try:
-            reponse = await self._client.get(url)
-        except httpx.TimeoutException as erreur:
-            raise PageInaccessible(f"Le délai est dépassé en lisant la page de {hote}.") from erreur
-        except httpx.HTTPError as erreur:
-            raise PageInaccessible(
-                f"La page de {hote} est injoignable ({type(erreur).__name__})."
-            ) from erreur
+            adresses = await self._resoudre(hote)
+        except OSError as erreur:
+            raise PageInaccessible(f"L'hôte {hote} est introuvable.") from erreur
+        if not adresses or not all(_est_publique(a) for a in adresses):
+            raise PageInaccessible(f"{hote} pointe vers un réseau privé : adresse refusée.")
+        return hote
+
+    async def _lire(self, reponse: httpx.Response, url: str, hote: str) -> Page:
         if reponse.status_code >= 400:
             raise PageInaccessible(f"{hote} a répondu {reponse.status_code} pour cette page.")
         type_contenu = reponse.headers.get("content-type", "text/html").lower()
         if "html" not in type_contenu and not type_contenu.startswith("text/"):
             raise PageInaccessible(f"L'adresse {url} n'est pas une page web ({type_contenu}).")
-        return texte_de_page(re.sub(r"\x00", "", reponse.text[:TAILLE_MAX]))
+        octets = bytearray()
+        async for morceau in reponse.aiter_bytes():
+            octets += morceau
+            if len(octets) >= TAILLE_MAX:
+                break
+        html = re.sub(
+            r"\x00", "", bytes(octets[:TAILLE_MAX]).decode(reponse.encoding or "utf-8", "replace")
+        )
+        lecteur = _lire(html)
+        return Page(texte=_texte(lecteur), offre=_offre_json_ld(lecteur.blocs_json_ld))

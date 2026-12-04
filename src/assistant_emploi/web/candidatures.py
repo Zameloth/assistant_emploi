@@ -9,9 +9,7 @@ from procrastinate import App
 from pydantic import BaseModel, model_validator
 from sqlalchemy.orm import Session
 
-from assistant_emploi.collecte.extraction import Extracteur
-from assistant_emploi.collecte.page import Pages
-from assistant_emploi.collecte.saisie import PageIllisible, enregistrer_offre_saisie
+from assistant_emploi.collecte.saisie import ExtractionImpossible, enregistrer_offre_saisie
 from assistant_emploi.collecte.service import InformationsManquantes
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_session
@@ -24,13 +22,11 @@ from assistant_emploi.suivi.candidatures import (
 )
 from assistant_emploi.web.erreurs_depot import ERREURS_DU_DEPOT, STATUTS_DU_DEPOT
 from assistant_emploi.web.offres import (
-    erreur_de_saisie,
-    get_extracteur,
     get_job_queue,
-    get_pages,
     get_settings,
     mettre_en_file_adequation_sans_echec,
 )
+from assistant_emploi.web.saisie import ExtractionDeLApp, erreur_de_saisie
 
 router = APIRouter()
 
@@ -81,21 +77,19 @@ async def postuler(
     horloge: Annotated[Horloge, Depends(get_horloge)],
     settings: Annotated[Settings, Depends(get_settings)],
     job_queue: Annotated[App, Depends(get_job_queue)],
-    extracteur: Annotated[Extracteur, Depends(get_extracteur)],
-    pages: Annotated[Pages, Depends(get_pages)],
+    extraction: ExtractionDeLApp,
 ) -> CandidatureCreee:
     """Crée la Candidature, puis met en file l'Adéquation de son Offre (sans effet si l'Offre
     est déjà évaluée) : une Offre créée à la main n'a pas encore été évaluée. Les champs qui
-    manquent à une Offre inconnue sont extraits comme pour `POST /offres` (422 ou 502 de même
-    forme)."""
+    manquent à une Offre inconnue sont extraits comme pour `POST /offres`, avec les mêmes réponses
+    d'erreur."""
     offre_id = body.offre_id
     if offre_id is None:
         try:
             offre_id = (
                 await enregistrer_offre_saisie(
                     session,
-                    extracteur=extracteur,
-                    pages=pages,
+                    extraction=extraction,
                     vue_le=horloge.maintenant(),
                     entreprise=body.entreprise,
                     titre=body.titre,
@@ -105,7 +99,7 @@ async def postuler(
                     fenetre=timedelta(days=settings.fenetre_deduplication_jours),
                 )
             ).offre.id
-        except (InformationsManquantes, PageIllisible) as erreur:
+        except (InformationsManquantes, ExtractionImpossible) as erreur:
             raise erreur_de_saisie(erreur) from erreur
     creee = await run_in_threadpool(_postuler, offre_id, session, depot, horloge)
     await mettre_en_file_adequation_sans_echec(job_queue, creee.offre_id)

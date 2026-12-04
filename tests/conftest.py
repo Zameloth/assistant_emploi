@@ -1,3 +1,4 @@
+import os
 import threading
 import time
 from datetime import UTC, datetime
@@ -16,6 +17,7 @@ from sqlalchemy.orm import Session
 from assistant_emploi.config import Settings
 from assistant_emploi.depot.api import create_app as create_app_depot
 from assistant_emploi.depot.factice import depot_factice
+from assistant_emploi.llm import SocleLLM
 from assistant_emploi.web.app import create_app
 
 RACINE = Path(__file__).resolve().parents[1]
@@ -111,3 +113,15 @@ def url_depot(persona, tmp_path):
     yield f"http://127.0.0.1:{port}"
     serveur.should_exit = True
     fil.join(timeout=5)
+
+
+CASSETTES = RACINE / "tests" / "fixtures" / "llm" / "cassettes"
+
+
+@pytest.fixture
+def socle_sur_cassettes(engine):
+    """Le Socle LLM de production, sur les cassettes du dépôt. `ENREGISTRER_CASSETTES=1` (avec
+    `OPENROUTER_API_KEY`) enregistre les cassettes manquantes par de vrais appels OpenRouter."""
+    mode = "enregistrement" if os.environ.get("ENREGISTRER_CASSETTES") == "1" else "cassette"
+    reglages = Settings(_env_file=None, llm_mode=mode, llm_cassettes=CASSETTES)
+    return SocleLLM.depuis_reglages(reglages, engine)

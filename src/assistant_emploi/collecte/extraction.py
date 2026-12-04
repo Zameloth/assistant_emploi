@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import Protocol
 
 from pydantic import BaseModel, Field
-from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior
+from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior
+from pydantic_ai.settings import ModelSettings
 
 from assistant_emploi.collecte.vocabulaire import Contrat, Teletravail
 from assistant_emploi.llm import Etage, Prompt, SocleLLM
@@ -29,8 +30,16 @@ class OffreExtraite(BaseModel):
     texte: str | None = Field(default=None, description="Le texte de l'Offre elle-même.")
 
 
+REGLAGES_EXTRACTION = ModelSettings(temperature=0)
+"""Température nulle : le même texte donne les mêmes champs."""
+
+
 class ExtractionEchouee(Exception):
-    """Le modèle n'a pas pu extraire l'Offre (réponse invalide, fournisseur en erreur)."""
+    """Le modèle a répondu, mais sa sortie est inutilisable."""
+
+
+class ExtractionIndisponible(Exception):
+    """Le modèle n'a pas pu être appelé : fournisseur injoignable ou LLM non configuré."""
 
 
 class Extracteur(Protocol):
@@ -40,7 +49,11 @@ class Extracteur(Protocol):
 
 
 class ExtracteurLLM:
-    """Adaptateur du port `Extracteur` sur le Socle LLM (étage `triage`)."""
+    """Adaptateur du port `Extracteur` sur le Socle LLM (étage `triage`).
+
+    L'appel n'est pas rattaché à une Offre dans le journal des coûts (`offre_id`) : l'Offre n'existe
+    pas encore quand on extrait ses champs.
+    """
 
     def __init__(self, socle: SocleLLM, prompt: Prompt | None = None) -> None:
         self._socle = socle
@@ -51,9 +64,11 @@ class ExtracteurLLM:
             self._prompt,
             etage=Etage.TRIAGE,
             output_type=OffreExtraite,
-            model_settings={"temperature": 0},
+            model_settings=REGLAGES_EXTRACTION,
         )
         try:
             return (await agent.run(texte[:TEXTE_MAX])).output
-        except (UnexpectedModelBehavior, ModelHTTPError) as erreur:
-            raise ExtractionEchouee(f"extraction impossible : {erreur}") from erreur
+        except UnexpectedModelBehavior as erreur:
+            raise ExtractionEchouee(f"sortie inutilisable : {erreur}") from erreur
+        except ModelAPIError as erreur:
+            raise ExtractionIndisponible(f"modèle injoignable : {erreur}") from erreur

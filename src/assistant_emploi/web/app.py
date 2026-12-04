@@ -1,11 +1,14 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from procrastinate import App
 
+from assistant_emploi.collecte.ats import Ats, ClientRegule, TransportHttpx
+from assistant_emploi.collecte.ats import registre_ats as registre_des_ats
 from assistant_emploi.collecte.extraction import Extracteur
-from assistant_emploi.collecte.page import Pages
+from assistant_emploi.collecte.page import Pages, PagesHttpx
+from assistant_emploi.collecte.saisie import Extraction
 from assistant_emploi.config import Settings
 from assistant_emploi.depot.client import client_depot
 from assistant_emploi.depot.port import Depot
@@ -18,6 +21,7 @@ from assistant_emploi.web import travaux
 from assistant_emploi.web.candidatures import router as candidatures_router
 from assistant_emploi.web.notifications import router as notifications_router
 from assistant_emploi.web.offres import router as offres_router
+from assistant_emploi.web.saisie import ExtracteurDesReglages
 from assistant_emploi.web.securite import installer_securite
 from assistant_emploi.web.spa import installer_spa
 from assistant_emploi.web.suggestions import router as suggestions_router
@@ -31,23 +35,36 @@ def create_app(
     push: Push | None = None,
     extracteur: Extracteur | None = None,
     pages: Pages | None = None,
+    registre_ats: Mapping[str, Ats] | None = None,
 ) -> FastAPI:
     """`job_queue` : l'application procrastinate où web met les travaux en file ; par défaut,
     celle du Postgres de l'environnement. Sa connexion est ouverte au démarrage de l'app.
     `depot` : le port du Dépôt emploi, par défaut le client du service Dépôt des réglages.
     `push` : le port Web Push, par défaut l'adaptateur VAPID si les clés sont configurées, sinon
     aucun (les routes de push répondent 503).
-    `extracteur` et `pages` : les ports d'extraction d'une Offre depuis un texte ou une page
-    inconnue ; par défaut, le Socle LLM des réglages (construit à la première utilisation) et
-    `httpx`."""
+    `extracteur`, `pages` et `registre_ats` : les ports d'extraction d'une Offre depuis un texte ou
+    une URL ; par défaut, le Socle LLM des réglages (construit à la première utilisation),
+    `httpx` et les API publiques des ATS."""
     settings = settings or Settings()
     queue = job_queue or job_queue_depuis_url(settings.database_url)
+    pages_httpx = None if pages else PagesHttpx()
+    extraction = Extraction(
+        extracteur=extracteur or ExtracteurDesReglages(settings),
+        pages=pages or pages_httpx,
+        registre_ats=registre_ats
+        if registre_ats is not None
+        else registre_des_ats(ClientRegule(TransportHttpx())),
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         with traces_du_processus(settings):
-            async with queue.open_async():
-                yield
+            try:
+                async with queue.open_async():
+                    yield
+            finally:
+                if pages_httpx:
+                    await pages_httpx.aclose()
 
     app = FastAPI(title="Assistant emploi", lifespan=lifespan)
     installer_securite(app, settings)
@@ -55,8 +72,7 @@ def create_app(
     app.state.horloge = horloge or HorlogeReelle()
     app.state.job_queue = queue
     app.state.push = push or depuis_reglages(settings)
-    app.state.extracteur = extracteur
-    app.state.pages = pages
+    app.state.extraction = extraction
     app.include_router(travaux.router(queue), prefix="/api")
 
     @app.get("/healthz")

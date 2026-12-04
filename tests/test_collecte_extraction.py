@@ -1,22 +1,24 @@
-"""L'extraction d'une Offre depuis un texte, au seam `ExtracteurLLM.extraire`, sur cassettes.
+"""L'extraction d'une Offre depuis un texte, au seam `ExtracteurLLM.extraire`.
 
-`ENREGISTRER_CASSETTES=1` (avec `OPENROUTER_API_KEY`) enregistre les cassettes manquantes par de
-vrais appels OpenRouter ; sans, une cassette manquante fait échouer le test.
+Sur cassettes (`socle_sur_cassettes` : `ENREGISTRER_CASSETTES=1` les enregistre avec un vrai
+modèle) ; les échecs, sur un modèle simulé.
 """
 
 import asyncio
-import os
-from pathlib import Path
 
 import pytest
+from pydantic_ai.exceptions import ModelHTTPError
+from pydantic_ai.messages import ModelResponse, TextPart
+from pydantic_ai.models.function import FunctionModel
 
-from assistant_emploi.collecte.extraction import ExtracteurLLM, ExtractionEchouee
-from assistant_emploi.config import Settings
-from assistant_emploi.llm import SocleLLM
+from assistant_emploi.collecte.extraction import (
+    ExtracteurLLM,
+    ExtractionEchouee,
+    ExtractionIndisponible,
+)
+from assistant_emploi.llm import JournalCouts, SocleLLM
 
-CASSETTES = Path(__file__).parent / "fixtures" / "llm" / "cassettes"
-
-ANNONCE = """Brasserie Numérique — Ingénieur data (H/F)
+TEXTE_OFFRE = """Brasserie Numérique — Ingénieur data (H/F)
 
 Brasserie Numérique, éditeur de logiciels fictif basé à Lyon, recrute un Ingénieur data
 en CDI. Poste en hybride : trois jours sur site, deux jours de télétravail par semaine.
@@ -25,16 +27,36 @@ Missions : construire et maintenir nos pipelines de données (Python, SQL, Airfl
 Profil : 2 ans d'expérience, goût pour la qualité de la donnée.
 """
 
+TEXTE_AVEC_NAVIGATION = """Accueil | Rechercher une offre | Mon espace | Aide
+Filtres : Lieu, Contrat, Salaire, Date de publication
 
-@pytest.fixture
-def extracteur(engine):
-    mode = "enregistrement" if os.environ.get("ENREGISTRER_CASSETTES") == "1" else "cassette"
-    reglages = Settings(_env_file=None, llm_mode=mode, llm_cassettes=CASSETTES)
-    return ExtracteurLLM(SocleLLM.depuis_reglages(reglages, engine))
+Ingénieur data (H/F) - Lyon
+Atelier Fictif recrute un Ingénieur data en CDI à Lyon, en télétravail partiel.
+Missions : maintenir les pipelines de données (Python, SQL).
+Profil : 2 ans d'expérience.
+
+Mentions légales | Cookies | Plan du site | Contact
+"""
 
 
-def test_un_texte_colle_donne_entreprise_intitule_ville_contrat_et_teletravail(extracteur):
-    offre = asyncio.run(extracteur.extraire(ANNONCE))
+class SourceEnPanne:
+    """Un `SourceModeles` dont le modèle répond mal ou ne répond pas."""
+
+    def __init__(self, comportement):
+        self._comportement = comportement
+
+    def modele(self, etage, prompt):
+        return FunctionModel(self._comportement, model_name="modele-simule")
+
+
+def _extracteur(engine, comportement) -> ExtracteurLLM:
+    return ExtracteurLLM(SocleLLM(SourceEnPanne(comportement), JournalCouts(engine)))
+
+
+def test_un_texte_colle_donne_entreprise_intitule_ville_contrat_et_teletravail(
+    socle_sur_cassettes,
+):
+    offre = asyncio.run(ExtracteurLLM(socle_sur_cassettes).extraire(TEXTE_OFFRE))
 
     assert offre.entreprise == "Brasserie Numérique"
     assert offre.titre == "Ingénieur data"
@@ -44,23 +66,45 @@ def test_un_texte_colle_donne_entreprise_intitule_ville_contrat_et_teletravail(e
     assert "pipelines de données" in offre.texte
 
 
-def test_un_texte_sans_offre_ne_donne_aucun_champ(extracteur):
-    offre = asyncio.run(extracteur.extraire("Bonjour, voici ma liste de courses : pain, lait."))
+def test_le_texte_de_l_offre_extrait_est_sans_navigation(socle_sur_cassettes):
+    offre = asyncio.run(ExtracteurLLM(socle_sur_cassettes).extraire(TEXTE_AVEC_NAVIGATION))
+
+    assert offre.titre == "Ingénieur data"
+    assert "pipelines de données" in offre.texte
+    assert "Mentions légales" not in offre.texte
+    assert "Filtres" not in offre.texte
+
+
+def test_un_texte_sans_offre_ne_donne_aucun_champ(socle_sur_cassettes):
+    offre = asyncio.run(
+        ExtracteurLLM(socle_sur_cassettes).extraire("Bonjour, voici ma liste : pain, lait.")
+    )
 
     assert offre.entreprise is None
     assert offre.titre is None
 
 
-def test_un_echec_du_modele_devient_une_extraction_echouee(engine):
-    from pydantic_ai.exceptions import UnexpectedModelBehavior
-
-    class Casse:
-        async def run(self, *_args, **_kwargs):
-            raise UnexpectedModelBehavior("sortie invalide")
-
-    class Socle:
-        def agent(self, *_args, **_kwargs):
-            return Casse()
+def test_une_sortie_inutilisable_est_une_extraction_echouee(engine):
+    def pas_de_sortie_typee(messages, info):
+        return ModelResponse(parts=[TextPart("je ne sais pas")])
 
     with pytest.raises(ExtractionEchouee):
-        asyncio.run(ExtracteurLLM(Socle()).extraire(ANNONCE))
+        asyncio.run(_extracteur(engine, pas_de_sortie_typee).extraire(TEXTE_OFFRE))
+
+
+def test_un_fournisseur_en_erreur_rend_l_extraction_indisponible(engine):
+    def en_panne(messages, info):
+        raise ModelHTTPError(503, "modele-simule")
+
+    with pytest.raises(ExtractionIndisponible):
+        asyncio.run(_extracteur(engine, en_panne).extraire(TEXTE_OFFRE))
+
+
+def test_un_fournisseur_injoignable_rend_l_extraction_indisponible(engine):
+    from pydantic_ai.exceptions import ModelAPIError
+
+    def injoignable(messages, info):
+        raise ModelAPIError("modele-simule", "connexion refusée")
+
+    with pytest.raises(ExtractionIndisponible):
+        asyncio.run(_extracteur(engine, injoignable).extraire(TEXTE_OFFRE))

@@ -3,7 +3,12 @@ import asyncio
 import httpx
 import pytest
 
-from assistant_emploi.collecte.page import PageInaccessible, PagesHttpx, texte_de_page
+from assistant_emploi.collecte.page import (
+    TAILLE_MAX,
+    PageInaccessible,
+    PagesHttpx,
+    texte_de_page,
+)
 
 HTML = """<!doctype html>
 <html><head><title>Data Engineer - Atelier Fictif</title>
@@ -39,10 +44,14 @@ def test_un_html_malforme_ne_fait_pas_echouer_l_extraction():
     assert "Bonjour" in texte_de_page("<div><p>Bonjour<b>monde</div></span>")
 
 
-def _recuperer(handler, url: str) -> str:
-    async def scenario() -> str:
+async def _publique(hote: str) -> list[str]:
+    return ["93.184.216.34"]
+
+
+def _recuperer(handler, url: str, resoudre=_publique):
+    async def scenario():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-            return await PagesHttpx(client).recuperer(url)
+            return await PagesHttpx(client, resoudre=resoudre).recuperer(url)
 
     return asyncio.run(scenario())
 
@@ -52,7 +61,7 @@ def test_une_page_est_recuperee_puis_reduite_en_texte():
         assert str(request.url) == "https://careers.atelier-fictif.example/jobs/42"
         return httpx.Response(200, text=HTML, headers={"content-type": "text/html; charset=utf-8"})
 
-    texte = _recuperer(handler, "https://careers.atelier-fictif.example/jobs/42")
+    texte = _recuperer(handler, "https://careers.atelier-fictif.example/jobs/42").texte
 
     assert "Atelier Fictif recrute" in texte
 
@@ -99,3 +108,121 @@ def test_une_url_qui_n_est_pas_http_est_refusee_sans_appel_reseau():
 
 def test_un_head_jamais_ferme_ne_masque_pas_la_page():
     assert "Contenu" in texte_de_page("<html><head><title>T</title><body><p>Contenu</p></body>")
+
+
+OFFRE_LD = """<html><head><script type="application/ld+json">
+{"@context": "https://schema.org", "@graph": [{"@type": "Organization", "name": "Autre"},
+ {"@type": "JobPosting", "title": "Ingénieur data",
+  "hiringOrganization": {"@type": "Organization", "name": "Brasserie Numérique"},
+  "jobLocation": [{"@type": "Place", "address": {"addressLocality": "Lyon"}}],
+  "employmentType": ["CONTRACTOR"], "jobLocationType": "TELECOMMUTE",
+  "description": "&lt;p&gt;Pipelines &amp;amp; qualité&lt;/p&gt;&lt;li&gt;Python"}]}
+</script></head><body><p>Menu</p></body></html>"""
+
+
+def test_le_json_ld_job_posting_donne_les_champs_de_l_offre():
+    def handler(request):
+        return httpx.Response(200, text=OFFRE_LD, headers={"content-type": "text/html"})
+
+    page = _recuperer(handler, "https://carrieres.exemple.example/offre")
+
+    assert page.offre.entreprise == "Brasserie Numérique"
+    assert page.offre.titre == "Ingénieur data"
+    assert page.offre.ville == "Lyon"
+    assert page.offre.contrat == "freelance"
+    assert page.offre.teletravail == "full_remote"
+    assert "Pipelines & qualité" in page.offre.texte
+    assert "Python" in page.offre.texte
+
+
+def test_une_page_sans_json_ld_job_posting_n_a_pas_de_champs_structures():
+    def handler(request):
+        return httpx.Response(200, text=HTML, headers={"content-type": "text/html"})
+
+    assert _recuperer(handler, "https://carrieres.exemple.example/offre").offre is None
+
+
+def test_un_json_ld_invalide_est_ignore():
+    html = '<script type="application/ld+json">{pas du json</script><p>Texte</p>'
+
+    def handler(request):
+        return httpx.Response(200, text=html, headers={"content-type": "text/html"})
+
+    page = _recuperer(handler, "https://carrieres.exemple.example/offre")
+
+    assert page.offre is None and "Texte" in page.texte
+
+
+def test_le_corps_est_coupe_a_la_taille_maximale():
+    def handler(request):
+        corps = b"<p>" + b"a" * (TAILLE_MAX * 2) + b"</p>"
+        return httpx.Response(200, content=corps, headers={"content-type": "text/html"})
+
+    page = _recuperer(handler, "https://carrieres.exemple.example/offre")
+
+    assert len(page.texte) <= TAILLE_MAX
+
+
+def test_le_type_de_contenu_est_verifie_avant_de_lire_le_corps():
+    class Corps(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            raise AssertionError("le corps ne doit pas être lu")
+            yield b""
+
+    def handler(request):
+        return httpx.Response(200, stream=Corps(), headers={"content-type": "application/pdf"})
+
+    with pytest.raises(PageInaccessible, match="pas une page web"):
+        _recuperer(handler, "https://carrieres.exemple.example/offre.pdf")
+
+
+def test_les_redirections_sont_suivies_et_limitees():
+    def handler(request):
+        if request.url.path == "/fin":
+            return httpx.Response(200, text="<p>Arrivé</p>", headers={"content-type": "text/html"})
+        return httpx.Response(302, headers={"location": "/fin"})
+
+    assert "Arrivé" in _recuperer(handler, "https://carrieres.exemple.example/debut").texte
+
+    def boucle(request):
+        return httpx.Response(302, headers={"location": "/encore"})
+
+    with pytest.raises(PageInaccessible, match="redirections"):
+        _recuperer(boucle, "https://carrieres.exemple.example/debut")
+
+
+@pytest.mark.parametrize(
+    "adresse", ["127.0.0.1", "10.1.2.3", "172.18.0.5", "192.168.1.9", "169.254.169.254", "::1"]
+)
+def test_une_adresse_non_publique_est_refusee_sans_appel(adresse):
+    def handler(request):
+        raise AssertionError("aucun appel attendu")
+
+    async def resoudre(hote):
+        return [adresse]
+
+    with pytest.raises(PageInaccessible, match="réseau privé"):
+        _recuperer(handler, "https://carrieres.exemple.example/offre", resoudre)
+
+
+def test_une_redirection_vers_une_adresse_privee_est_refusee():
+    appels = []
+
+    def handler(request):
+        appels.append(str(request.url))
+        return httpx.Response(302, headers={"location": "http://depot:8000/api/secret"})
+
+    async def resoudre(hote):
+        return ["172.18.0.5"] if hote == "depot" else ["93.184.216.34"]
+
+    with pytest.raises(PageInaccessible, match="réseau privé"):
+        _recuperer(handler, "https://carrieres.exemple.example/offre", resoudre)
+    assert appels == ["https://carrieres.exemple.example/offre"]
+
+
+def test_un_hote_qui_ne_se_resout_pas_donne_un_message_explicite():
+    async def resoudre(hote):
+        raise OSError("inconnu")
+
+    with pytest.raises(PageInaccessible, match="introuvable"):
+        _recuperer(lambda r: httpx.Response(200), "https://nexiste.example/x", resoudre)

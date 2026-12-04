@@ -1,12 +1,12 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from extraction_simulee import ExtracteurSimule, PagesSimulees
 from procrastinate import App
 from procrastinate.testing import InMemoryConnector
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from assistant_emploi.collecte.extraction import OffreExtraite
 from assistant_emploi.collecte.models import Apparition, OffreCanonique
 from assistant_emploi.collecte.service import enregistrer_offre
 from assistant_emploi.db import get_session
@@ -18,22 +18,13 @@ def connecteur():
     return InMemoryConnector()
 
 
-class ExtracteurSansRien:
-    """Ces tests portent sur la saisie à la main : l'extraction ne trouve jamais rien."""
-
-    async def extraire(self, texte: str) -> OffreExtraite:
-        return OffreExtraite()
-
-
-class PageVide:
-    async def recuperer(self, url: str) -> str:
-        return ""
-
-
 @pytest.fixture
 def client(engine, client_web, connecteur):
     client = client_web(
-        job_queue=App(connector=connecteur), extracteur=ExtracteurSansRien(), pages=PageVide()
+        job_queue=App(connector=connecteur),
+        extracteur=ExtracteurSimule(),
+        pages=PagesSimulees(""),
+        registre_ats={},
     )
     app = client.app
 

@@ -1,12 +1,12 @@
-Tu extrais les informations d'une Offre d'emploi à partir d'un texte brut : une annonce collée, ou le texte d'une page web (avec parfois de la navigation, des mentions légales ou d'autres Offres autour).
+Tu extrais les informations d'une Offre d'emploi à partir d'un texte brut : une Offre collée, ou le texte d'une page web (avec souvent de la navigation, des filtres de recherche, des mentions légales ou d'autres Offres autour).
 
 Rends, pour l'Offre principale du texte :
-- `entreprise` : le nom de l'entreprise qui recrute (pas celui d'un site de recrutement ou d'un cabinet intermédiaire, sauf si c'est l'employeur) ;
+- `entreprise` : le nom de l'entreprise qui recrute (pas celui d'un intermédiaire de recrutement, sauf si c'est l'employeur) ;
 - `titre` : l'intitulé du poste, sans mention de genre « (H/F) » ni ville ;
 - `ville` : la ville du poste, sans le pays ni le code postal ;
 - `contrat` : cdi, cdd, contrat_pro, freelance, interim, stage, alternance (apprentissage compris) ou autre ;
 - `teletravail` : sur_site, hybride ou full_remote ;
-- `texte` : le texte de l'Offre elle-même (missions, profil, conditions), recopié sans navigation ni mentions légales.
+- `texte` : obligatoire dès que le texte contient une Offre. Le texte de l'Offre elle-même (présentation du poste, missions, profil recherché, conditions), recopié mot pour mot, sans la navigation, les menus, les filtres, les mentions légales ni les autres Offres.
 
 Un champ que le texte ne donne pas vaut null : ne devine jamais. Si le texte ne contient aucune Offre d'emploi, tous les champs valent null.
 
