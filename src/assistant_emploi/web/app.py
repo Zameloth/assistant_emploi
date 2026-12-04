@@ -4,6 +4,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from procrastinate import App
 
+from assistant_emploi.collecte.extraction import Extracteur
+from assistant_emploi.collecte.page import Pages
 from assistant_emploi.config import Settings
 from assistant_emploi.depot.client import client_depot
 from assistant_emploi.depot.port import Depot
@@ -27,12 +29,17 @@ def create_app(
     depot: Depot | None = None,
     horloge: Horloge | None = None,
     push: Push | None = None,
+    extracteur: Extracteur | None = None,
+    pages: Pages | None = None,
 ) -> FastAPI:
     """`job_queue` : l'application procrastinate où web met les travaux en file ; par défaut,
     celle du Postgres de l'environnement. Sa connexion est ouverte au démarrage de l'app.
     `depot` : le port du Dépôt emploi, par défaut le client du service Dépôt des réglages.
     `push` : le port Web Push, par défaut l'adaptateur VAPID si les clés sont configurées, sinon
-    aucun (les routes de push répondent 503)."""
+    aucun (les routes de push répondent 503).
+    `extracteur` et `pages` : les ports d'extraction d'une Offre depuis un texte ou une page
+    inconnue ; par défaut, le Socle LLM des réglages (construit à la première utilisation) et
+    `httpx`."""
     settings = settings or Settings()
     queue = job_queue or job_queue_depuis_url(settings.database_url)
 
@@ -48,6 +55,8 @@ def create_app(
     app.state.horloge = horloge or HorlogeReelle()
     app.state.job_queue = queue
     app.state.push = push or depuis_reglages(settings)
+    app.state.extracteur = extracteur
+    app.state.pages = pages
     app.include_router(travaux.router(queue), prefix="/api")
 
     @app.get("/healthz")

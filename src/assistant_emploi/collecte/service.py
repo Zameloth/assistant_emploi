@@ -18,7 +18,14 @@ from assistant_emploi.collecte.url import analyser_url, normaliser_url
 
 
 class InformationsManquantes(ValueError):
-    """L'Offre est inconnue et il manque l'entreprise ou le titre pour la créer."""
+    """L'Offre est inconnue et il manque l'entreprise ou le titre pour la créer.
+
+    `champs` nomme ce qui manque (`entreprise`, `titre`), pour que l'appelant le demande.
+    """
+
+    def __init__(self, champs: tuple[str, ...]) -> None:
+        super().__init__(f"{' et '.join(champs)} requis pour une Offre inconnue")
+        self.champs = champs
 
 
 @dataclass(frozen=True)
@@ -130,10 +137,13 @@ def _enregistrer(
                 offre.cle_ats = entrante.cle_ats
             creee = False
         else:
-            if not entrante.entreprise.strip() or not entrante.titre.strip():
-                raise InformationsManquantes(
-                    "entreprise et titre sont requis pour une Offre inconnue"
-                )
+            manquants = tuple(
+                nom
+                for nom, valeur in (("entreprise", entrante.entreprise), ("titre", entrante.titre))
+                if not valeur.strip()
+            )
+            if manquants:
+                raise InformationsManquantes(manquants)
             offre = OffreCanonique(
                 entreprise=entrante.entreprise,
                 titre=entrante.titre,

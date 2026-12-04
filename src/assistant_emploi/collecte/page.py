@@ -78,7 +78,7 @@ TAILLE_MAX = 2_000_000
 
 
 class PagesHttpx:
-    """Adaptateur réel du port `Pages`, sur un client `httpx` (délai borné, redirections suivies)."""
+    """Adaptateur réel du port `Pages` : `httpx`, délai borné, redirections suivies."""
 
     def __init__(self, client: httpx.AsyncClient | None = None) -> None:
         self._client = client or httpx.AsyncClient(
@@ -95,9 +95,7 @@ class PagesHttpx:
         try:
             reponse = await self._client.get(url)
         except httpx.TimeoutException as erreur:
-            raise PageInaccessible(
-                f"Le délai est dépassé en lisant la page de {hote}."
-            ) from erreur
+            raise PageInaccessible(f"Le délai est dépassé en lisant la page de {hote}.") from erreur
         except httpx.HTTPError as erreur:
             raise PageInaccessible(
                 f"La page de {hote} est injoignable ({type(erreur).__name__})."
