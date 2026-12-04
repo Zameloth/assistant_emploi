@@ -68,7 +68,12 @@ def _sauter_espaces(texte: str, i: int) -> int:
     return i
 
 
+_CARACTERE_ECHAPPE = re.compile(r"\\([%&$#_])")
+
+
 def texte_brut(valeur: str) -> str:
-    """Le texte lisible d'une valeur de macro : sans commandes, accolades ni `~`."""
-    sans_commandes = re.sub(r"\\[A-Za-z]+\*?|\\[,;:! ]", " ", valeur)
+    """Le texte lisible d'une valeur de macro : sans commandes, accolades ni `~`, et les
+    caractères échappés (`\\%`, `\\&`, `\\$`, `\\#`, `\\_`) rendus à eux-mêmes."""
+    sans_echappements = _CARACTERE_ECHAPPE.sub(r"\1", valeur)
+    sans_commandes = re.sub(r"\\[A-Za-z]+\*?|\\[,;:! ]", " ", sans_echappements)
     return " ".join(sans_commandes.replace("~", " ").replace("{", "").replace("}", "").split())

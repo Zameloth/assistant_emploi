@@ -6,6 +6,7 @@ résultats sont jugés avec les autres vérifications.
 """
 
 import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from assistant_emploi.adequation.citations import citations_introuvables
@@ -51,6 +52,16 @@ class TexteAgent:
     def prose(self) -> bool:
         return self.macro is None or self.macro in MACROS_DE_PROSE
 
+    @property
+    def emplacement(self) -> str:
+        """`lettre/motivation`, `cv/cvaccroche`, `texte_libre/<nom>` : l'adresse du texte."""
+        return f"{self.document}/{self.macro or self.texte_libre}"
+
+    @property
+    def lisible(self) -> str:
+        """Le texte tel qu'on le lit : sans LaTeX pour une macro, tel quel pour un texte libre."""
+        return texte_brut(self.valeur) if self.macro is not None else self.valeur.strip()
+
     def localisation(self) -> dict[str, Document | str | None]:
         return {"document": self.document, "macro": self.macro, "texte_libre": self.texte_libre}
 
@@ -60,7 +71,7 @@ def verifier_redaction(
 ) -> RapportVerification:
     config = config or ConfigVerification()
     analyses = {document: analyser_source(source) for document, source in entree.sources().items()}
-    textes = _textes_agent(analyses, entree.textes_libres)
+    textes = textes_agent(analyses, entree.textes_libres)
     return RapportVerification(
         avertissements=_avertissements(entree),
         checks=[
@@ -79,9 +90,11 @@ def verifier_redaction(
     )
 
 
-def _textes_agent(
-    analyses: dict[Document, SourceAnalysee], textes_libres: list[TexteLibre]
+def textes_agent(
+    analyses: Mapping[Document, SourceAnalysee], textes_libres: Sequence[TexteLibre]
 ) -> list[TexteAgent]:
+    """Les textes écrits par l'agent : les valeurs de macros, dans l'ordre des sources, puis
+    les textes libres. Repris par la Passe de vérification."""
     macros = [
         TexteAgent(document, macro.valeur, macro=macro.nom)
         for document, analyse in analyses.items()
@@ -240,26 +253,33 @@ def _absente(document: Document, nom: str) -> Detail:
 # --- Fiches projet et liste « pas d'expérience » -----------------------------------------
 
 
+def constat_de_citation(
+    fiche_id: str, passage: str, sources: Mapping[str, str]
+) -> tuple[str, str] | None:
+    """Le constat sur un passage cité, ou `None` s'il se retrouve mot pour mot dans sa
+    source : `fiche_inconnue` ou `passage_introuvable`, avec un message. Partagé par les
+    vérifications déterministes et la Passe de vérification."""
+    source = sources.get(fiche_id)
+    if source is None:
+        return "fiche_inconnue", f"La Fiche projet « {fiche_id} » n'existe pas."
+    if citations_introuvables([passage], source):
+        return (
+            "passage_introuvable",
+            f"Le passage cité ne figure pas mot pour mot dans la Fiche projet « {fiche_id} ».",
+        )
+    return None
+
+
 def _fiches_citees(entree: EntreeVerification) -> Check:
     fiches = {fiche.id: fiche.texte for fiche in entree.fiches}
     details = []
     for citation in entree.citations:
-        fiche = fiches.get(citation.fiche_id)
-        if fiche is None:
+        if constat := constat_de_citation(citation.fiche_id, citation.passage, fiches):
+            code, message = constat
             details.append(
                 Detail(
-                    code="fiche_inconnue",
-                    message=f"La Fiche projet « {citation.fiche_id} » n'existe pas.",
-                    fiche_id=citation.fiche_id,
-                    passage=citation.passage,
-                )
-            )
-        elif citations_introuvables([citation.passage], fiche):
-            details.append(
-                Detail(
-                    code="passage_introuvable",
-                    message="Le passage cité ne figure pas mot pour mot dans la Fiche projet "
-                    f"« {citation.fiche_id} ».",
+                    code=code,
+                    message=message,
                     fiche_id=citation.fiche_id,
                     passage=citation.passage,
                 )

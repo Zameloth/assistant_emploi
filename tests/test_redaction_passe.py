@@ -45,9 +45,11 @@ class ExtractionJouee:
         self.affirmations = affirmations
         self.instructions: str | None = None
         self.message = ""
+        self.appels = 0
 
     def modele(self, etage: Etage, prompt: Prompt) -> Model:
         def repondre(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            self.appels += 1
             self.instructions = info.instructions
             self.message = "\n".join(
                 str(p.content) for m in messages for p in m.parts if isinstance(p, UserPromptPart)
@@ -121,7 +123,7 @@ def test_une_citation_que_la_verification_deterministe_ne_retrouve_pas_est_signa
     rapport = _verifier(_passe(engine, modele))
 
     reformulee, inconnue, claude_md = rapport.affirmations
-    assert (reformulee.statut, reformulee.code) == ("non_etayee", "citation_introuvable")
+    assert (reformulee.statut, reformulee.code) == ("non_etayee", "passage_introuvable")
     assert (inconnue.statut, inconnue.code) == ("non_etayee", "fiche_inconnue")
     assert (claude_md.statut, claude_md.code) == ("etayee", None)
     assert rapport.signalements == [reformulee, inconnue]
@@ -162,6 +164,54 @@ def test_une_reponse_de_formulaire_est_verifiee_et_ses_affirmations_localisees(e
     assert modele.message == "[texte_libre/pourquoi_nous]\nJ'ai écrit 60 questions d'évaluation."
     [affirmation] = rapport.affirmations
     assert (affirmation.document, affirmation.texte_libre) == ("texte_libre", "pourquoi_nous")
+
+
+def test_la_mise_en_garde_citee_a_l_appui_d_un_signalement_passe_la_verification_deterministe(
+    engine,
+):
+    mise_en_garde = {
+        "statut": "interdite",
+        "fiche_id": "detection_anomalies_capteurs",
+        "passage": "Le modèle n'a tourné que sur une seule ligne de production.",
+    }
+    modele = ExtractionJouee(
+        [
+            _extraite(**mise_en_garde),
+            _extraite(**{**mise_en_garde, "passage": "Le modèle a tourné sur une ligne."}),
+        ]
+    )
+
+    exacte, inventee = _verifier(_passe(engine, modele)).affirmations
+
+    assert (exacte.statut, exacte.code) == ("interdite", None)
+    assert (inventee.statut, inventee.code) == ("interdite", "passage_introuvable")
+
+
+def test_une_affirmation_absente_du_texte_de_son_emplacement_est_reperee_par_un_code(engine):
+    modele = ExtractionJouee(
+        [
+            _extraite(affirmation="j'ai construit un jeu de 600 questions"),
+            _extraite(emplacement="lettre/valeur"),
+        ]
+    )
+
+    absente, ailleurs = _verifier(_passe(engine, modele)).affirmations
+
+    assert (absente.code, absente.document, absente.macro) == (
+        "affirmation_introuvable",
+        "lettre",
+        "motivation",
+    )
+    assert (ailleurs.code, ailleurs.document) == ("emplacement_inconnu", None)
+
+
+def test_sans_texte_a_verifier_le_rapport_est_vide_sans_appel_au_llm(engine):
+    modele = ExtractionJouee([_extraite()])
+
+    rapport = _verifier(_passe(engine, modele), lettre_tex="\\def\\entreprise{Lumen}\n")
+
+    assert modele.appels == 0
+    assert (rapport.affirmations, rapport.taux_non_etayees) == ([], 0.0)
 
 
 def test_le_taux_d_affirmations_non_etayees_est_enregistre_dans_la_trace_de_la_passe(engine):

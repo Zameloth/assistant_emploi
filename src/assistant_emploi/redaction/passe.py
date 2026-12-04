@@ -13,7 +13,6 @@ ses citations à la vérification déterministe. La passe signale sans bloquer n
 """
 
 import hashlib
-import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,30 +25,26 @@ from assistant_emploi.adequation.citations import citations_introuvables
 from assistant_emploi.depot.fichiers import FicheProjet
 from assistant_emploi.llm import Etage, Prompt, SocleLLM
 from assistant_emploi.llm.traces import identifiant_de_trace, span_de_tache
-from assistant_emploi.redaction.latex import analyser_source, texte_brut
+from assistant_emploi.redaction.latex import analyser_source
 from assistant_emploi.redaction.modeles import TexteLibre
 from assistant_emploi.redaction.rapport import (
     Affirmation,
-    Document,
     RapportPasse,
     StatutAffirmation,
 )
 from assistant_emploi.redaction.termes import termes_pas_d_experience, termes_presents
+from assistant_emploi.redaction.verifications import (
+    TexteAgent,
+    constat_de_citation,
+    textes_agent,
+)
 
 PROMPT_PAR_DEFAUT = Path(__file__).parent / "prompts" / "passe_verification.v1.md"
-
-MACROS_VERIFIEES: dict[Document, tuple[str, ...]] = {
-    "lettre": ("accroche", "valeur", "motivation", "conclusion"),
-    "cv": ("cvaccroche",),
-}
-"""Les macros de prose écrites par l'agent, dans l'ordre de lecture du document."""
 
 SOURCE_CLAUDE_MD = "CLAUDE.md"
 """Le `fiche_id` d'un passage tiré du `CLAUDE.md`, l'autre source de faits (#8)."""
 
 REGLAGES = ModelSettings(temperature=0)
-
-_ECHAPPEMENT = re.compile(r"\\([%&$#_])")
 
 
 class AffirmationExtraite(BaseModel):
@@ -65,20 +60,6 @@ class AffirmationExtraite(BaseModel):
 
 class SortiePasse(BaseModel):
     affirmations: list[AffirmationExtraite]
-
-
-@dataclass(frozen=True)
-class _TexteVerifie:
-    """Un texte du Dossier soumis à la passe, avec son emplacement."""
-
-    document: Document
-    texte: str
-    macro: str | None = None
-    texte_libre: str | None = None
-
-    @property
-    def emplacement(self) -> str:
-        return f"{self.document}/{self.macro or self.texte_libre}"
 
 
 class PasseDeVerification:
@@ -97,6 +78,9 @@ class PasseDeVerification:
     ) -> RapportPasse:
         """Le rapport de la passe sur les textes écrits par l'agent (jamais les templates)."""
         textes = _textes_verifies(lettre_tex, cv_tex, textes_libres)
+        modele = self._socle.nom_du_modele(self._prompt, etage=Etage.REDACTION)
+        if not textes:
+            return RapportPasse(affirmations=[], version_prompt=self._prompt.version, modele=modele)
         agent = self._socle.agent(
             self._prompt,
             etage=Etage.REDACTION,
@@ -113,11 +97,12 @@ class PasseDeVerification:
             resultat = await agent.run(_message(textes))
             rapport = RapportPasse(
                 affirmations=[
-                    constats.appliquer(_affirmation(e, par_emplacement.get(e.emplacement)))
+                    constats.appliquer(_affirmation(e, texte), texte)
                     for e in resultat.output.affirmations
+                    for texte in (par_emplacement.get(e.emplacement),)
                 ],
                 version_prompt=self._prompt.version,
-                modele=self._socle.nom_du_modele(self._prompt, etage=Etage.REDACTION),
+                modele=modele,
                 trace=identifiant_de_trace(span),
             )
             # Le taux suivi en live (#14) : lisible et filtrable dans Langfuse.
@@ -129,23 +114,10 @@ class PasseDeVerification:
 
 def _textes_verifies(
     lettre_tex: str, cv_tex: str, textes_libres: Sequence[TexteLibre]
-) -> list[_TexteVerifie]:
-    textes = []
-    for document, source in (("lettre", lettre_tex), ("cv", cv_tex)):
-        macros = {m.nom: m.valeur for m in analyser_source(source).macros}
-        for nom in MACROS_VERIFIEES[document]:
-            if valeur := macros.get(nom, "").strip():
-                textes.append(_TexteVerifie(document, _lisible(valeur), macro=nom))
-    textes.extend(
-        _TexteVerifie("texte_libre", t.texte.strip(), texte_libre=t.nom)
-        for t in textes_libres
-        if t.texte.strip()
-    )
-    return textes
-
-
-def _lisible(valeur: str) -> str:
-    return texte_brut(_ECHAPPEMENT.sub(r"\1", valeur))
+) -> list[TexteAgent]:
+    """Les textes de prose écrits par l'agent, non vides : ceux qui portent des faits."""
+    analyses = {"lettre": analyser_source(lettre_tex), "cv": analyser_source(cv_tex)}
+    return [t for t in textes_agent(analyses, textes_libres) if t.prose and t.lisible]
 
 
 def _variables(fiches: Sequence[FicheProjet], claude_md: str) -> dict[str, str]:
@@ -158,13 +130,13 @@ def _variables(fiches: Sequence[FicheProjet], claude_md: str) -> dict[str, str]:
     }
 
 
-def _message(textes: list[_TexteVerifie]) -> str:
+def _message(textes: list[TexteAgent]) -> str:
     if not textes:
         return "(Aucun texte à vérifier.)"
-    return "\n\n".join(f"[{t.emplacement}]\n{t.texte}" for t in textes)
+    return "\n\n".join(f"[{t.emplacement}]\n{t.lisible}" for t in textes)
 
 
-def _affirmation(extraite: AffirmationExtraite, texte: _TexteVerifie | None) -> Affirmation:
+def _affirmation(extraite: AffirmationExtraite, texte: TexteAgent | None) -> Affirmation:
     emplacement = extraite.emplacement
     return Affirmation(
         id=hashlib.sha256(f"{emplacement}\n{extraite.affirmation}".encode()).hexdigest()[:12],
@@ -186,9 +158,17 @@ class _Constats:
     sources: dict[str, str]
     termes_interdits: list[str]
 
-    def appliquer(self, affirmation: Affirmation) -> Affirmation:
-        """La liste « pas d'expérience », puis la citation d'une affirmation étayée : la
-        source citée existe, et le passage s'y retrouve mot pour mot."""
+    def appliquer(self, affirmation: Affirmation, texte: TexteAgent | None) -> Affirmation:
+        """Un seul constat par affirmation, le premier qui s'applique dans cet ordre :
+
+        1. la liste « pas d'expérience » : l'affirmation devient interdite ;
+        2. la citation d'une affirmation étayée : absente, ou introuvable mot pour mot dans sa
+           source, l'affirmation devient non étayée ;
+        3. le passage cité à l'appui d'un signalement (la mise en garde, la source que
+           l'affirmation contredit) : introuvable, le statut reste, le code le dit ;
+        4. la localisation : l'emplacement donné par le modèle n'existe pas, ou le fragment
+           ne figure pas dans son texte ; le statut reste, le code le dit.
+        """
         if affirmation.statut != StatutAffirmation.INTERDITE and (
             termes := termes_presents(self.termes_interdits, affirmation.affirmation)
         ):
@@ -198,30 +178,32 @@ class _Constats:
                 "terme_interdit",
                 f"« {termes[0]} » figure dans la liste « pas d'expérience ».",
             )
-        if affirmation.statut != StatutAffirmation.ETAYEE:
-            return affirmation
-        if affirmation.fiche_id is None or not affirmation.passage:
-            return _requalifier(
-                affirmation,
-                StatutAffirmation.NON_ETAYEE,
-                "citation_absente",
-                "Aucun passage de Fiche projet n'est cité à l'appui.",
+        if affirmation.statut == StatutAffirmation.ETAYEE:
+            if affirmation.fiche_id is None or not affirmation.passage:
+                return _requalifier(
+                    affirmation,
+                    StatutAffirmation.NON_ETAYEE,
+                    "citation_absente",
+                    "Aucun passage de Fiche projet n'est cité à l'appui.",
+                )
+            if constat := constat_de_citation(
+                affirmation.fiche_id, affirmation.passage, self.sources
+            ):
+                return _requalifier(affirmation, StatutAffirmation.NON_ETAYEE, *constat)
+        elif (
+            affirmation.fiche_id is not None
+            and affirmation.passage
+            and (
+                constat := constat_de_citation(
+                    affirmation.fiche_id, affirmation.passage, self.sources
+                )
             )
-        source = self.sources.get(affirmation.fiche_id)
-        if source is None:
-            return _requalifier(
-                affirmation,
-                StatutAffirmation.NON_ETAYEE,
-                "fiche_inconnue",
-                f"La Fiche projet « {affirmation.fiche_id} » n'existe pas.",
-            )
-        if citations_introuvables([affirmation.passage], source):
-            return _requalifier(
-                affirmation,
-                StatutAffirmation.NON_ETAYEE,
-                "citation_introuvable",
-                f"Le passage cité ne figure pas mot pour mot dans « {affirmation.fiche_id} ».",
-            )
+        ):
+            return affirmation.model_copy(update={"code": constat[0]})
+        if texte is None:
+            return affirmation.model_copy(update={"code": "emplacement_inconnu"})
+        if citations_introuvables([affirmation.affirmation], texte.lisible):
+            return affirmation.model_copy(update={"code": "affirmation_introuvable"})
         return affirmation
 
 
