@@ -1,8 +1,9 @@
 import type { components } from "@/api/schema";
 import { cn } from "@/lib/utils";
 
-export type Offre = components["schemas"]["OffreAffichee"];
-type Adequation = Offre["adequation"];
+export type Offre = components["schemas"]["OffreDuTri"];
+type Adequation = components["schemas"]["AdequationAffichee"];
+type OffreResumee = Pick<Offre, "entreprise" | "titre" | "ville" | "texte">;
 type Critere = Adequation["criteres"][number];
 
 const VERDICTS: Record<NonNullable<Adequation["verdict"]>, string> = {
@@ -29,10 +30,10 @@ function appreciation(valeur: Critere["appreciation"]): string {
 }
 
 /** L'en-tête d'une Offre : entreprise, intitulé, lieu, et le badge d'Alerte immédiate. */
-export function EnTeteOffre({ offre }: { offre: Offre }) {
+export function EnTeteOffre({ offre, alerte }: { offre: OffreResumee; alerte: boolean }) {
   return (
     <header>
-      {offre.adequation.alerte_immediate && (
+      {alerte && (
         <span className="mb-1 inline-block rounded bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground">
           Alerte immédiate
         </span>
@@ -87,5 +88,16 @@ export function AdequationDepliee({ adequation }: { adequation: Adequation }) {
         ))}
       </ul>
     </div>
+  );
+}
+
+/** Le texte complet de l'Offre, tel que ses Sources l'ont donné. */
+export function TexteDeLOffre({ offre }: { offre: OffreResumee }) {
+  if (!offre.texte) return null;
+  return (
+    <section className="mt-4 border-t border-border pt-4">
+      <h3 className="mb-2 font-semibold">Texte de l'Offre</h3>
+      <p className="whitespace-pre-line text-sm">{offre.texte}</p>
+    </section>
   );
 }

@@ -4,28 +4,30 @@ import { AnimatePresence, motion, type PanInfo } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/api/client";
 import { QUERY_PC } from "@/components/onglets";
-import { AdequationDepliee, EnTeteOffre, type Offre } from "@/components/tri/adequation";
 import {
+  AdequationDepliee,
+  EnTeteOffre,
+  type Offre,
+  TexteDeLOffre,
+} from "@/components/tri/adequation";
+import {
+  BoutonsGestes,
   DialogueMotif,
   demandeUnMotif,
   type Geste,
   type GesteEnAttente,
-  LIBELLES_GESTES,
+  type Motif,
   ToastAnnuler,
   useGestesDifferes,
 } from "@/components/tri/gestes";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 
-const BOUTON =
-  "flex-1 rounded-md border border-border px-3 py-2 text-sm hover:bg-muted disabled:opacity-50";
-
 /** Au-delà de ce déplacement horizontal (px), un swipe vaut geste. */
 const SEUIL_SWIPE = 120;
 
 /** Les raccourcis clavier des gestes (J et K servent à se déplacer). */
 const RACCOURCIS: Record<string, Geste> = { x: "ecarter", l: "plus_tard", p: "postuler" };
-const TOUCHES: Record<Geste, string> = { ecarter: "X", plus_tard: "L", postuler: "P" };
 
 function Carte({
   offre,
@@ -56,14 +58,9 @@ function Carte({
         onSwipe && "touch-pan-y cursor-grab active:cursor-grabbing",
       )}
     >
-      <EnTeteOffre offre={offre} />
+      <EnTeteOffre offre={offre} alerte={offre.adequation.alerte_immediate} />
       <AdequationDepliee adequation={offre.adequation} />
-      {avecTexte && offre.texte && (
-        <section className="mt-4 border-t border-border pt-4">
-          <h3 className="mb-2 font-semibold">Annonce</h3>
-          <p className="whitespace-pre-line text-sm">{offre.texte}</p>
-        </section>
-      )}
+      {avecTexte && <TexteDeLOffre offre={offre} />}
       <Link
         to="/offres/$id"
         params={{ id: String(offre.id) }}
@@ -77,7 +74,8 @@ function Carte({
 
 function Jauge({ traitees, total }: { traitees: number; total: number }) {
   return (
-    <div
+    <div className="flex items-center gap-3">
+      <div
       role="progressbar"
       aria-label="Progression du Tri"
       aria-valuemin={0}
@@ -90,24 +88,10 @@ function Jauge({ traitees, total }: { traitees: number; total: number }) {
         className="h-full bg-primary transition-all"
         style={{ width: total ? `${(traitees / total) * 100}%` : "0%" }}
       />
-    </div>
-  );
-}
-
-function Gestes({ onGeste, surPc }: { onGeste: (geste: Geste) => void; surPc: boolean }) {
-  return (
-    <div className="flex gap-2">
-      {(["ecarter", "plus_tard", "postuler"] as const).map((geste) => (
-        <button
-          key={geste}
-          type="button"
-          className={cn(BOUTON, geste === "postuler" && "bg-primary text-primary-foreground")}
-          aria-keyshortcuts={surPc ? TOUCHES[geste] : undefined}
-          onClick={() => onGeste(geste)}
-        >
-          {LIBELLES_GESTES[geste]}
-        </button>
-      ))}
+      </div>
+      <span aria-hidden className="shrink-0 text-sm tabular-nums text-muted-foreground">
+        {traitees}/{total}
+      </span>
     </div>
   );
 }
@@ -180,6 +164,21 @@ function dansUnChamp(cible: EventTarget | null): boolean {
   );
 }
 
+/** La pile de la séance : les Offres encore sans geste, puis celles renvoyées une fois en fin de
+ * pile par « Je vois plus tard ». Une seconde fois, l'Offre quitte la pile pour « Plus tard ». */
+function pileDeLaSeance(pileInitiale: Offre[], faits: GesteEnAttente<Offre>[]): Offre[] {
+  const gestesDe = (id: number) => faits.filter((f) => f.offre.id === id).map((f) => f.geste);
+  const enTete = pileInitiale.filter((o) => gestesDe(o.id).length === 0);
+  const enFin = faits
+    .filter((f) => f.geste === "plus_tard" && gestesDe(f.offre.id).join() === "plus_tard")
+    .map((f) => f.offre)
+    .filter((o) => pileInitiale.some((p) => p.id === o.id));
+  return [...enTete, ...enFin];
+}
+
+/** Le motif demandé avant le geste (Verdict « postuler »), ou ajouté depuis le toast. */
+type DemandeDeMotif = { offre: Offre; suspendu?: GesteEnAttente<Offre> };
+
 export function PageTri() {
   const surPc = useMediaQuery(QUERY_PC);
   const tri = useQuery({
@@ -189,11 +188,11 @@ export function PageTri() {
     staleTime: Number.POSITIVE_INFINITY,
     refetchOnWindowFocus: false,
   });
-  const [faits, setFaits] = useState<GesteEnAttente[]>([]);
+  const [faits, setFaits] = useState<GesteEnAttente<Offre>[]>([]);
   const [choisie, setChoisie] = useState<number | null>(null);
-  const [motifPour, setMotifPour] = useState<Offre | null>(null);
+  const [motifPour, setMotifPour] = useState<DemandeDeMotif | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
-  const gestes = useGestesDifferes({
+  const gestes = useGestesDifferes<Offre>({
     onEchec: (attente, e) => {
       setFaits((f) => f.filter((x) => x !== attente));
       setChoisie(attente.offre.id);
@@ -202,14 +201,14 @@ export function PageTri() {
   });
 
   const pileInitiale = tri.data?.pile ?? [];
-  const pile = pileInitiale.filter((o) => !faits.some((f) => f.offre.id === o.id));
+  const pile = pileDeLaSeance(pileInitiale, faits);
   const index = Math.max(
     0,
     pile.findIndex((o) => o.id === choisie),
   );
   const courante: Offre | undefined = pile[index];
 
-  const faire = (offre: Offre, geste: Geste, motif?: string) => {
+  const faire = (offre: Offre, geste: Geste, motif?: Motif) => {
     setErreur(null);
     const i = pile.findIndex((o) => o.id === offre.id);
     setChoisie((pile[i + 1] ?? pile[i - 1])?.id ?? null);
@@ -218,12 +217,29 @@ export function PageTri() {
     gestes.lancer(attente);
   };
   const demander = (offre: Offre, geste: Geste) =>
-    demandeUnMotif(offre, geste) ? setMotifPour(offre) : faire(offre, geste);
+    demandeUnMotif(offre.adequation.verdict, geste) ? setMotifPour({ offre }) : faire(offre, geste);
   const annuler = () => {
     const annule = gestes.annuler();
     if (!annule) return;
     setFaits((f) => f.filter((x) => x !== annule));
     setChoisie(annule.offre.id);
+  };
+  const ajouterUnMotif = () => {
+    const suspendu = gestes.suspendre();
+    if (suspendu) setMotifPour({ offre: suspendu.offre, suspendu });
+  };
+  const motifSaisi = (motif: Motif | undefined) => {
+    if (!motifPour) return;
+    setMotifPour(null);
+    const { offre, suspendu } = motifPour;
+    if (!suspendu) return faire(offre, "ecarter", motif);
+    const repris = { ...suspendu, motif };
+    setFaits((f) => f.map((x) => (x === suspendu ? repris : x)));
+    gestes.lancer(repris);
+  };
+  const retourDuMotif = () => {
+    if (motifPour?.suspendu) gestes.lancer(motifPour.suspendu);
+    setMotifPour(null);
   };
 
   // L'écouteur est posé une fois ; il lit l'état du dernier rendu.
@@ -247,9 +263,11 @@ export function PageTri() {
     return () => window.removeEventListener("keydown", ecouter);
   }, []);
 
+  const dernierGeste = (id: number) =>
+    faits.filter((f) => f.offre.id === id).at(-1)?.geste;
   const plusTard = [
     ...(tri.data?.plus_tard ?? []),
-    ...faits.filter((f) => f.geste === "plus_tard").map((f) => f.offre),
+    ...pileInitiale.filter((o) => dernierGeste(o.id) === "plus_tard"),
   ];
 
   return (
@@ -258,7 +276,7 @@ export function PageTri() {
       <Jauge traitees={pileInitiale.length - pile.length} total={pileInitiale.length} />
       {tri.data && (
         <p className="text-sm text-muted-foreground">
-          {tri.data.passer} à passer · {tri.data.eliminees} éliminées
+          {tri.data.nb_passer} à passer · {tri.data.nb_eliminees} éliminées
         </p>
       )}
       {erreur && (
@@ -280,7 +298,10 @@ export function PageTri() {
                 onSwipe={surPc ? undefined : (geste) => demander(courante, geste)}
               />
             </AnimatePresence>
-            <Gestes surPc={surPc} onGeste={(geste) => demander(courante, geste)} />
+            <BoutonsGestes
+              avecRaccourcis={surPc}
+              onGeste={(geste) => demander(courante, geste)}
+            />
             {surPc && (
               <p className="text-xs text-muted-foreground">
                 J / K : Offre suivante ou précédente · X : pas intéressé · L : plus tard · P : je
@@ -299,15 +320,17 @@ export function PageTri() {
       )}
       {motifPour && (
         <DialogueMotif
-          offre={motifPour}
-          onRetour={() => setMotifPour(null)}
-          onEcarter={(motif) => {
-            setMotifPour(null);
-            faire(motifPour, "ecarter", motif || undefined);
-          }}
+          offre={motifPour.offre}
+          conseillee={motifPour.offre.adequation.verdict === "postuler"}
+          onRetour={retourDuMotif}
+          onEcarter={motifSaisi}
         />
       )}
-      <ToastAnnuler attente={gestes.enAttente} onAnnuler={annuler} />
+      <ToastAnnuler
+        attente={gestes.enAttente}
+        onAnnuler={annuler}
+        onAjouterMotif={ajouterUnMotif}
+      />
     </section>
   );
 }

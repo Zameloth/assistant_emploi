@@ -39,24 +39,31 @@ test("les trois gestes du Tri écrivent la décision et le Label du live set", a
 
   // « Je postule » : swipe à droite.
   await swiper(page, page.getByRole("article", { name: /Pixelia/ }), 250);
-  await expect(toast).toHaveText(/Je postule · Pixelia/);
+  await expect(toast).toContainText("Je postule · Pixelia");
   await expect(toast).toBeHidden({ timeout: 10_000 });
-  await expect.poll(async () => (await lire(ids.Pixelia)).label).toEqual({ valeur: "go", motif: null });
+  await expect.poll(async () => (await lire(ids.Pixelia)).label).toEqual({ valeur: "go", motif: null, note: null });
   expect((await lire(ids.Pixelia)).decision).toBe("postulee");
   expect(readdirSync(CANDIDATURES).some((d) => d.startsWith("Pixelia_"))).toBe(true);
 
-  // « Pas intéressé » : swipe à gauche (Verdict « à condition que », sans motif demandé).
+  // « Pas intéressé » : swipe à gauche (Verdict « à condition que », sans motif demandé), puis
+  // un motif ajouté depuis le toast.
   await swiper(page, page.getByRole("article", { name: /Cobaltix/ }), -250);
-  await expect(toast).toHaveText(/Pas intéressé · Cobaltix/);
+  await expect(toast).toContainText("Pas intéressé · Cobaltix");
+  await toast.getByRole("button", { name: "Ajouter un motif" }).click();
+  await page.getByText("Lieu", { exact: true }).click();
+  await page.getByRole("button", { name: "Écarter" }).click();
   await expect(toast).toBeHidden({ timeout: 10_000 });
   await expect
     .poll(async () => (await lire(ids.Cobaltix)).label)
-    .toEqual({ valeur: "no_go", motif: null });
+    .toEqual({ valeur: "no_go", motif: "lieu", note: null });
   expect((await lire(ids.Cobaltix)).decision).toBe("ecartee");
 
-  // « Je vois plus tard » : bouton seul, aucun Label.
+  // « Je vois plus tard » : bouton seul, aucun Label ; l'Offre revient en fin de pile, puis
+  // une seconde fois passe dans « Plus tard ».
   await page.getByRole("button", { name: "Je vois plus tard" }).click();
-  await expect(toast).toHaveText(/Je vois plus tard · Ondalis/);
+  await expect(toast).toContainText("Je vois plus tard · Ondalis");
+  await expect(page.getByRole("article", { name: /Ondalis/ })).toBeVisible();
+  await page.getByRole("button", { name: "Je vois plus tard" }).click();
   await expect(toast).toBeHidden({ timeout: 10_000 });
   await expect.poll(async () => (await lire(ids.Ondalis)).decision).toBe("plus_tard");
   expect((await lire(ids.Ondalis)).label).toBeNull();

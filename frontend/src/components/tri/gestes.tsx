@@ -1,8 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/api/client";
-import type { Offre } from "@/components/tri/adequation";
+import type { components } from "@/api/schema";
+import { cn } from "@/lib/utils";
 
 export type Geste = "ecarter" | "plus_tard" | "postuler";
+type Verdict = NonNullable<components["schemas"]["AdequationAffichee"]["verdict"]>;
+export type MotifNoGo = NonNullable<components["schemas"]["MotifPasInteresse"]["motif"]>;
+
+/** Le motif facultatif d'un « Pas intéressé » : un Critère éliminatoire, et/ou une note. */
+export type Motif = { motif?: MotifNoGo; note?: string };
+
+/** Ce qu'un geste doit savoir de l'Offre. */
+export type OffreDuGeste = { id: number; entreprise: string };
 
 export const LIBELLES_GESTES: Record<Geste, string> = {
   ecarter: "Pas intéressé",
@@ -10,10 +19,25 @@ export const LIBELLES_GESTES: Record<Geste, string> = {
   postuler: "Je postule",
 };
 
+export const LIBELLES_MOTIFS: Record<MotifNoGo, string> = {
+  contrat: "Contrat",
+  lieu: "Lieu",
+  experience: "Expérience",
+  titre: "Intitulé",
+  autre: "Autre",
+};
+
+/** Les choix rapides : les Critères éliminatoires d'`attentes.yaml`. */
+const CRITERES_ELIMINATOIRES = ["contrat", "lieu", "experience", "titre"] as const;
+
 /** Le toast « Annuler » retient l'écriture pendant ce délai. */
 export const DELAI_ANNULATION_MS = 5000;
 
-export type GesteEnAttente = { offre: Offre; geste: Geste; motif?: string };
+export type GesteEnAttente<O extends OffreDuGeste = OffreDuGeste> = {
+  offre: O;
+  geste: Geste;
+  motif?: Motif;
+};
 
 function detail(error: unknown, statut: number): string {
   const d = (error as { detail?: unknown } | undefined)?.detail;
@@ -31,29 +55,28 @@ export async function ecrireGeste({ offre, geste, motif }: GesteEnAttente): Prom
           body: { offre_id: offre.id, entreprise: "", titre: "", ville: "" },
         })
       : geste === "ecarter"
-        ? await api.POST("/api/offres/{offre_id}/ecarter", {
-            params: { path },
-            body: motif ? { motif } : {},
-          })
+        ? await api.POST("/api/offres/{offre_id}/ecarter", { params: { path }, body: motif ?? {} })
         : await api.POST("/api/offres/{offre_id}/plus-tard", { params: { path } });
   if (!response.ok) throw new Error(detail(error, response.status));
 }
 
 /**
  * Un geste à la fois reste annulable pendant `DELAI_ANNULATION_MS` ; un nouveau geste écrit
- * aussitôt le précédent, et quitter la page aussi.
+ * aussitôt le précédent, et quitter la page aussi. `suspendre` retire le geste sans l'écrire,
+ * le temps de saisir un motif : `lancer` le reprend.
  */
-export function useGestesDifferes({
+export function useGestesDifferes<O extends OffreDuGeste>({
   onEcrit,
   onEchec,
 }: {
-  onEcrit?: (attente: GesteEnAttente) => void;
-  onEchec?: (attente: GesteEnAttente, erreur: Error) => void;
+  onEcrit?: (attente: GesteEnAttente<O>) => void;
+  onEchec?: (attente: GesteEnAttente<O>, erreur: Error) => void;
 }) {
-  const [enAttente, setEnAttente] = useState<GesteEnAttente | null>(null);
-  const courant = useRef<{ attente: GesteEnAttente; minuteur: ReturnType<typeof setTimeout> } | null>(
-    null,
-  );
+  const [enAttente, setEnAttente] = useState<GesteEnAttente<O> | null>(null);
+  const courant = useRef<{
+    attente: GesteEnAttente<O>;
+    minuteur: ReturnType<typeof setTimeout>;
+  } | null>(null);
   const rappels = useRef({ onEcrit, onEchec });
   rappels.current = { onEcrit, onEchec };
 
@@ -76,7 +99,7 @@ export function useGestesDifferes({
   }, [retirer]);
 
   const lancer = useCallback(
-    (attente: GesteEnAttente) => {
+    (attente: GesteEnAttente<O>) => {
       ecrire();
       courant.current = { attente, minuteur: setTimeout(ecrire, DELAI_ANNULATION_MS) };
       setEnAttente(attente);
@@ -86,17 +109,20 @@ export function useGestesDifferes({
 
   useEffect(() => ecrire, [ecrire]);
 
-  return { enAttente, lancer, annuler: retirer };
+  return { enAttente, lancer, annuler: retirer, suspendre: retirer };
 }
 
 export function ToastAnnuler({
   attente,
   onAnnuler,
+  onAjouterMotif,
 }: {
   attente: GesteEnAttente | null;
   onAnnuler: () => void;
+  onAjouterMotif: () => void;
 }) {
   if (!attente) return null;
+  const sansMotif = attente.geste === "ecarter" && !attente.motif;
   return (
     <div
       role="status"
@@ -105,27 +131,80 @@ export function ToastAnnuler({
       <span>
         {LIBELLES_GESTES[attente.geste]} · {attente.offre.entreprise}
       </span>
-      <button type="button" className="font-semibold underline" onClick={onAnnuler}>
-        Annuler
-      </button>
+      <span className="flex gap-3">
+        {sansMotif && (
+          <button type="button" className="underline" onClick={onAjouterMotif}>
+            Ajouter un motif
+          </button>
+        )}
+        <button type="button" className="font-semibold underline" onClick={onAnnuler}>
+          Annuler
+        </button>
+      </span>
     </div>
   );
 }
 
 /** Écarter une Offre que l'assistant conseillait (Verdict « postuler ») demande un motif. */
-export const demandeUnMotif = (offre: Offre, geste: Geste) =>
-  geste === "ecarter" && offre.adequation.verdict === "postuler";
+export const demandeUnMotif = (verdict: Verdict | null, geste: Geste) =>
+  geste === "ecarter" && verdict === "postuler";
+
+const BOUTON_GESTE =
+  "flex-1 rounded-md border border-border px-3 py-2 text-sm hover:bg-muted disabled:opacity-50";
+const TOUCHES: Record<Geste, string> = { ecarter: "X", plus_tard: "L", postuler: "P" };
+
+/** Les boutons des gestes, dans l'ordre du swipe : gauche, plus tard, droite. */
+export function BoutonsGestes({
+  gestes = ["ecarter", "plus_tard", "postuler"],
+  onGeste,
+  avecRaccourcis = false,
+  desactives = false,
+}: {
+  gestes?: readonly Geste[];
+  onGeste: (geste: Geste) => void;
+  avecRaccourcis?: boolean;
+  desactives?: boolean;
+}) {
+  return (
+    <div className="flex gap-2">
+      {gestes.map((geste) => (
+        <button
+          key={geste}
+          type="button"
+          disabled={desactives}
+          className={cn(BOUTON_GESTE, geste === "postuler" && "bg-primary text-primary-foreground")}
+          aria-keyshortcuts={avecRaccourcis ? TOUCHES[geste] : undefined}
+          onClick={() => onGeste(geste)}
+        >
+          {LIBELLES_GESTES[geste]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const BOUTON_DIALOGUE = "flex-1 rounded-md border border-border px-3 py-2 text-sm";
 
 export function DialogueMotif({
   offre,
+  conseillee,
   onEcarter,
   onRetour,
 }: {
-  offre: Offre;
-  onEcarter: (motif: string) => void;
+  offre: OffreDuGeste;
+  /** L'assistant conseillait de postuler. */
+  conseillee: boolean;
+  onEcarter: (motif: Motif | undefined) => void;
   onRetour: () => void;
 }) {
-  const [motif, setMotif] = useState("");
+  const [critere, setCritere] = useState<MotifNoGo | null>(null);
+  const [note, setNote] = useState("");
+  const valider = () => {
+    const motif: Motif = {};
+    if (critere) motif.motif = critere;
+    if (note.trim()) motif.note = note.trim();
+    onEcarter(Object.keys(motif).length ? motif : undefined);
+  };
   return (
     <div className="fixed inset-0 z-20 flex items-end justify-center bg-black/40 p-4 sm:items-center">
       <form
@@ -135,19 +214,45 @@ export function DialogueMotif({
         className="flex w-full max-w-md flex-col gap-3 rounded-xl bg-background p-4"
         onSubmit={(e) => {
           e.preventDefault();
-          onEcarter(motif.trim());
+          valider();
         }}
       >
         <h2 id="titre-motif" className="font-semibold">
           Un motif pour écarter {offre.entreprise} ?
         </h2>
-        <p className="text-sm text-muted-foreground">L'assistant conseillait de postuler.</p>
+        {conseillee && (
+          <p className="text-sm text-muted-foreground">L'assistant conseillait de postuler.</p>
+        )}
+        <fieldset className="flex flex-wrap gap-2">
+          <legend className="mb-1 text-sm">Critère éliminatoire (facultatif)</legend>
+          {CRITERES_ELIMINATOIRES.map((c) => (
+            <label
+              key={c}
+              className={cn(
+                "cursor-pointer rounded-full border border-border px-3 py-1 text-sm",
+                critere === c && "bg-primary text-primary-foreground",
+              )}
+            >
+              <input
+                type="radio"
+                name="critere"
+                value={c}
+                checked={critere === c}
+                onChange={() => setCritere(c)}
+                onClick={() => critere === c && setCritere(null)}
+                className="sr-only"
+              />
+              {LIBELLES_MOTIFS[c]}
+            </label>
+          ))}
+        </fieldset>
         <label className="flex flex-col gap-1 text-sm">
-          Motif (facultatif)
+          Précision (facultatif)
           <textarea
+            // Le dialogue s'ouvre pour cette saisie.
             autoFocus
-            value={motif}
-            onChange={(e) => setMotif(e.target.value)}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
             className="rounded-md border border-border p-2"
           />
         </label>
@@ -163,5 +268,3 @@ export function DialogueMotif({
     </div>
   );
 }
-
-const BOUTON_DIALOGUE = "flex-1 rounded-md border border-border px-3 py-2 text-sm";

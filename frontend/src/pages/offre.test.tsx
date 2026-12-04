@@ -18,8 +18,13 @@ vi.mock("@/api/client", async (original) => {
     if (requete.method === "POST") {
       faux.appels.push(chemin);
       if (faux.fiche && chemin === "/api/candidatures") {
-        faux.fiche = { ...faux.fiche, decision: "postulee", label: { valeur: "go", motif: null } };
-        return Response.json({ dossier: "x", offre_id: faux.fiche.id }, { status: 201 });
+        faux.fiche = {
+          ...faux.fiche,
+          decision: "postulee",
+          label: { valeur: "go", motif: null, note: null },
+          dossier: "Pixelia_2026-12-03",
+        };
+        return Response.json({ dossier: "Pixelia_2026-12-03", offre_id: 4 }, { status: 201 });
       }
       return new Response(null, { status: 204 });
     }
@@ -38,6 +43,7 @@ function fiche(reste: Partial<Fiche> = {}): Fiche {
     ville: "Paris",
     url: "https://example.com/pixelia/1",
     texte: "Nous cherchons un ingénieur data.\nPython, SQL.",
+    etat_adequation: "terminee",
     adequation: {
       score: 72,
       verdict: "postuler_sous_condition",
@@ -49,6 +55,7 @@ function fiche(reste: Partial<Fiche> = {}): Fiche {
     },
     decision: null,
     label: null,
+    dossier: null,
     ...reste,
   };
 }
@@ -63,7 +70,7 @@ afterEach(() => {
 });
 
 describe("fiche de l'Offre", () => {
-  it("montre l'Offre, son Adéquation, le texte et le lien de l'annonce", async () => {
+  it("montre l'Offre, son Adéquation, son texte et son lien", async () => {
     faux.fiche = fiche();
     await afficher("/offres/4");
 
@@ -71,17 +78,20 @@ describe("fiche de l'Offre", () => {
     expect(screen.getByText("Alerte immédiate")).toBeInTheDocument();
     expect(screen.getByText(/que le télétravail soit possible/)).toBeInTheDocument();
     expect(screen.getByText(/Nous cherchons un ingénieur data/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Voir l'annonce/ })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /Voir l'Offre en ligne/ })).toHaveAttribute(
       "href",
       "https://example.com/pixelia/1",
     );
   });
 
   it("une Offre écartée montre son Label et son motif, sans les gestes", async () => {
-    faux.fiche = fiche({ decision: "ecartee", label: { valeur: "no_go", motif: "trop loin" } });
+    faux.fiche = fiche({
+      decision: "ecartee",
+      label: { valeur: "no_go", motif: "lieu", note: "trop loin" },
+    });
     await afficher("/offres/4");
 
-    expect(await screen.findByText(/Pas intéressé · trop loin/)).toBeInTheDocument();
+    expect(await screen.findByText(/Pas intéressé · Lieu · trop loin/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Je postule" })).not.toBeInTheDocument();
   });
 
@@ -96,7 +106,33 @@ describe("fiche de l'Offre", () => {
     await act(() => vi.advanceTimersByTimeAsync(5000));
 
     await waitFor(() => expect(faux.appels).toEqual(["/api/candidatures"]));
-    expect(await screen.findByText(/Je postule · Candidature créée/)).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Voir la Candidature" })).toHaveAttribute(
+      "href",
+      "/candidatures?dossier=Pixelia_2026-12-03",
+    );
+  });
+
+  it("une Offre qui a déjà sa Candidature y mène, sans « Je postule »", async () => {
+    faux.fiche = fiche({ dossier: "Pixelia_2026-11-20" });
+    await afficher("/offres/4");
+
+    expect(await screen.findByRole("link", { name: "Voir la Candidature" })).toHaveAttribute(
+      "href",
+      "/candidatures?dossier=Pixelia_2026-11-20",
+    );
+    expect(screen.queryByRole("button", { name: "Je postule" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["en_cours", "Adéquation en cours"],
+    ["absente", "Pas encore évaluée"],
+  ] as const)("une Offre à l'Adéquation %s montre où elle en est, sans score", async (etat, texte) => {
+    faux.fiche = fiche({ etat_adequation: etat, adequation: null });
+    await afficher("/offres/4");
+
+    expect(await screen.findByText(texte)).toBeInTheDocument();
+    expect(screen.getByText(/Nous cherchons un ingénieur data/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Score")).not.toBeInTheDocument();
   });
 
   it("une Offre inconnue le dit", async () => {

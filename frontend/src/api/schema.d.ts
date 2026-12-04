@@ -418,18 +418,20 @@ export interface components {
             /** Endpoint */
             endpoint: string;
         };
-        /** Ecart */
-        Ecart: {
-            /** Motif */
-            motif?: string | null;
-        };
         /** FicheAffichee */
         FicheAffichee: {
-            adequation: components["schemas"]["AdequationAffichee"];
+            adequation: components["schemas"]["AdequationAffichee"] | null;
             /** Decision */
             decision: ("plus_tard" | "ecartee" | "postulee" | "ignoree") | null;
+            /** Dossier */
+            dossier: string | null;
             /** Entreprise */
             entreprise: string;
+            /**
+             * Etat Adequation
+             * @enum {string}
+             */
+            etat_adequation: "absente" | "en_cours" | "terminee";
             /** Id */
             id: number;
             label: components["schemas"]["LabelAffiche"] | null;
@@ -450,15 +452,28 @@ export interface components {
         /** LabelAffiche */
         LabelAffiche: {
             /** Motif */
-            motif: string | null;
+            motif: ("contrat" | "lieu" | "experience" | "titre") | "autre" | null;
+            /** Note */
+            note: string | null;
             /**
              * Valeur
              * @enum {string}
              */
             valeur: "go" | "no_go";
         };
-        /** OffreAffichee */
-        OffreAffichee: {
+        /**
+         * MotifPasInteresse
+         * @description Facultatif : un Critère éliminatoire, et/ou une note libre (seule, elle vaut « autre »).
+         *     L'app le demande d'office quand le Verdict était « postuler ».
+         */
+        MotifPasInteresse: {
+            /** Motif */
+            motif?: ("contrat" | "lieu" | "experience" | "titre") | "autre" | null;
+            /** Note */
+            note?: string | null;
+        };
+        /** OffreDuTri */
+        OffreDuTri: {
             adequation: components["schemas"]["AdequationAffichee"];
             /** Entreprise */
             entreprise: string;
@@ -506,14 +521,14 @@ export interface components {
         };
         /** PileDeTri */
         PileDeTri: {
-            /** Eliminees */
-            eliminees: number;
-            /** Passer */
-            passer: number;
+            /** Nb Eliminees */
+            nb_eliminees: number;
+            /** Nb Passer */
+            nb_passer: number;
             /** Pile */
-            pile: components["schemas"]["OffreAffichee"][];
+            pile: components["schemas"]["OffreDuTri"][];
             /** Plus Tard */
-            plus_tard: components["schemas"]["OffreAffichee"][];
+            plus_tard: components["schemas"]["OffreDuTri"][];
         };
         /** ResultatEnvoi */
         ResultatEnvoi: {
@@ -687,7 +702,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Ecart"];
+                "application/json": components["schemas"]["MotifPasInteresse"];
             };
         };
         responses: {

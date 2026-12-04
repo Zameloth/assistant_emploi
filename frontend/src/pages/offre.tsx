@@ -2,27 +2,35 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
-import { AdequationDepliee, EnTeteOffre } from "@/components/tri/adequation";
+import { AdequationDepliee, EnTeteOffre, TexteDeLOffre } from "@/components/tri/adequation";
 import {
+  BoutonsGestes,
   DialogueMotif,
   demandeUnMotif,
   type Geste,
-  LIBELLES_GESTES,
+  type GesteEnAttente,
+  LIBELLES_MOTIFS,
+  type Motif,
   ToastAnnuler,
   useGestesDifferes,
 } from "@/components/tri/gestes";
-import { cn } from "@/lib/utils";
 
 type Fiche = components["schemas"]["FicheAffichee"];
 
-const BOUTON = "flex-1 rounded-md border border-border px-3 py-2 text-sm hover:bg-muted";
+const ETATS_ADEQUATION: Record<Exclude<Fiche["etat_adequation"], "terminee">, string> = {
+  en_cours: "Adéquation en cours",
+  absente: "Pas encore évaluée",
+};
 
 function decision(fiche: Fiche): string | null {
   switch (fiche.decision) {
     case "postulee":
-      return "Je postule · Candidature créée";
-    case "ecartee":
-      return `Pas intéressé${fiche.label?.motif ? ` · ${fiche.label.motif}` : ""}`;
+      return "Je postule";
+    case "ecartee": {
+      const label = fiche.label;
+      const motif = label?.motif && label.motif !== "autre" ? LIBELLES_MOTIFS[label.motif] : null;
+      return ["Pas intéressé", motif, label?.note].filter(Boolean).join(" · ");
+    }
     case "plus_tard":
       return "Gardée pour plus tard";
     case "ignoree":
@@ -32,6 +40,10 @@ function decision(fiche: Fiche): string | null {
   }
 }
 
+/** La Candidature, dans l'onglet Candidatures (convention de #47). */
+const lienCandidature = (dossier: string) =>
+  `/candidatures?dossier=${encodeURIComponent(dossier)}`;
+
 export function PageOffre({ id }: { id: string }) {
   const queryClient = useQueryClient();
   const requete = useQuery({
@@ -40,12 +52,12 @@ export function PageOffre({ id }: { id: string }) {
       const { data, response } = await api.GET("/api/offres/{offre_id}", {
         params: { path: { offre_id: Number(id) } },
       });
-      if (!response.ok) throw new Error("Offre inconnue ou pas encore évaluée.");
+      if (!response.ok) throw new Error("Offre inconnue.");
       return data as Fiche;
     },
     retry: false,
   });
-  const [motif, setMotif] = useState(false);
+  const [motifPour, setMotifPour] = useState<{ suspendu?: GesteEnAttente } | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [enCours, setEnCours] = useState(false);
   const gestes = useGestesDifferes({
@@ -71,12 +83,13 @@ export function PageOffre({ id }: { id: string }) {
     );
   }
 
-  const faire = (geste: Geste, m?: string) => {
+  const faire = (geste: Geste, motif?: Motif) => {
     setErreur(null);
     setEnCours(true);
-    gestes.lancer({ offre: fiche, geste, motif: m });
+    gestes.lancer({ offre: fiche, geste, motif });
   };
-  const demander = (geste: Geste) => (demandeUnMotif(fiche, geste) ? setMotif(true) : faire(geste));
+  const demander = (geste: Geste) =>
+    demandeUnMotif(fiche.adequation?.verdict ?? null, geste) ? setMotifPour({}) : faire(geste);
   const decidee = fiche.decision === "ecartee" || fiche.decision === "postulee";
   const gestesPossibles = (["ecarter", "plus_tard", "postuler"] as const).filter(
     (g) => !(g === "plus_tard" && fiche.decision === "plus_tard"),
@@ -85,47 +98,50 @@ export function PageOffre({ id }: { id: string }) {
   return (
     <section className="flex max-w-3xl flex-col gap-4 p-6">
       {titre}
-      <EnTeteOffre offre={fiche} />
+      <EnTeteOffre offre={fiche} alerte={fiche.adequation?.alerte_immediate ?? false} />
       {decision(fiche) && <p className="text-sm font-medium">{decision(fiche)}</p>}
-      {!decidee && (
-        <div className="flex gap-2">
-          {gestesPossibles.map((geste) => (
-            <button
-              key={geste}
-              type="button"
-              disabled={enCours}
-              className={cn(BOUTON, geste === "postuler" && "bg-primary text-primary-foreground")}
-              onClick={() => demander(geste)}
-            >
-              {LIBELLES_GESTES[geste]}
-            </button>
-          ))}
-        </div>
+      {fiche.dossier ? (
+        <a href={lienCandidature(fiche.dossier)} className="text-sm text-primary underline">
+          Voir la Candidature
+        </a>
+      ) : (
+        !decidee && (
+          <BoutonsGestes gestes={gestesPossibles} desactives={enCours} onGeste={demander} />
+        )
       )}
       {erreur && (
         <p role="alert" className="text-sm text-destructive">
           {erreur}
         </p>
       )}
-      <AdequationDepliee adequation={fiche.adequation} />
+      {fiche.adequation ? (
+        <AdequationDepliee adequation={fiche.adequation} />
+      ) : (
+        fiche.etat_adequation !== "terminee" && (
+          <p className="text-sm text-muted-foreground">
+            {ETATS_ADEQUATION[fiche.etat_adequation]}
+          </p>
+        )
+      )}
       {fiche.url && (
         <a href={fiche.url} target="_blank" rel="noreferrer" className="text-sm text-primary underline">
-          Voir l'annonce
+          Voir l'Offre en ligne
         </a>
       )}
-      {fiche.texte && (
-        <section className="border-t border-border pt-4">
-          <h3 className="mb-2 font-semibold">Annonce</h3>
-          <p className="whitespace-pre-line text-sm">{fiche.texte}</p>
-        </section>
-      )}
-      {motif && (
+      <TexteDeLOffre offre={fiche} />
+      {motifPour && (
         <DialogueMotif
           offre={fiche}
-          onRetour={() => setMotif(false)}
-          onEcarter={(m) => {
-            setMotif(false);
-            faire("ecarter", m || undefined);
+          conseillee={fiche.adequation?.verdict === "postuler"}
+          onRetour={() => {
+            if (motifPour.suspendu) gestes.lancer(motifPour.suspendu);
+            setMotifPour(null);
+          }}
+          onEcarter={(motif) => {
+            const { suspendu } = motifPour;
+            setMotifPour(null);
+            if (suspendu) gestes.lancer({ ...suspendu, motif });
+            else faire("ecarter", motif);
           }}
         />
       )}
@@ -134,6 +150,10 @@ export function PageOffre({ id }: { id: string }) {
         onAnnuler={() => {
           gestes.annuler();
           setEnCours(false);
+        }}
+        onAjouterMotif={() => {
+          const suspendu = gestes.suspendre();
+          if (suspendu) setMotifPour({ suspendu });
         }}
       />
     </section>
