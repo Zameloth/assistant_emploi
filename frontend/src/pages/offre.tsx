@@ -1,0 +1,161 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { api } from "@/api/client";
+import type { components } from "@/api/schema";
+import { AdequationDepliee, EnTeteOffre, TexteDeLOffre } from "@/components/tri/adequation";
+import {
+  BoutonsGestes,
+  DialogueMotif,
+  demandeUnMotif,
+  type Geste,
+  type GesteEnAttente,
+  LIBELLES_MOTIFS,
+  type Motif,
+  ToastAnnuler,
+  useGestesDifferes,
+} from "@/components/tri/gestes";
+
+type Fiche = components["schemas"]["FicheAffichee"];
+
+const ETATS_ADEQUATION: Record<Exclude<Fiche["etat_adequation"], "terminee">, string> = {
+  en_cours: "Adéquation en cours",
+  absente: "Pas encore évaluée",
+};
+
+function decision(fiche: Fiche): string | null {
+  switch (fiche.decision) {
+    case "postulee":
+      return "Je postule";
+    case "ecartee": {
+      const label = fiche.label;
+      const motif = label?.motif && label.motif !== "autre" ? LIBELLES_MOTIFS[label.motif] : null;
+      return ["Pas intéressé", motif, label?.note].filter(Boolean).join(" · ");
+    }
+    case "plus_tard":
+      return "Gardée pour plus tard";
+    case "ignoree":
+      return "Ignorée : restée sans décision";
+    default:
+      return null;
+  }
+}
+
+/** La Candidature, dans l'onglet Candidatures (convention de #47). */
+const lienCandidature = (dossier: string) =>
+  `/candidatures?dossier=${encodeURIComponent(dossier)}`;
+
+export function PageOffre({ id }: { id: string }) {
+  const queryClient = useQueryClient();
+  const requete = useQuery({
+    queryKey: ["offre", id],
+    queryFn: async () => {
+      const { data, response } = await api.GET("/api/offres/{offre_id}", {
+        params: { path: { offre_id: Number(id) } },
+      });
+      if (!response.ok) throw new Error("Offre inconnue.");
+      return data as Fiche;
+    },
+    retry: false,
+  });
+  const [motifPour, setMotifPour] = useState<{ suspendu?: GesteEnAttente } | null>(null);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [enCours, setEnCours] = useState(false);
+  const gestes = useGestesDifferes({
+    onEcrit: () => {
+      setEnCours(false);
+      void queryClient.invalidateQueries({ queryKey: ["offre", id] });
+      void queryClient.invalidateQueries({ queryKey: ["tri"] });
+    },
+    onEchec: (_, e) => {
+      setEnCours(false);
+      setErreur(e.message);
+    },
+  });
+  const fiche = requete.data;
+
+  const titre = <h1 className="text-sm text-muted-foreground">{`Offre ${id}`}</h1>;
+  if (!fiche) {
+    return (
+      <section className="p-6">
+        {titre}
+        {requete.isError && <p className="mt-2 text-muted-foreground">{requete.error.message}</p>}
+      </section>
+    );
+  }
+
+  const faire = (geste: Geste, motif?: Motif) => {
+    setErreur(null);
+    setEnCours(true);
+    gestes.lancer({ offre: fiche, geste, motif });
+  };
+  const demander = (geste: Geste) =>
+    demandeUnMotif(fiche.adequation?.verdict ?? null, geste) ? setMotifPour({}) : faire(geste);
+  const decidee = fiche.decision === "ecartee" || fiche.decision === "postulee";
+  const gestesPossibles = (["ecarter", "plus_tard", "postuler"] as const).filter(
+    (g) => !(g === "plus_tard" && fiche.decision === "plus_tard"),
+  );
+
+  return (
+    <section className="flex max-w-3xl flex-col gap-4 p-6">
+      {titre}
+      <EnTeteOffre offre={fiche} alerte={fiche.adequation?.alerte_immediate ?? false} />
+      {decision(fiche) && <p className="text-sm font-medium">{decision(fiche)}</p>}
+      {fiche.dossier ? (
+        <a href={lienCandidature(fiche.dossier)} className="text-sm text-primary underline">
+          Voir la Candidature
+        </a>
+      ) : (
+        !decidee && (
+          <BoutonsGestes gestes={gestesPossibles} desactives={enCours} onGeste={demander} />
+        )
+      )}
+      {erreur && (
+        <p role="alert" className="text-sm text-destructive">
+          {erreur}
+        </p>
+      )}
+      {fiche.adequation ? (
+        <AdequationDepliee adequation={fiche.adequation} />
+      ) : (
+        fiche.etat_adequation !== "terminee" && (
+          <p className="text-sm text-muted-foreground">
+            {ETATS_ADEQUATION[fiche.etat_adequation]}
+          </p>
+        )
+      )}
+      {fiche.url && (
+        <a href={fiche.url} target="_blank" rel="noreferrer" className="text-sm text-primary underline">
+          Voir l'Offre en ligne
+        </a>
+      )}
+      <TexteDeLOffre offre={fiche} />
+      {motifPour && (
+        <DialogueMotif
+          offre={fiche}
+          conseillee={fiche.adequation?.verdict === "postuler"}
+          onRetour={() => {
+            if (motifPour.suspendu) gestes.lancer(motifPour.suspendu);
+            setMotifPour(null);
+          }}
+          onEcarter={(motif) => {
+            const { suspendu } = motifPour;
+            setMotifPour(null);
+            if (suspendu) gestes.lancer({ ...suspendu, motif });
+            else faire("ecarter", motif);
+          }}
+        />
+      )}
+      <ToastAnnuler
+        attente={gestes.enAttente}
+        onAnnuler={() => {
+          gestes.annuler();
+          setEnCours(false);
+        }}
+        onAjouterMotif={() => {
+          const suspendu = gestes.suspendre();
+          if (suspendu) setMotifPour({ suspendu });
+        }}
+      />
+    </section>
+  );
+}

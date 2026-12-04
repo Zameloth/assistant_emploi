@@ -1,0 +1,278 @@
+"""Le Tri : la pile des Offres évaluées à trier, les gestes de Théo et la tâche « ignorée ».
+
+Le Digest (#51) n'existe pas encore : la pile est faite des Offres dont une Adéquation est
+terminée et sur lesquelles Théo n'a rien décidé. `selection_du_tri` est la couture que le
+Digest restreindra à ses Offres ; il comptera aussi le délai « ignorée » depuis sa date, au
+lieu de celle de la première Adéquation terminée.
+
+Les Labels du live set sont écrits par `evaluation.live_set`.
+"""
+
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Literal
+
+from sqlalchemy import Engine, Exists, Select, select
+from sqlalchemy.orm import Session
+
+from assistant_emploi.adequation.pipeline import (
+    AdequationLue,
+    derniere_adequation,
+    dernieres_adequations_terminees,
+    offres_evaluees,
+)
+from assistant_emploi.collecte.models import OffreCanonique
+from assistant_emploi.collecte.service import en_utc
+from assistant_emploi.depot.port import Depot
+from assistant_emploi.evaluation.live_set import LabelLu, lire_label, noter_label
+from assistant_emploi.evaluation.models import MotifNoGo, ValeurLabel
+from assistant_emploi.horloge import PARIS, Horloge
+from assistant_emploi.suivi.cache import CandidatureResumee
+from assistant_emploi.suivi.candidatures import OffreInconnue, creer_candidature
+from assistant_emploi.suivi.models import CandidatureEnCache, DecisionTri, OffreTriee
+
+EtatAdequation = Literal["absente", "en_cours", "terminee"]
+"""`en_cours` : Pré-tri fait, Adéquation complète à faire (en file, ou interrompue)."""
+
+
+@dataclass(frozen=True)
+class OffreResumee:
+    id: int
+    entreprise: str
+    titre: str
+    ville: str
+    url: str | None
+    texte: str | None
+    """Le plus long texte connu de l'Offre."""
+
+
+@dataclass(frozen=True)
+class OffreATrier:
+    offre: OffreResumee
+    adequation: AdequationLue
+    """Sa dernière Adéquation terminée."""
+
+
+@dataclass(frozen=True)
+class Tri:
+    pile: list[OffreATrier]
+    """Les Alertes immédiates en tête, puis par score décroissant."""
+    plus_tard: list[OffreATrier]
+    """« Je vois plus tard », à reprendre une fois la pile vide."""
+    nb_passer: int
+    """Les Offres au Verdict « passer » : seulement comptées."""
+    nb_eliminees: int
+    """Les Offres écartées par un Critère éliminatoire : seulement comptées."""
+
+
+@dataclass(frozen=True)
+class FicheOffre:
+    offre: OffreResumee
+    etat_adequation: EtatAdequation
+    adequation: AdequationLue | None
+    """Sa dernière Adéquation terminée, s'il y en a une."""
+    decision: DecisionTri | None
+    label: LabelLu | None
+    dossier: str | None
+    """Le dossier de sa Candidature, si elle en a une."""
+
+
+def selection_du_tri() -> Select[tuple[OffreCanonique, datetime]]:
+    """Les Offres candidates au Tri, avec la date où elles y sont entrées : celle de leur
+    première Adéquation terminée.
+
+    La couture du Digest (#51) : il restreindra cette sélection aux Offres qu'il a présentées,
+    et donnera sa date à la place.
+    """
+    evaluees = offres_evaluees().subquery()
+    return (
+        select(OffreCanonique, evaluees.c.premiere_le)
+        .join(evaluees, evaluees.c.offre_id == OffreCanonique.id)
+        .order_by(OffreCanonique.id)
+    )
+
+
+def _a_une_candidature() -> Exists:
+    """Une Offre qui a sa Candidature (créée à la main, par exemple) n'est plus à trier."""
+    return (
+        select(CandidatureEnCache.dossier)
+        .where(CandidatureEnCache.offre_id == OffreCanonique.id)
+        .exists()
+    )
+
+
+@dataclass(frozen=True)
+class _EnAttente:
+    offre: OffreATrier
+    entree_le: datetime
+    plus_tard: bool
+
+
+def _en_attente(session: Session) -> list[_EnAttente]:
+    """Les Offres du Tri sur lesquelles rien n'est décidé (« plus tard » compris), sans
+    Candidature."""
+    lignes = session.execute(
+        selection_du_tri()
+        .add_columns(OffreTriee.decision)
+        .outerjoin(OffreTriee, OffreTriee.offre_id == OffreCanonique.id)
+        .where((OffreTriee.decision.is_(None)) | (OffreTriee.decision == "plus_tard"))
+        .where(~_a_une_candidature())
+    ).all()
+    adequations = dernieres_adequations_terminees(session, [offre.id for offre, _, _ in lignes])
+    return [
+        _EnAttente(
+            OffreATrier(_resumee(offre), adequations[offre.id]),
+            en_utc(entree_le),
+            decision == "plus_tard",
+        )
+        for offre, entree_le, decision in lignes
+    ]
+
+
+def _ordre(offre: OffreATrier) -> tuple[bool, float]:
+    """Les Alertes immédiates en tête, puis par score décroissant."""
+    return (not offre.adequation.alerte_immediate, -(offre.adequation.score or 0.0))
+
+
+def lire_tri(session: Session) -> Tri:
+    en_attente = _en_attente(session)
+    sans_decision = [e.offre for e in en_attente if not e.plus_tard]
+    return Tri(
+        pile=sorted(
+            (o for o in sans_decision if o.adequation.verdict not in (None, "passer")),
+            key=_ordre,
+        ),
+        plus_tard=sorted((e.offre for e in en_attente if e.plus_tard), key=_ordre),
+        nb_passer=sum(1 for o in sans_decision if o.adequation.verdict == "passer"),
+        nb_eliminees=sum(1 for o in sans_decision if o.adequation.eliminee),
+    )
+
+
+def lire_fiche(session: Session, offre_id: int) -> FicheOffre | None:
+    """Toute Offre connue, quel que soit l'état de son Adéquation ; `None` si l'Offre est
+    inconnue."""
+    offre = session.get(OffreCanonique, offre_id)
+    if offre is None:
+        return None
+    adequation = dernieres_adequations_terminees(session, [offre_id]).get(offre_id)
+    if adequation is not None:
+        etat: EtatAdequation = "terminee"
+    else:
+        etat = "en_cours" if derniere_adequation(session, offre_id) else "absente"
+    triee = session.get(OffreTriee, offre_id)
+    return FicheOffre(
+        offre=_resumee(offre),
+        etat_adequation=etat,
+        adequation=adequation,
+        decision=triee.decision if triee else None,
+        label=lire_label(session, offre_id),
+        dossier=session.scalar(
+            select(CandidatureEnCache.dossier).where(CandidatureEnCache.offre_id == offre_id)
+        ),
+    )
+
+
+def _resumee(offre: OffreCanonique) -> OffreResumee:
+    return OffreResumee(
+        id=offre.id,
+        entreprise=offre.entreprise,
+        titre=offre.titre,
+        ville=offre.ville,
+        url=offre.premiere_url,
+        texte=offre.texte_le_plus_long,
+    )
+
+
+def ecarter(
+    session: Session,
+    offre_id: int,
+    horloge: Horloge,
+    *,
+    motif: MotifNoGo | None = None,
+    note: str | None = None,
+) -> None:
+    """« Pas intéressé » : l'Offre est écartée, avec un Label no-go et son motif facultatif
+    (un Critère éliminatoire, ou une note libre). Lève `OffreInconnue`. L'appelant valide la
+    session."""
+    _decider(session, offre_id, "ecartee", horloge)
+    _labelliser(session, offre_id, "no_go", horloge, motif=motif, note=note)
+
+
+def plus_tard(session: Session, offre_id: int, horloge: Horloge) -> None:
+    """« Je vois plus tard » : aucun Label, l'Offre attend la fin de la pile. Lève
+    `OffreInconnue`. L'appelant valide la session."""
+    _decider(session, offre_id, "plus_tard", horloge)
+
+
+def postuler(
+    session: Session, depot: Depot, offre_id: int, horloge: Horloge, *, depuis_le_tri: bool
+) -> CandidatureResumee:
+    """Crée la Candidature « en préparation » de l'Offre ; depuis le Tri (« Je postule »), note
+    aussi la décision et le Label go du live set. Le seul chemin de création d'une Candidature.
+
+    Ordre des écritures : le Dépôt emploi d'abord (le service Dépôt commite et pousse le
+    `suivi.yaml`), puis la base dans la session de l'appelant (cache des Candidatures, décision,
+    Label), qu'il valide. Si cette seconde écriture échoue, la Candidature existe quand même
+    dans le Dépôt, qui l'emporte : la reconstruction du cache la réinscrit et la rattache à son
+    Offre par l'URL, ce qui la retire de la pile ; seul le Label go est perdu.
+    Lève `OffreInconnue`, `CandidatureExistante` ou une erreur du Dépôt.
+    """
+    candidature = creer_candidature(session, depot, offre_id, horloge.aujourd_hui())
+    if depuis_le_tri:
+        _decider(session, offre_id, "postulee", horloge)
+        _labelliser(session, offre_id, "go", horloge)
+    return candidature
+
+
+def _decider(session: Session, offre_id: int, decision: DecisionTri, horloge: Horloge) -> None:
+    if session.get(OffreCanonique, offre_id) is None:
+        raise OffreInconnue(offre_id)
+    triee = session.get(OffreTriee, offre_id) or OffreTriee(offre_id=offre_id)
+    triee.decision = decision
+    triee.decidee_le = horloge.maintenant().astimezone(UTC)
+    session.add(triee)
+
+
+def _labelliser(
+    session: Session,
+    offre_id: int,
+    valeur: ValeurLabel,
+    horloge: Horloge,
+    *,
+    motif: MotifNoGo | None = None,
+    note: str | None = None,
+) -> None:
+    adequation = dernieres_adequations_terminees(session, [offre_id]).get(offre_id)
+    noter_label(
+        session,
+        offre_id,
+        valeur,
+        adequation_id=adequation.id if adequation else None,
+        donne_le=horloge.maintenant(),
+        motif=motif,
+        note=note,
+    )
+
+
+def actualiser_offres_ignorees(depot: Depot, engine: Engine, horloge: Horloge) -> int:
+    """La tâche planifiée : passe en « ignorée » les Offres restées sans décision au-delà du
+    délai `ignoree_jours` d'`attentes.yaml` ; renvoie leur nombre."""
+    delai = depot.attentes().delais.ignoree_jours
+    with Session(engine) as session, session.begin():
+        return _marquer_ignorees(session, horloge, delai)
+
+
+def _marquer_ignorees(session: Session, horloge: Horloge, delai_jours: int) -> int:
+    """Passe en « ignorée » chaque Offre sans décision (ou « plus tard ») entrée dans le Tri
+    depuis au moins `delai_jours` jours. Une Offre éliminée n'est jamais « ignorée » : c'est un
+    état à part (#7)."""
+    aujourd_hui = horloge.aujourd_hui()
+    ignorees = [
+        e.offre.offre.id
+        for e in _en_attente(session)
+        if not e.offre.adequation.eliminee
+        and e.entree_le.astimezone(PARIS).date() + timedelta(days=delai_jours) <= aujourd_hui
+    ]
+    for offre_id in ignorees:
+        _decider(session, offre_id, "ignoree", horloge)
+    return len(ignorees)

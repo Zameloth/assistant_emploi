@@ -14,6 +14,7 @@ from procrastinate.testing import InMemoryConnector
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
+from assistant_emploi.adequation.factice import evaluer_offre_fictive
 from assistant_emploi.config import Settings
 from assistant_emploi.depot.api import create_app as create_app_depot
 from assistant_emploi.depot.factice import depot_factice
@@ -125,3 +126,15 @@ def socle_sur_cassettes(engine):
     mode = "enregistrement" if os.environ.get("ENREGISTRER_CASSETTES") == "1" else "cassette"
     reglages = Settings(_env_file=None, llm_mode=mode, llm_cassettes=CASSETTES)
     return SocleLLM.depuis_reglages(reglages, engine)
+
+
+@pytest.fixture
+def evaluer(engine):
+    """Enregistre une Offre fictive et son Adéquation (`evaluer_offre_fictive`) ; renvoie
+    l'identifiant de l'Offre."""
+
+    def _evaluer(entreprise: str, **options) -> int:
+        with Session(engine) as session, session.begin():
+            return evaluer_offre_fictive(session, entreprise, **options)
+
+    return _evaluer

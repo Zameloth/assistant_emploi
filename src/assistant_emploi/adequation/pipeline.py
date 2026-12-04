@@ -13,13 +13,13 @@ passes tournent à température nulle (#9).
 
 import asyncio
 import logging
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 from pydantic_ai.settings import ModelSettings
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, Select, func, select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.adequation.agents import (
@@ -53,7 +53,7 @@ from assistant_emploi.collecte.ats.enrichissement import (
     recuperer_par_lien,
 )
 from assistant_emploi.collecte.ats.port import Ats, ErreurAts
-from assistant_emploi.collecte.models import Apparition, OffreCanonique
+from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.collecte.service import en_utc
 from assistant_emploi.config import Settings
 from assistant_emploi.depot.fichiers import FicheProjet
@@ -135,6 +135,16 @@ class AdequationLue(BaseModel):
     @property
     def eliminee(self) -> bool:
         return self.etape_elimination is not None
+
+    @property
+    def verdict(self) -> Verdict | None:
+        """Le Verdict de l'Adéquation complète ; vide sans elle (Offre éliminée au Pré-tri)."""
+        return self.complete.verdict if self.complete else None
+
+    @property
+    def score(self) -> float | None:
+        """Le score de l'Adéquation complète ; vide sans elle."""
+        return self.complete.score if self.complete else None
 
 
 @dataclass(frozen=True)
@@ -346,7 +356,7 @@ class PipelineAdequation:
         with Session(self._engine) as session:
             offre = session.get_one(OffreCanonique, offre_id)
             entreprise = offre.entreprise
-            urls = [a.url for a in offre.apparitions if a.url]
+            urls = offre.urls
         for url in urls:
             try:
                 trouvee = recuperer_par_lien(url, self._registre_ats, entreprise=entreprise)
@@ -361,12 +371,7 @@ class PipelineAdequation:
                     )
                 break
         with Session(self._engine) as session:
-            textes = session.scalars(
-                select(Apparition.texte).where(
-                    Apparition.offre_id == offre_id, Apparition.texte.is_not(None)
-                )
-            )
-            return max((t for t in textes if t.strip()), key=len, default=None)
+            return session.get_one(OffreCanonique, offre_id).texte_le_plus_long
 
     def _inserer(self, ligne: Adequation) -> AdequationLue:
         with Session(self._engine) as session, session.begin():
@@ -453,6 +458,31 @@ def derniere_adequation(session: Session, offre_id: int) -> AdequationLue | None
         .limit(1)
     )
     return _lue(ligne) if ligne else None
+
+
+def offres_evaluees() -> Select[tuple[int, datetime]]:
+    """Chaque Offre qui a au moins une Adéquation terminée : `offre_id`, et `premiere_le`, la
+    date de la première ; une ré-évaluation ne la change pas."""
+    return (
+        select(
+            Adequation.offre_id.label("offre_id"),
+            func.min(Adequation.evaluee_le).label("premiere_le"),
+        )
+        .where(Adequation.etape == "terminee")
+        .group_by(Adequation.offre_id)
+    )
+
+
+def dernieres_adequations_terminees(
+    session: Session, offre_ids: Collection[int]
+) -> dict[int, AdequationLue]:
+    """La plus récente Adéquation terminée de chacune de ces Offres (absente si aucune)."""
+    lignes = session.scalars(
+        select(Adequation)
+        .where(Adequation.offre_id.in_(list(offre_ids)), Adequation.etape == "terminee")
+        .order_by(Adequation.evaluee_le, Adequation.id)
+    )
+    return {ligne.offre_id: _lue(ligne) for ligne in lignes}  # la dernière l'emporte
 
 
 def _lue(ligne: Adequation) -> AdequationLue:

@@ -24,6 +24,22 @@ class OffreCanonique(Base):
         back_populates="offre", order_by="Apparition.id"
     )
 
+    @property
+    def urls(self) -> list[str]:
+        """Les URL de ses Apparitions, de la plus ancienne à la plus récente."""
+        return [a.url for a in self.apparitions if a.url]
+
+    @property
+    def premiere_url(self) -> str | None:
+        return next(iter(self.urls), None)
+
+    @property
+    def texte_le_plus_long(self) -> str | None:
+        """Le plus long texte connu de l'Offre parmi ses Apparitions (un texte blanc ne compte
+        pas)."""
+        textes = [a.texte for a in self.apparitions if a.texte and a.texte.strip()]
+        return max(textes, key=len, default=None)
+
 
 class Apparition(Base):
     """La présence d'une Offre canonique sur une Source donnée."""

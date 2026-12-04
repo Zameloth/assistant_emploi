@@ -15,11 +15,8 @@ from assistant_emploi.config import Settings
 from assistant_emploi.db import get_session
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge
-from assistant_emploi.suivi.candidatures import (
-    CandidatureExistante,
-    OffreInconnue,
-    creer_candidature,
-)
+from assistant_emploi.suivi import tri
+from assistant_emploi.suivi.candidatures import CandidatureExistante, OffreInconnue
 from assistant_emploi.web.erreurs_depot import ERREURS_DU_DEPOT, STATUTS_DU_DEPOT
 from assistant_emploi.web.offres import (
     get_job_queue,
@@ -101,14 +98,19 @@ async def postuler(
             ).offre.id
         except (InformationsManquantes, ExtractionImpossible) as erreur:
             raise erreur_de_saisie(erreur) from erreur
-    creee = await run_in_threadpool(_postuler, offre_id, session, depot, horloge)
+    creee = await run_in_threadpool(
+        _postuler, offre_id, session, depot, horloge, depuis_le_tri=body.offre_id is not None
+    )
     await mettre_en_file_adequation_sans_echec(job_queue, creee.offre_id)
     return creee
 
 
-def _postuler(offre_id: int, session: Session, depot: Depot, horloge: Horloge) -> CandidatureCreee:
+def _postuler(
+    offre_id: int, session: Session, depot: Depot, horloge: Horloge, *, depuis_le_tri: bool
+) -> CandidatureCreee:
     try:
-        candidature = creer_candidature(session, depot, offre_id, horloge.aujourd_hui())
+        # « Je postule » depuis le Tri quand l'Offre est connue : la Candidature et le Label go.
+        candidature = tri.postuler(session, depot, offre_id, horloge, depuis_le_tri=depuis_le_tri)
     except (OffreInconnue, CandidatureExistante, *ERREURS_DU_DEPOT) as erreur:
         session.rollback()
         raise HTTPException(_STATUTS[type(erreur)], str(erreur)) from erreur

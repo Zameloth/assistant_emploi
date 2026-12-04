@@ -11,8 +11,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Lister */
-        get: operations["lister_api_candidatures_get"];
+        get?: never;
         put?: never;
         /**
          * Postuler
@@ -20,23 +19,6 @@ export interface paths {
          *     est déjà évaluée) : une Offre créée à la main n'a pas encore été évaluée.
          */
         post: operations["postuler_api_candidatures_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/candidatures/{dossier}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Ouvrir */
-        get: operations["ouvrir_api_candidatures__dossier__get"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -58,6 +40,63 @@ export interface paths {
          *     Adéquation est ensuite mise en file (sans effet si l'Offre est déjà évaluée).
          */
         post: operations["creer_offre_api_offres_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/offres/{offre_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fiche */
+        get: operations["fiche_api_offres__offre_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/offres/{offre_id}/ecarter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pas Interesse
+         * @description « Pas intéressé » : Label no-go, Offre écartée.
+         */
+        post: operations["pas_interesse_api_offres__offre_id__ecarter_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/offres/{offre_id}/plus-tard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Je Vois Plus Tard
+         * @description « Je vois plus tard » : aucun Label.
+         */
+        post: operations["je_vois_plus_tard_api_offres__offre_id__plus_tard_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -204,6 +243,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tri": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tri */
+        get: operations["tri_api_tri_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -225,6 +281,26 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AdequationAffichee
+         * @description L'Adéquation dépliée : vide (score, Verdict…) pour une Offre éliminée.
+         */
+        AdequationAffichee: {
+            /** Alerte Immediate */
+            alerte_immediate: boolean;
+            /** Condition */
+            condition: string | null;
+            /** Criteres */
+            criteres: components["schemas"]["CritereApprecie"][];
+            /** Eliminations */
+            eliminations: string[];
+            /** Score */
+            score: number | null;
+            /** Synthese */
+            synthese: string | null;
+            /** Verdict */
+            verdict: ("postuler" | "postuler_sous_condition" | "passer") | null;
+        };
         /** CandidatureCreee */
         CandidatureCreee: {
             /** Dossier */
@@ -232,45 +308,18 @@ export interface components {
             /** Offre Id */
             offre_id: number;
         };
-        /** CandidatureDetaillee */
-        CandidatureDetaillee: {
-            /** Creee Le */
-            creee_le: string | null;
-            /** Dossier */
-            dossier: string;
-            /** Entreprise */
-            entreprise: string;
-            /** Envoyee Le */
-            envoyee_le: string | null;
-            /** Etat */
-            etat: ("en_preparation" | "prete") | ("envoyee" | "en_entretien" | "offre_recue") | "abandonnee" | ("acceptee" | "refusee" | "declinee" | "sans_reponse");
-            /** Intitule */
-            intitule: string;
-            /** Journal */
-            journal: components["schemas"]["Evenement"][];
-            /** Suggestions En Attente */
-            suggestions_en_attente: components["schemas"]["SuggestionEnAttente"][];
-            /** Url */
-            url: string | null;
-        };
-        /** CandidatureDuPipeline */
-        CandidatureDuPipeline: {
-            /** Creee Le */
-            creee_le: string | null;
-            /** Dossier */
-            dossier: string;
-            /** Entreprise */
-            entreprise: string;
-            /** Envoyee Le */
-            envoyee_le: string | null;
-            /** Etat */
-            etat: ("en_preparation" | "prete") | ("envoyee" | "en_entretien" | "offre_recue") | "abandonnee" | ("acceptee" | "refusee" | "declinee" | "sans_reponse");
-            /** Intitule */
-            intitule: string;
-            /** Suggestions En Attente */
-            suggestions_en_attente: components["schemas"]["SuggestionEnAttente"][];
-            /** Url */
-            url: string | null;
+        /** CitationFicheProjet */
+        CitationFicheProjet: {
+            /**
+             * Extrait
+             * @description Un extrait recopié mot pour mot de la Fiche projet.
+             */
+            extrait: string;
+            /**
+             * Fiche Projet
+             * @description L'identifiant de la Fiche projet citée.
+             */
+            fiche_projet: string;
         };
         /** ClePublique */
         ClePublique: {
@@ -293,6 +342,29 @@ export interface components {
             date_entretien?: string | null;
             /** Type Entretien */
             type_entretien?: ("rh" | "technique" | "cas_pratique" | "manager" | "autre") | null;
+        };
+        /**
+         * CritereApprecie
+         * @description Un Critère pondéré de l'Adéquation : son Appréciation (ou la note du code dans [0, 1]
+         *     pour le contrat), sa justification et ses citations.
+         */
+        CritereApprecie: {
+            /** Appreciation */
+            appreciation: ("colle" | "inconnu" | "coince") | number;
+            /**
+             * Citations Fiches Projet
+             * @default []
+             */
+            citations_fiches_projet: components["schemas"]["CitationFicheProjet"][];
+            /**
+             * Citations Offre
+             * @default []
+             */
+            citations_offre: string[];
+            /** Critere */
+            critere: string;
+            /** Justification */
+            justification: string;
         };
         /**
          * DemandeAbonnement
@@ -346,26 +418,75 @@ export interface components {
             /** Endpoint */
             endpoint: string;
         };
-        /** Evenement */
-        Evenement: {
-            /** Date */
-            date: string;
-            /** Note */
-            note?: string | null;
+        /** FicheAffichee */
+        FicheAffichee: {
+            adequation: components["schemas"]["AdequationAffichee"] | null;
+            /** Decision */
+            decision: ("plus_tard" | "ecartee" | "postulee" | "ignoree") | null;
+            /** Dossier */
+            dossier: string | null;
+            /** Entreprise */
+            entreprise: string;
             /**
-             * Type
+             * Etat Adequation
              * @enum {string}
              */
-            type: "envoi" | "accuse_reception" | "profil_transmis" | "relance" | "entretien" | "reponse" | "changement_etat" | "note";
-            /** Type Entretien */
-            type_entretien?: ("rh" | "technique" | "cas_pratique" | "manager" | "autre") | null;
-            /** Vers */
-            vers?: ("en_preparation" | "prete") | ("envoyee" | "en_entretien" | "offre_recue") | "abandonnee" | ("acceptee" | "refusee" | "declinee" | "sans_reponse") | null;
+            etat_adequation: "absente" | "en_cours" | "terminee";
+            /** Id */
+            id: number;
+            label: components["schemas"]["LabelAffiche"] | null;
+            /** Texte */
+            texte: string | null;
+            /** Titre */
+            titre: string;
+            /** Url */
+            url: string | null;
+            /** Ville */
+            ville: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** LabelAffiche */
+        LabelAffiche: {
+            /** Motif */
+            motif: ("contrat" | "lieu" | "experience" | "titre") | "autre" | null;
+            /** Note */
+            note: string | null;
+            /**
+             * Valeur
+             * @enum {string}
+             */
+            valeur: "go" | "no_go";
+        };
+        /**
+         * MotifPasInteresse
+         * @description Facultatif : un Critère éliminatoire, et/ou une note libre (seule, elle vaut « autre »).
+         *     L'app le demande d'office quand le Verdict était « postuler ».
+         */
+        MotifPasInteresse: {
+            /** Motif */
+            motif?: ("contrat" | "lieu" | "experience" | "titre") | "autre" | null;
+            /** Note */
+            note?: string | null;
+        };
+        /** OffreDuTri */
+        OffreDuTri: {
+            adequation: components["schemas"]["AdequationAffichee"];
+            /** Entreprise */
+            entreprise: string;
+            /** Id */
+            id: number;
+            /** Texte */
+            texte: string | null;
+            /** Titre */
+            titre: string;
+            /** Url */
+            url: string | null;
+            /** Ville */
+            ville: string;
         };
         /** OffreEnregistree */
         OffreEnregistree: {
@@ -397,6 +518,17 @@ export interface components {
              * @default
              */
             ville: string;
+        };
+        /** PileDeTri */
+        PileDeTri: {
+            /** Nb Eliminees */
+            nb_eliminees: number;
+            /** Nb Passer */
+            nb_passer: number;
+            /** Pile */
+            pile: components["schemas"]["OffreDuTri"][];
+            /** Plus Tard */
+            plus_tard: components["schemas"]["OffreDuTri"][];
         };
         /** ResultatEnvoi */
         ResultatEnvoi: {
@@ -440,19 +572,6 @@ export interface components {
             /** Type Entretien */
             type_entretien: ("rh" | "technique" | "cas_pratique" | "manager" | "autre") | null;
         };
-        /**
-         * SuggestionEnAttente
-         * @description Une Suggestion en attente sur une Candidature, affichée en badge sur sa carte.
-         */
-        SuggestionEnAttente: {
-            /** Id */
-            id: number;
-            /**
-             * Type
-             * @enum {string}
-             */
-            type: "relance" | "sans_reponse" | "abandon" | "entretien";
-        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -475,26 +594,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    lister_api_candidatures_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CandidatureDuPipeline"][];
-                };
-            };
-        };
-    };
     postuler_api_candidatures_post: {
         parameters: {
             query?: never;
@@ -515,37 +614,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CandidatureCreee"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    ouvrir_api_candidatures__dossier__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                dossier: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CandidatureDetaillee"];
                 };
             };
             /** @description Validation Error */
@@ -580,6 +648,99 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OffreEnregistree"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fiche_api_offres__offre_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                offre_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FicheAffichee"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pas_interesse_api_offres__offre_id__ecarter_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                offre_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MotifPasInteresse"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    je_vois_plus_tard_api_offres__offre_id__plus_tard_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                offre_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -840,6 +1001,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tri_api_tri_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PileDeTri"];
                 };
             };
         };

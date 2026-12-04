@@ -1,6 +1,7 @@
 """Sert l'app web contre le vrai backend, pour l'e2e « réel » : le Dépôt emploi est le persona
 dans un dépôt git temporaire, la base un SQLite monté par les migrations, la SPA le build de
-`frontend/dist`. Une Candidature envoyée et sa suggestion « sans réponse » sont déjà là.
+`frontend/dist`. Une Candidature envoyée et sa suggestion « sans réponse » sont déjà là, ainsi
+que trois Offres évaluées (entreprises fictives) dans la pile de Tri.
 
 Usage : `python serveur-reel.py <dossier de travail> <port>` ; le Dépôt est lu par le test dans
 `<dossier de travail>/depot/clone`.
@@ -28,7 +29,8 @@ url = f"sqlite:///{travail / 'base.db'}"
 os.environ["DATABASE_URL"] = url
 os.environ["AUTH_MODE"] = "dev"
 
-from assistant_emploi.config import Settings  # noqa: E402  (après l'environnement)
+from assistant_emploi.adequation.factice import evaluer_offre_fictive  # noqa: E402  (après l'env.)
+from assistant_emploi.config import Settings  # noqa: E402
 from assistant_emploi.depot.factice import depot_factice  # noqa: E402
 from assistant_emploi.depot.fichiers import Envoi, Evenement, OffreSuivie  # noqa: E402
 from assistant_emploi.depot.port import NouvelleCandidature, Transition  # noqa: E402
@@ -84,6 +86,18 @@ with Session(engine) as session, session.begin():
             dossier=dossier, type="sans_reponse", statut="en_attente", creee_le=horloge.maintenant()
         )
     )
+
+
+with Session(engine) as session, session.begin():
+    evaluer_offre_fictive(session, "Pixelia", score=86.0, alerte=True)
+    evaluer_offre_fictive(
+        session,
+        "Cobaltix",
+        verdict="postuler_sous_condition",
+        score=70.0,
+        condition="que le poste soit en CDI",
+    )
+    evaluer_offre_fictive(session, "Ondalis", score=64.0)
 
 app = create_app(
     job_queue=App(connector=InMemoryConnector()),

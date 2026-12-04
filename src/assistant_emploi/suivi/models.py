@@ -65,3 +65,18 @@ class SuggestionEnBase(Base):
     date_entretien: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     """Pour un Entretien : la date proposée, puis celle que Théo a saisie."""
     type_entretien: Mapped[TypeEntretien | None] = mapped_column(String)
+
+
+DecisionTri = Literal["plus_tard", "ecartee", "postulee", "ignoree"]
+"""Où en est une Offre de la pile de Tri : « Je vois plus tard », « Pas intéressé »,
+« Je postule », ou laissée sans décision au-delà du délai d'`attentes.yaml` (`ignoree`)."""
+
+
+class OffreTriee(Base):
+    """Le sort d'une Offre dans le Tri ; une Offre sans ligne n'a encore rien de décidé."""
+
+    __tablename__ = "offre_triee"
+
+    offre_id: Mapped[int] = mapped_column(ForeignKey("offre_canonique.id"), primary_key=True)
+    decision: Mapped[DecisionTri] = mapped_column(String)
+    decidee_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
