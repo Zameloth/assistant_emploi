@@ -225,19 +225,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /**
-         * ActionEnAttente
-         * @description Une suggestion en attente sur une Candidature, affichée en badge sur sa carte.
-         */
-        ActionEnAttente: {
-            /** Id */
-            id: number;
-            /**
-             * Type
-             * @enum {string}
-             */
-            type: "relance" | "sans_reponse" | "abandon" | "entretien";
-        };
         /** CandidatureCreee */
         CandidatureCreee: {
             /** Dossier */
@@ -247,8 +234,6 @@ export interface components {
         };
         /** CandidatureDetaillee */
         CandidatureDetaillee: {
-            /** Actions En Attente */
-            actions_en_attente: components["schemas"]["ActionEnAttente"][];
             /** Creee Le */
             creee_le: string | null;
             /** Dossier */
@@ -263,13 +248,13 @@ export interface components {
             intitule: string;
             /** Journal */
             journal: components["schemas"]["Evenement"][];
+            /** Suggestions En Attente */
+            suggestions_en_attente: components["schemas"]["SuggestionEnAttente"][];
             /** Url */
             url: string | null;
         };
         /** CandidatureDuPipeline */
         CandidatureDuPipeline: {
-            /** Actions En Attente */
-            actions_en_attente: components["schemas"]["ActionEnAttente"][];
             /** Creee Le */
             creee_le: string | null;
             /** Dossier */
@@ -282,6 +267,8 @@ export interface components {
             etat: ("en_preparation" | "prete") | ("envoyee" | "en_entretien" | "offre_recue") | "abandonnee" | ("acceptee" | "refusee" | "declinee" | "sans_reponse");
             /** Intitule */
             intitule: string;
+            /** Suggestions En Attente */
+            suggestions_en_attente: components["schemas"]["SuggestionEnAttente"][];
             /** Url */
             url: string | null;
         };
@@ -452,6 +439,19 @@ export interface components {
             type: "relance" | "sans_reponse" | "abandon" | "entretien";
             /** Type Entretien */
             type_entretien: ("rh" | "technique" | "cas_pratique" | "manager" | "autre") | null;
+        };
+        /**
+         * SuggestionEnAttente
+         * @description Une Suggestion en attente sur une Candidature, affichée en badge sur sa carte.
+         */
+        SuggestionEnAttente: {
+            /** Id */
+            id: number;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "relance" | "sans_reponse" | "abandon" | "entretien";
         };
         /** ValidationError */
         ValidationError: {

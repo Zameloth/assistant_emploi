@@ -54,7 +54,7 @@ function candidature(
     url: null,
     creee_le: "2026-11-01",
     envoyee_le: null,
-    actions_en_attente: [],
+    suggestions_en_attente: [],
     ...reste,
   };
 }
@@ -85,10 +85,10 @@ describe("onglet Candidatures", () => {
     expect(within(colonne("Prête")).queryByRole("listitem")).not.toBeInTheDocument();
   });
 
-  it("affiche en badge les actions en attente sur la carte", async () => {
+  it("affiche en badge les Suggestions en attente sur la carte", async () => {
     faux.candidatures = [
       candidature("A_1", "envoyee", "Brumeval", {
-        actions_en_attente: [
+        suggestions_en_attente: [
           { id: 1, type: "relance" },
           { id: 2, type: "sans_reponse" },
         ],
@@ -98,16 +98,22 @@ describe("onglet Candidatures", () => {
     await afficher("/candidatures");
 
     const carte = (await screen.findByText("Brumeval")).closest("li") as HTMLElement;
-    expect(within(carte).getByText("Relance")).toBeInTheDocument();
-    expect(within(carte).getByText("Sans réponse")).toBeInTheDocument();
+    expect(
+      within(carte).getByRole("note", { name: "Suggestion en attente : Relance" }),
+    ).toBeInTheDocument();
+    expect(
+      within(carte).getByRole("note", {
+        name: "Suggestion en attente : Passer à « sans réponse »",
+      }),
+    ).toBeInTheDocument();
     const autre = screen.getByText("Cobaltix").closest("li") as HTMLElement;
-    expect(within(autre).queryByTestId("badge-action")).not.toBeInTheDocument();
+    expect(within(autre).queryByRole("note")).not.toBeInTheDocument();
   });
 
   it("ouvrir une carte affiche son journal et ses actions en attente dans un panneau", async () => {
     faux.candidatures = [
       candidature("A_1", "envoyee", "Brumeval", {
-        actions_en_attente: [{ id: 7, type: "relance" }],
+        suggestions_en_attente: [{ id: 7, type: "relance" }],
       }),
       candidature("B_1", "prete", "Cobaltix"),
     ];
@@ -148,7 +154,7 @@ describe("onglet Candidatures", () => {
     await afficher("/candidatures");
 
     await userEvent.click(await screen.findByRole("button", { name: "Nouvelle Candidature" }));
-    await userEvent.type(screen.getByLabelText("URL de l'annonce"), "https://example.com/nouvelle/1");
+    await userEvent.type(screen.getByLabelText("URL de l'Offre"), "https://example.com/nouvelle/1");
     await userEvent.click(screen.getByRole("button", { name: "Créer" }));
 
     const colonne = screen.getByRole("region", { name: "En préparation" });
@@ -156,7 +162,7 @@ describe("onglet Candidatures", () => {
     expect(faux.appels).toContainEqual({
       methode: "POST",
       chemin: "/api/candidatures",
-      corps: { url: "https://example.com/nouvelle/1" },
+      corps: { url: "https://example.com/nouvelle/1", entreprise: "", titre: "", ville: "" },
     });
   });
 
@@ -165,31 +171,37 @@ describe("onglet Candidatures", () => {
     await afficher("/candidatures");
 
     await userEvent.click(await screen.findByRole("button", { name: "Nouvelle Candidature" }));
-    await userEvent.type(screen.getByLabelText("Texte de l'annonce"), "Brumeval recrute");
+    await userEvent.type(screen.getByLabelText("Texte de l'Offre"), "Brumeval recrute");
     await userEvent.click(screen.getByRole("button", { name: "Créer" }));
 
     await waitFor(() =>
       expect(faux.appels).toContainEqual({
         methode: "POST",
         chemin: "/api/candidatures",
-        corps: { texte: "Brumeval recrute" },
+        corps: { texte: "Brumeval recrute", entreprise: "", titre: "", ville: "" },
       }),
     );
   });
 
-  it("sur un 422, affiche les champs manquants et permet de les saisir", async () => {
+  it("sur un 422 à champs_manquants, affiche le message et ne propose que ces champs", async () => {
     faux.creation = {
       statut: 422,
-      corps: { detail: "entreprise et titre sont requis pour une Offre inconnue" },
+      corps: {
+        detail: {
+          message: "Il manque l'entreprise et le titre de l'Offre.",
+          champs_manquants: ["entreprise", "titre"],
+        },
+      },
     };
     await afficher("/candidatures");
     await userEvent.click(await screen.findByRole("button", { name: "Nouvelle Candidature" }));
-    await userEvent.type(screen.getByLabelText("Texte de l'annonce"), "Une annonce");
+    await userEvent.type(screen.getByLabelText("Texte de l'Offre"), "Une annonce");
     expect(screen.queryByLabelText("Entreprise")).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Créer" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("entreprise et titre sont requis");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Il manque l'entreprise et le titre");
+    expect(screen.queryByLabelText("Ville")).not.toBeInTheDocument();
     faux.creation = { statut: 201, corps: { dossier: "Nouvelle_2026-12-03", offre_id: 5 } };
     await userEvent.type(screen.getByLabelText("Entreprise"), "Brumeval");
     await userEvent.type(screen.getByLabelText("Titre"), "Data Analyst");
@@ -200,8 +212,89 @@ describe("onglet Candidatures", () => {
         texte: "Une annonce",
         entreprise: "Brumeval",
         titre: "Data Analyst",
+        ville: "",
       }),
     );
-    await waitFor(() => expect(screen.queryByLabelText("Texte de l'annonce")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByLabelText("Texte de l'Offre")).not.toBeInTheDocument());
+  });
+
+  it("traite un 502 (page inaccessible) comme un 422 : message et champs à saisir", async () => {
+    faux.creation = {
+      statut: 502,
+      corps: {
+        detail: {
+          message: "La page de l'Offre est inaccessible.",
+          champs_manquants: ["entreprise", "titre", "ville"],
+        },
+      },
+    };
+    await afficher("/candidatures");
+    await userEvent.click(await screen.findByRole("button", { name: "Nouvelle Candidature" }));
+    await userEvent.type(screen.getByLabelText("URL de l'Offre"), "https://example.com/x");
+
+    await userEvent.click(screen.getByRole("button", { name: "Créer" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("La page de l'Offre est inaccessible.");
+    expect(screen.getByLabelText("Entreprise")).toBeInTheDocument();
+    expect(screen.getByLabelText("Titre")).toBeInTheDocument();
+    expect(screen.getByLabelText("Ville")).toBeInTheDocument();
+  });
+
+  it("garde un repli quand le detail d'un 422 est une chaîne", async () => {
+    faux.creation = {
+      statut: 422,
+      corps: { detail: "entreprise et titre sont requis pour une Offre inconnue" },
+    };
+    await afficher("/candidatures");
+    await userEvent.click(await screen.findByRole("button", { name: "Nouvelle Candidature" }));
+    await userEvent.type(screen.getByLabelText("Texte de l'Offre"), "Une annonce");
+
+    await userEvent.click(screen.getByRole("button", { name: "Créer" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("entreprise et titre sont requis");
+    expect(screen.getByLabelText("Entreprise")).toBeInTheDocument();
+    expect(screen.getByLabelText("Titre")).toBeInTheDocument();
+  });
+
+  it("sur une validation 422 en liste, demande une URL ou un texte sans ouvrir de champ", async () => {
+    faux.creation = { statut: 422, corps: { detail: [{ msg: "Value error", loc: ["body"] }] } };
+    await afficher("/candidatures");
+    await userEvent.click(await screen.findByRole("button", { name: "Nouvelle Candidature" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Créer" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("URL ou le texte de l'Offre");
+    expect(screen.queryByLabelText("Entreprise")).not.toBeInTheDocument();
+  });
+
+  it("un Entretien du journal affiche sa date, son heure et son type", async () => {
+    faux.candidatures = [candidature("A_1", "en_entretien", "Brumeval")];
+    faux.journaux.A_1 = [
+      { date: "2026-12-10T14:30:00+01:00", type: "entretien", type_entretien: "technique" },
+    ];
+    await afficher("/candidatures?dossier=A_1", 1280);
+
+    const journal = await screen.findByRole("region", { name: "Journal" });
+
+    const entretien = await within(journal).findByRole("listitem");
+    expect(entretien).toHaveTextContent("10 déc. 2026");
+    expect(entretien).toHaveTextContent("14:30");
+    expect(entretien).toHaveTextContent("Technique");
+  });
+
+  it("la carte d'une Issue dit laquelle", async () => {
+    faux.candidatures = [
+      candidature("A_1", "refusee", "Brumeval"),
+      candidature("B_1", "sans_reponse", "Cobaltix"),
+      candidature("C_1", "envoyee", "Dunalis"),
+    ];
+    await afficher("/candidatures");
+
+    const issues = await screen.findByRole("region", { name: "Issues" });
+
+    expect(within(issues).getByText("Refusée")).toBeInTheDocument();
+    expect(within(issues).getByText("Sans réponse")).toBeInTheDocument();
+    const envoyee = screen.getByRole("region", { name: "Envoyée" });
+    expect(within(envoyee).queryByText("Envoyée", { selector: "span" })).not.toBeInTheDocument();
   });
 });

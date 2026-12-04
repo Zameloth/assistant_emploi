@@ -3,16 +3,9 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
+import { LIBELLES_SUGGESTION, TYPES_ENTRETIEN, type TypeEntretien } from "@/lib/libelles-suivi";
 
 type Suggestion = components["schemas"]["SuggestionAffichee"];
-type TypeEntretien = NonNullable<Suggestion["type_entretien"]>;
-
-const LIBELLES: Record<Suggestion["type"], string> = {
-  relance: "Relance",
-  sans_reponse: "Passer à « sans réponse »",
-  abandon: "Abandonner la Candidature",
-  entretien: "Entretien",
-};
 
 const STATUTS: Record<Suggestion["statut"], string> = {
   en_attente: "En attente",
@@ -20,14 +13,6 @@ const STATUTS: Record<Suggestion["statut"], string> = {
   ecartee: "Écartée",
   caduque: "Caduque",
 };
-
-const TYPES_ENTRETIEN: readonly (readonly [TypeEntretien, string])[] = [
-  ["rh", "RH"],
-  ["technique", "Technique"],
-  ["cas_pratique", "Cas pratique"],
-  ["manager", "Manager"],
-  ["autre", "Autre"],
-];
 
 /** Théo relance lui-même (brouillon et envoi : #56) : on note qu'il l'a fait. */
 const libelleConfirmer = (type: Suggestion["type"]) =>
@@ -121,7 +106,7 @@ const BOUTON_PRINCIPAL = `${BOUTON} bg-primary text-primary-foreground hover:bg-
 function Resume({ suggestion }: { suggestion: Suggestion }) {
   return (
     <>
-      <span className="font-medium">{LIBELLES[suggestion.type]}</span>
+      <span className="font-medium">{LIBELLES_SUGGESTION[suggestion.type]}</span>
       <span className="block text-sm text-muted-foreground">
         {suggestion.entreprise ?? suggestion.dossier}
         {suggestion.intitule ? ` · ${suggestion.intitule}` : ""}

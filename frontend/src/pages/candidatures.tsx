@@ -2,39 +2,43 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 import { api } from "@/api/client";
+import { type Candidature, LIBELLES_ETAT } from "@/components/candidatures/libelles";
 import { NouvelleCandidature } from "@/components/candidatures/nouvelle";
 import { Panneau } from "@/components/candidatures/panneau";
-import {
-  type Candidature,
-  LIBELLES_ACTION,
-} from "@/components/candidatures/libelles";
 import { QUERY_PC } from "@/components/onglets";
-import { cn } from "@/lib/utils";
 import { useMediaQuery } from "@/hooks/use-media-query";
+import { LIBELLES_SUGGESTION } from "@/lib/libelles-suivi";
+import { cn } from "@/lib/utils";
 
 type Etat = Candidature["etat"];
 
-const ISSUES: readonly Etat[] = [
-  "abandonnee",
-  "acceptee",
-  "refusee",
-  "declinee",
-  "sans_reponse",
-];
+const COLONNES = [
+  "En préparation",
+  "Prête",
+  "Envoyée",
+  "En entretien",
+  "Offre reçue",
+  "Issues",
+] as const;
+type Colonne = (typeof COLONNES)[number];
 
-type Colonne = { nom: string; etats: readonly Etat[] };
-
-/** Les colonnes du pipeline, dans l'ordre du cycle de vie ; toutes les Issues se rangent ensemble. */
-const COLONNES: readonly Colonne[] = [
-  { nom: "En préparation", etats: ["en_preparation"] },
-  { nom: "Prête", etats: ["prete"] },
-  { nom: "Envoyée", etats: ["envoyee"] },
-  { nom: "En entretien", etats: ["en_entretien"] },
-  { nom: "Offre reçue", etats: ["offre_recue"] },
-  { nom: "Issues", etats: ISSUES },
-];
+/** La colonne de chaque état, dans l'ordre du cycle de vie ; toutes les Issues se rangent
+ * ensemble. Un état oublié est une erreur de type. */
+const COLONNE_DE: Record<Etat, Colonne> = {
+  en_preparation: "En préparation",
+  prete: "Prête",
+  envoyee: "Envoyée",
+  en_entretien: "En entretien",
+  offre_recue: "Offre reçue",
+  abandonnee: "Issues",
+  acceptee: "Issues",
+  refusee: "Issues",
+  declinee: "Issues",
+  sans_reponse: "Issues",
+};
 
 function Carte({ candidature }: { candidature: Candidature }) {
+  const estUneIssue = COLONNE_DE[candidature.etat] === "Issues";
   return (
     <li>
       <Link
@@ -43,20 +47,25 @@ function Carte({ candidature }: { candidature: Candidature }) {
         className="block rounded-lg border border-border bg-background p-3 hover:bg-muted"
       >
         <span className="font-medium">{candidature.entreprise}</span>
-        <span className="block text-sm text-muted-foreground">
-          {candidature.intitule}
-        </span>
-        {candidature.actions_en_attente.length > 0 && (
+        <span className="block text-sm text-muted-foreground">{candidature.intitule}</span>
+        {estUneIssue && (
+          <span className="mt-1 block text-xs font-medium">{LIBELLES_ETAT[candidature.etat]}</span>
+        )}
+        {candidature.suggestions_en_attente.length > 0 && (
           <span className="mt-2 flex flex-wrap gap-1">
-            {candidature.actions_en_attente.map((a) => (
-              <span
-                key={a.id}
-                data-testid="badge-action"
-                className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
-              >
-                {LIBELLES_ACTION[a.type]}
-              </span>
-            ))}
+            {candidature.suggestions_en_attente.map((s) => {
+              const libelle = LIBELLES_SUGGESTION[s.type];
+              return (
+                <span
+                  key={s.id}
+                  role="note"
+                  aria-label={`Suggestion en attente : ${libelle}`}
+                  className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
+                >
+                  {libelle}
+                </span>
+              );
+            })}
           </span>
         )}
       </Link>
@@ -69,34 +78,38 @@ export function PageCandidatures() {
     queryKey: ["candidatures"],
     queryFn: async () => (await api.GET("/api/candidatures")).data ?? [],
   });
-  const { dossier } = useSearch({ strict: false }) as { dossier?: string };
+  const { dossier } = useSearch({ from: "/candidatures" });
   const surPc = useMediaQuery(QUERY_PC);
   const [nouvelle, setNouvelle] = useState(false);
   return (
     <div className="flex">
       <section className="min-w-0 flex-1 p-6">
         <div className="flex items-center justify-between gap-2">
-        <h1 className="text-2xl font-semibold">Candidatures</h1>
-        <button
-          type="button"
-          onClick={() => setNouvelle(true)}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground hover:bg-primary/90"
-        >
-          Nouvelle Candidature
-        </button>
-      </div>
-      {nouvelle && <NouvelleCandidature onFerme={() => setNouvelle(false)} />}
+          <h1 className="text-2xl font-semibold">Candidatures</h1>
+          <button
+            type="button"
+            onClick={() => setNouvelle(true)}
+            className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground hover:bg-primary/90"
+          >
+            Nouvelle Candidature
+          </button>
+        </div>
+        {nouvelle && <NouvelleCandidature onFerme={() => setNouvelle(false)} />}
         <div className="mt-4 flex gap-3 overflow-x-auto" data-pipeline>
-          {COLONNES.map(({ nom, etats }) => (
+          {COLONNES.map((nom) => (
             <section
               key={nom}
               aria-label={nom}
-              className={cn("rounded-lg bg-muted/40 p-2", surPc ? "min-w-0 flex-1" : "w-72 shrink-0")}
+              // Largeur minimale lisible : l'écran qui manque de place fait défiler, sur PC aussi.
+              className={cn(
+                "rounded-lg bg-muted/40 p-2",
+                surPc ? "min-w-44 flex-1" : "w-72 shrink-0",
+              )}
             >
               <h2 className="mb-2 text-sm font-semibold">{nom}</h2>
               <ul className="flex flex-col gap-2">
                 {candidatures.data
-                  ?.filter((c) => etats.includes(c.etat))
+                  ?.filter((c) => COLONNE_DE[c.etat] === nom)
                   .map((c) => (
                     <Carte key={c.dossier} candidature={c} />
                   ))}

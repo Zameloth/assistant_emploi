@@ -3,18 +3,31 @@ import { Link } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { api } from "@/api/client";
 import { cn } from "@/lib/utils";
-import { type Detail, LIBELLES_ACTION, LIBELLES_ETAT, LIBELLES_EVENEMENT } from "./libelles";
+import { LIBELLES_SUGGESTION, TYPES_ENTRETIEN } from "@/lib/libelles-suivi";
+import { type Evenement, LIBELLES_ETAT, LIBELLES_EVENEMENT } from "./libelles";
 
-const JOUR = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeZone: "Europe/Paris" });
+const FUSEAU = "Europe/Paris";
+const JOUR = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeZone: FUSEAU });
+const JOUR_ET_HEURE = new Intl.DateTimeFormat("fr-FR", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: FUSEAU,
+});
 
-function Evenement({ evenement }: { evenement: Detail["journal"][number] }) {
+/** Un instant (avec heure) se lit à l'heure de Paris ; un simple jour reste un jour. */
+function dater(date: string): string {
+  return date.includes("T") ? JOUR_ET_HEURE.format(new Date(date)) : JOUR.format(new Date(date));
+}
+
+function LigneDuJournal({ evenement }: { evenement: Evenement }) {
   const type = LIBELLES_EVENEMENT[evenement.type];
   const vers = evenement.vers ? ` → ${LIBELLES_ETAT[evenement.vers]}` : "";
+  const entretien = TYPES_ENTRETIEN.find(([t]) => t === evenement.type_entretien)?.[1];
   return (
     <li className="border-l-2 border-border pl-3">
-      <span className="font-medium">{type + vers}</span>
+      <span className="font-medium">{type + vers + (entretien ? ` (${entretien})` : "")}</span>
       <span className="ml-2 text-sm text-muted-foreground">
-        {JOUR.format(new Date(evenement.date))}
+        {dater(evenement.date)}
       </span>
       {evenement.note && <span className="block text-sm">{evenement.note}</span>}
     </li>
@@ -60,18 +73,18 @@ export function Panneau({ dossier, surPc }: { dossier: string; surPc: boolean })
           <X className="size-5" aria-hidden />
         </Link>
       </div>
-      {c && c.actions_en_attente.length > 0 && (
-        <section aria-label="Actions en attente" className="mt-4">
+      {c && c.suggestions_en_attente.length > 0 && (
+        <section aria-label="Suggestions en attente" className="mt-4">
           <h3 className="text-sm font-semibold">En attente de confirmation</h3>
           <ul className="mt-1 flex flex-col gap-1">
-            {c.actions_en_attente.map((a) => (
+            {c.suggestions_en_attente.map((a) => (
               <li key={a.id}>
                 <Link
                   to="/a-confirmer/$id"
                   params={{ id: String(a.id) }}
                   className="text-sm text-primary underline"
                 >
-                  {LIBELLES_ACTION[a.type]}
+                  {LIBELLES_SUGGESTION[a.type]}
                 </Link>
               </li>
             ))}
@@ -81,7 +94,7 @@ export function Panneau({ dossier, surPc }: { dossier: string; surPc: boolean })
       <section aria-label="Journal" className="mt-4">
         <h3 className="text-sm font-semibold">Journal</h3>
         <ol className="mt-1 flex flex-col gap-2">
-          {c?.journal.map((e, i) => <Evenement key={i} evenement={e} />)}
+          {c?.journal.map((e, i) => <LigneDuJournal key={i} evenement={e} />)}
         </ol>
       </section>
       {/* Emplacement du Dossier de candidature (CV, lettre) : #58. */}

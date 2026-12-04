@@ -13,7 +13,7 @@ const carte = (dossier: string, etat: Candidature["etat"], entreprise: string): 
   url: null,
   creee_le: "2026-11-01",
   envoyee_le: null,
-  actions_en_attente: [],
+  suggestions_en_attente: [],
 });
 
 async function simulerApi(page: Page) {
@@ -22,7 +22,7 @@ async function simulerApi(page: Page) {
     carte("Cobaltix_2026-11-20", "en_preparation", "Cobaltix"),
     carte("Dunalis_2026-10-01", "refusee", "Dunalis"),
   ];
-  candidatures[0].actions_en_attente = [{ id: 7, type: "relance" }];
+  candidatures[0].suggestions_en_attente = [{ id: 7, type: "relance" }];
   const creations: unknown[] = [];
   await page.route("**/api/candidatures**", async (route) => {
     const requete = route.request();
@@ -77,13 +77,15 @@ test("créer une Candidature à la main depuis une URL l'ajoute au pipeline", as
   await page.goto("/candidatures");
 
   await page.getByRole("button", { name: "Nouvelle Candidature" }).click();
-  await page.getByLabel("URL de l'annonce").fill("https://example.com/pixelia/1");
+  await page.getByLabel("URL de l'Offre").fill("https://example.com/pixelia/1");
   await page.getByRole("button", { name: "Créer" }).click();
 
   await expect(
     page.getByRole("region", { name: "En préparation" }).getByText("Pixelia"),
   ).toBeVisible();
-  expect(creations).toEqual([{ url: "https://example.com/pixelia/1" }]);
+  expect(creations).toEqual([
+    { url: "https://example.com/pixelia/1", entreprise: "", titre: "", ville: "" },
+  ]);
 });
 
 test("les badges des actions en attente s'affichent sur les cartes", async ({ page }) => {
@@ -91,8 +93,8 @@ test("les badges des actions en attente s'affichent sur les cartes", async ({ pa
   await page.goto("/candidatures");
 
   const brumeval = page.getByRole("link", { name: /Brumeval/ });
-  await expect(brumeval.getByTestId("badge-action")).toHaveText("Relance");
-  await expect(page.getByRole("link", { name: /Cobaltix/ }).getByTestId("badge-action")).toHaveCount(0);
+  await expect(brumeval.getByRole("note", { name: "Suggestion en attente : Relance" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Cobaltix/ }).getByRole("note")).toHaveCount(0);
 });
 
 test("sur téléphone, le pipeline défile à l'horizontale et le panneau prend l'écran", async ({
@@ -131,7 +133,28 @@ test("sur PC, le pipeline tient sur l'écran et le panneau s'ouvre à droite", a
   const boite = (await panneau.boundingBox())!;
   expect(boite.x + boite.width).toBeCloseTo(1440, 0);
   expect(boite.height).toBeGreaterThan(400);
-  // Le pipeline reste visible à gauche du panneau.
-  const issues = (await page.getByRole("region", { name: "Issues" }).boundingBox())!;
-  expect(issues.x + issues.width).toBeLessThanOrEqual(boite.x + 1);
+  // Le pipeline reste visible à gauche du panneau, sans passer dessous.
+  const pipeline = (await page.locator("[data-pipeline]").boundingBox())!;
+  expect(pipeline.x + pipeline.width).toBeLessThanOrEqual(boite.x + 1);
+  await expect(page.getByRole("region", { name: "En préparation" })).toBeInViewport();
+});
+
+test("à 768 px, le panneau ouvert fait défiler le pipeline sans écraser les colonnes", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 768, height: 900 });
+  await simulerApi(page);
+  await page.goto("/candidatures?dossier=Brumeval_2026-11-01");
+
+  await expect(page.getByRole("complementary", { name: "Candidature Brumeval" })).toBeVisible();
+  // Barre d'onglets, six colonnes et panneau ne tiennent pas ensemble : le pipeline défile…
+  expect(await debordeEnLargeur(page)).toBe(true);
+  // …mais la page elle-même ne déborde pas, et chaque colonne reste lisible.
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+  for (const nom of ["En préparation", "Envoyée", "Issues"]) {
+    const colonne = (await page.getByRole("region", { name: nom }).boundingBox())!;
+    expect(colonne.width).toBeGreaterThanOrEqual(176);
+  }
 });
