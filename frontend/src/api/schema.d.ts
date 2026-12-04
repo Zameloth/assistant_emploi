@@ -834,11 +834,8 @@ export interface components {
              * Format: date-time
              */
             proposee_le: string;
-            /**
-             * Statut
-             * @enum {string}
-             */
-            statut: "proposee" | "acceptee" | "refusee";
+            /** Statut */
+            statut: "proposee" | ("acceptee" | "refusee");
         };
         /**
          * MotifPasInteresse

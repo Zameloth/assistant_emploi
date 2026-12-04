@@ -59,6 +59,7 @@ from assistant_emploi.redaction.models import DossierEnBase, ModificationDeConte
 from assistant_emploi.redaction.outils import CandidatureEnRedaction
 from assistant_emploi.redaction.passe import PasseDeVerification
 from assistant_emploi.redaction.rapport import RapportPasse, RapportVerification
+from assistant_emploi.redaction.relecture import variante_cv_de_base
 from assistant_emploi.redaction.termes import termes_pas_d_experience
 from assistant_emploi.redaction.verifications import verifier_redaction
 from assistant_emploi.texte import NOMS_DE_LANGUE, detecter_langue
@@ -326,6 +327,8 @@ class GenerateurDossier:
             ligne.variante_cv = brouillons.cv.chemin if brouillons.cv else None
             ligne.lettre = brouillons.lettre.chemin if brouillons.lettre else None
             ligne.premier_jet = premier_jet(brouillons).model_dump()
+            base = variante_cv_de_base(brouillons.cv, contexte.variantes_cv)
+            ligne.variante_cv_de_base = base.chemin if base else None
             ligne.trace = redaction.trace
             ligne.rapport = rapport.model_dump(mode="json")
             _noter_la_passe(ligne, brouillons, passe)

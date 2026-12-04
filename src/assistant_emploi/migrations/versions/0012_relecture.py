@@ -1,5 +1,5 @@
-"""Relecture : les gestes de Théo sur les signalements de la Passe de vérification, et ses
-décisions sur les surcharges justifiées de la lettre.
+"""Relecture : les gestes de Théo sur les signalements de la Passe de vérification, ses
+décisions sur les surcharges justifiées de la lettre, et la Variante CV de base de l'accroche.
 
 Revision ID: 0012
 Revises: 0011
@@ -20,6 +20,9 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     op.add_column(
         "dossier_candidature", sa.Column("decisions_surcharges", sa.JSON(), nullable=True)
+    )
+    op.add_column(
+        "dossier_candidature", sa.Column("variante_cv_de_base", sa.String(), nullable=True)
     )
     op.create_table(
         "geste_sur_signalement",
@@ -49,4 +52,5 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_table("geste_sur_signalement")
+    op.drop_column("dossier_candidature", "variante_cv_de_base")
     op.drop_column("dossier_candidature", "decisions_surcharges")

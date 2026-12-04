@@ -285,6 +285,19 @@ def test_le_dossier_est_redige_par_les_outils_de_l_agent_verifie_puis_pret_a_rel
     assert lu.trace is None  # aucune trace exportée sans Langfuse
 
 
+def test_la_variante_cv_de_base_de_l_accroche_est_enregistree_a_la_generation(
+    engine, service, generateur
+):
+    """L'agent part d'un fichier de contenu : la base de son accroche est la Variante CV
+    commitée sur ce fichier dont l'accroche est la plus proche, fixée une fois pour toutes."""
+    dossier = _je_postule(engine, service)
+
+    asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE)).generer(dossier))
+
+    with Session(engine) as session:
+        assert lire_dossier(session, dossier).variante_cv_de_base == "cv/cv_fr_data.tex"
+
+
 INVENTEE = {
     "emplacement": "lettre/motivation",
     "affirmation": "j'ai déployé un moteur de recommandation",

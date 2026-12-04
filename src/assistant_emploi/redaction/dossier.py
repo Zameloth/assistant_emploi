@@ -12,7 +12,7 @@ from assistant_emploi.collecte.service import en_utc
 from assistant_emploi.depot.fichiers import Brouillons
 from assistant_emploi.redaction.modeles import Citation
 from assistant_emploi.redaction.models import (
-    DecisionSurcharge,
+    DecisionSurProposition,
     DossierEnBase,
     ModificationDeContenu,
     StatutGeneration,
@@ -75,7 +75,9 @@ class DossierLu(BaseModel):
     version_prompt: str | None
     modele: str | None
     modifications_de_contenu: list[ModificationLue]
-    decisions_surcharges: dict[str, DecisionSurcharge]
+    variante_cv_de_base: str | None
+    """La Variante CV de base de l'accroche, fixée à la génération."""
+    decisions_surcharges: dict[str, DecisionSurProposition]
     """La décision de Théo sur chaque surcharge justifiée de la lettre, par macro."""
 
     def passe_a_jour(self, brouillons: Brouillons) -> bool:
@@ -154,6 +156,7 @@ def lire_dossier(session: Session, dossier: str) -> DossierLu | None:
             )
             for m in modifications
         ],
+        variante_cv_de_base=ligne.variante_cv_de_base,
         decisions_surcharges=ligne.decisions_surcharges or {},
     )
 

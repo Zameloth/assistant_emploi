@@ -1,6 +1,6 @@
 """API de l'écran de Relecture d'un Dossier de candidature (#60)."""
 
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.concurrency import run_in_threadpool
@@ -13,7 +13,8 @@ from assistant_emploi.db import get_session
 from assistant_emploi.depot.compilation import DocumentCompile
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge
-from assistant_emploi.redaction.models import Geste
+from assistant_emploi.redaction.dossier import lire_dossier
+from assistant_emploi.redaction.models import DecisionSurProposition, Geste
 from assistant_emploi.redaction.relecture import (
     DossierInconnu,
     PreteRefusee,
@@ -82,15 +83,14 @@ async def faire_un_geste(
     """Le geste de Théo sur un signalement : À corriger, Faux signalement ou Fait nouveau. Il
     se change tant que la Candidature est en préparation."""
 
-    def enregistrer() -> None:
-        etat = depot.suivi(dossier).etat
-        enregistrer_geste(
-            session, dossier, affirmation_id, body.geste, etat=etat, moment=horloge.maintenant()
-        )
-
     try:
-        await run_in_threadpool(enregistrer)
+        await run_in_threadpool(
+            lambda: enregistrer_geste(
+                session, depot, dossier, affirmation_id, body.geste, moment=horloge.maintenant()
+            )
+        )
     except (DossierInconnu, SignalementInconnu, RelectureTerminee, *ERREURS_DU_DEPOT) as erreur:
+        session.rollback()
         raise _http(erreur) from erreur
     session.commit()
 
@@ -151,7 +151,7 @@ async def pdf(
 
 
 class Decision(BaseModel):
-    decision: Literal["acceptee", "refusee"]
+    decision: DecisionSurProposition
 
 
 @router.post("/candidatures/{dossier}/modifications/{modification_id}", status_code=204)
@@ -166,12 +166,10 @@ async def decider_d_une_modification(
     """Accepte ou refuse une modification de fichier de contenu proposée par l'agent. Acceptée,
     elle est commitée dans le Dépôt emploi, puis le Dossier est recompilé et revérifié."""
 
-    def decider() -> None:
-        etat = depot.suivi(dossier).etat
-        decider_modification(session, depot, dossier, modification_id, body.decision, etat=etat)
-
     try:
-        await run_in_threadpool(decider)
+        await run_in_threadpool(
+            decider_modification, session, depot, dossier, modification_id, body.decision
+        )
     except (RelectureTerminee, PropositionInconnue, PropositionRefusee, *ERREURS_DU_DEPOT) as e:
         session.rollback()
         raise _http(e) from e
@@ -193,20 +191,8 @@ async def decider_d_une_surcharge(
     `conclusion`). Refusée, elle est retirée de la lettre, puis le Dossier est recompilé et
     revérifié."""
 
-    def decider() -> None:
-        etat = depot.suivi(dossier).etat
-        decider_surcharge(
-            session,
-            depot,
-            dossier,
-            macro,
-            body.decision,
-            etat=etat,
-            brouillons=depot.brouillons(dossier),
-        )
-
     try:
-        await run_in_threadpool(decider)
+        await run_in_threadpool(decider_surcharge, session, depot, dossier, macro, body.decision)
     except (
         RelectureTerminee,
         DossierInconnu,
@@ -222,8 +208,12 @@ async def decider_d_une_surcharge(
 
 @router.post("/candidatures/{dossier}/verification", status_code=202)
 async def relancer_la_verification(
-    dossier: str, job_queue: Annotated[App, Depends(get_job_queue)]
+    dossier: str,
+    session: Annotated[Session, Depends(get_session)],
+    job_queue: Annotated[App, Depends(get_job_queue)],
 ) -> None:
     """Remet en file les vérifications et la Passe de vérification du Dossier, sur ses
     brouillons tels qu'ils sont (après un échec de la passe, ou une passe périmée)."""
+    if await run_in_threadpool(lire_dossier, session, dossier) is None:
+        raise HTTPException(404, f"aucun Dossier de candidature pour {dossier}")
     await mettre_en_file_verification_dossier(job_queue, dossier)

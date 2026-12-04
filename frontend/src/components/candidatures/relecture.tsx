@@ -6,10 +6,10 @@ import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { cn } from "@/lib/utils";
 
-type Relecture = components["schemas"]["Relecture"];
-type Signalement = Relecture["signalements"][number];
+type RelectureLue = components["schemas"]["Relecture"];
+type Signalement = RelectureLue["signalements"][number];
 type Geste = NonNullable<Signalement["geste"]>;
-type Check = NonNullable<Relecture["rapport"]>["checks"][number];
+type Check = NonNullable<RelectureLue["rapport"]>["checks"][number];
 type Decision = "acceptee" | "refusee";
 
 const GESTES: [Geste, string][] = [
@@ -69,7 +69,7 @@ function useAction<T>(
   return { action, erreur };
 }
 
-function Alerte({ message }: { message: string | null }) {
+function MessageDErreur({ message }: { message: string | null }) {
   return message ? (
     <p role="alert" className="mt-2 text-sm text-destructive">
       {message}
@@ -77,7 +77,7 @@ function Alerte({ message }: { message: string | null }) {
   ) : null;
 }
 
-function Pdf({ dossier, pdf }: { dossier: string; pdf: Relecture["pdf"] }) {
+function Pdf({ dossier, pdf }: { dossier: string; pdf: RelectureLue["pdf"] }) {
   const [onglet, setOnglet] = useState<"cv" | "lettre">("cv");
   const titre = onglet === "cv" ? "PDF du CV" : "PDF de la lettre";
   return (
@@ -165,12 +165,12 @@ function LigneDeSignalement({
           </button>
         ))}
       </div>
-      <Alerte message={erreur} />
+      <MessageDErreur message={erreur} />
     </li>
   );
 }
 
-function Rapport({ relecture, modifiable }: { relecture: Relecture; modifiable: boolean }) {
+function Rapport({ relecture, modifiable }: { relecture: RelectureLue; modifiable: boolean }) {
   const enEchec = relecture.rapport?.checks.filter((c) => c.status !== "ok") ?? [];
   return (
     <section aria-label="Rapport de vérification" className="flex flex-col gap-3">
@@ -241,7 +241,7 @@ function Rapport({ relecture, modifiable }: { relecture: Relecture; modifiable: 
   );
 }
 
-function Accroche({ accroche }: { accroche: Relecture["accroche"] }) {
+function Accroche({ accroche }: { accroche: RelectureLue["accroche"] }) {
   if (!accroche) return null;
   return (
     <section aria-label="Accroche du CV">
@@ -310,7 +310,7 @@ function BoutonsDeDecision({
   );
 }
 
-function Propositions({ relecture, modifiable }: { relecture: Relecture; modifiable: boolean }) {
+function Propositions({ relecture, modifiable }: { relecture: RelectureLue; modifiable: boolean }) {
   const dossier = relecture.dossier;
   const modification = useAction(dossier, ({ id, decision }: { id: number; decision: Decision }) =>
     api.POST("/api/candidatures/{dossier}/modifications/{modification_id}", {
@@ -369,12 +369,12 @@ function Propositions({ relecture, modifiable }: { relecture: Relecture; modifia
           </li>
         ))}
       </ul>
-      <Alerte message={modification.erreur ?? surcharge.erreur} />
+      <MessageDErreur message={modification.erreur ?? surcharge.erreur} />
     </section>
   );
 }
 
-function Actions({ relecture }: { relecture: Relecture }) {
+function Actions({ relecture }: { relecture: RelectureLue }) {
   const dossier = relecture.dossier;
   const navigate = useNavigate();
   const [confirmerAbandon, setConfirmerAbandon] = useState(false);
@@ -439,7 +439,7 @@ function Actions({ relecture }: { relecture: Relecture }) {
             </button>
           ))}
       </div>
-      <Alerte message={prete.erreur ?? abandon.erreur ?? verification.erreur} />
+      <MessageDErreur message={prete.erreur ?? abandon.erreur ?? verification.erreur} />
     </section>
   );
 }

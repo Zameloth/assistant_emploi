@@ -12,24 +12,31 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, computed_field
 from sqlalchemy import select
+from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
 
 from assistant_emploi.collecte.service import en_utc
 from assistant_emploi.depot.brouillons import MACROS_LETTRE_JUSTIFIEES
+from assistant_emploi.depot.compilation import LIBELLES
 from assistant_emploi.depot.fichiers import Brouillon, Brouillons, VarianteCvCommitee
 from assistant_emploi.depot.port import Depot, Transition
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.redaction.dossier import DossierLu, ModificationLue, lire_dossier
 from assistant_emploi.redaction.latex import analyser_source
 from assistant_emploi.redaction.models import (
-    DecisionSurcharge,
+    DecisionSurProposition,
     DossierEnBase,
     Geste,
     GesteSurSignalement,
     ModificationDeContenu,
     StatutGeneration,
 )
-from assistant_emploi.redaction.rapport import Affirmation, CheckStatus, RapportVerification
+from assistant_emploi.redaction.rapport import (
+    Affirmation,
+    CheckStatus,
+    RapportVerification,
+    StatutAffirmation,
+)
 from assistant_emploi.suivi.cache import inscrire
 from assistant_emploi.suivi.etats import EtatCandidature
 
@@ -68,6 +75,10 @@ class PdfCompiles(BaseModel):
     cv: bool
     lettre: bool
 
+    @classmethod
+    def de(cls, brouillons: Brouillons) -> "PdfCompiles":
+        return cls(**{d: bool((b := brouillons.du(d)) and b.pdf) for d in ("cv", "lettre")})
+
 
 class Segment(BaseModel):
     """Un morceau du diff de l'accroche : inchangé, ajouté ou retiré par rapport à la base."""
@@ -84,7 +95,7 @@ class Surcharge(BaseModel):
     valeur: str | None
     """La valeur dans la lettre ; absente une fois la surcharge refusée et retirée."""
     justification: str | None
-    decision: DecisionSurcharge | None
+    decision: DecisionSurProposition | None
 
 
 class DiffAccroche(BaseModel):
@@ -147,10 +158,7 @@ def lire_relecture(
         Signalement(**a.model_dump(), geste=gestes.get(a.id))
         for a in (lu.passe.signalements if lu.passe else [])
     ]
-    pdf = PdfCompiles(
-        cv=bool(brouillons.cv and brouillons.cv.pdf),
-        lettre=bool(brouillons.lettre and brouillons.lettre.pdf),
-    )
+    pdf = PdfCompiles.de(brouillons)
     return Relecture(
         dossier=dossier,
         etat=etat,
@@ -164,11 +172,21 @@ def lire_relecture(
         rapport=lu.rapport,
         passe_a_jour=passe_a_jour,
         erreur_passe=lu.erreur_passe,
-        accroche=diff_accroche(brouillons.cv, variantes_cv),
+        accroche=diff_accroche(brouillons.cv, variantes_cv, base=lu.variante_cv_de_base),
         modifications_de_contenu=lu.modifications_de_contenu,
         surcharges=_surcharges(lu, brouillons.lettre),
         motifs_de_refus=_motifs_de_refus(lu, etat, pdf, passe_a_jour, signalements),
     )
+
+
+def verifier_en_preparation(depot: Depot, dossier: str) -> None:
+    """La seule garde de la Relecture : lève `RelectureTerminee` si la Candidature n'est plus
+    « en préparation ». Les écritures du Dépôt (brouillons, fichiers de contenu, « prête »)
+    la refont sous le verrou du Service Dépôt ; un geste enregistré pendant un passage à
+    « prête » concurrent n'est qu'une donnée d'évaluation de plus."""
+    etat = depot.suivi(dossier).etat
+    if etat != "en_preparation":
+        raise RelectureTerminee(f"la Candidature {dossier} n'est plus en préparation ({etat})")
 
 
 def relire_dans_le_depot(session: Session, depot: Depot, dossier: str) -> Relecture:
@@ -200,18 +218,16 @@ def decider_modification(
     depot: Depot,
     dossier: str,
     modification_id: int,
-    decision: Literal["acceptee", "refusee"],
-    *,
-    etat: EtatCandidature,
+    decision: DecisionSurProposition,
 ) -> None:
     """Accepte ou refuse une modification de fichier de contenu proposée, une seule fois :
     acceptée, le Dépôt l'écrit dans le fichier de contenu, en un commit (les brouillons sont
-    alors à recompiler et revérifier, ce que l'appelant met en file). Lève
+    alors à recompiler et revérifier, ce que l'appelant met en file). Le Dépôt écrit avant la
+    base : si la base échoue ensuite, la modification reste proposée, et l'accepter de nouveau
+    la marque acceptée (le Dépôt ne réécrit pas une modification déjà appliquée). Lève
     `RelectureTerminee`, `PropositionInconnue`, `PropositionRefusee` (déjà décidée, ou sans
-    diff : le passage ne figure plus dans le fichier), ou les erreurs d'écriture du Dépôt.
-    L'appelant valide la session."""
-    if etat != "en_preparation":
-        raise RelectureTerminee(f"la Candidature {dossier} n'est plus en préparation")
+    diff), ou les erreurs d'écriture du Dépôt. L'appelant valide la session."""
+    verifier_en_preparation(depot, dossier)
     ligne = session.get(ModificationDeContenu, modification_id, with_for_update=True)
     if ligne is None or ligne.dossier != dossier:
         raise PropositionInconnue(f"aucune modification {modification_id} pour {dossier}")
@@ -233,25 +249,23 @@ def decider_surcharge(
     depot: Depot,
     dossier: str,
     macro: str,
-    decision: DecisionSurcharge,
-    *,
-    etat: EtatCandidature,
-    brouillons: Brouillons,
+    decision: DecisionSurProposition,
 ) -> None:
     """Accepte ou refuse une surcharge justifiée de la lettre. Refusée, elle est retirée du
     brouillon de la lettre, qui reprend le paragraphe du template (les brouillons sont alors à
-    recompiler et revérifier, ce que l'appelant met en file). Lève `RelectureTerminee`,
-    `DossierInconnu`, `PropositionInconnue`, ou les erreurs d'écriture du Dépôt. L'appelant
-    valide la session."""
-    if etat != "en_preparation":
-        raise RelectureTerminee(f"la Candidature {dossier} n'est plus en préparation")
+    recompiler et revérifier, ce que l'appelant met en file). Une surcharge déjà retirée
+    (refus repris après un échec de la base) reste proposée tant qu'elle a sa justification.
+    Lève `RelectureTerminee`, `DossierInconnu`, `PropositionInconnue`, ou les erreurs
+    d'écriture du Dépôt. L'appelant valide la session."""
+    verifier_en_preparation(depot, dossier)
     lu = lire_dossier(session, dossier)
     if lu is None:
         raise DossierInconnu(dossier)
-    if macro not in {s.macro for s in _surcharges(lu, brouillons.lettre)}:
+    lettre = depot.brouillons(dossier).lettre
+    if macro not in {s.macro for s in _surcharges(lu, lettre)}:
         raise PropositionInconnue(f"aucune surcharge de \\{macro} dans la lettre de {dossier}")
-    if decision == "refusee" and brouillons.lettre is not None:
-        macros = _macros(brouillons.lettre.tex)
+    if decision == "refusee" and lettre is not None:
+        macros = _macros(lettre.tex)
         if macros.pop(macro, None) is not None:
             depot.ecrire_lettre(dossier, macros=macros)
     ligne = session.get_one(DossierEnBase, dossier, with_for_update=True)
@@ -267,31 +281,45 @@ def abandonner(session: Session, depot: Depot, dossier: str, horloge: Horloge) -
     inscrire(session, dossier, depot.suivi(dossier))
 
 
-def diff_accroche(
+def variante_cv_de_base(
     cv: Brouillon | None, variantes_cv: list[VarianteCvCommitee]
-) -> DiffAccroche | None:
-    """Le diff de l'accroche du brouillon par rapport à la Variante CV de base : parmi les
-    Variantes CV commitées qui ne sont le brouillon d'aucune Candidature, celle qui s'appuie
-    sur le même fichier de contenu et dont l'accroche est la plus proche (celle dont l'agent
-    est vraisemblablement parti)."""
+) -> VarianteCvCommitee | None:
+    """La Variante CV de base de l'accroche du brouillon, fixée à la génération : l'agent part
+    d'un fichier de contenu, pas d'une Variante CV ; la base est donc, parmi les Variantes CV
+    commitées qui ne sont d'aucune Candidature, celle qui s'appuie sur le même fichier de
+    contenu (à défaut, n'importe laquelle) et dont l'accroche est la plus proche."""
     macros = _macros(cv.tex) if cv else {}
     accroche = macros.get("cvaccroche")
     if accroche is None:
         return None
-    bases = [
-        (v.chemin, m)
-        for v in variantes_cv
-        if v.candidature is None and "cvaccroche" in (m := _macros(v.tex))
-    ]
-    memes = [(c, m) for c, m in bases if m.get("contentfile") == macros.get("contentfile")]
+    bases = [v for v in variantes_cv if v.candidature is None and "cvaccroche" in _macros(v.tex)]
+    memes = [v for v in bases if _macros(v.tex).get("contentfile") == macros.get("contentfile")]
     mots = accroche.split()
-    if not (memes or bases):
-        return DiffAccroche(base=None, segments=[Segment(type="ajout", texte=" ".join(mots))])
-    chemin, base = max(
+    return max(
         memes or bases,
-        key=lambda b: difflib.SequenceMatcher(None, b[1]["cvaccroche"].split(), mots).ratio(),
+        key=lambda v: difflib.SequenceMatcher(
+            None, _macros(v.tex)["cvaccroche"].split(), mots
+        ).ratio(),
+        default=None,
     )
-    mots_base = base["cvaccroche"].split()
+
+
+def diff_accroche(
+    cv: Brouillon | None, variantes_cv: list[VarianteCvCommitee], *, base: str | None
+) -> DiffAccroche | None:
+    """Le diff mot à mot de l'accroche du brouillon par rapport à la Variante CV de base
+    enregistrée à la génération (`base`, son chemin). Repli pour un Dossier généré avant cet
+    enregistrement, ou dont la base a disparu du Dépôt : `variante_cv_de_base`, calculée ici."""
+    accroche = _macros(cv.tex).get("cvaccroche") if cv else None
+    if accroche is None:
+        return None
+    variante = next((v for v in variantes_cv if v.chemin == base), None) or variante_cv_de_base(
+        cv, variantes_cv
+    )
+    mots = accroche.split()
+    if variante is None:
+        return DiffAccroche(base=None, segments=[Segment(type="ajout", texte=" ".join(mots))])
+    mots_base = _macros(variante.tex).get("cvaccroche", "").split()
     segments = []
     for operation, i1, i2, j1, j2 in difflib.SequenceMatcher(None, mots_base, mots).get_opcodes():
         if operation == "equal":
@@ -301,7 +329,7 @@ def diff_accroche(
             segments.append(Segment(type="retrait", texte=" ".join(mots_base[i1:i2])))
         if j2 > j1:
             segments.append(Segment(type="ajout", texte=" ".join(mots[j1:j2])))
-    return DiffAccroche(base=chemin, segments=segments)
+    return DiffAccroche(base=variante.chemin, segments=segments)
 
 
 def _macros(tex: str) -> dict[str, str]:
@@ -309,9 +337,12 @@ def _macros(tex: str) -> dict[str, str]:
 
 
 def _surcharges(lu: DossierLu, lettre: Brouillon | None) -> list[Surcharge]:
-    """Les surcharges justifiées de la lettre, et celles déjà refusées et retirées."""
+    """Les surcharges justifiées de la lettre, et celles déjà retirées (refusées, ou dont le
+    refus reste à enregistrer)."""
     macros = _macros(lettre.tex) if lettre else {}
-    noms = (macros.keys() | lu.decisions_surcharges.keys()) & MACROS_LETTRE_JUSTIFIEES
+    noms = (
+        macros.keys() | lu.decisions_surcharges.keys() | lu.justifications.keys()
+    ) & MACROS_LETTRE_JUSTIFIEES
     return [
         Surcharge(
             macro=nom,
@@ -346,9 +377,9 @@ def _motifs_de_refus(
         motifs.append(
             "la Passe de vérification ne porte pas sur les brouillons actuels : la relancer"
         )
-    for document, compile_ in (("du CV", pdf.cv), ("de la lettre", pdf.lettre)):
-        if not compile_:
-            motifs.append(f"le PDF {document} n'est pas compilé")
+    for document, libelle in LIBELLES.items():
+        if not getattr(pdf, document):
+            motifs.append(f"PDF non compilé : {libelle}")
     sans_geste = sum(1 for s in signalements if s.geste is None)
     if sans_geste:
         motifs.append(f"{sans_geste} signalement(s) sans geste")
@@ -366,7 +397,8 @@ def _gestes(session: Session, dossier: str) -> dict[str, Geste]:
 
 class GesteEnregistre(BaseModel):
     """Un geste sur un signalement, avec l'affirmation signalée : une donnée d'évaluation de la
-    Passe de vérification (#14)."""
+    Passe de vérification. Lu par `lister_gestes`, la source du taux live de #14
+    (affirmations signalées et confirmées « À corriger » en Relecture)."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -374,7 +406,7 @@ class GesteEnregistre(BaseModel):
     affirmation_id: str
     geste: Geste
     affirmation: str
-    statut: str
+    statut: StatutAffirmation
     code: str | None
     fiche_id: str | None
     document: str | None
@@ -387,18 +419,18 @@ class GesteEnregistre(BaseModel):
 
 def enregistrer_geste(
     session: Session,
+    depot: Depot,
     dossier: str,
     affirmation_id: str,
     geste: Geste,
     *,
-    etat: EtatCandidature,
     moment: datetime,
 ) -> None:
     """Enregistre (ou remplace) le geste de Théo sur un signalement de la dernière passe, tant
-    que la Candidature est en préparation (`etat`). Lève `RelectureTerminee`, `DossierInconnu`
-    ou `SignalementInconnu`. L'appelant valide la session."""
-    if etat != "en_preparation":
-        raise RelectureTerminee(f"la Candidature {dossier} n'est plus en préparation")
+    que la Candidature est en préparation, en un upsert : deux premiers gestes simultanés ne
+    se heurtent pas. Lève `RelectureTerminee`, `DossierInconnu` ou `SignalementInconnu`.
+    L'appelant valide la session."""
+    verifier_en_preparation(depot, dossier)
     lu = lire_dossier(session, dossier)
     if lu is None:
         raise DossierInconnu(dossier)
@@ -408,25 +440,25 @@ def enregistrer_geste(
     )
     if passe is None or signalement is None:
         raise SignalementInconnu(f"aucun signalement {affirmation_id} dans la passe de {dossier}")
-    ligne = session.scalar(
-        select(GesteSurSignalement).where(
-            GesteSurSignalement.dossier == dossier,
-            GesteSurSignalement.affirmation_id == affirmation_id,
-        )
-    ) or GesteSurSignalement(dossier=dossier, affirmation_id=affirmation_id)
-    ligne.geste = geste
-    ligne.affirmation = signalement.affirmation
-    ligne.statut = signalement.statut.value
-    ligne.code = signalement.code
-    ligne.fiche_id = signalement.fiche_id
-    ligne.document = signalement.document
-    ligne.macro = signalement.macro
-    ligne.version_prompt = passe.version_prompt
-    ligne.modele = passe.modele
-    ligne.trace = passe.trace
-    ligne.fait_le = moment.astimezone(UTC)
-    session.add(ligne)
-    session.flush()
+    valeurs = {
+        "geste": geste,
+        "affirmation": signalement.affirmation,
+        "statut": signalement.statut.value,
+        "code": signalement.code,
+        "fiche_id": signalement.fiche_id,
+        "document": signalement.document,
+        "macro": signalement.macro,
+        "version_prompt": passe.version_prompt,
+        "modele": passe.modele,
+        "trace": passe.trace,
+        "fait_le": moment.astimezone(UTC),
+    }
+    insert = (postgresql if session.get_bind().dialect.name == "postgresql" else sqlite).insert
+    session.execute(
+        insert(GesteSurSignalement)
+        .values(dossier=dossier, affirmation_id=affirmation_id, **valeurs)
+        .on_conflict_do_update(index_elements=["dossier", "affirmation_id"], set_=valeurs)
+    )
 
 
 def lister_gestes(session: Session, dossier: str | None = None) -> list[GesteEnregistre]:
@@ -441,7 +473,7 @@ def lister_gestes(session: Session, dossier: str | None = None) -> list[GesteEnr
             affirmation_id=g.affirmation_id,
             geste=g.geste,
             affirmation=g.affirmation,
-            statut=g.statut,
+            statut=StatutAffirmation(g.statut),
             code=g.code,
             fiche_id=g.fiche_id,
             document=g.document,

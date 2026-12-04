@@ -129,6 +129,7 @@ def preparer(engine, depot, clone, evaluer):
         pdf: bool = True,
         justifications: dict[str, str] | None = None,
         macros: dict[str, str] | None = None,
+        variante_cv_de_base: str | None = None,
     ) -> str:
         offre_id = evaluer(entreprise)
         dossier = depot.creer_candidature(
@@ -178,6 +179,7 @@ def preparer(engine, depot, clone, evaluer):
                     ),
                     justifications=justifications or {},
                     citations=[],
+                    variante_cv_de_base=variante_cv_de_base,
                 )
             )
         mettre_a_jour_cache(depot, engine)
@@ -376,7 +378,19 @@ def test_un_pdf_pas_encore_compile_est_introuvable(client, preparer):
     assert client.get(f"/api/candidatures/{dossier}/pdf/autre").status_code == 422
 
 
-def test_l_accroche_se_compare_a_la_variante_cv_de_base_la_plus_proche(client, preparer):
+def test_l_accroche_se_compare_a_la_variante_cv_de_base_enregistree_a_la_generation(
+    client, preparer
+):
+    dossier = preparer(variante_cv_de_base="cv/cv_fr_data.tex")
+
+    accroche = _relecture(client, dossier)["accroche"]
+
+    assert accroche["base"] == "cv/cv_fr_data.tex"
+    assert accroche["segments"][0] == {"type": "retrait", "texte": "Data scientist"}
+
+
+def test_sans_base_enregistree_l_accroche_se_compare_a_la_variante_la_plus_proche(client, preparer):
+    """Repli pour un Dossier généré avant l'enregistrement de la Variante CV de base."""
     dossier = preparer()
 
     accroche = _relecture(client, dossier)["accroche"]
@@ -539,3 +553,40 @@ def test_la_carte_d_une_candidature_au_dossier_pret_a_relire_porte_un_badge(
     _tous_les_gestes(client, a_relire)
     client.post(f"/api/candidatures/{a_relire}/prete")
     assert client.get(f"/api/candidatures/{a_relire}").json()["a_relire"] is False
+
+
+def test_une_acceptation_deja_ecrite_dans_le_depot_se_reprend(
+    client, preparer, engine, depot, clone
+):
+    """Le Dépôt a écrit la modification, puis la base a échoué : elle est restée proposée.
+    L'accepter de nouveau la marque acceptée, sans rien réécrire."""
+    dossier = preparer()
+    passage = (PERSONA / "cv" / "fr_content.tex").read_text().splitlines()[0]
+    id_ = _modification(engine, dossier, passage, "% Passage réécrit")
+    depot.appliquer_modification_de_contenu(
+        dossier, fichier="cv/fr_content.tex", avant=passage, apres="% Passage réécrit"
+    )
+
+    reponse = client.post(
+        f"/api/candidatures/{dossier}/modifications/{id_}", json={"decision": "acceptee"}
+    )
+
+    assert reponse.status_code == 204, reponse.text
+    assert _relecture(client, dossier)["modifications_de_contenu"][0]["statut"] == "acceptee"
+
+
+def test_un_refus_de_surcharge_deja_ecrit_dans_le_depot_se_reprend(client, preparer, depot):
+    dossier = preparer(
+        macros={"valeur": "Je mesure avant d'optimiser."},
+        justifications={"valeur": "L'Offre insiste sur la mesure."},
+    )
+    depot.ecrire_lettre(dossier, macros={"entreprise": "Pixelia", "motivation": MOTIVATION})
+
+    assert _surcharge(client, dossier, "valeur", "refusee").status_code == 204
+
+    assert _relecture(client, dossier)["surcharges"][0]["decision"] == "refusee"
+
+
+def test_la_verification_d_un_dossier_inconnu_n_est_pas_mise_en_file(client, file_de_travaux):
+    assert client.post("/api/candidatures/Inconnue_2026-12-01/verification").status_code == 404
+    assert _travaux(file_de_travaux) == []

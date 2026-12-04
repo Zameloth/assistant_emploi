@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 
@@ -47,4 +48,10 @@ test("la relecture complète d'un Dossier jusqu'à « prête »", async ({ page 
   expect(readFileSync(`${candidature}/suivi.yaml`, "utf8")).toMatch(/^etat: prete$/m);
   expect(existsSync(`${candidature}/CV Camille Martin.pdf`)).toBe(true);
   expect(existsSync(`${candidature}/Lettre de motivation Camille Martin.pdf`)).toBe(true);
+  // « Le tout est commité » : sources, PDF compilés et copies ; rien ne reste hors de git.
+  const nonSuivis = execFileSync("git", ["status", "--porcelain", "--untracked-files=all"], {
+    cwd: CLONE,
+    encoding: "utf8",
+  });
+  expect(nonSuivis).toBe("");
 });

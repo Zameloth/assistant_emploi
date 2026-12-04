@@ -131,6 +131,10 @@ _Avoid_: itération, round
 **Variante CV**:
 Une déclinaison du CV LaTeX (fichier `cv_*.tex`) orientée vers un type de poste ou une Offre.
 
+**Variante CV de base**:
+La Variante CV commitée, orientée vers un type de poste et non vers une Offre, à laquelle l'accroche d'un Dossier de candidature se compare en Relecture ; fixée à la génération, c'est celle qui s'appuie sur le même fichier de contenu et dont l'accroche est la plus proche.
+_Avoid_: CV de référence, modèle de CV
+
 **Envoi**:
 Le moment où le Dossier de candidature est soumis au recruteur, par Théo lui-même ou par l'assistant sur son geste explicite ; l'assistant ne soumet jamais de son propre chef.
 _Avoid_: soumission automatique, postuler (désigne la décision, pas l'acte)
