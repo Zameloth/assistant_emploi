@@ -1,0 +1,84 @@
+"""API de l'onglet Candidatures : le pipeline par état et le journal d'une Candidature."""
+
+from datetime import date
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from assistant_emploi.db import get_session
+from assistant_emploi.depot.fichiers import Evenement
+from assistant_emploi.depot.port import CandidatureInconnue, Depot
+from assistant_emploi.suivi.cache import (
+    CandidatureResumee,
+    lire_candidature,
+    lister_candidatures,
+)
+from assistant_emploi.suivi.etats import EtatCandidature
+from assistant_emploi.suivi.models import TypeSuggestion
+from assistant_emploi.suivi.suggestions import SuggestionResumee, lister_suggestions
+from assistant_emploi.web.candidatures import get_depot
+
+router = APIRouter()
+
+
+class SuggestionEnAttente(BaseModel):
+    """Une Suggestion en attente sur une Candidature, affichée en badge sur sa carte."""
+
+    id: int
+    type: TypeSuggestion
+
+
+class CandidatureDuPipeline(BaseModel):
+    dossier: str
+    etat: EtatCandidature
+    entreprise: str
+    intitule: str
+    url: str | None
+    creee_le: date | None
+    envoyee_le: date | None
+    suggestions_en_attente: list[SuggestionEnAttente]
+
+
+class CandidatureDetaillee(CandidatureDuPipeline):
+    journal: list[Evenement]
+    """Les événements datés du `suivi.yaml`, du plus ancien au plus récent."""
+
+
+def _affichee(c: CandidatureResumee, suggestions: list[SuggestionResumee]) -> CandidatureDuPipeline:
+    return CandidatureDuPipeline(
+        dossier=c.dossier,
+        etat=c.etat,
+        entreprise=c.entreprise,
+        intitule=c.intitule,
+        url=c.url,
+        creee_le=c.creee_le,
+        envoyee_le=c.envoyee_le,
+        suggestions_en_attente=[SuggestionEnAttente(id=s.id, type=s.type) for s in suggestions],
+    )
+
+
+@router.get("/candidatures")
+def lister(session: Annotated[Session, Depends(get_session)]) -> list[CandidatureDuPipeline]:
+    par_dossier: dict[str, list[SuggestionResumee]] = {}
+    for suggestion in lister_suggestions(session):
+        par_dossier.setdefault(suggestion.dossier, []).append(suggestion)
+    return [_affichee(c, par_dossier.get(c.dossier, [])) for c in lister_candidatures(session)]
+
+
+@router.get("/candidatures/{dossier}")
+def ouvrir(
+    dossier: str,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+) -> CandidatureDetaillee:
+    candidature = lire_candidature(session, dossier)
+    if candidature is None:
+        raise HTTPException(404, f"Candidature inconnue : {dossier}")
+    try:
+        suivi = depot.suivi(dossier)
+    except CandidatureInconnue as erreur:
+        raise HTTPException(404, str(erreur)) from erreur
+    affichee = _affichee(candidature, lister_suggestions(session, dossier))
+    return CandidatureDetaillee(**dict(affichee), journal=suivi.evenements)

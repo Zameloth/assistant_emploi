@@ -30,7 +30,7 @@ os.environ["AUTH_MODE"] = "dev"
 
 from assistant_emploi.config import Settings  # noqa: E402  (après l'environnement)
 from assistant_emploi.depot.factice import depot_factice  # noqa: E402
-from assistant_emploi.depot.fichiers import Envoi, OffreSuivie  # noqa: E402
+from assistant_emploi.depot.fichiers import Envoi, Evenement, OffreSuivie  # noqa: E402
 from assistant_emploi.depot.port import NouvelleCandidature, Transition  # noqa: E402
 from assistant_emploi.horloge import HorlogeReelle  # noqa: E402
 from assistant_emploi.suivi.cache import mettre_a_jour_cache  # noqa: E402
@@ -60,6 +60,22 @@ depot.appliquer_transition(
         date=dt.date(2026, 11, 2),
         envoi=Envoi(date=dt.date(2026, 11, 2), source="LinkedIn"),
     ),
+)
+# Une seconde Candidature, que les e2e de l'onglet Candidatures lisent sans que ceux de
+# « À confirmer » (qui consomment la Suggestion de la première) la changent.
+cobaltix = depot.creer_candidature(
+    NouvelleCandidature(
+        offre=OffreSuivie(
+            intitule="Ingénieur Données",
+            entreprise="Cobaltix",
+            url="https://example.com/cobaltix/1",
+            source="LinkedIn",
+        ),
+        date=dt.date(2026, 11, 5),
+    )
+)
+depot.ajouter_evenement(
+    cobaltix, Evenement(date=dt.date(2026, 11, 6), type="note", note="Annonce relue avec soin")
 )
 mettre_a_jour_cache(depot, engine)
 with Session(engine) as session, session.begin():

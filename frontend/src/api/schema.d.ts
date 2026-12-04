@@ -11,7 +11,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Lister */
+        get: operations["lister_api_candidatures_get"];
         put?: never;
         /**
          * Postuler
@@ -19,6 +20,23 @@ export interface paths {
          *     est déjà évaluée) : une Offre créée à la main n'a pas encore été évaluée.
          */
         post: operations["postuler_api_candidatures_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidatures/{dossier}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ouvrir */
+        get: operations["ouvrir_api_candidatures__dossier__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -214,6 +232,46 @@ export interface components {
             /** Offre Id */
             offre_id: number;
         };
+        /** CandidatureDetaillee */
+        CandidatureDetaillee: {
+            /** Creee Le */
+            creee_le: string | null;
+            /** Dossier */
+            dossier: string;
+            /** Entreprise */
+            entreprise: string;
+            /** Envoyee Le */
+            envoyee_le: string | null;
+            /** Etat */
+            etat: ("en_preparation" | "prete") | ("envoyee" | "en_entretien" | "offre_recue") | "abandonnee" | ("acceptee" | "refusee" | "declinee" | "sans_reponse");
+            /** Intitule */
+            intitule: string;
+            /** Journal */
+            journal: components["schemas"]["Evenement"][];
+            /** Suggestions En Attente */
+            suggestions_en_attente: components["schemas"]["SuggestionEnAttente"][];
+            /** Url */
+            url: string | null;
+        };
+        /** CandidatureDuPipeline */
+        CandidatureDuPipeline: {
+            /** Creee Le */
+            creee_le: string | null;
+            /** Dossier */
+            dossier: string;
+            /** Entreprise */
+            entreprise: string;
+            /** Envoyee Le */
+            envoyee_le: string | null;
+            /** Etat */
+            etat: ("en_preparation" | "prete") | ("envoyee" | "en_entretien" | "offre_recue") | "abandonnee" | ("acceptee" | "refusee" | "declinee" | "sans_reponse");
+            /** Intitule */
+            intitule: string;
+            /** Suggestions En Attente */
+            suggestions_en_attente: components["schemas"]["SuggestionEnAttente"][];
+            /** Url */
+            url: string | null;
+        };
         /** ClePublique */
         ClePublique: {
             /** Cle */
@@ -287,6 +345,22 @@ export interface components {
         DemandeDesabonnement: {
             /** Endpoint */
             endpoint: string;
+        };
+        /** Evenement */
+        Evenement: {
+            /** Date */
+            date: string;
+            /** Note */
+            note?: string | null;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "envoi" | "accuse_reception" | "profil_transmis" | "relance" | "entretien" | "reponse" | "changement_etat" | "note";
+            /** Type Entretien */
+            type_entretien?: ("rh" | "technique" | "cas_pratique" | "manager" | "autre") | null;
+            /** Vers */
+            vers?: ("en_preparation" | "prete") | ("envoyee" | "en_entretien" | "offre_recue") | "abandonnee" | ("acceptee" | "refusee" | "declinee" | "sans_reponse") | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -366,6 +440,19 @@ export interface components {
             /** Type Entretien */
             type_entretien: ("rh" | "technique" | "cas_pratique" | "manager" | "autre") | null;
         };
+        /**
+         * SuggestionEnAttente
+         * @description Une Suggestion en attente sur une Candidature, affichée en badge sur sa carte.
+         */
+        SuggestionEnAttente: {
+            /** Id */
+            id: number;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "relance" | "sans_reponse" | "abandon" | "entretien";
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -388,6 +475,26 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    lister_api_candidatures_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CandidatureDuPipeline"][];
+                };
+            };
+        };
+    };
     postuler_api_candidatures_post: {
         parameters: {
             query?: never;
@@ -408,6 +515,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CandidatureCreee"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ouvrir_api_candidatures__dossier__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CandidatureDetaillee"];
                 };
             };
             /** @description Validation Error */
