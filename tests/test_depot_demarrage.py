@@ -6,7 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from assistant_emploi.depot.demarrage import ConfigurationSshIncomplete, environnement_git
+from assistant_emploi.config import Settings
+from assistant_emploi.depot.compilation import ConfigCompilation
+from assistant_emploi.depot.demarrage import (
+    ConfigurationSshIncomplete,
+    config_compilation,
+    environnement_git,
+)
 
 CLE = b"cle privee factice de test\n"
 KNOWN_HOSTS = "depot.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFACTICE"
@@ -66,3 +72,18 @@ def test_un_depot_local_n_a_besoin_ni_de_cle_ni_de_known_hosts(distant, tmp_path
 
     assert env == {}
     assert not list(tmp_path.iterdir())
+
+
+def test_la_compilation_du_service_depot_se_regle_par_l_environnement(monkeypatch):
+    monkeypatch.setenv("DEPOT_CHEMINS_TEX", '["/opt/tex/altacv", "/opt/tex/autres"]')
+    monkeypatch.setenv("DEPOT_DELAI_COMPILATION", "60")
+
+    config = config_compilation(Settings(_env_file=None))
+
+    assert config.chemins_tex == (Path("/opt/tex/altacv"), Path("/opt/tex/autres"))
+    assert config.delai == 60
+    assert config.templates_lettre == ("template", "template_v2")
+
+
+def test_par_defaut_la_compilation_garde_les_reglages_du_service_depot():
+    assert config_compilation(Settings(_env_file=None)) == ConfigCompilation()

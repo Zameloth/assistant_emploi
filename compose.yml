@@ -2,7 +2,9 @@
 #   docker compose --profile migrate run --rm migrate
 
 x-app: &app
-  build: .
+  build:
+    context: .
+    target: runtime
   image: assistant-emploi:local
   environment: &app-env
     DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-assistant}:${POSTGRES_PASSWORD:-assistant}@postgres:5432/${POSTGRES_DB:-assistant_emploi}
@@ -29,14 +31,19 @@ services:
   # Seul détenteur du clone du Dépôt emploi (ADR 0001). Son API n'est pas publiée sur l'hôte :
   # seuls les services du Projet la joignent, sur le réseau par défaut du compose.
   depot:
-    build: .
-    image: assistant-emploi:local
+    # L'image d'exécution plus TeX Live, pour compiler les brouillons (étape `depot`).
+    build:
+      context: .
+      target: depot
+    image: assistant-emploi-depot:local
     command: ["python", "-m", "assistant_emploi.depot"]
     environment:
       DEPOT_CLONE: /depot
       DEPOT_DISTANT: ${DEPOT_DISTANT:-}
       DEPOT_DEPLOY_KEY: ${DEPOT_DEPLOY_KEY:-}
       DEPOT_KNOWN_HOSTS: ${DEPOT_KNOWN_HOSTS:-}
+      DEPOT_CHEMINS_TEX: ${DEPOT_CHEMINS_TEX:-[]}
+      DEPOT_DELAI_COMPILATION: ${DEPOT_DELAI_COMPILATION:-180}
     volumes:
       - depot-clone:/depot
     expose:

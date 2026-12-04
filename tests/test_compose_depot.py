@@ -52,3 +52,15 @@ def test_la_facade_mcp_n_est_joignable_que_par_le_port_interne_du_depot():
     assert url == "http://depot:8000"
     assert url.rsplit(":", 1)[1] in depot["expose"]
     assert "ports" not in depot
+
+
+def test_seul_le_service_depot_embarque_tex_live_pour_compiler_les_brouillons():
+    services = _compose()["services"]
+    dockerfile = (RACINE / "Dockerfile").read_text()
+
+    assert services["depot"]["build"]["target"] == "depot"
+    assert services["depot"]["image"] != services["web"]["image"]
+    etape = dockerfile[dockerfile.index("AS depot") :]
+    assert "latexmk" in etape and "texlive-latex-extra" in etape
+    assert "USER assistant" in etape
+    assert "latexmk" not in dockerfile[: dockerfile.index("AS depot")]

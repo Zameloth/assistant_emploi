@@ -37,3 +37,15 @@ ENV PATH="/app/.venv/bin:$PATH" \
 USER assistant
 EXPOSE 8000
 CMD ["uvicorn", "assistant_emploi.web.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+
+# Image du service Dépôt : celle d'exécution, plus TeX Live pour compiler les brouillons du
+# Dossier de candidature (ADR 0001). Mêmes paquets Debian minimaux que le job `tests-tex` de la
+# CI (environ 2 Go) : seul ce service les porte, web et worker gardent l'image légère.
+FROM runtime AS depot
+USER root
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends \
+        latexmk texlive-latex-recommended texlive-latex-extra texlive-fonts-extra \
+    && rm -rf /var/lib/apt/lists/*
+USER assistant
+CMD ["python", "-m", "assistant_emploi.depot"]
