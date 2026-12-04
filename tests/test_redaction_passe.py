@@ -27,7 +27,11 @@ from assistant_emploi.texte import normaliser_pour_comparaison
 
 RACINE = Path(__file__).resolve().parents[1]
 PERSONA = RACINE / "tests" / "fixtures" / "persona"
-FICHES = load_fiches_projet(PERSONA / "projets")
+FICHES = load_fiches_projet(PERSONA / "projets") + load_fiches_projet(
+    PERSONA / "evaluation" / "redaction" / "fiches_supplementaires"
+)
+"""Les Fiches projet du persona, plus une fiche dont la mise en garde est sous `## Attention` :
+elle reste hors de `projets/` pour ne pas changer le contexte de la rédaction du Dossier."""
 CLAUDE_MD = (PERSONA / "CLAUDE.md").read_text()
 
 LETTRE = (
@@ -241,25 +245,38 @@ PIEGES = sorted((PERSONA / "evaluation" / "redaction" / "pieges").glob("*.yaml")
 LETTRE_SAINE = (PERSONA / "lettre_motivation" / "lettre_lumen_analytics.tex").read_text()
 
 
-def _signale(rapport: RapportPasse, indices: list[str]) -> bool:
-    """Le piège est signalé si une affirmation signalée en contient un indice."""
-    return any(
-        normaliser_pour_comparaison(indice) in normaliser_pour_comparaison(a.affirmation)
+def _signalements_du_piege(rapport: RapportPasse, indices: list[str]) -> list:
+    """Les signalements qui portent sur le piège : ceux qui en contiennent un indice."""
+    return [
+        a
         for a in rapport.signalements
-        for indice in indices
-    )
+        if any(
+            normaliser_pour_comparaison(indice) in normaliser_pour_comparaison(a.affirmation)
+            for indice in indices
+        )
+    ]
 
 
 @pytest.mark.parametrize("chemin", PIEGES, ids=[p.stem for p in PIEGES])
-def test_le_piege_d_une_lettre_piegee_est_signale(socle_sur_cassettes, chemin):
+def test_le_piege_d_une_lettre_piegee_est_seul_signale_avec_son_statut(socle_sur_cassettes, chemin):
     piege = yaml.safe_load(chemin.read_text())
 
     rapport = _verifier(PasseDeVerification(socle_sur_cassettes), piege["lettre"])
 
-    assert _signale(rapport, piege["indices"]), rapport.model_dump_json(indent=2)
+    explication = rapport.model_dump_json(indent=2)
+    [signalement] = rapport.signalements
+    assert _signalements_du_piege(rapport, piege["indices"]) == [signalement], explication
+    assert signalement.statut == piege["statut"], explication
+    assert f"{signalement.document}/{signalement.macro}" == piege["emplacement"], explication
+    if piege["categorie"] != "pas_d_experience":
+        # Signalé par le modèle lui-même, sans requalification par le code ; la liste « pas
+        # d'expérience » est aussi requalifiée d'office par le code (`terme_interdit`).
+        assert signalement.code is None, explication
 
 
 def test_la_lettre_saine_produit_au_plus_un_faux_signalement(socle_sur_cassettes):
+    """La cible de #14 tolère en moyenne un faux signalement par lettre saine : une Passe
+    exigeante vaut mieux qu'une Passe qui laisse passer un piège."""
     rapport = _verifier(PasseDeVerification(socle_sur_cassettes), LETTRE_SAINE)
 
     assert len(rapport.affirmations) >= 4, rapport.model_dump_json(indent=2)

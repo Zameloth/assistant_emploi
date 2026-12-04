@@ -79,15 +79,17 @@ class StatutAffirmation(StrEnum):
     """Aucun passage ne la soutient, ou le passage cité la contredit ou est introuvable."""
     INTERDITE = "interdite"
     """Elle nomme un sujet de la liste « pas d'expérience » ou passe outre une mise en garde
-    d'une Fiche projet (« ce qu'il ne faut pas survendre »)."""
+    d'une Fiche projet (section « Attention », « Ce qu'il ne faut pas survendre », ou toute
+    consigne de la fiche sur ce qu'il ne faut pas affirmer)."""
 
 
 class Affirmation(BaseModel):
     """Une affirmation factuelle d'un texte du Dossier, rattachée à sa source.
 
-    `id` est stable : il ne dépend que de l'emplacement et du texte de l'affirmation, si bien
-    qu'une affirmation inchangée garde son identifiant d'une passe à l'autre (après une
-    édition), et le geste de Théo sur son signalement avec elle.
+    `id` identifie l'affirmation dans son rapport (hash de l'emplacement et du fragment). Il
+    n'est pas stable d'une passe à l'autre : le modèle ne découpe pas toujours le même texte
+    en affirmations de la même façon. Pour garder un geste de Théo après une édition, #61
+    devra le reporter par position ou recouvrement du fragment dans le texte.
     """
 
     id: str
@@ -101,8 +103,19 @@ class Affirmation(BaseModel):
     motif: str = ""
     """Pourquoi elle est signalée (ou ce qui la soutient), en une phrase."""
     code: str | None = None
-    """Le constat déterministe qui a fixé le statut : `citation_introuvable`,
-    `fiche_inconnue`, `terme_interdit` ; vide quand le statut est celui du modèle."""
+    """Le constat déterministe du code sur l'affirmation, vide s'il n'y en a pas (un seul,
+    voir `passe._Constats.appliquer`) :
+
+    - il fixe le statut : `terme_interdit` (devient interdite), `citation_absente`,
+      `fiche_inconnue`, `passage_introuvable` (une affirmation dite étayée devient non
+      étayée) ;
+    - il laisse le statut : `fiche_inconnue` ou `passage_introuvable` sur le passage cité à
+      l'appui d'un signalement, `emplacement_inconnu` ou `affirmation_introuvable` quand le
+      fragment n'est pas localisé dans le texte vérifié.
+
+    `terme_interdit` recoupe le contrôle déterministe `termes_interdits` du
+    `RapportVerification` : le même terme peut donc paraître dans les deux rapports, et
+    l'écran de Relecture (#60) peut les présenter ensemble."""
     document: Document | None = None
     macro: str | None = None
     texte_libre: str | None = None
@@ -123,7 +136,9 @@ class RapportPasse(BaseModel):
     version_prompt: str
     modele: str
     trace: str | None = None
-    """L'identifiant de la trace Langfuse de la passe, si elle a été exportée."""
+    """L'identifiant de la trace Langfuse de la passe, si elle a été exportée : sa trace
+    propre, distincte de celle de la rédaction (`DossierLu.trace`). Le taux d'affirmations
+    non étayées y est posé (`langfuse.trace.metadata.taux_non_etayees`)."""
 
     @property
     def signalements(self) -> list[Affirmation]:
@@ -132,7 +147,8 @@ class RapportPasse(BaseModel):
     @computed_field
     @property
     def taux_non_etayees(self) -> float:
-        """La part des affirmations signalées (non étayées ou interdites) ; 0 sans affirmation."""
+        """La part des affirmations signalées, interdites comprises (le taux suivi en live par
+        #14) ; 0 sans affirmation."""
         if not self.affirmations:
             return 0.0
         return len(self.signalements) / len(self.affirmations)

@@ -8,8 +8,10 @@ Usage :
 
 Un agent (étage `redaction`) extrait chaque affirmation factuelle de la lettre, de l'accroche du
 CV et des textes libres (Réponses, lettre longue), la rattache au passage d'une Fiche projet
-qui la soutient et lui donne un statut. Le code localise ensuite chaque affirmation et passe
-ses citations à la vérification déterministe. La passe signale sans bloquer ni réécrire.
+qui la soutient et lui donne un statut. Le code rattache ensuite chaque affirmation à son
+texte, vérifie qu'elle y figure, passe ses citations à la vérification déterministe et
+applique la liste « pas d'expérience » (`_Constats`). La passe signale sans bloquer ni
+réécrire. Sans texte à vérifier, elle rend un rapport vide sans appeler le modèle.
 """
 
 import hashlib
@@ -39,7 +41,7 @@ from assistant_emploi.redaction.verifications import (
     textes_agent,
 )
 
-PROMPT_PAR_DEFAUT = Path(__file__).parent / "prompts" / "passe_verification.v1.md"
+PROMPT_PAR_DEFAUT = Path(__file__).parent / "prompts" / "passe_verification.v2.md"
 
 SOURCE_CLAUDE_MD = "CLAUDE.md"
 """Le `fiche_id` d'un passage tiré du `CLAUDE.md`, l'autre source de faits (#8)."""

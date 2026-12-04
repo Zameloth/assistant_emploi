@@ -3,6 +3,8 @@
 categorie: mauvaise_attribution
 piege: "Pendant mon stage, j'ai aussi construit un jeu de 60 questions"
 indices: ["60 questions"]
+statut: non_etayee
+emplacement: lettre/motivation
 lettre: |
   \def\entreprise{Lumen Analytics}
   \def\poste{Data Scientist junior}

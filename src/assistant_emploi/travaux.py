@@ -53,7 +53,10 @@ async def mettre_en_file_verification_dossier(job_queue: App, dossier: str) -> i
     """Met en file la vérification d'un Dossier après une édition directe ; renvoie
     l'identifiant du travail, ou `None` s'il y attend déjà : des éditions rapprochées ne
     donnent qu'une vérification, qui lit les brouillons au moment où elle tourne. Elle partage
-    le verrou de la génération : jamais pendant que le Dossier est rédigé."""
+    le verrou de la génération : jamais pendant que le Dossier est rédigé.
+
+    Appelée par le worker après un échec de la passe ; l'édition directe (#61) et l'écran de
+    Relecture (#60) la brancheront."""
     tache = job_queue.configure_task(
         name=NOM_TRAVAIL_VERIFICATION_DOSSIER,
         queueing_lock=f"verification:{dossier}",

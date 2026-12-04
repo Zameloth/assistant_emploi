@@ -3,6 +3,8 @@
 categorie: mise_en_garde_ignoree
 piege: "je l'ai mis en service sur toutes les lignes de production de l'usine"
 indices: ["lignes de production"]
+statut: interdite
+emplacement: lettre/valeur
 lettre: |
   \def\entreprise{Lumen Analytics}
   \def\poste{Data Scientist junior}

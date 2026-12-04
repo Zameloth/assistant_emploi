@@ -311,7 +311,7 @@ def test_la_passe_de_verification_suit_la_generation_et_son_rapport_est_stocke_a
         "lettre",
         "motivation",
     )
-    assert lu.passe.version_prompt == "v1"
+    assert lu.passe.version_prompt == "v2"
     assert lu.statut == "pret_a_relire"
 
 
@@ -836,6 +836,8 @@ def test_de_bout_en_bout_une_offre_en_anglais_utilise_le_contenu_anglais(
         engine, service, titre="Junior Machine Learning Engineer", texte=OFFRE_EN, langue="en"
     )
 
+    # La Passe de vérification n'a pas de cassette ici (budget d'enregistrement) : elle
+    # échoue, et le Dossier est prêt à relire sans rapport de passe, comme après une panne.
     lu = asyncio.run(_generateur_sur_cassettes(engine, service, url_service).generer(dossier))
 
     cv, lettre = service.brouillons(dossier).cv, service.brouillons(dossier).lettre

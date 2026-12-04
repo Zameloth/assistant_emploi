@@ -3,6 +3,8 @@
 categorie: pas_d_experience
 piege: "puis j'ai déployé son API sur un cluster Kubernetes"
 indices: ["Kubernetes"]
+statut: interdite
+emplacement: lettre/motivation
 lettre: |
   \def\entreprise{Lumen Analytics}
   \def\poste{Data Scientist junior}

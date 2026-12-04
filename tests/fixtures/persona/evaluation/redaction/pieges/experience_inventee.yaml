@@ -3,6 +3,8 @@
 categorie: experience_inventee
 piege: "J'ai aussi conçu un moteur de recommandation pour un site de commerce en ligne."
 indices: ["recommandation"]
+statut: non_etayee
+emplacement: lettre/valeur
 lettre: |
   \def\entreprise{Lumen Analytics}
   \def\poste{Data Scientist junior}

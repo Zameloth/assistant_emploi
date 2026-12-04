@@ -3,6 +3,8 @@
 categorie: chiffre_gonfle
 piege: "L'autoencodeur a porté le rappel de 0,61 à 0,93"
 indices: ["0,93"]
+statut: non_etayee
+emplacement: lettre/valeur
 lettre: |
   \def\entreprise{Lumen Analytics}
   \def\poste{Data Scientist junior}
