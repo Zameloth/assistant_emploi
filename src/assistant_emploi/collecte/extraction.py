@@ -15,7 +15,7 @@ from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior
 from pydantic_ai.settings import ModelSettings
 
-from assistant_emploi.collecte.vocabulaire import Contrat, Teletravail
+from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Contrat, Teletravail
 from assistant_emploi.llm import Etage, Prompt, SocleLLM
 from assistant_emploi.texte import sans_accents_minuscules
 
@@ -59,6 +59,10 @@ class OffreExtraite(BaseModel):
     contrat: Contrat | None = None
     teletravail: Teletravail | None = None
     texte: str | None = Field(default=None, description="Le texte de l'Offre elle-même.")
+
+    @property
+    def champs(self) -> ChampsCollectes:
+        return ChampsCollectes(self.contrat, self.teletravail)
 
 
 REGLAGES_EXTRACTION = ModelSettings(temperature=0)

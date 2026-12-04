@@ -399,7 +399,7 @@ class GenerateurDossier:
                 ville=offre.ville,
                 langue=langue,
                 texte=texte,
-                contrat=adequation.champs.contrat,
+                contrat=adequation.champs.avec_connus(offre.champs).contrat,
             )
 
     def _compter_une_reprise(self, dossier: str) -> None:

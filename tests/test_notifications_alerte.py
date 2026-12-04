@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import select
 
 from assistant_emploi.adequation.models import Adequation
+from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.horloge import PARIS, HorlogeReglable
 from assistant_emploi.notifications.alerte import envoyer_alerte_immediate
 from assistant_emploi.notifications.factice import PushFactice
@@ -63,6 +64,19 @@ def test_un_contrat_inconnu_est_dit_inconnu(evaluer, session, push):
     envoyer_alerte_immediate(session, push, offre, horloge=LE_4_DECEMBRE)
 
     assert push.envoyees[0].notification.corps.startswith("Paris · contrat inconnu · ")
+
+
+def test_le_contrat_stocke_sur_l_offre_l_emporte_sur_celui_de_l_adequation(
+    evaluer, session, push
+):
+    offre = evaluer("Pixelia", score=91.0, alerte=True)
+    _avec_contrat(session, offre, "cdd")
+    session.get_one(OffreCanonique, offre).contrat = "cdi"
+    session.commit()
+
+    envoyer_alerte_immediate(session, push, offre, horloge=LE_4_DECEMBRE)
+
+    assert push.envoyees[0].notification.corps.startswith("Paris · CDI · ")
 
 
 def test_une_offre_sous_le_seuil_n_envoie_aucune_alerte(evaluer, session, push):

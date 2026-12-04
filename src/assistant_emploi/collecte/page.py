@@ -20,7 +20,7 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 
-from assistant_emploi.collecte.ats.texte import extraire_ville
+from assistant_emploi.collecte.ats.texte import extraire_ville, normaliser_contrat
 from assistant_emploi.collecte.extraction import IndicesPage, OffreExtraite
 
 _IGNORES = {"script", "style", "noscript", "svg", "template", "head"}
@@ -128,16 +128,6 @@ def texte_de_page(html: str) -> str:
     return _texte(_lire(html))
 
 
-_CONTRATS_JSON_LD = {
-    "contractor": "freelance",
-    "temporary": "cdd",
-    "intern": "stage",
-    "cdi": "cdi",
-    "cdd": "cdd",
-}
-"""`employmentType` de schema.org ; `FULL_TIME` ne dit pas si le contrat est un CDI."""
-
-
 def _noeuds(donnees: Any) -> list[dict[str, Any]]:
     if isinstance(donnees, list):
         return [n for element in donnees for n in _noeuds(element)]
@@ -179,15 +169,23 @@ def _offre_du_noeud(noeud: dict[str, Any]) -> OffreExtraite:
     employeur = _premier(noeud.get("hiringOrganization"))
     adresse = (_premier(noeud.get("jobLocation")) or {}).get("address") or {}
     description = noeud.get("description")
-    contrat = _premier(noeud.get("employmentType"))
-    teletravail = noeud.get("jobLocationType")
+    types = noeud.get("employmentType")
+    # Même vocabulaire que les ATS ; `FULL_TIME` ne dit pas si le contrat est un CDI.
+    contrat = next(
+        (
+            c
+            for t in (types if isinstance(types, list) else [types])
+            if isinstance(t, str) and (c := normaliser_contrat(t))
+        ),
+        None,
+    )
     ville = adresse.get("addressLocality") if isinstance(adresse, dict) else None
     return OffreExtraite(
         entreprise=(employeur.get("name") if isinstance(employeur, dict) else employeur) or None,
         titre=noeud.get("title") or None,
         ville=extraire_ville(ville) if isinstance(ville, str) else None,
-        contrat=_CONTRATS_JSON_LD.get(str(contrat).lower()) if contrat else None,
-        teletravail="full_remote" if str(teletravail).upper() == "TELECOMMUTE" else None,
+        contrat=contrat,
+        # `jobLocationType: TELECOMMUTE` n'est pas lu : il couvre aussi le télétravail partiel.
         texte=_texte_de_description(description),
     )
 

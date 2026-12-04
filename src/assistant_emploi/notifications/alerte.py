@@ -58,7 +58,7 @@ def envoyer_alerte_immediate(
 def _corps(offre: OffreCanonique, adequation: AdequationLue) -> str:
     """Le lieu, le contrat et la première justification (absente si l'Adéquation n'a aucun
     critère)."""
-    morceaux = [offre.ville, libelle_contrat(adequation.champs.contrat)]
+    morceaux = [offre.ville, libelle_contrat(adequation.champs.avec_connus(offre.champs).contrat)]
     if adequation.complete and adequation.complete.criteres:
         morceaux.append(adequation.complete.criteres[0].justification)
     return " · ".join(morceaux)

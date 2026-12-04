@@ -3,6 +3,7 @@ from datetime import datetime
 from sqlalchemy import DateTime, ForeignKey, Index, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Contrat, Teletravail
 from assistant_emploi.db import Base
 
 
@@ -15,6 +16,10 @@ class OffreCanonique(Base):
     entreprise: Mapped[str] = mapped_column(String)
     titre: Mapped[str] = mapped_column(String)
     ville: Mapped[str] = mapped_column(String, default="")
+    # Champs de l'Offre trouvés à la collecte (ATS, JSON-LD, modèle) ; `None` veut dire « inconnu »,
+    # et un champ inconnu n'écarte jamais l'Offre. Une valeur connue n'est jamais écrasée.
+    contrat: Mapped[Contrat | None] = mapped_column(String)
+    teletravail: Mapped[Teletravail | None] = mapped_column(String)
     # `ats:slug:id`, quand l'Offre a été vue sur un ATS supporté.
     cle_ats: Mapped[str | None] = mapped_column(String, unique=True)
     creee_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -23,6 +28,15 @@ class OffreCanonique(Base):
     apparitions: Mapped[list["Apparition"]] = relationship(
         back_populates="offre", order_by="Apparition.id"
     )
+
+    @property
+    def champs(self) -> ChampsCollectes:
+        return ChampsCollectes(self.contrat, self.teletravail)
+
+    def completer_champs(self, trouves: ChampsCollectes) -> None:
+        """Comble le contrat et le télétravail inconnus ; une valeur connue reste."""
+        complets = self.champs.completer(trouves)
+        self.contrat, self.teletravail = complets.contrat, complets.teletravail
 
     @property
     def urls(self) -> list[str]:

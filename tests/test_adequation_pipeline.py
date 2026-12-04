@@ -32,7 +32,9 @@ from assistant_emploi.adequation.contexte import (
 )
 from assistant_emploi.adequation.pipeline import PipelineAdequation, derniere_adequation
 from assistant_emploi.collecte.ats import ClientEnregistre, Greenhouse, Reponse
+from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.collecte.service import enregistrer_offre
+from assistant_emploi.collecte.vocabulaire import ChampsCollectes
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_session
 from assistant_emploi.depot.facade_mcp import creer_facade_mcp
@@ -53,14 +55,14 @@ TEXTE_LUMEN = (
 )
 
 
-def greenhouse(texte: str) -> dict[str, Greenhouse]:
+def greenhouse(texte: str, metadata: list | None = None) -> dict[str, Greenhouse]:
     """Le registre ATS d'une Offre Greenhouse du persona, réponse enregistrée."""
     offre = {
         "id": 1000002,
         "title": "ML Engineer junior",
         "company_name": "Lumen Analytics",
         "location": {"name": "Paris 10e"},
-        "metadata": None,
+        "metadata": metadata,
         "content": f"&lt;p&gt;{texte}&lt;/p&gt;",
         "absolute_url": URL_GREENHOUSE,
     }
@@ -507,6 +509,64 @@ def test_un_contrat_d_apprentissage_extrait_est_normalise_en_alternance(engine, 
 
     assert adequation.champs.contrat == "alternance"
     assert adequation.etape_elimination == "pre_tri"
+
+
+def test_le_contrat_stocke_sur_l_offre_elimine_au_pre_tri_et_est_donne_au_modele(engine, evaluer):
+    offre_id = _offre(engine, titre="Data Scientist", collectes=ChampsCollectes(contrat="stage"))
+
+    adequation, modeles = evaluer(offre_id, {"pre_tri": {**PRE_TRI_RETENUE, "contrat": "cdi"}})
+
+    assert adequation.champs.contrat == "stage"  # le modèle disait cdi : le stocké l'emporte
+    assert adequation.etape_elimination == "pre_tri"
+    assert "Contrat : stage" in modeles.contenus["pre_tri"]
+
+
+def test_le_contrat_et_le_teletravail_stockes_l_emportent_sur_le_texte_complet(engine, evaluer):
+    offre_id = _offre(engine, titre="Data Scientist", collectes=ChampsCollectes("cdi", "sur_site"))
+    complete = {**ADEQUATION_POSTULER, "champs": {"contrat": "stage", "teletravail": "full_remote"}}
+
+    adequation, modeles = evaluer(
+        offre_id, {"pre_tri": PRE_TRI_RETENUE, "adequation_complete": complete}
+    )
+
+    assert (adequation.champs.contrat, adequation.champs.teletravail) == ("cdi", "sur_site")
+    assert not adequation.eliminee
+    assert "Contrat : cdi" in modeles.contenus["adequation_complete"]
+    assert "Télétravail : sur site" in modeles.contenus["adequation_complete"]
+
+
+def test_le_contrat_que_l_ats_revele_a_l_adequation_complete_est_stocke_et_prime(engine, evaluer):
+    registre = greenhouse(
+        TEXTE_LUMEN,
+        metadata=[
+            {"id": 1, "name": "Type de contrat", "value": "Stage", "value_type": "single_select"}
+        ],
+    )
+    offre_id = _offre(engine, titre="ML Engineer junior", url=URL_GREENHOUSE)
+    complete = {**ADEQUATION_POSTULER, "champs": {"contrat": "cdi"}}
+
+    adequation, _ = evaluer(
+        offre_id,
+        {"pre_tri": PRE_TRI_RETENUE, "adequation_complete": complete},
+        registre_ats=registre,
+    )
+
+    assert adequation.champs.contrat == "stage"
+    assert adequation.eliminee
+    with Session(engine) as session:
+        assert session.get_one(OffreCanonique, offre_id).contrat == "stage"
+
+
+def test_un_contrat_inconnu_reste_inconnu_et_n_ecarte_pas_l_offre(engine, evaluer):
+    offre_id = _offre(engine, titre="Data Scientist")
+    pre_tri = {**PRE_TRI_RETENUE, "contrat": None}
+    complete = {**ADEQUATION_POSTULER, "champs": {}}
+
+    adequation, modeles = evaluer(offre_id, {"pre_tri": pre_tri, "adequation_complete": complete})
+
+    assert adequation.champs.contrat is None
+    assert not adequation.eliminee
+    assert "Contrat :" not in modeles.contenus["pre_tri"]
 
 
 def test_les_deux_passes_tournent_a_temperature_nulle(engine, evaluer):

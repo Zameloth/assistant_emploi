@@ -61,8 +61,10 @@ class _Adaptateur:
             entreprise=entreprise,
             lieu=lieu,
             contrat=normaliser_contrat(contrat_brut),
-            teletravail=teletravail
-            or deduire_teletravail(lieu=lieu, intitule=intitule, texte=texte),
+            # Le corps du texte n'est pas lu : « remote-first » peut décrire l'entreprise, pas le
+            # poste. Seuls un champ structuré, le lieu ou l'intitulé sont stockés ; le modèle lit
+            # le texte.
+            teletravail=teletravail or deduire_teletravail(lieu=lieu, intitule=intitule),
             texte=texte,
             langue=detecter_langue(texte),
             url_candidature=url_candidature,
@@ -94,15 +96,14 @@ class Greenhouse(_Adaptateur):
         return self._normaliser(slug, reponse.corps, entreprise)
 
     def _normaliser(self, slug: str, offre_brute: dict, entreprise: str | None) -> OffreAts:
-        # `metadata` est le plus souvent `null` : le contrat n'est alors pas connu.
-        contrat = next(
-            (
-                m["value"]
-                for m in offre_brute.get("metadata") or []
-                if re.search(r"contrat|contract|employment", m["name"], re.IGNORECASE)
-            ),
-            None,
-        )
+        # `metadata` est le plus souvent `null` : ni le contrat ni le mode de travail ne sont alors
+        # connus.
+        metadonnees = offre_brute.get("metadata") or []
+
+        def valeur(nom: str) -> str | None:
+            return next((m["value"] for m in metadonnees if re.search(nom, m["name"], re.I)), None)
+
+        contrat = valeur(r"contrat|contract|employment")
         return self._offre(
             slug,
             str(offre_brute["id"]),
@@ -110,7 +111,7 @@ class Greenhouse(_Adaptateur):
             entreprise=offre_brute.get("company_name") or entreprise or slug,
             lieu=(offre_brute.get("location") or {}).get("name") or "",
             contrat_brut=contrat,
-            teletravail=None,
+            teletravail=teletravail_depuis_libelle(valeur(r"workplace")),
             texte=html_echappe_en_texte(offre_brute.get("content") or ""),
             url_candidature=offre_brute["absolute_url"],
         )
@@ -187,9 +188,8 @@ class Ashby(_Adaptateur):
         texte = offre_brute.get("descriptionPlain") or html_en_texte(
             offre_brute.get("descriptionHtml") or ""
         )
+        # `isRemote` n'est pas lu : il couvre aussi le télétravail partiel.
         teletravail = teletravail_depuis_libelle(offre_brute.get("workplaceType"))
-        if teletravail is None and offre_brute.get("isRemote"):
-            teletravail = "full_remote"
         return self._offre(
             slug,
             offre_brute["id"],
@@ -261,9 +261,7 @@ class SmartRecruiters(_Adaptateur):
             lieu=localisation.get("fullLocation") or localisation.get("city") or "",
             # `id` (`permanent`, `contract`…) et non `label` (« Full-time »).
             contrat_brut=(offre_brute.get("typeOfEmployment") or {}).get("id"),
-            teletravail=teletravail_depuis_drapeaux(
-                remote=bool(localisation.get("remote")), hybrid=bool(localisation.get("hybrid"))
-            ),
+            teletravail=teletravail_depuis_drapeaux(hybrid=bool(localisation.get("hybrid"))),
             texte=texte,
             url_candidature=offre_brute.get("applyUrl") or offre_brute["postingUrl"],
         )
@@ -298,7 +296,7 @@ class Workable(_Adaptateur):
                 p for p in (offre_brute.get(c) for c in ("city", "state", "country")) if p
             ),
             contrat_brut=offre_brute.get("employment_type"),
-            teletravail="full_remote" if offre_brute.get("telecommuting") else None,
+            teletravail=None,  # `telecommuting` couvre aussi le télétravail partiel
             texte=html_en_texte(offre_brute.get("description") or ""),
             url_candidature=offre_brute.get("application_url") or offre_brute["url"],
         )
@@ -345,7 +343,7 @@ class Teamtailor(_Adaptateur):
                 for a in adresses
             ),
             contrat_brut=type_emploi,
-            teletravail="full_remote" if schema.get("jobLocationType") == "TELECOMMUTE" else None,
+            teletravail=None,  # `TELECOMMUTE` couvre aussi le télétravail partiel
             texte=html_en_texte(offre_brute.get("content_html") or ""),
             url_candidature=offre_brute["url"],
         )
@@ -382,7 +380,6 @@ class Recruitee(_Adaptateur):
             lieu=offre_brute.get("location") or "",
             contrat_brut=offre_brute.get("employment_type_code"),
             teletravail=teletravail_depuis_drapeaux(
-                remote=bool(offre_brute.get("remote")),
                 hybrid=bool(offre_brute.get("hybrid")),
                 on_site=bool(offre_brute.get("on_site")),
             ),

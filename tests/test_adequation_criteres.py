@@ -1,9 +1,12 @@
 """Critères éliminatoires : règles de code sur les champs extraits d'une Offre (#43)."""
 
+from dataclasses import fields
+
 import pytest
 
 from assistant_emploi.adequation import ChampsOffre, evaluer_criteres_eliminatoires
 from assistant_emploi.collecte.models import OffreCanonique
+from assistant_emploi.collecte.vocabulaire import ChampsCollectes
 from assistant_emploi.depot.fichiers import load_attentes
 
 
@@ -167,6 +170,21 @@ def test_le_titre_ignore_les_accents(criteres):
 
 def test_un_titre_hors_mot_exclu_dans_un_mot_plus_long_est_garde(criteres):
     assert evaluer_criteres_eliminatoires(ChampsOffre(titre="Staffing Data"), criteres) == []
+
+
+def test_le_contrat_stocke_sur_l_offre_canonique_prime_sur_le_contrat_extrait():
+    offre = OffreCanonique(
+        entreprise="Vectorielle Santé", titre="Data Scientist", contrat="cdd", teletravail=None
+    )
+
+    champs = ChampsOffre.depuis_offre_canonique(offre, contrat="stage", teletravail="hybride")
+
+    assert (champs.contrat, champs.teletravail) == ("cdd", "hybride")
+
+
+def test_les_champs_collectes_sont_des_champs_de_l_offre():
+    # `avec_connus` copie ces champs par leur nom : un renommage doit casser ici.
+    assert {f.name for f in fields(ChampsCollectes)} <= set(ChampsOffre.model_fields)
 
 
 def test_depuis_offre_canonique_prend_des_parametres_nommes():

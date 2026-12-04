@@ -22,6 +22,7 @@ from assistant_emploi.collecte.ats.enrichissement import (
 )
 from assistant_emploi.collecte.models import Apparition
 from assistant_emploi.collecte.service import enregistrer_offre
+from assistant_emploi.collecte.vocabulaire import ChampsCollectes
 
 FIXTURES = Path(__file__).parent / "fixtures" / "ats"
 T0 = datetime(2026, 12, 2, 9, 0, tzinfo=UTC)
@@ -87,7 +88,17 @@ def test_une_offre_dont_l_url_revele_un_ats_recoit_son_texte_complet_et_sa_ville
     assert "Déployer en production" in apparition.texte
     assert offre.ville == "Paris"  # et non « Paris, France »
     # L'appelant récupère aussi le contrat, le télétravail et la langue.
-    assert (enrichie.contrat, enrichie.teletravail, enrichie.langue) == (None, "hybride", "fr")
+    assert (enrichie.contrat, enrichie.teletravail, enrichie.langue) == (None, None, "fr")
+
+
+def test_l_enrichissement_complete_le_contrat_et_le_teletravail_sans_ecraser(session):
+    offre = _offre_par_url(session, URL_GREENHOUSE, collectes=ChampsCollectes(contrat="cdd"))
+    ats = _AtsFactice()  # l'ATS dit cdi et hybride
+
+    enrichir_par_lien(session, offre, {"greenhouse": ats}, vue_le=T0)
+    session.commit()
+
+    assert (offre.contrat, offre.teletravail) == ("cdd", "hybride")
 
 
 def test_enrichir_deux_fois_ne_cree_pas_d_apparition_en_double(session, compter):

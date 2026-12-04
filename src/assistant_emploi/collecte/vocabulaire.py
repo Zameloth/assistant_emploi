@@ -1,5 +1,6 @@
 """Vocabulaire fermé des champs d'une Offre, partagé par la collecte et l'Adéquation."""
 
+from dataclasses import dataclass, fields
 from typing import Literal
 
 Contrat = Literal[
@@ -26,3 +27,29 @@ def libelle_contrat(contrat: Contrat | None) -> str:
     """Le contrat tel qu'on le lit dans une notification (« CDI ») ; « contrat inconnu » s'il
     manque."""
     return _LIBELLES_CONTRAT[contrat] if contrat else "contrat inconnu"
+
+
+def libelle(valeur: Contrat | Teletravail) -> str:
+    """La valeur du vocabulaire, lisible dans un prompt ou un motif (« full remote »)."""
+    return valeur.replace("_", " ")
+
+
+@dataclass(frozen=True)
+class ChampsCollectes:
+    """Le contrat et le télétravail d'une Offre tels que la collecte les a trouvés ; `None` veut
+    dire « inconnu », et un champ inconnu n'écarte jamais l'Offre."""
+
+    contrat: Contrat | None = None
+    teletravail: Teletravail | None = None
+
+    def completer(self, autres: "ChampsCollectes") -> "ChampsCollectes":
+        """Ces champs, comblés par ceux de `autres` là où ils sont inconnus : une valeur connue
+        l'emporte toujours. C'est l'unique expression de cette règle (déduplication, Adéquation,
+        rédaction)."""
+        return ChampsCollectes(
+            **{f.name: getattr(self, f.name) or getattr(autres, f.name) for f in fields(self)}
+        )
+
+
+INCONNUS = ChampsCollectes()
+"""Rien n'est connu : le contrat et le télétravail restent à trouver."""

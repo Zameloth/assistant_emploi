@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from test_collecte_extraction import TEXTE_OFFRE
 
-from assistant_emploi.collecte.ats import ClientEnregistre, Lever, Reponse
+from assistant_emploi.collecte.ats import ClientEnregistre, Lever, Reponse, SmartRecruiters
 from assistant_emploi.collecte.extraction import (
     ExtracteurLLM,
     ExtractionEchouee,
@@ -78,6 +78,15 @@ def test_un_texte_colle_sans_aucun_champ_cree_une_offre_aux_champs_extraits(mont
             "Lyon",
         )
         assert session.scalars(select(Apparition)).one().texte == TEXTE_OFFRE
+
+
+def test_un_texte_colle_garde_le_contrat_et_le_teletravail_extraits(monter, engine):
+    reponse = monter(ExtracteurSimule(COMPLETE)).post("/api/offres", json={"texte": TEXTE_OFFRE})
+
+    assert reponse.status_code == 201
+    with Session(engine) as session:
+        offre = session.scalars(select(OffreCanonique)).one()
+        assert (offre.contrat, offre.teletravail) == ("cdi", "hybride")
 
 
 def test_un_champ_saisi_n_est_jamais_ecrase_par_l_extraction(monter, engine):
@@ -287,6 +296,65 @@ def test_le_json_ld_de_la_page_passe_avant_le_modele(monter, engine):
         assert session.scalars(select(Apparition)).one().texte == "Texte LD"
 
 
+def test_le_json_ld_donne_le_contrat_et_le_teletravail_de_l_offre(monter, engine):
+    ld = OffreExtraite(
+        entreprise="Brasserie Numérique",
+        titre="Ingénieur data",
+        ville="Lyon",
+        contrat="cdd",
+        teletravail="full_remote",
+        texte="Texte LD",
+    )
+    pages = PagesSimulees(Page("Texte de la page", offre=ld))
+
+    reponse = monter(ExtracteurSimule(), pages).post("/api/offres", json={"url": URL})
+
+    assert reponse.status_code == 201
+    with Session(engine) as session:
+        offre = session.scalars(select(OffreCanonique)).one()
+        assert (offre.contrat, offre.teletravail) == ("cdd", "full_remote")
+
+
+SAISIE_COMPLETE = {
+    "url": URL,
+    "entreprise": "Brasserie SAS",
+    "titre": "Data Engineer",
+    "ville": "Nantes",
+}
+
+
+def test_le_json_ld_donne_le_contrat_meme_quand_entreprise_titre_et_ville_sont_saisis(
+    monter, engine
+):
+    ld = OffreExtraite(entreprise="Autre", titre="Autre titre", contrat="cdd", texte="Texte LD")
+    extracteur = ExtracteurSimule(ExtractionIndisponible("ne doit pas être appelé"))
+    pages = PagesSimulees(Page("Texte de la page", offre=ld))
+
+    reponse = monter(extracteur, pages).post("/api/offres", json=SAISIE_COMPLETE)
+
+    assert reponse.status_code == 201
+    assert extracteur.textes == []  # le modèle n'est pas appelé : le JSON-LD est déterministe
+    with Session(engine) as session:
+        offre = session.scalars(select(OffreCanonique)).one()
+        assert (offre.entreprise, offre.titre, offre.ville) == (
+            "Brasserie SAS",
+            "Data Engineer",
+            "Nantes",
+        )
+        assert offre.contrat == "cdd"
+        assert session.scalars(select(Apparition)).one().texte is None
+
+
+def test_une_page_inaccessible_n_empeche_pas_une_offre_saisie_en_entier(monter, engine):
+    pages = PagesSimulees(PageInaccessible("réseau"))
+
+    reponse = monter(ExtracteurSimule(), pages).post("/api/offres", json=SAISIE_COMPLETE)
+
+    assert reponse.status_code == 201
+    with Session(engine) as session:
+        assert session.scalars(select(OffreCanonique)).one().contrat is None
+
+
 def test_le_modele_ne_complete_que_ce_qui_manque_au_json_ld(monter, engine):
     ld = OffreExtraite(entreprise="Brasserie Numérique", titre="Ingénieur data")
     extracteur = ExtracteurSimule(OffreExtraite(entreprise="Autre", ville="Lyon"))
@@ -405,6 +473,23 @@ def test_une_url_d_ats_reconnu_passe_par_l_adaptateur_avant_la_page_et_le_modele
         assert offre.titre == "Database Engineer"
         assert offre.cle_ats is not None
         assert "Cadence Exemple" in session.scalars(select(Apparition)).one().texte
+
+
+def test_l_api_d_un_ats_donne_le_contrat_et_le_teletravail_de_l_offre(monter, engine):
+    identifiant = "602465370084639"
+    api = f"https://api.smartrecruiters.com/v1/companies/conseilexemple/postings/{identifiant}"
+    fixture = Path(__file__).parent / "fixtures" / "ats" / "smartrecruiters_offre.json"
+    client = ClientEnregistre({api: Reponse(200, json.loads(fixture.read_text(encoding="utf-8")))})
+    url = f"https://jobs.smartrecruiters.com/ConseilExemple/{identifiant}-charge"
+
+    reponse = monter(
+        ExtracteurSimule(), PagesSimulees(), {"smartrecruiters": SmartRecruiters(client)}
+    ).post("/api/offres", json={"url": url})
+
+    assert reponse.status_code == 201
+    with Session(engine) as session:
+        offre = session.scalars(select(OffreCanonique)).one()
+        assert (offre.contrat, offre.teletravail) == ("cdi", None)
 
 
 def test_un_ats_qui_ne_connait_plus_l_offre_replie_sur_la_page(monter, engine, lever):

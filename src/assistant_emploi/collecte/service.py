@@ -15,6 +15,7 @@ from assistant_emploi.collecte.dedup import (
 )
 from assistant_emploi.collecte.models import Apparition, OffreCanonique
 from assistant_emploi.collecte.url import analyser_url, normaliser_url
+from assistant_emploi.collecte.vocabulaire import INCONNUS, ChampsCollectes
 
 
 class InformationsManquantes(ValueError):
@@ -88,6 +89,7 @@ def enregistrer_offre(
     ville: str = "",
     url: str | None = None,
     texte: str | None = None,
+    collectes: ChampsCollectes = INCONNUS,
     fenetre: timedelta = FENETRE_PAR_DEFAUT,
     champs_requis: tuple[str, ...] = ("entreprise", "titre"),
 ) -> Result:
@@ -96,6 +98,10 @@ def enregistrer_offre(
     `vue_le` est fourni par l'appelant et doit porter un fuseau. Lève `InformationsManquantes`
     si l'Offre est inconnue et que l'un des `champs_requis` (parmi `entreprise`, `titre`, `ville`)
     est vide ; seuls l'entreprise et le titre sont nécessaires pour créer une Offre.
+
+    Les champs `collectes` (contrat, télétravail), quand la collecte les connaît, sont posés sur
+    l'Offre créée ; sur une Offre existante ils ne comblent que ce qui était inconnu (jamais
+    d'écrasement).
 
     Si un autre worker insère la même Offre entre la lecture et l'écriture (contrainte unique
     sur `cle_ats`), la création est annulée et la déduplication rejouée une seule fois.
@@ -114,9 +120,13 @@ def enregistrer_offre(
     )
     source = source or (reference.source if reference else "manuel")
     try:
-        return _enregistrer(session, entrante, source, url, texte, fenetre, champs_requis)
+        return _enregistrer(
+            session, entrante, source, url, texte, collectes, fenetre, champs_requis
+        )
     except IntegrityError:
-        return _enregistrer(session, entrante, source, url, texte, fenetre, champs_requis)
+        return _enregistrer(
+            session, entrante, source, url, texte, collectes, fenetre, champs_requis
+        )
 
 
 def _enregistrer(
@@ -125,6 +135,7 @@ def _enregistrer(
     source: str,
     url: str | None,
     texte: str | None,
+    collectes: ChampsCollectes,
     fenetre: timedelta,
     champs_requis: tuple[str, ...],
 ) -> Result:
@@ -138,6 +149,7 @@ def _enregistrer(
             offre.derniere_vue_le = max(en_utc(offre.derniere_vue_le), entrante.vue_le)
             if offre.cle_ats is None:
                 offre.cle_ats = entrante.cle_ats
+            offre.completer_champs(collectes)
             creee = False
         else:
             manquants = tuple(
@@ -156,6 +168,8 @@ def _enregistrer(
                 titre=entrante.titre,
                 ville=entrante.ville,
                 cle_ats=entrante.cle_ats,
+                contrat=collectes.contrat,
+                teletravail=collectes.teletravail,
                 creee_le=entrante.vue_le,
                 derniere_vue_le=entrante.vue_le,
             )

@@ -55,6 +55,7 @@ from assistant_emploi.collecte.ats.enrichissement import (
 from assistant_emploi.collecte.ats.port import Ats, ErreurAts
 from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.collecte.service import en_utc
+from assistant_emploi.collecte.vocabulaire import INCONNUS, ChampsCollectes, libelle
 from assistant_emploi.config import Settings
 from assistant_emploi.depot.fichiers import FicheProjet
 from assistant_emploi.horloge import Horloge, HorlogeReelle
@@ -160,12 +161,20 @@ class _Offre:
     entreprise: str
     ville: str
     historique: tuple[CandidatureResumee, ...]
+    collectes: ChampsCollectes = INCONNUS
+    """Ce que la collecte a stocké sur l'Offre canonique : connu, donc il prime sur le modèle."""
 
     def resume(self) -> str:
-        return (
-            f"Intitulé : {self.titre}\nEntreprise : {self.entreprise}\n"
-            f"Lieu : {self.ville or 'inconnu'}"
-        )
+        lignes = [
+            f"Intitulé : {self.titre}",
+            f"Entreprise : {self.entreprise}",
+            f"Lieu : {self.ville or 'inconnu'}",
+        ]
+        if self.collectes.contrat:
+            lignes.append(f"Contrat : {libelle(self.collectes.contrat)}")
+        if self.collectes.teletravail:
+            lignes.append(f"Télétravail : {libelle(self.collectes.teletravail)}")
+        return "\n".join(lignes)
 
     def pour_adequation_complete(self, texte: str | None) -> str:
         corps = texte or "(Texte complet indisponible : seul le résumé ci-dessus est connu.)"
@@ -251,6 +260,7 @@ class PipelineAdequation:
             if en_cours.etape == "terminee":
                 return en_cours
         texte = await asyncio.to_thread(self._texte_complet, offre_id)
+        offre = await asyncio.to_thread(self._offre, offre_id)  # l'ATS a pu compléter ses champs
         jugement = await self._adequation_complete(offre, contexte, texte, en_cours.champs)
         return await asyncio.to_thread(self._finaliser, en_cours.id, jugement)
 
@@ -266,7 +276,9 @@ class PipelineAdequation:
             offre_id=offre.id,
         )
         pre_tri = (await agent.run(offre.resume())).output
-        champs = ChampsOffre(titre=offre.titre, **pre_tri.model_dump(exclude={"estimation"}))
+        champs = ChampsOffre(
+            titre=offre.titre, **pre_tri.model_dump(exclude={"estimation"})
+        ).avec_connus(offre.collectes)
         eliminations = evaluer_criteres_eliminatoires(
             champs, contexte.attentes.criteres_eliminatoires
         )
@@ -302,8 +314,11 @@ class PipelineAdequation:
         )
         sortie = (await agent.run(offre.pour_adequation_complete(texte))).output
 
-        # Le texte complet précise le résumé : ses champs l'emportent, le Pré-tri comble les trous.
-        champs = champs_pre_tri.model_copy(update=sortie.champs.model_dump(exclude_none=True))
+        # Le texte complet précise le résumé : ses champs l'emportent, le Pré-tri comble les trous ;
+        # les champs stockés sur l'Offre priment sur les deux.
+        champs = champs_pre_tri.model_copy(
+            update=sortie.champs.model_dump(exclude_none=True)
+        ).avec_connus(offre.collectes)
         eliminations = evaluer_criteres_eliminatoires(
             champs, contexte.attentes.criteres_eliminatoires
         )
@@ -352,6 +367,7 @@ class PipelineAdequation:
                 entreprise=offre.entreprise,
                 ville=offre.ville,
                 historique=tuple(historique),
+                collectes=offre.champs,
             )
 
     def _texte_complet(self, offre_id: int) -> str | None:

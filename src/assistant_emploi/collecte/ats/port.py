@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Protocol
 
-from assistant_emploi.collecte.vocabulaire import Contrat, Teletravail
+from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Contrat, Teletravail
 from assistant_emploi.texte import Langue
 
 
@@ -32,6 +32,10 @@ class OffreAts:
     texte: str
     langue: Langue | None
     url_candidature: str
+
+    @property
+    def champs(self) -> ChampsCollectes:
+        return ChampsCollectes(self.contrat, self.teletravail)
 
 
 class Ats(Protocol):

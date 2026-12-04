@@ -21,6 +21,7 @@ from assistant_emploi.texte import detecter_langue
         ("fulltime_permanent", "cdi"),
         ("CDD", "cdd"),
         ("Fixed-term", "cdd"),
+        ("Short Term", "cdd"),
         ("Internship", "stage"),
         ("INTERN", "stage"),
         ("Stage de 6 mois", "stage"),
@@ -100,10 +101,11 @@ def test_le_teletravail_se_lit_aussi_dans_un_libelle_ou_des_drapeaux():
         None,
         None,
     ]
-    assert teletravail_depuis_drapeaux(remote=True, hybrid=True) == "full_remote"
-    assert teletravail_depuis_drapeaux(remote=False, hybrid=True) == "hybride"
-    assert teletravail_depuis_drapeaux(remote=False, hybrid=False, on_site=True) == "sur_site"
-    assert teletravail_depuis_drapeaux(remote=False, hybrid=False) is None
+    # Un drapeau `remote` ne dit pas « 100 % à distance » (il couvre le télétravail partiel) :
+    # il n'existe pas ici, le modèle lit le texte.
+    assert teletravail_depuis_drapeaux(hybrid=True) == "hybride"
+    assert teletravail_depuis_drapeaux(hybrid=False, on_site=True) == "sur_site"
+    assert teletravail_depuis_drapeaux(hybrid=False) is None
 
 
 @pytest.mark.parametrize(
