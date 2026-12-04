@@ -29,6 +29,7 @@ from assistant_emploi.llm import (
     configurer_traces,
     traces_du_processus,
 )
+from assistant_emploi.llm.traces import identifiant_de_trace, span_de_tache
 
 RACINE = Path(__file__).resolve().parents[1]
 
@@ -533,3 +534,19 @@ def test_le_socle_dit_quel_modele_sert_un_etage(engine):
     socle = SocleLLM(FauxModeles(), JournalCouts(engine))
 
     assert socle.nom_du_modele(PROMPT, etage=Etage.REDACTION) == "faux/redaction"
+
+
+def test_un_span_de_tache_va_aux_traces_du_processus_englobant_apres_une_imbrication():
+    exterieur, interieur = InMemorySpanExporter(), InMemorySpanExporter()
+
+    with traces_du_processus(Settings(_env_file=None), exporteur=exterieur):
+        with traces_du_processus(Settings(_env_file=None), exporteur=interieur):
+            pass
+        with span_de_tache("tache") as span:
+            trace = identifiant_de_trace(span)
+
+    [enregistre] = exterieur.get_finished_spans()
+    assert enregistre.name == "tache"
+    assert trace == format(enregistre.context.trace_id, "032x")
+    with span_de_tache("hors_processus") as span:
+        assert identifiant_de_trace(span) is None

@@ -35,29 +35,33 @@ def configurer_traces(
     return traces
 
 
+_traces_courantes: TracerProvider | None = None
+"""Le `TracerProvider` installé par `traces_du_processus`, s'il y en a un."""
+
+
 @contextmanager
 def traces_du_processus(
     reglages: Settings, exporteur: SpanExporter | None = None
 ) -> Iterator[TracerProvider | None]:
-    """Instrumente tous les agents pendant la vie du processus, puis vide et ferme l'export."""
+    """Instrumente tous les agents pendant la vie du processus, puis vide et ferme l'export.
+    Imbriqué, il rend à la sortie les traces englobantes."""
     global _traces_courantes
     traces = configurer_traces(reglages, exporteur)
     if traces is None:
         yield None
         return
+    precedentes = _traces_courantes
     Agent.instrument_all(InstrumentationSettings(tracer_provider=traces))
     _traces_courantes = traces
     try:
         yield traces
     finally:
-        _traces_courantes = None
-        Agent.instrument_all(False)
+        _traces_courantes = precedentes
+        Agent.instrument_all(
+            InstrumentationSettings(tracer_provider=precedentes) if precedentes else False
+        )
         traces.force_flush()
         traces.shutdown()
-
-
-_traces_courantes: TracerProvider | None = None
-"""Le `TracerProvider` installé par `traces_du_processus`, s'il y en a un."""
 
 
 @contextmanager

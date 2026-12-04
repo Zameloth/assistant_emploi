@@ -44,6 +44,7 @@ from assistant_emploi.depot.fichiers import Brouillons, ContenuCv, ContexteRedac
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.llm import Etage, Prompt, SocleLLM
+from assistant_emploi.llm.traces import identifiant_de_trace, span_de_tache
 from assistant_emploi.notifications.port import Notification, Push
 from assistant_emploi.notifications.service import envoyer_a_tous
 from assistant_emploi.redaction.dossier import (
@@ -256,12 +257,13 @@ class GenerateurDossier:
             toolsets=[self._toolset],
             deps_type=CandidatureEnRedaction,
         )
-        resultat = await agent.run(
-            _message(offre, self._horloge.aujourd_hui()),
-            deps=CandidatureEnRedaction(dossier=dossier, langue=offre.langue),
-        )
+        with span_de_tache(self._prompt.nom) as span:
+            resultat = await agent.run(
+                _message(offre, self._horloge.aujourd_hui()),
+                deps=CandidatureEnRedaction(dossier=dossier, langue=offre.langue),
+            )
         brouillons = await asyncio.to_thread(self._depot.brouillons, dossier)
-        return _Redaction(resultat.output, brouillons, _trace(resultat))
+        return _Redaction(resultat.output, brouillons, identifiant_de_trace(span))
 
     async def _verifier(
         self,
@@ -443,17 +445,6 @@ def premier_jet(brouillons: Brouillons) -> PremierJet:
         cvaccroche=macros.get("cvaccroche"),
         jobtitle=macros.get("jobtitle"),
     )
-
-
-def _trace(resultat) -> str | None:
-    """L'identifiant de la trace du run (Langfuse), lu dans son `traceparent` W3C
-    (`00-<trace>-<span>-<drapeaux>`) ; `None` quand aucune trace n'est exportée. Passe par
-    l'accès privé `_traceparent` de PydanticAI : la seule source de cet identifiant."""
-    traceparent = resultat._traceparent(required=False)
-    if not traceparent:
-        return None
-    trace = traceparent.split("-")[1]
-    return None if set(trace) == {"0"} else trace
 
 
 def _variables(contexte: ContexteRedaction, offre: OffreVisee) -> dict[str, str]:
