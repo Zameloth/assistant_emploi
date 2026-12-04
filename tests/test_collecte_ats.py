@@ -60,13 +60,13 @@ def test_greenhouse_sans_metadata_n_a_pas_de_contrat():
     assert [o.contrat for o in offres] == [None, None, None]
 
 
-def test_greenhouse_deduit_le_teletravail_du_lieu_ou_d_une_phrase_explicite_seulement():
+def test_greenhouse_deduit_le_teletravail_du_lieu_ou_de_l_intitule_seulement():
     client = ClientEnregistre({f"{_GH}?content=true": Reponse(200, _json("greenhouse_board.json"))})
 
     offres = Greenhouse(client).lister("exemple-robotique")
 
-    # Phrase explicite ; « Remote » dans le lieu ; texte d'entreprise qui parle de « à distance ».
-    assert [o.teletravail for o in offres] == ["hybride", "full_remote", None]
+    # Phrase explicite du texte : non stockée ; « Remote » dans le lieu ; texte d'entreprise.
+    assert [o.teletravail for o in offres] == [None, "full_remote", None]
 
 
 @pytest.mark.parametrize(
@@ -266,7 +266,7 @@ def test_smartrecruiters_liste_le_board_francais_avec_le_detail_de_chaque_offre(
     assert premiere.entreprise == "Conseil Exemple"
     assert premiere.lieu == "Paris, IDF, France"
     assert premiere.contrat == "cdi"  # `typeOfEmployment.id` ; le libellé dit « Full-time »
-    assert premiere.teletravail == "hybride"  # phrase explicite du texte
+    assert premiere.teletravail is None  # phrase du texte : le modèle la lira
     assert premiere.langue == "fr"
     assert premiere.texte.startswith("Conseil Exemple accompagne ses clients")
     assert "- Entraîner des modèles" in premiere.texte
@@ -386,6 +386,19 @@ def test_workable_liste_le_board_et_retrouve_une_offre_par_son_shortcode():
         workable.lister("absent")
 
 
+def test_un_texte_remote_first_ne_donne_pas_de_teletravail_stocke():
+    board = _json("workable_board.json")
+    for job in board["jobs"]:
+        job["title"] = "Ingénieur ML"
+        job["telecommuting"] = False
+        job["description"] = "<p>Nous sommes une entreprise remote-first et fully remote.</p>"
+    client = ClientEnregistre({f"{_WORKABLE}/labo-exemple?details=true": Reponse(200, board)})
+
+    offres = Workable(client).lister("labo-exemple")
+
+    assert [o.teletravail for o in offres] == [None] * len(offres)
+
+
 def test_le_drapeau_telecommuting_de_workable_ne_dit_pas_full_remote():
     board = _json("workable_board.json")
     for job in board["jobs"]:
@@ -432,14 +445,14 @@ def test_teamtailor_liste_le_flux_et_prend_l_id_numerique_des_urls():
     assert cdi.cle_ats == "teamtailor:studio-exemple:3549640"
     assert cdi.entreprise == "Studio Exemple"  # sans l'espace final du flux
     assert cdi.lieu == "Paris, FR"
-    assert cdi.teletravail == "hybride"
+    assert cdi.teletravail is None  # phrase du texte : le modèle la lira
     assert cdi.langue == "fr"
     assert "- Entraîner des modèles" in cdi.texte
     assert cdi.url_candidature == (
         "https://studio-exemple.teamtailor.com/jobs/3549640-directeur-rice-des-operations-cdi"
     )
     assert [o.contrat for o in (cdi, contractor, stage)] == [None, "freelance", "stage"]
-    assert [o.teletravail for o in (contractor, stage)] == [None, "full_remote"]
+    assert [o.teletravail for o in (contractor, stage)] == [None, None]
     with pytest.raises(BoardInconnu):
         teamtailor.lister("absent")
 

@@ -61,8 +61,10 @@ class _Adaptateur:
             entreprise=entreprise,
             lieu=lieu,
             contrat=normaliser_contrat(contrat_brut),
-            teletravail=teletravail
-            or deduire_teletravail(lieu=lieu, intitule=intitule, texte=texte),
+            # Le corps du texte n'est pas lu : « remote-first » peut décrire l'entreprise, pas le
+            # poste. Seuls un champ structuré, le lieu ou l'intitulé sont stockés ; le modèle lit
+            # le texte.
+            teletravail=teletravail or deduire_teletravail(lieu=lieu, intitule=intitule),
             texte=texte,
             langue=detecter_langue(texte),
             url_candidature=url_candidature,

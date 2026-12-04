@@ -489,7 +489,7 @@ def test_l_api_d_un_ats_donne_le_contrat_et_le_teletravail_de_l_offre(monter, en
     assert reponse.status_code == 201
     with Session(engine) as session:
         offre = session.scalars(select(OffreCanonique)).one()
-        assert (offre.contrat, offre.teletravail) == ("cdi", "hybride")
+        assert (offre.contrat, offre.teletravail) == ("cdi", None)
 
 
 def test_un_ats_qui_ne_connait_plus_l_offre_replie_sur_la_page(monter, engine, lever):
