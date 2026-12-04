@@ -9,17 +9,17 @@ from assistant_emploi.depot.compilation import ResultatCompilation
 from assistant_emploi.depot.fichiers import (
     Attentes,
     Brouillons,
-    ContenuCv,
+    ContexteRedaction,
     Coordonnees,
     EntrepriseCible,
     Envoi,
     EtatCandidature,
     Evenement,
     FicheProjet,
-    LettreValidee,
     OffreSuivie,
     SuiviCandidature,
 )
+from assistant_emploi.texte import Langue
 
 CANDIDATURES = "Candidatures"
 """Le dossier du Dépôt emploi qui contient un dossier par Candidature."""
@@ -90,6 +90,7 @@ class VarianteCv(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    langue: Langue
     contenu: str
     jobtitle: str
     cvaccroche: str
@@ -120,12 +121,10 @@ class Depot(Protocol):
 
     def fiches_projet(self) -> list[FicheProjet]: ...
 
-    def claude_md(self) -> str:
-        """Le `CLAUDE.md` : règles de style, liste « pas d'expérience », interdits."""
-        ...
-
-    def contenus_cv(self) -> list[ContenuCv]:
-        """Les fichiers de contenu du CV, en français et en anglais."""
+    def contexte_redaction(self, dossier: str) -> ContexteRedaction:
+        """Ce que la rédaction du Dossier de la Candidature lit du Dépôt, en une lecture :
+        `CLAUDE.md`, Fiches projet, fichiers de contenu du CV, lettres validées (sans les
+        lettres d'exemple du template), template de lettre. Lève `CandidatureInconnue`."""
         ...
 
     def compiler(self, lettre_tex: str, cv_tex: str) -> list[ResultatCompilation]:
@@ -160,18 +159,19 @@ class Depot(Protocol):
         ...
 
     def ecrire_variante_cv(
-        self, dossier: str, *, contenu: str, jobtitle: str, cvaccroche: str
+        self, dossier: str, *, langue: Langue, contenu: str, jobtitle: str, cvaccroche: str
     ) -> str:
         """Écrit la Variante CV de la Candidature en brouillon, sans commit ; renvoie son chemin.
 
-        Lève `CandidatureInconnue`, ou `EcritureRefusee` (contenu inconnu, accolades non
-        équilibrées).
+        Lève `CandidatureInconnue`, ou `EcritureRefusee` : contenu absent ou pas dans la
+        `langue` de l'Offre, valeur qui lit ou écrit un fichier, accolades non équilibrées.
         """
         ...
 
     def ecrire_lettre(self, dossier: str, *, macros: Mapping[str, str]) -> str:
         """Écrit la lettre de la Candidature en brouillon (ses macros, puis le template du
-        Dépôt), sans commit ; renvoie son chemin."""
+        Dépôt), sans commit ; renvoie son chemin. Lève `EcritureRefusee` pour une macro hors de
+        la liste blanche ou une valeur qui lit ou écrit un fichier."""
         ...
 
     def brouillons(self, dossier: str) -> Brouillons:
@@ -181,10 +181,6 @@ class Depot(Protocol):
     def compiler_brouillons(self, dossier: str) -> list[ResultatCompilation]:
         """Compile les brouillons de la Candidature et laisse chaque PDF à côté de son
         brouillon, sans commit ; un échec est un résultat, jamais une exception."""
-        ...
-
-    def lettres_validees(self) -> list[LettreValidee]:
-        """Les lettres commitées de `lettre_motivation/`, la plus récente en tête."""
         ...
 
     def modifications_depuis(self, commit: str | None) -> Modifications:

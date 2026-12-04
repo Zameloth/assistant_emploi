@@ -121,21 +121,28 @@ def client_depot_http():
 
 
 @pytest.fixture
-def url_depot(persona, tmp_path):
-    """L'URL du service Dépôt du persona (API interne et façade MCP), servi par uvicorn."""
-    serveur = uvicorn.Server(
-        uvicorn.Config(
-            create_app_depot(depot_factice(persona, tmp_path)),
-            host="127.0.0.1",
-            port=0,
-            log_level="warning",
+def servir_depot():
+    """Fabrique l'URL d'un service Dépôt donné (API interne et façade MCP), servi par uvicorn."""
+    serveurs = []
+
+    def _servir(service) -> str:
+        serveur = uvicorn.Server(
+            uvicorn.Config(create_app_depot(service), host="127.0.0.1", port=0, log_level="warning")
         )
-    )
-    fil = threading.Thread(target=serveur.run, daemon=True)
-    fil.start()
-    while not serveur.started:
-        time.sleep(0.01)
-    port = serveur.servers[0].sockets[0].getsockname()[1]
-    yield f"http://127.0.0.1:{port}"
-    serveur.should_exit = True
-    fil.join(timeout=5)
+        fil = threading.Thread(target=serveur.run, daemon=True)
+        fil.start()
+        while not serveur.started:
+            time.sleep(0.01)
+        serveurs.append((serveur, fil))
+        return f"http://127.0.0.1:{serveur.servers[0].sockets[0].getsockname()[1]}"
+
+    yield _servir
+    for serveur, fil in serveurs:
+        serveur.should_exit = True
+        fil.join(timeout=5)
+
+
+@pytest.fixture
+def url_depot(persona, tmp_path, servir_depot):
+    """L'URL du service Dépôt du persona (API interne et façade MCP), servi par uvicorn."""
+    return servir_depot(depot_factice(persona, tmp_path))

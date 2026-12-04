@@ -325,6 +325,8 @@ class ContenuCv(_Schema):
 
     nom: str
     """Le nom sans extension, tel que `\\contentfile` le désigne."""
+    chemin: str
+    """Relatif à la racine du Dépôt emploi, par exemple `cv/fr_content.tex`."""
     langue: Langue
     tex: str
 
@@ -336,6 +338,19 @@ class LettreValidee(_Schema):
     tex: str
     date: dt.datetime
     """La date de son dernier commit."""
+    entreprise: str
+    """L'entreprise d'après le nom du fichier (`lettre_lumen_analytics.tex` donne
+    `lumen_analytics`) : une identité de nom de fichier, pas le nom affiché."""
+    candidature: str | None = None
+    """La Candidature dont elle fut le brouillon, si elle en porte encore l'en-tête."""
+
+
+class TemplateLettre(_Schema):
+    nom: str
+    """Le template chargé par la lettre (`template_v2`, `template`)."""
+    langue: Langue
+    lit_conclusion: bool
+    """Faux si le template ignore `\\conclusion` : la surcharger n'aurait aucun effet."""
 
 
 # --- projets/<id>.md -------------------------------------------------------
@@ -347,6 +362,20 @@ class FicheProjet(_Schema):
     id: str
     titre: str
     texte: str
+
+
+class ContexteRedaction(_Schema):
+    """Ce que la rédaction du Dossier d'une Candidature lit du Dépôt emploi, en une fois."""
+
+    candidature: str
+    entreprise: str
+    """L'identité de l'entreprise dans les noms de fichiers (voir `LettreValidee.entreprise`)."""
+    claude_md: str
+    fiches_projet: list[FicheProjet]
+    contenus_cv: list[ContenuCv]
+    lettres_validees: list[LettreValidee]
+    """Les lettres commitées, la plus récente en tête, sans les lettres d'exemple du template."""
+    template_lettre: TemplateLettre
 
 
 _TITRE_MARKDOWN = re.compile(r"^# (?P<titre>.+)$", re.MULTILINE)

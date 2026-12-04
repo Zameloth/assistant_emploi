@@ -12,13 +12,12 @@ from assistant_emploi.depot.compilation import ResultatCompilation
 from assistant_emploi.depot.fichiers import (
     Attentes,
     Brouillons,
-    ContenuCv,
+    ContexteRedaction,
     Coordonnees,
     DepotFileError,
     EntrepriseCible,
     Evenement,
     FicheProjet,
-    LettreValidee,
     SuiviCandidature,
 )
 from assistant_emploi.depot.port import (
@@ -33,6 +32,7 @@ from assistant_emploi.depot.port import (
     VarianteCv,
     verifier_nom_de_dossier,
 )
+from assistant_emploi.texte import Langue
 
 
 class ClientDepot:
@@ -53,13 +53,9 @@ class ClientDepot:
     def fiches_projet(self) -> list[FicheProjet]:
         return self._lire(list[FicheProjet], "/fiches-projet")
 
-    def claude_md(self) -> str:
-        reponse = self._http.get("/claude-md")
-        self._verifier(reponse)
-        return reponse.text
-
-    def contenus_cv(self) -> list[ContenuCv]:
-        return self._lire(list[ContenuCv], "/contenus-cv")
+    def contexte_redaction(self, dossier: str) -> ContexteRedaction:
+        reponse = self._http.get(f"{_candidature(dossier)}/contexte-redaction")
+        return self._valider(ContexteRedaction, reponse)
 
     def compiler(self, lettre_tex: str, cv_tex: str) -> list[ResultatCompilation]:
         sources = SourcesACompiler(lettre_tex=lettre_tex, cv_tex=cv_tex)
@@ -86,9 +82,11 @@ class ClientDepot:
         self._verifier(self._http.post(chemin, json=transition.model_dump(mode="json")))
 
     def ecrire_variante_cv(
-        self, dossier: str, *, contenu: str, jobtitle: str, cvaccroche: str
+        self, dossier: str, *, langue: Langue, contenu: str, jobtitle: str, cvaccroche: str
     ) -> str:
-        variante = VarianteCv(contenu=contenu, jobtitle=jobtitle, cvaccroche=cvaccroche)
+        variante = VarianteCv(
+            langue=langue, contenu=contenu, jobtitle=jobtitle, cvaccroche=cvaccroche
+        )
         reponse = self._http.post(
             f"{_candidature(dossier)}/brouillons/cv", json=variante.model_dump(mode="json")
         )
@@ -104,9 +102,6 @@ class ClientDepot:
     def compiler_brouillons(self, dossier: str) -> list[ResultatCompilation]:
         reponse = self._http.post(f"{_candidature(dossier)}/brouillons/compilation", timeout=None)
         return self._valider(list[ResultatCompilation], reponse)
-
-    def lettres_validees(self) -> list[LettreValidee]:
-        return self._lire(list[LettreValidee], "/lettres-validees")
 
     def modifications_depuis(self, commit: str | None) -> Modifications:
         parametres = {} if commit is None else {"depuis": commit}

@@ -158,6 +158,7 @@ def test_l_agent_ecrit_la_variante_cv_et_la_lettre_en_brouillon_par_la_facade(fa
         "ecrire_variante_cv",
         {
             "candidature": dossier,
+            "langue": "fr",
             "contenu": "fr_content",
             "jobtitle": "Ingénieure ML",
             "cvaccroche": "J'évalue des modèles.",

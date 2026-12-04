@@ -13,13 +13,12 @@ from assistant_emploi.depot.facade_mcp import application_mcp
 from assistant_emploi.depot.fichiers import (
     Attentes,
     Brouillons,
-    ContenuCv,
+    ContexteRedaction,
     Coordonnees,
     DepotFileError,
     EntrepriseCible,
     Evenement,
     FicheProjet,
-    LettreValidee,
     SuiviCandidature,
 )
 from assistant_emploi.depot.port import (
@@ -107,18 +106,6 @@ def create_app(service: ServiceDepot) -> FastAPI:
     def fiches_projet() -> list[FicheProjet]:
         return service.fiches_projet()
 
-    @app.get("/claude-md", response_class=PlainTextResponse)
-    def claude_md() -> str:
-        return service.claude_md()
-
-    @app.get("/contenus-cv")
-    def contenus_cv() -> list[ContenuCv]:
-        return service.contenus_cv()
-
-    @app.get("/lettres-validees")
-    def lettres_validees() -> list[LettreValidee]:
-        return service.lettres_validees()
-
     @app.get("/candidatures/suivis")
     def suivis() -> dict[str, SuiviCandidature]:
         return service.suivis()
@@ -170,6 +157,10 @@ def create_app(service: ServiceDepot) -> FastAPI:
     @app.post("/candidatures/{dossier}/brouillons/compilation")
     def compiler_brouillons(dossier: str) -> list[ResultatCompilation]:
         return service.compiler_brouillons(dossier)
+
+    @app.get("/candidatures/{dossier}/contexte-redaction")
+    def contexte_redaction(dossier: str) -> ContexteRedaction:
+        return service.contexte_redaction(dossier)
 
     @app.get("/candidatures/{dossier}/brouillons")
     def brouillons(dossier: str) -> Brouillons:

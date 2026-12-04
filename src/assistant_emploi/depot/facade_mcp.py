@@ -19,6 +19,7 @@ from assistant_emploi.depot.compilation import ResultatCompilation
 from assistant_emploi.depot.fichiers import Attentes, Coordonnees, SuiviCandidature
 from assistant_emploi.depot.port import CandidatureInconnue, EcritureRefusee
 from assistant_emploi.depot.service import ServiceDepot
+from assistant_emploi.texte import Langue
 
 CHEMIN_MCP = "/mcp"
 """Le chemin de la façade sur le service Dépôt, partagé avec le helper du worker."""
@@ -81,14 +82,21 @@ def creer_facade_mcp(service: ServiceDepot) -> MCPServer:
             raise ToolError(f"Candidature inconnue : {candidature}") from erreur
 
     @facade.tool()
-    def ecrire_variante_cv(candidature: str, contenu: str, jobtitle: str, cvaccroche: str) -> str:
+    def ecrire_variante_cv(
+        candidature: str, langue: Langue, contenu: str, jobtitle: str, cvaccroche: str
+    ) -> str:
         """Écrit en brouillon, sans commit, la Variante CV de la Candidature (son dossier,
-        `<Entreprise>_<date>`) : `contenu` est le fichier de contenu de base, dans la langue de
-        l'Offre (`fr_content…` ou `eng_content…`, sans `.tex`) ; `jobtitle` et `cvaccroche` sont
-        les valeurs des macros, en LaTeX. Réécrire remplace le brouillon. Renvoie son chemin."""
+        `<Entreprise>_<date>`) : `contenu` est le fichier de contenu de base, dans la `langue`
+        de l'Offre (`fr_content…` ou `eng_content…`, sans `.tex`) ; `jobtitle` et `cvaccroche`
+        sont les valeurs des macros, en LaTeX. Réécrire remplace le brouillon. Renvoie son
+        chemin."""
         with _erreurs_d_ecriture(candidature):
             return service.ecrire_variante_cv(
-                candidature, contenu=contenu, jobtitle=jobtitle, cvaccroche=cvaccroche
+                candidature,
+                langue=langue,
+                contenu=contenu,
+                jobtitle=jobtitle,
+                cvaccroche=cvaccroche,
             )
 
     @facade.tool()
