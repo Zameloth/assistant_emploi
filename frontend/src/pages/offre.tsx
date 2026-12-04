@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
@@ -39,10 +40,6 @@ function decision(fiche: Fiche): string | null {
       return null;
   }
 }
-
-/** La Candidature, dans l'onglet Candidatures (convention de #47). */
-const lienCandidature = (dossier: string) =>
-  `/candidatures?dossier=${encodeURIComponent(dossier)}`;
 
 export function PageOffre({ id }: { id: string }) {
   const queryClient = useQueryClient();
@@ -101,9 +98,13 @@ export function PageOffre({ id }: { id: string }) {
       <EnTeteOffre offre={fiche} alerte={fiche.adequation?.alerte_immediate ?? false} />
       {decision(fiche) && <p className="text-sm font-medium">{decision(fiche)}</p>}
       {fiche.dossier ? (
-        <a href={lienCandidature(fiche.dossier)} className="text-sm text-primary underline">
+        <Link
+          to="/candidatures"
+          search={{ dossier: fiche.dossier }}
+          className="text-sm text-primary underline"
+        >
           Voir la Candidature
-        </a>
+        </Link>
       ) : (
         !decidee && (
           <BoutonsGestes gestes={gestesPossibles} desactives={enCours} onGeste={demander} />
