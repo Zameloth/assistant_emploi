@@ -283,13 +283,13 @@ def lire_suggestion(session: Session, suggestion_id: int) -> SuggestionResumee:
     return _resume(ligne)
 
 
-def lister_suggestions(session: Session) -> list[SuggestionResumee]:
-    """Les suggestions en attente, des plus anciennes aux plus récentes."""
-    lignes = session.scalars(
-        select(SuggestionEnBase)
-        .where(SuggestionEnBase.statut == "en_attente")
-        .order_by(SuggestionEnBase.creee_le, SuggestionEnBase.id)
-    )
+def lister_suggestions(session: Session, dossier: str | None = None) -> list[SuggestionResumee]:
+    """Les suggestions en attente (celles d'une Candidature si `dossier` est donné), des plus
+    anciennes aux plus récentes."""
+    requete = select(SuggestionEnBase).where(SuggestionEnBase.statut == "en_attente")
+    if dossier is not None:
+        requete = requete.where(SuggestionEnBase.dossier == dossier)
+    lignes = session.scalars(requete.order_by(SuggestionEnBase.creee_le, SuggestionEnBase.id))
     return [_resume(ligne) for ligne in lignes]
 
 

@@ -1,4 +1,4 @@
-"""API de l'onglet Candidatures : le pipeline (liste par état, actions en attente) et le journal
+"""API de l'onglet Candidatures : le pipeline (liste par état, Suggestions en attente) et le journal
 d'une Candidature."""
 
 import datetime as dt
@@ -94,16 +94,16 @@ def test_le_pipeline_liste_les_candidatures_avec_leur_etat(client):
     assert par_dossier["Cobaltix_2026-11-20"]["etat"] == "en_preparation"
 
 
-def test_chaque_candidature_porte_ses_actions_en_attente(client, suggerer):
+def test_chaque_candidature_porte_ses_suggestions_en_attente(client, suggerer):
     en_attente = suggerer("Brumeval_2026-11-01", "relance")
     suggerer("Brumeval_2026-11-01", "abandon", statut="ecartee")
 
     par_dossier = {c["dossier"]: c for c in client.get("/api/candidatures").json()}
 
-    assert par_dossier["Brumeval_2026-11-01"]["actions_en_attente"] == [
+    assert par_dossier["Brumeval_2026-11-01"]["suggestions_en_attente"] == [
         {"id": en_attente, "type": "relance"}
     ]
-    assert par_dossier["Cobaltix_2026-11-20"]["actions_en_attente"] == []
+    assert par_dossier["Cobaltix_2026-11-20"]["suggestions_en_attente"] == []
 
 
 def test_le_journal_d_une_candidature_vient_de_son_suivi(client, depot, suggerer):
@@ -112,6 +112,7 @@ def test_le_journal_d_une_candidature_vient_de_son_suivi(client, depot, suggerer
         Evenement(date=dt.date(2026, 11, 9), type="relance", note="Mail au recruteur"),
     )
     action = suggerer("Brumeval_2026-11-01", "sans_reponse")
+    suggerer("Cobaltix_2026-11-20", "abandon")
 
     reponse = client.get("/api/candidatures/Brumeval_2026-11-01")
 
@@ -121,7 +122,7 @@ def test_le_journal_d_une_candidature_vient_de_son_suivi(client, depot, suggerer
     types = [e["type"] for e in detail["journal"]]
     assert types[-1] == "relance"
     assert detail["journal"][-1]["note"] == "Mail au recruteur"
-    assert detail["actions_en_attente"] == [{"id": action, "type": "sans_reponse"}]
+    assert detail["suggestions_en_attente"] == [{"id": action, "type": "sans_reponse"}]
 
 
 def test_le_journal_d_une_candidature_inconnue_est_introuvable(client):
