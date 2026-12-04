@@ -26,6 +26,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
+from urllib.parse import urlencode
 
 import httpx
 from pydantic import BaseModel, Field
@@ -51,7 +52,7 @@ from assistant_emploi.redaction.outils import CandidatureEnRedaction
 from assistant_emploi.redaction.rapport import RapportVerification
 from assistant_emploi.redaction.termes import termes_pas_d_experience
 from assistant_emploi.redaction.verifications import verifier_redaction
-from assistant_emploi.texte import detecter_langue
+from assistant_emploi.texte import NOMS_DE_LANGUE, detecter_langue
 
 logger = logging.getLogger(__name__)
 
@@ -269,7 +270,7 @@ class GenerateurDossier:
                 Notification(
                     titre="Dossier prêt à relire",
                     corps=f"{offre.intitule} chez {offre.entreprise}",
-                    url=f"/candidatures/{lu.dossier}",
+                    url=f"/candidatures?{urlencode({'dossier': lu.dossier})}",
                 ),
                 maintenant=self._horloge.maintenant().astimezone(UTC),
             )
@@ -362,7 +363,20 @@ def _variables(contexte: ContexteRedaction, offre: OffreVisee) -> dict[str, str]
             f"### `{contenu.nom}`\n\n```latex\n{contenu.tex.strip()}\n```" for contenu in contenus
         ),
         "exemples": _exemples(contexte),
+        "consigne_de_langue_du_template": _consigne_de_langue_du_template(contexte, offre),
     }
+
+
+def _consigne_de_langue_du_template(contexte: ContexteRedaction, offre: OffreVisee) -> str:
+    """Vide quand le template est dans la langue de l'Offre, pour ne rien changer au prompt."""
+    template = contexte.template_lettre
+    if template is None or offre.langue is None or template.langue == offre.langue:
+        return ""
+    return (
+        f" Le template de lettre `{template.nom}` est en {NOMS_DE_LANGUE[template.langue]} : "
+        "ses valeurs par défaut le sont aussi. Surcharge d'office `accroche`, `valeur` et "
+        f"`conclusion` pour les réécrire en {NOMS_DE_LANGUE[offre.langue]}."
+    )
 
 
 def exemples_de_style(contexte: ContexteRedaction) -> list[LettreValidee]:
@@ -398,7 +412,7 @@ def _message(offre: OffreVisee, jour: date) -> str:
         f"Intitulé : {offre.intitule}",
         f"Entreprise : {offre.entreprise}",
         f"Lieu : {offre.ville or 'inconnu'}",
-        f"Langue de l'Offre : {'anglais' if offre.langue == 'en' else 'français'}",
+        f"Langue de l'Offre : {NOMS_DE_LANGUE[offre.langue]}",
         f"Contrat : {offre.contrat or 'inconnu'}",
         f"Date d'envoi : {date_envoi}",
         "",

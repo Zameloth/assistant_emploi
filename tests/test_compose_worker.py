@@ -69,3 +69,11 @@ def test_le_worker_recoit_de_l_environnement_ce_qu_il_faut_pour_construire_le_so
     assert reglages.openrouter_api_key.get_secret_value() == "cle-factice"
     assert reglages.llm_etage_adequation == "redaction"
     SocleLLM.depuis_reglages(reglages, engine)  # ne lève pas
+
+
+def test_le_worker_recoit_les_cles_vapid_pour_annoncer_les_dossiers_prets():
+    """Sans elles, `depuis_reglages` rend None et aucune notification ne part du worker."""
+    services = _services()
+
+    for nom in ("VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUJET"):
+        assert services["worker"]["environment"][nom] == services["web"]["environment"][nom], nom
