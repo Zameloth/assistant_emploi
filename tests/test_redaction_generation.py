@@ -836,8 +836,6 @@ def test_de_bout_en_bout_une_offre_en_anglais_utilise_le_contenu_anglais(
         engine, service, titre="Junior Machine Learning Engineer", texte=OFFRE_EN, langue="en"
     )
 
-    # La Passe de vérification n'a pas de cassette ici (budget d'enregistrement) : elle
-    # échoue, et le Dossier est prêt à relire sans rapport de passe, comme après une panne.
     lu = asyncio.run(_generateur_sur_cassettes(engine, service, url_service).generer(dossier))
 
     cv, lettre = service.brouillons(dossier).cv, service.brouillons(dossier).lettre
@@ -848,3 +846,5 @@ def test_de_bout_en_bout_une_offre_en_anglais_utilise_le_contenu_anglais(
     assert lu.langue == "en"
     assert lu.rapport.reussi, lu.rapport.model_dump_json(indent=2)
     assert [a.code for a in lu.rapport.avertissements] == ["template_d_une_autre_langue"]
+    assert lu.erreur_passe is None
+    assert lu.passe.affirmations, "la Passe de vérification a suivi la génération"
