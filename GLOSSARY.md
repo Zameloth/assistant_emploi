@@ -156,3 +156,7 @@ _Avoid_: proposition (réservé à l'Offre reçue), alerte, tâche
 
 **Dépôt emploi**:
 Le dépôt `~/Documents/emploi`, source de vérité du Profil, des CV, des lettres et des Candidatures passées ; l'assistant le lit et y écrit, sans le remplacer.
+
+**Relève**:
+Le passage planifié du worker sur la boîte mail de Théo, via Proton Bridge : il lit les nouveaux messages de la boîte de réception, de `Folders/Alertes` et des Envoyés, un dossier à la fois depuis le dernier UID vu, et les stocke dans Postgres. Un filtre déterministe écarte avant tout LLM les pubs Proton et les expéditeurs connus sans intérêt ; les emails d'alerte restent « en attente de lecture » jusqu'à la lecture de leur Source. Une Relève qui échoue (Bridge injoignable) ne met pas à jour son heartbeat.
+_Avoid_: sync, polling de la boîte (le polling désigne celui des Entreprises cibles)

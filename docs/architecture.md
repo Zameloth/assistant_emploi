@@ -39,7 +39,7 @@ Un **monolithe modulaire Python** : un package, une image, plusieurs commandes (
 | `web` | FastAPI : API de l'app, SPA React servie en statique, `/metrics`, `/healthz` | postgres, depot |
 | `worker` | tâches planifiées et file de travaux (`procrastinate`) : collecte, Pré-tri, Adéquation, Digest, relève IMAP, rédaction, Fiches d'entretien | postgres, depot |
 | `migrate` | `alembic upgrade head`, derrière `profiles: [migrate]`, jamais au démarrage de web ou worker | postgres |
-| `bridge` | Proton Mail Bridge headless ; rien n'attend Bridge | – |
+| `bridge` | Proton Mail Bridge headless (image construite depuis les sources de Proton, `docker/bridge/`, version épinglée) ; rien n'attend Bridge, `up --wait` réussit sans compte connecté ; premier login : `docker compose run --rm bridge init` | – |
 | `neko` | Chromium persistant streamé en WebRTC (navigateur supervisé) | – |
 | `pilote` | même image que worker ; pilote le CDP de neko sur `localhost:9222` (`network_mode: service:neko`) | postgres, neko |
 
@@ -61,7 +61,7 @@ Les modules sont des frontières de code dans `src/assistant_emploi/`, pas des s
 | `collecte` | Offre canonique et Apparitions, déduplication, enrichissement par lien (API ATS, Workday CXS), polling des Entreprises cibles, lecture des emails d'alerte | [#2](https://github.com/Zameloth/assistant_emploi/issues/2), [#23](https://github.com/Zameloth/assistant_emploi/issues/23), [#26](https://github.com/Zameloth/assistant_emploi/issues/26) |
 | `adequation` | Critères éliminatoires, Pré-tri, Adéquation complète, score calculé par le code, drapeau d'incohérence, vérification des citations | [#6](https://github.com/Zameloth/assistant_emploi/issues/6) |
 | `suivi` | cycle de l'Offre (Tri : pile, gestes, passage en « ignorée »), création de la Candidature, machine à états de la Candidature, événements, délais, Suggestions « À confirmer », cache des `suivi.yaml` | [#7](https://github.com/Zameloth/assistant_emploi/issues/7) |
-| `messagerie` | relève IMAP (réception, Alertes, Envoyés), filtre déterministe, détection des transitions, envoi SMTP ou brouillon `APPEND` | [#10](https://github.com/Zameloth/assistant_emploi/issues/10) |
+| `messagerie` | relève IMAP (réception, Alertes, Envoyés) par UID et UIDVALIDITY, messages et curseurs dans Postgres, filtre déterministe, détection des transitions, envoi SMTP ou brouillon `APPEND` | [#10](https://github.com/Zameloth/assistant_emploi/issues/10) |
 | `redaction` | Variante CV, `\motivation`, lettre en texte, Réponses, Passe de vérification, vérifications déterministes, Tours de relecture | [#8](https://github.com/Zameloth/assistant_emploi/issues/8), [#17](https://github.com/Zameloth/assistant_emploi/issues/17) |
 | `entretien` | Fiche d'entretien, recherche web citée, Débrief | [#27](https://github.com/Zameloth/assistant_emploi/issues/27) |
 | `notifications` | Digest, Alerte immédiate, autres pushs, abonnements Web Push | [#12](https://github.com/Zameloth/assistant_emploi/issues/12) |
@@ -80,7 +80,7 @@ Chaque port a un adaptateur réel et un adaptateur factice. Les tests, la CI et 
 | Port | Réel | Factice |
 |---|---|---|
 | `Depot` (API interne) | `ClientDepot`, client HTTP du service Dépôt | `depot_factice` : le persona poussé dans un dépôt git nu temporaire, servi par le vrai cœur |
-| `Messagerie` | IMAP/SMTP via Bridge | boîte en mémoire alimentée par les fixtures `.eml` |
+| `Messagerie` | `MessagerieImap` : IMAP (STARTTLS) vers Bridge, lecture seule ; SMTP et `APPEND` viendront avec l'envoi | `MessagerieFactice` : boîte en mémoire alimentée par les fixtures `.eml` |
 | `Push` | Web Push (VAPID) | journal en mémoire |
 | `SourceModeles` (LLM) | `OpenRouter` via PydanticAI | `Cassettes` JSON (clé : hash de la forme canonique de la requête, soit modèle, réglages, messages et outils), erreur explicite nommant le prompt sur un cache miss ; mode enregistrement |
 | `RechercheWeb` | plugin web d'OpenRouter | résultats figés |
@@ -94,6 +94,10 @@ Un verrou unique sérialise toutes les opérations sur le clone : lectures, pull
 Sur un conflit au rebase, rien n'est forcé ni perdu : le rebase est abandonné, les commits locaux sont sauvés sur une nouvelle branche `assistant/conflit-<sha court>` poussée au distant, puis la branche principale du clone revient sur l'amont, pour que les lectures suivent Théo. Les écritures restent bloquées tant que cette branche existe sur le distant sans être fusionnée : Théo la fusionne ou la supprime, et la synchronisation suivante lève le blocage. Si la branche ne peut pas être poussée, le clone garde ses commits locaux et reste bloqué. Le blocage se lit dans `/etat` (API interne) et dans les jauges `depot_ecritures_bloquees` et `depot_commits_en_attente` de `/metrics`, jamais dans `/healthz`, qui n'expose aucun chemin.
 
 Les ports transverses vivent à la racine du package : `horloge.py` (port `Horloge` et ses deux adaptateurs) et `jours_ouvres.py` (calcul des jours ouvrés français, fériés compris). Les ports propres à un module restent dans ce module.
+
+### Relève IMAP
+
+La tâche planifiée `releve_imap` (toutes les 10 minutes de 6 h à 22 h 55, donc hors fenêtre de sauvegarde) lit la boîte de réception (`INBOX`), `Folders/Alertes` et les Envoyés (`Sent`) par lots, au-delà du dernier UID vu de chaque dossier (`curseur_releve`, valable pour une UIDVALIDITY : si Bridge renumérote un dossier, il est relu et les messages déjà stockés sont reconnus à leur Message-ID). Chaque message est stocké (`message_releve` : métadonnées et corps texte) avec un statut : `a_traiter` (réception, pour la détection des transitions), `en_attente_de_lecture` (Alertes : leur lecture Source par Source relève de [#29](https://github.com/Zameloth/assistant_emploi/issues/29)), `envoye`, ou `ecarte`. Le filtre déterministe ne touche que la boîte de réception : il écarte les expéditeurs de Proton (sous-domaines de `proton.me`, jamais les adresses personnelles, dont des recruteurs se servent) et ceux de `MESSAGERIE_EXPEDITEURS_ECARTES` ; un message écarté garde ses métadonnées et le motif, pas son corps. La boîte n'est jamais modifiée (dossiers en lecture seule, `BODY.PEEK`). Bridge injoignable ou non connecté : la tâche échoue, le worker continue et le heartbeat vieillit.
 
 ## Données
 

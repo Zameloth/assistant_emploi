@@ -14,6 +14,10 @@ from assistant_emploi.db import get_engine
 from assistant_emploi.depot.client import client_depot
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import PARIS, Horloge, HorlogeReelle
+from assistant_emploi.messagerie.filtre import Filtre
+from assistant_emploi.messagerie.imap import messagerie_depuis_reglages
+from assistant_emploi.messagerie.port import Messagerie
+from assistant_emploi.messagerie.releve import relever
 from assistant_emploi.suivi.cache import mettre_a_jour_cache
 from assistant_emploi.suivi.suggestions import actualiser_suggestions
 from assistant_emploi.suivi.tri import actualiser_offres_ignorees
@@ -82,6 +86,19 @@ async def _offres_ignorees(app: App) -> None:
     await asyncio.to_thread(actualiser_offres_ignorees, _depot(), get_engine(), _horloge())
 
 
+@lru_cache
+def _messagerie() -> Messagerie:
+    """La messagerie du processus : IMAP vers Proton Bridge, d'après les réglages."""
+    return messagerie_depuis_reglages(Settings())
+
+
+async def _releve_imap(app: App) -> None:
+    """Relève la boîte de réception, `Folders/Alertes` et les Envoyés. Bridge injoignable : la
+    tâche échoue, donc le heartbeat vieillit."""
+    filtre = Filtre(tuple(Settings().messagerie_expediteurs_ecartes))
+    await asyncio.to_thread(relever, _messagerie(), get_engine(), _horloge(), filtre)
+
+
 TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (
     TachePlanifiee(nom="demo", cron="0,30 8-20 * * *", executer=_demo),
     # Reprise toutes les 5 minutes, sauf de 3 h 43 à 4 h 16 : les trois crons se complètent
@@ -97,6 +114,9 @@ TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (
     TachePlanifiee("cache_candidatures", "1-56/5 0-2,5-23 * * *", _cache_des_candidatures),
     TachePlanifiee("cache_candidatures_3h", "1-41/5 3 * * *", _cache_des_candidatures),
     TachePlanifiee("cache_candidatures_4h", "16-56/5 4 * * *", _cache_des_candidatures),
+    # Relève IMAP toutes les 10 minutes de 6 h à 22 h 55 : le cron évite de lui-même la
+    # sauvegarde, et un mail reçu la nuit est relevé à 6 h 05.
+    TachePlanifiee("releve_imap", "5-55/10 6-22 * * *", _releve_imap),
     # Les délais se comptent en jours : une fois par heure en journée suffit.
     TachePlanifiee("suggestions", "25 7-20 * * *", _suggestions),
     # Un délai en jours : une passe par jour, avant le réveil de Théo.
