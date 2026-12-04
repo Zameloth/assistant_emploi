@@ -14,12 +14,8 @@ from assistant_emploi.config import Settings
 from assistant_emploi.db import get_session
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge
-from assistant_emploi.suivi.candidatures import (
-    CandidatureExistante,
-    OffreInconnue,
-    creer_candidature,
-)
-from assistant_emploi.suivi.tri import noter_je_postule
+from assistant_emploi.suivi import tri
+from assistant_emploi.suivi.candidatures import CandidatureExistante, OffreInconnue
 from assistant_emploi.web.erreurs_depot import ERREURS_DU_DEPOT, STATUTS_DU_DEPOT
 from assistant_emploi.web.offres import (
     get_job_queue,
@@ -107,11 +103,12 @@ def _postuler(
         except InformationsManquantes as erreur:
             raise HTTPException(422, str(erreur)) from erreur
     try:
-        candidature = creer_candidature(session, depot, offre_id, horloge.aujourd_hui())
+        # « Je postule » depuis le Tri quand l'Offre est connue : la Candidature et le Label go.
+        candidature = tri.postuler(
+            session, depot, offre_id, horloge, depuis_le_tri=body.offre_id is not None
+        )
     except (OffreInconnue, CandidatureExistante, *ERREURS_DU_DEPOT) as erreur:
         session.rollback()
         raise HTTPException(_STATUTS[type(erreur)], str(erreur)) from erreur
-    if body.offre_id is not None:
-        noter_je_postule(session, offre_id, horloge)  # le Label go du live set
     session.commit()
     return CandidatureCreee(dossier=candidature.dossier, offre_id=offre_id)

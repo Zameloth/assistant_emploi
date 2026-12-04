@@ -34,7 +34,8 @@ def upgrade() -> None:
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("offre_id", sa.Integer(), nullable=False),
         sa.Column("valeur", sa.String(length=8), nullable=False),
-        sa.Column("motif", sa.Text(), nullable=True),
+        sa.Column("motif", sa.String(length=16), nullable=True),
+        sa.Column("note", sa.Text(), nullable=True),
         sa.Column("adequation_id", sa.Integer(), nullable=True),
         sa.Column("donne_le", sa.DateTime(timezone=True), nullable=False),
         sa.ForeignKeyConstraint(

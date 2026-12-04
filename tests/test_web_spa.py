@@ -65,7 +65,7 @@ def test_une_route_dapi_de_meme_nom_que_la_spa_reste_a_lapi(client, engine):
     reponse = client.get("/api/offres/123", headers=NAVIGATION)
 
     assert reponse.status_code == 404
-    assert reponse.json() == {"detail": "Offre inconnue ou pas encore évaluée"}
+    assert reponse.json() == {"detail": "Offre inconnue"}
     assert client.post("/api/labels").json() == {"statut": "enregistre"}
 
 

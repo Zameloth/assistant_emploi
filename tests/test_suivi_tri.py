@@ -46,7 +46,7 @@ def test_une_offre_sans_decision_passe_en_ignoree_14_jours_apres_son_entree_dans
 
     assert lire_fiche(session, ancienne).decision == "ignoree"
     assert lire_fiche(session, recente).decision is None
-    assert [o.id for o in lire_tri(session).pile] == [recente]
+    assert [o.offre.id for o in lire_tri(session).pile] == [recente]
 
 
 def test_plus_tard_n_est_pas_une_decision_mais_pas_interesse_en_est_une(
@@ -55,7 +55,7 @@ def test_plus_tard_n_est_pas_une_decision_mais_pas_interesse_en_est_une(
     en_attente = evaluer("Pixelia", evaluee_le=_evaluee_le(1))
     ecartee = evaluer("Cobaltix", evaluee_le=_evaluee_le(1))
     plus_tard(session, en_attente, LE_3_DECEMBRE)
-    ecarter(session, ecartee, "trop loin", LE_3_DECEMBRE)
+    ecarter(session, ecartee, LE_3_DECEMBRE, note="trop loin")
     session.commit()
 
     passer_la_tache()
@@ -64,3 +64,24 @@ def test_plus_tard_n_est_pas_une_decision_mais_pas_interesse_en_est_une(
     assert lire_fiche(session, en_attente).decision == "ignoree"
     assert lire_fiche(session, ecartee).decision == "ecartee"
     assert lire_tri(session).plus_tard == []
+
+
+def test_une_offre_eliminee_ne_passe_jamais_en_ignoree(evaluer, passer_la_tache, session):
+    eliminee = evaluer("Pixelia", eliminee=True, evaluee_le=_evaluee_le(1))
+    a_passer = evaluer("Cobaltix", verdict="passer", score=20.0, evaluee_le=_evaluee_le(1))
+
+    passer_la_tache()
+
+    assert lire_fiche(session, eliminee).decision is None
+    assert lire_fiche(session, a_passer).decision == "ignoree"
+
+
+def test_le_delai_court_depuis_la_premiere_adequation_meme_apres_une_reevaluation(
+    evaluer, passer_la_tache, session
+):
+    offre_id = evaluer("Pixelia", evaluee_le=_evaluee_le(19))
+    assert evaluer("Pixelia", evaluee_le=_evaluee_le(2, mois=12)) == offre_id
+
+    passer_la_tache()
+
+    assert lire_fiche(session, offre_id).decision == "ignoree"

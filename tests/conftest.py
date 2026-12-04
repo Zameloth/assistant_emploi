@@ -13,8 +13,7 @@ from procrastinate.testing import InMemoryConnector
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
-from assistant_emploi.adequation.models import Adequation
-from assistant_emploi.collecte.service import enregistrer_offre
+from assistant_emploi.adequation.factice import evaluer_offre_fictive
 from assistant_emploi.config import Settings
 from assistant_emploi.depot.api import create_app as create_app_depot
 from assistant_emploi.depot.factice import depot_factice
@@ -115,66 +114,13 @@ def url_depot(persona, tmp_path):
     fil.join(timeout=5)
 
 
-_CRITERE = {
-    "critere": "stack",
-    "appreciation": "colle",
-    "justification": "Python et SQL au quotidien.",
-    "citations_offre": ["Python, SQL"],
-    "citations_fiches_projet": [],
-}
-
-
 @pytest.fixture
 def evaluer(engine):
-    """Enregistre une Offre fictive et son Adéquation ; renvoie l'identifiant de l'Offre."""
+    """Enregistre une Offre fictive et son Adéquation (`evaluer_offre_fictive`) ; renvoie
+    l'identifiant de l'Offre."""
 
-    def _evaluer(
-        entreprise: str,
-        *,
-        verdict: str | None = "postuler",
-        score: float | None = 72.0,
-        alerte: bool = False,
-        eliminee: bool = False,
-        texte: str | None = "Nous cherchons un ingénieur data. Python, SQL.",
-        evaluee_le: datetime = datetime(2026, 12, 2, 8, tzinfo=UTC),
-    ) -> int:
+    def _evaluer(entreprise: str, **options) -> int:
         with Session(engine) as session, session.begin():
-            offre = enregistrer_offre(
-                session,
-                source="Welcome to the Jungle",
-                entreprise=entreprise,
-                titre="Ingénieur data",
-                ville="Paris",
-                url=f"https://example.com/{entreprise.lower()}/1",
-                texte=texte,
-                vue_le=datetime(2026, 12, 1, tzinfo=UTC),
-            ).offre
-            complete = not eliminee
-            session.add(
-                Adequation(
-                    offre_id=offre.id,
-                    evaluee_le=evaluee_le,
-                    etape="terminee",
-                    version_prompt_pre_tri="pre_tri.v1",
-                    modele_pre_tri="factice",
-                    estimation=60,
-                    champs={"titre": "Ingénieur data"},
-                    eliminations=[{"critere": "contrat", "motif": "stage"}] if eliminee else [],
-                    etape_elimination="pre_tri" if eliminee else None,
-                    version_prompt="adequation_complete.v1" if complete else None,
-                    modele="factice" if complete else None,
-                    texte_complet=True if complete else None,
-                    langue="fr" if complete else None,
-                    criteres=[_CRITERE] if complete else None,
-                    verdict=verdict if complete else None,
-                    condition=None,
-                    synthese="Un poste qui colle au Profil." if complete else None,
-                    score=score if complete else None,
-                    drapeau_incoherence=False if complete else None,
-                    citations_introuvables=[] if complete else None,
-                    alerte_immediate=alerte,
-                )
-            )
-            return offre.id
+            return evaluer_offre_fictive(session, entreprise, **options)
 
     return _evaluer
