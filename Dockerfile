@@ -48,4 +48,4 @@ RUN apt-get update \
         latexmk texlive-latex-recommended texlive-latex-extra texlive-fonts-extra \
     && rm -rf /var/lib/apt/lists/*
 USER assistant
-CMD ["python", "-m", "assistant_emploi.depot"]
+# Sa commande (`python -m assistant_emploi.depot`) est donnée par compose.
