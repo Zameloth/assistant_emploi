@@ -46,7 +46,12 @@ from assistant_emploi.horloge import Horloge
 from assistant_emploi.llm import Etage, Prompt, SocleLLM
 from assistant_emploi.notifications.port import Notification, Push
 from assistant_emploi.notifications.service import envoyer_a_tous
-from assistant_emploi.redaction.dossier import DossierLu, PremierJet, lire_dossier
+from assistant_emploi.redaction.dossier import (
+    DossierLu,
+    PremierJet,
+    empreinte_des_brouillons,
+    lire_dossier,
+)
 from assistant_emploi.redaction.latex import analyser_source
 from assistant_emploi.redaction.modeles import Citation, EntreeVerification, OffreVisee
 from assistant_emploi.redaction.models import DossierEnBase, ModificationDeContenu
@@ -95,6 +100,11 @@ class AdequationEnAttente(RuntimeError):
 
 class RedactionAReprendre(RuntimeError):
     """Une erreur transitoire du fournisseur a interrompu la rédaction : une reprise reste."""
+
+
+class PasseAReprendre(RuntimeError):
+    """Une erreur transitoire du fournisseur a interrompu la Passe de vérification d'un
+    Dossier édité : le worker la reprend, seule."""
 
 
 class ModificationProposee(BaseModel):
@@ -173,7 +183,7 @@ class GenerateurDossier:
         try:
             contexte = await asyncio.to_thread(self._depot.contexte_redaction, dossier)
             redaction = await self._rediger(dossier, offre_id, offre, contexte)
-            rapport, passe = await self._verifier(
+            rapport = await self._verifier(
                 dossier,
                 offre,
                 contexte,
@@ -189,6 +199,7 @@ class GenerateurDossier:
         except Exception as erreur:
             logger.exception("Dossier %s : génération en échec", dossier)
             return await asyncio.to_thread(self._echouer, dossier, erreur)
+        passe = await self._passer(dossier, contexte, redaction.brouillons)
         lu = await asyncio.to_thread(
             self._enregistrer, dossier, offre, contexte, redaction, rapport, passe
         )
@@ -198,15 +209,35 @@ class GenerateurDossier:
     async def reverifier(self, dossier: str) -> DossierLu:
         """Relance les vérifications déterministes et la Passe de vérification sur les
         brouillons tels qu'ils sont, après une édition directe, sans rien rédiger : les
-        rapports sont remplacés, le premier jet et les citations de la rédaction restent."""
+        rapports sont remplacés, le premier jet et les citations de la rédaction restent.
+
+        Ne fait rien, et rend le Dossier tel quel, hors d'un Dossier « prêt à relire » dont
+        la Candidature est « en préparation » : avant, la génération vérifiera elle-même ;
+        après, le texte n'est plus censé changer.
+
+        Un échec de la passe garde l'ancien rapport, périmé (`DossierLu.passe_a_jour`), et
+        note sa cause dans `erreur_passe` ; s'il est transitoire, `PasseAReprendre` est levée
+        pour que le worker la reprenne.
+        """
         lu = await asyncio.to_thread(self._lire, dossier)
+        if lu.statut != "pret_a_relire":
+            return lu
+        suivi = await asyncio.to_thread(self._depot.suivi, dossier)
+        if suivi.etat != "en_preparation":
+            return lu
         _, offre = await asyncio.to_thread(self._offre, dossier)
         contexte = await asyncio.to_thread(self._depot.contexte_redaction, dossier)
         brouillons = await asyncio.to_thread(self._depot.brouillons, dossier)
-        rapport, passe = await self._verifier(
+        rapport = await self._verifier(
             dossier, offre, contexte, brouillons, lu.citations, lu.justifications
         )
-        return await asyncio.to_thread(self._enregistrer_les_rapports, dossier, rapport, passe)
+        passe = await self._passer(dossier, contexte, brouillons)
+        lu = await asyncio.to_thread(
+            self._enregistrer_les_rapports, dossier, brouillons, rapport, passe
+        )
+        if isinstance(passe, ERREURS_TRANSITOIRES):
+            raise PasseAReprendre(dossier) from passe
+        return lu
 
     # --- les étapes ----------------------------------------------------------------------
 
@@ -240,16 +271,14 @@ class GenerateurDossier:
         brouillons: Brouillons,
         citations: list[Citation],
         justifications: dict[str, str],
-    ) -> tuple[RapportVerification, RapportPasse]:
-        """Les vérifications déterministes (après compilation), puis la Passe de vérification."""
+    ) -> RapportVerification:
+        """Les vérifications déterministes, après compilation des brouillons."""
         compilations = await asyncio.to_thread(self._depot.compiler_brouillons, dossier)
-        lettre_tex = brouillons.lettre.tex if brouillons.lettre else ""
-        cv_tex = brouillons.cv.tex if brouillons.cv else ""
-        rapport = verifier_redaction(
+        return verifier_redaction(
             EntreeVerification(
                 offre=offre,
-                lettre_tex=lettre_tex,
-                cv_tex=cv_tex,
+                lettre_tex=brouillons.lettre.tex if brouillons.lettre else "",
+                cv_tex=brouillons.cv.tex if brouillons.cv else "",
                 citations=citations,
                 fiches=contexte.fiches_projet,
                 termes_interdits=termes_pas_d_experience(contexte.claude_md),
@@ -258,13 +287,22 @@ class GenerateurDossier:
                 template_lettre=contexte.template_lettre,
             )
         )
-        passe = await self._passe.verifier(
-            lettre_tex=lettre_tex,
-            cv_tex=cv_tex,
-            fiches=contexte.fiches_projet,
-            claude_md=contexte.claude_md,
-        )
-        return rapport, passe
+
+    async def _passer(
+        self, dossier: str, contexte: ContexteRedaction, brouillons: Brouillons
+    ) -> RapportPasse | BaseException:
+        """La Passe de vérification, dont l'échec est rendu au lieu d'être levé : il ne fait
+        ni reprendre ni échouer la rédaction, déjà faite et payée."""
+        try:
+            return await self._passe.verifier(
+                lettre_tex=brouillons.lettre.tex if brouillons.lettre else "",
+                cv_tex=brouillons.cv.tex if brouillons.cv else "",
+                fiches=contexte.fiches_projet,
+                claude_md=contexte.claude_md,
+            )
+        except Exception as erreur:
+            logger.exception("Dossier %s : Passe de vérification en échec", dossier)
+            return erreur
 
     def _enregistrer(
         self,
@@ -273,7 +311,7 @@ class GenerateurDossier:
         contexte: ContexteRedaction,
         redaction: _Redaction,
         rapport: RapportVerification,
-        passe: RapportPasse,
+        passe: RapportPasse | BaseException,
     ) -> DossierLu:
         maintenant = self._horloge.maintenant().astimezone(UTC)
         brouillons = redaction.brouillons
@@ -288,7 +326,7 @@ class GenerateurDossier:
             ligne.premier_jet = premier_jet(brouillons).model_dump()
             ligne.trace = redaction.trace
             ligne.rapport = rapport.model_dump(mode="json")
-            ligne.passe = passe.model_dump(mode="json")
+            _noter_la_passe(ligne, brouillons, passe)
             ligne.justifications = redaction.sortie.justifications
             ligne.citations = [c.model_dump() for c in redaction.sortie.citations]
             ligne.version_prompt = self._prompt.version
@@ -298,12 +336,16 @@ class GenerateurDossier:
         return self._lire(dossier)
 
     def _enregistrer_les_rapports(
-        self, dossier: str, rapport: RapportVerification, passe: RapportPasse
+        self,
+        dossier: str,
+        brouillons: Brouillons,
+        rapport: RapportVerification,
+        passe: RapportPasse | BaseException,
     ) -> DossierLu:
         with Session(self._engine) as session, session.begin():
             ligne = session.get_one(DossierEnBase, dossier)
             ligne.rapport = rapport.model_dump(mode="json")
-            ligne.passe = passe.model_dump(mode="json")
+            _noter_la_passe(ligne, brouillons, passe)
         return self._lire(dossier)
 
     def _notifier(self, lu: DossierLu, offre: OffreVisee) -> None:
@@ -366,8 +408,25 @@ class GenerateurDossier:
         with Session(self._engine) as session, session.begin():
             ligne = session.get_one(DossierEnBase, dossier)
             ligne.statut = "echec"
-            ligne.erreur = f"{type(erreur).__name__} : {erreur}"[:2000]
+            ligne.erreur = _cause(erreur)
         return self._lire(dossier)
+
+
+def _noter_la_passe(
+    ligne: DossierEnBase, brouillons: Brouillons, passe: RapportPasse | BaseException
+) -> None:
+    """Un rapport remplace le précédent, avec l'empreinte des brouillons vérifiés ; un échec
+    garde le précédent, et son empreinte qui le dit périmé, et note sa cause."""
+    if isinstance(passe, BaseException):
+        ligne.erreur_passe = _cause(passe)
+    else:
+        ligne.passe = passe.model_dump(mode="json")
+        ligne.empreinte_passe = empreinte_des_brouillons(brouillons)
+        ligne.erreur_passe = None
+
+
+def _cause(erreur: BaseException) -> str:
+    return f"{type(erreur).__name__} : {erreur}"[:2000]
 
 
 def premier_jet(brouillons: Brouillons) -> PremierJet:

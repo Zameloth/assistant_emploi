@@ -37,7 +37,7 @@ from assistant_emploi.db import get_session
 from assistant_emploi.depot.compilation import ConfigCompilation
 from assistant_emploi.depot.factice import depot_factice
 from assistant_emploi.depot.fichiers import LettreValidee, OffreSuivie, load_golden_set
-from assistant_emploi.depot.port import NouvelleCandidature
+from assistant_emploi.depot.port import NouvelleCandidature, Transition
 from assistant_emploi.horloge import PARIS, HorlogeReglable
 from assistant_emploi.llm import Etage, JournalCouts, Prompt, SocleLLM, traces_du_processus
 from assistant_emploi.notifications.factice import PushFactice
@@ -47,6 +47,7 @@ from assistant_emploi.redaction.dossier import inscrire_je_postule, lire_dossier
 from assistant_emploi.redaction.generation import (
     AdequationEnAttente,
     GenerateurDossier,
+    PasseAReprendre,
     RedactionAReprendre,
     exemples_de_style,
 )
@@ -102,7 +103,9 @@ class AgentJoue:
         panne: Exception | None = None,
         puis: list[tuple[str, dict[str, Any]]] | None = None,
         affirmations: list[dict[str, Any]] | None = None,
+        panne_passe: Exception | None = None,
     ):
+        self.panne_passe = panne_passe
         self.appels = appels
         self.affirmations = affirmations or []
         self.verifie: list[str] = []
@@ -139,6 +142,8 @@ class AgentJoue:
 
     def _verifier(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         """La Passe de vérification : rend `affirmations` et retient les textes vérifiés."""
+        if self.panne_passe is not None:
+            raise self.panne_passe
         self.verifie.append(
             "\n".join(
                 str(p.content) for m in messages for p in m.parts if isinstance(p, UserPromptPart)
@@ -310,6 +315,21 @@ def test_la_passe_de_verification_suit_la_generation_et_son_rapport_est_stocke_a
     assert lu.statut == "pret_a_relire"
 
 
+def test_un_echec_de_la_passe_n_empeche_pas_le_dossier_d_etre_pret_a_relire_sans_rapport(
+    engine, service, generateur
+):
+    dossier = _je_postule(engine, service)
+    agent = AgentJoue(_ecritures(dossier), SORTIE, panne_passe=ModelAPIError("faux", "503"))
+
+    lu = asyncio.run(generateur(agent).generer(dossier))
+
+    assert agent.runs == 1
+    assert (lu.statut, lu.reprises, lu.erreur) == ("pret_a_relire", 0, None)
+    assert lu.passe is None
+    assert lu.erreur_passe.startswith("ModelAPIError")
+    assert lu.rapport is not None
+
+
 def test_une_edition_relance_les_verifications_et_la_passe_sur_le_texte_modifie_sans_rediger(
     engine, service, generateur
 ):
@@ -332,6 +352,68 @@ def test_une_edition_relance_les_verifications_et_la_passe_sur_le_texte_modifie_
     assert tirets.status == "echec"
     assert lu.premier_jet.motivation == MOTIVATION
     assert lu.citations[0].fiche_id == "assistant_recherche_documentaire"
+
+
+def _editer(service, dossier: str, motivation: str) -> None:
+    service.ecrire_lettre(
+        dossier,
+        macros={"entreprise": "Pixelia", "poste": "Ingénieur ML junior", "motivation": motivation},
+    )
+
+
+def test_le_rapport_de_la_passe_dit_s_il_correspond_aux_brouillons_actuels(
+    engine, service, generateur
+):
+    dossier = _je_postule(engine, service)
+    lu = asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE)).generer(dossier))
+    assert lu.passe_a_jour(service.brouillons(dossier))
+
+    _editer(service, dossier, MOTIVATION + " Éditée.")
+
+    assert not lu.passe_a_jour(service.brouillons(dossier))
+    relu = asyncio.run(generateur(AgentJoue([], SORTIE)).reverifier(dossier))
+    assert relu.passe_a_jour(service.brouillons(dossier))
+
+
+def test_un_echec_de_la_passe_apres_une_edition_garde_l_ancien_rapport_perime(
+    engine, service, generateur
+):
+    dossier = _je_postule(engine, service)
+    avant = asyncio.run(
+        generateur(AgentJoue(_ecritures(dossier), SORTIE, affirmations=[INVENTEE])).generer(dossier)
+    )
+    _editer(service, dossier, MOTIVATION + " Éditée.")
+
+    with pytest.raises(PasseAReprendre):
+        asyncio.run(
+            generateur(AgentJoue([], SORTIE, panne_passe=ModelAPIError("faux", "503"))).reverifier(
+                dossier
+            )
+        )
+    lu = asyncio.run(
+        generateur(AgentJoue([], SORTIE, panne_passe=ValueError("illisible"))).reverifier(dossier)
+    )
+
+    assert lu.passe == avant.passe
+    assert lu.erreur_passe == "ValueError : illisible"
+    assert not lu.passe_a_jour(service.brouillons(dossier))
+
+
+def test_reverifier_ne_fait_rien_avant_pret_a_relire_ni_apres_en_preparation(
+    engine, service, generateur
+):
+    en_attente = _je_postule(engine, service)
+    prete = _je_postule(engine, service, entreprise="Lumen Analytics")
+    asyncio.run(generateur(AgentJoue(_ecritures(prete), SORTIE)).generer(prete))
+    service.appliquer_transition(prete, Transition(vers="prete", date=PRET.date()))
+    agent = AgentJoue([], SORTIE, affirmations=[INVENTEE])
+
+    attente = asyncio.run(generateur(agent).reverifier(en_attente))
+    sortie = asyncio.run(generateur(agent).reverifier(prete))
+
+    assert agent.verifie == []
+    assert (attente.statut, attente.passe) == ("en_attente", None)
+    assert sortie.passe.signalements == []
 
 
 def test_le_premier_jet_garde_la_derniere_valeur_ecrite_avant_pret_a_relire_et_sa_trace(
@@ -617,6 +699,55 @@ def test_la_verification_d_un_dossier_edite_tourne_dans_le_worker(engine):
     assert reverifies == ["Pixelia_2026-12-04"]
     [travail] = connector.jobs.values()
     assert travail["status"] == "succeeded"
+
+
+def test_une_verification_interrompue_par_le_fournisseur_est_remise_en_file(engine):
+    connector = InMemoryConnector()
+    file = App(connector=connector)
+
+    class PasseEnPanne:
+        async def reverifier(self, dossier: str):
+            raise PasseAReprendre(dossier)
+
+    worker = construire_app(connector, Mock(), (), generateur_dossier=PasseEnPanne)
+
+    async def scenario():
+        async with file.open_async():
+            await mettre_en_file_verification_dossier(file, "Pixelia_2026-12-04")
+        await worker.run_worker_async(wait=False, install_signal_handlers=False)
+
+    asyncio.run(scenario())
+
+    [travail] = connector.jobs.values()
+    assert (travail["status"], travail["attempts"]) == ("todo", 1)
+
+
+def test_apres_un_echec_de_la_passe_le_worker_la_remet_en_file_seule(engine):
+    connector = InMemoryConnector()
+    file = App(connector=connector)
+    reverifies = []
+
+    class GenerateurSansPasse:
+        async def generer(self, dossier: str):
+            return Mock(statut="pret_a_relire", passe=None, erreur_passe="ModelAPIError : 503")
+
+        async def reverifier(self, dossier: str):
+            reverifies.append(dossier)
+
+    worker = construire_app(connector, Mock(), (), generateur_dossier=GenerateurSansPasse)
+
+    async def scenario():
+        async with file.open_async():
+            await mettre_en_file_generation_dossier(file, "Pixelia_2026-12-04")
+        await worker.run_worker_async(wait=False, install_signal_handlers=False)
+
+    asyncio.run(scenario())
+
+    assert reverifies == ["Pixelia_2026-12-04"]
+    assert [j["task_name"] for j in connector.jobs.values()] == [
+        "redaction.generer_dossier",
+        "redaction.verifier_dossier",
+    ]
 
 
 # --- De bout en bout, sur cassettes et sur le persona ----------------------------------------

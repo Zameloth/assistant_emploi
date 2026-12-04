@@ -25,6 +25,7 @@ from assistant_emploi.notifications.reglages import depuis_reglages as push_depu
 from assistant_emploi.redaction.generation import (
     AdequationEnAttente,
     GenerateurDossier,
+    PasseAReprendre,
     RedactionAReprendre,
 )
 from assistant_emploi.redaction.outils import toolset_redaction
@@ -34,6 +35,7 @@ from assistant_emploi.travaux import (
     NOM_TRAVAIL_GENERATION_DOSSIER,
     NOM_TRAVAIL_VERIFICATION_DOSSIER,
     connector_depuis_url,
+    mettre_en_file_verification_dossier,
 )
 from assistant_emploi.worker.planification import TACHES_PLANIFIEES, TachePlanifiee
 from assistant_emploi.worker.reprise import reprendre_travaux_abandonnes
@@ -58,6 +60,13 @@ REPRISE_GENERATION_DOSSIER = RetryStrategy(
 """Seule l'attente de l'Adéquation, avant tout appel au LLM, est reprise (5 s, 25 s, 2 min,
 10 min, 52 min puis 4 h 20 environ), plus la reprise unique qu'accorde le générateur après une
 erreur transitoire du fournisseur. Tout autre échec est enregistré sur le Dossier."""
+
+
+REPRISE_VERIFICATION_DOSSIER = RetryStrategy(
+    max_attempts=5, exponential_wait=10, retry_exceptions={PasseAReprendre}
+)
+"""Une Passe de vérification interrompue par le fournisseur est reprise après 10 s, 100 s,
+17 min puis 2 h 47 environ ; un autre échec est noté sur le Dossier (`erreur_passe`)."""
 
 
 @cache
@@ -104,10 +113,13 @@ def construire_app(
 
     @app.task(name=NOM_TRAVAIL_GENERATION_DOSSIER, retry=REPRISE_GENERATION_DOSSIER)
     async def generer_dossier(dossier: str) -> None:
-        """Rédige, compile et vérifie le Dossier de candidature, dès « Je postule »."""
-        await generateur_dossier().generer(dossier)
+        """Rédige, compile et vérifie le Dossier de candidature, dès « Je postule ». Si la
+        Passe de vérification a échoué, elle est remise en file seule."""
+        lu = await generateur_dossier().generer(dossier)
+        if lu.statut == "pret_a_relire" and lu.passe is None:
+            await mettre_en_file_verification_dossier(app, dossier)
 
-    @app.task(name=NOM_TRAVAIL_VERIFICATION_DOSSIER)
+    @app.task(name=NOM_TRAVAIL_VERIFICATION_DOSSIER, retry=REPRISE_VERIFICATION_DOSSIER)
     async def verifier_dossier(dossier: str) -> None:
         """Relance les vérifications et la Passe de vérification après une édition directe."""
         await generateur_dossier().reverifier(dossier)

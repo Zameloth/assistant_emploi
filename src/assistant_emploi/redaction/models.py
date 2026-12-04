@@ -50,7 +50,11 @@ class DossierEnBase(Base):
     rapport: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     """Le `RapportVerification` des vérifications déterministes."""
     passe: Mapped[dict[str, Any] | None] = mapped_column(JSON)
-    """Le `RapportPasse` de la dernière Passe de vérification."""
+    """Le `RapportPasse` de la dernière Passe de vérification réussie."""
+    erreur_passe: Mapped[str | None] = mapped_column(Text)
+    """La cause du dernier échec de la Passe de vérification ; vide après une passe réussie."""
+    empreinte_passe: Mapped[str | None] = mapped_column(String(64))
+    """L'empreinte des brouillons que `passe` a vérifiés (`empreinte_des_brouillons`)."""
     justifications: Mapped[dict[str, str] | None] = mapped_column(JSON)
     citations: Mapped[list[dict[str, str]] | None] = mapped_column(JSON)
     version_prompt: Mapped[str | None] = mapped_column(String(32))

@@ -1,6 +1,7 @@
 """Le Dossier de candidature en base, lu et écrit typé : « Je postule », génération, modifications
 de contenu proposées. Repris par les Tours de relecture, l'écran de Relecture et « prête »."""
 
+import hashlib
 from datetime import UTC, datetime
 
 from pydantic import BaseModel, ConfigDict
@@ -8,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.collecte.service import en_utc
+from assistant_emploi.depot.fichiers import Brouillons
 from assistant_emploi.redaction.modeles import Citation
 from assistant_emploi.redaction.models import (
     DossierEnBase,
@@ -60,12 +62,36 @@ class DossierLu(BaseModel):
     reprises: int
     rapport: RapportVerification | None
     passe: RapportPasse | None
-    """Le rapport de la dernière Passe de vérification : ses signalements attendent un geste."""
+    """Le rapport de la dernière Passe de vérification réussie : ses signalements attendent un
+    geste. Absent (passe en échec ou pas encore faite), « Marquer prête » doit être refusé
+    (#60) : une panne ne doit pas contourner le geste exigé sur chaque signalement."""
+    erreur_passe: str | None
+    """La cause du dernier échec de la passe ; elle est alors remise en file seule."""
+    empreinte_passe: str | None
+    """L'empreinte des brouillons que `passe` a vérifiés."""
     justifications: dict[str, str]
     citations: list[Citation]
     version_prompt: str | None
     modele: str | None
     modifications_de_contenu: list[ModificationLue]
+
+    def passe_a_jour(self, brouillons: Brouillons) -> bool:
+        """Vrai si `passe` porte sur ces brouillons, tels qu'ils sont dans le Dépôt : après
+        une édition, ou un échec de la passe qui a suivi, l'ancien rapport est périmé et ne
+        suffit pas à « Marquer prête » (#60)."""
+        return self.passe is not None and self.empreinte_passe == empreinte_des_brouillons(
+            brouillons
+        )
+
+
+def empreinte_des_brouillons(brouillons: Brouillons) -> str:
+    """L'empreinte du texte que la Passe de vérification lit : la lettre et la Variante CV.
+    Les Réponses (#62) devront y entrer quand elles seront vérifiées."""
+    sources = (
+        brouillons.lettre.tex if brouillons.lettre else "",
+        brouillons.cv.tex if brouillons.cv else "",
+    )
+    return hashlib.sha256("\0".join(sources).encode()).hexdigest()
 
 
 def inscrire_je_postule(session: Session, dossier: str, *, offre_id: int, moment: datetime) -> None:
@@ -106,6 +132,8 @@ def lire_dossier(session: Session, dossier: str) -> DossierLu | None:
         reprises=ligne.reprises,
         rapport=RapportVerification.model_validate(ligne.rapport) if ligne.rapport else None,
         passe=RapportPasse.model_validate(ligne.passe) if ligne.passe else None,
+        erreur_passe=ligne.erreur_passe,
+        empreinte_passe=ligne.empreinte_passe,
         justifications=ligne.justifications or {},
         citations=[Citation.model_validate(c) for c in ligne.citations or []],
         version_prompt=ligne.version_prompt,
