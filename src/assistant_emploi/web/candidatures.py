@@ -19,6 +19,7 @@ from assistant_emploi.suivi.candidatures import (
     OffreInconnue,
     creer_candidature,
 )
+from assistant_emploi.suivi.tri import noter_je_postule
 from assistant_emploi.web.erreurs_depot import ERREURS_DU_DEPOT, STATUTS_DU_DEPOT
 from assistant_emploi.web.offres import (
     get_job_queue,
@@ -110,5 +111,7 @@ def _postuler(
     except (OffreInconnue, CandidatureExistante, *ERREURS_DU_DEPOT) as erreur:
         session.rollback()
         raise HTTPException(_STATUTS[type(erreur)], str(erreur)) from erreur
+    if body.offre_id is not None:
+        noter_je_postule(session, offre_id, horloge)  # le Label go du live set
     session.commit()
     return CandidatureCreee(dossier=candidature.dossier, offre_id=offre_id)

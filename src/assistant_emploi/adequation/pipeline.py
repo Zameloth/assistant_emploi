@@ -372,7 +372,7 @@ class PipelineAdequation:
         with Session(self._engine) as session, session.begin():
             session.add(ligne)
             session.flush()
-            return _lue(ligne)
+            return adequation_lue(ligne)
 
     def _finaliser(self, adequation_id: int, jugement: _Jugement) -> AdequationLue:
         complete = jugement.complete
@@ -395,7 +395,7 @@ class PipelineAdequation:
             ligne.citations_introuvables = [c.model_dump() for c in complete.citations_introuvables]
             ligne.alerte_immediate = jugement.alerte_immediate
             session.flush()
-            return _lue(ligne)
+            return adequation_lue(ligne)
 
 
 def _criteres(
@@ -452,10 +452,10 @@ def derniere_adequation(session: Session, offre_id: int) -> AdequationLue | None
         .order_by(Adequation.evaluee_le.desc(), Adequation.id.desc())
         .limit(1)
     )
-    return _lue(ligne) if ligne else None
+    return adequation_lue(ligne) if ligne else None
 
 
-def _lue(ligne: Adequation) -> AdequationLue:
+def adequation_lue(ligne: Adequation) -> AdequationLue:
     complete = None
     if ligne.version_prompt is not None:
         complete = AdequationComplete.model_validate(

@@ -16,6 +16,7 @@ from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import PARIS, Horloge, HorlogeReelle
 from assistant_emploi.suivi.cache import mettre_a_jour_cache
 from assistant_emploi.suivi.suggestions import actualiser_suggestions
+from assistant_emploi.suivi.tri import actualiser_offres_ignorees
 from assistant_emploi.worker.reprise import reprendre_travaux_abandonnes
 
 # Aucune tâche planifiée ne se déclenche pendant la sauvegarde de la base.
@@ -76,6 +77,11 @@ async def _suggestions(app: App) -> None:
     await asyncio.to_thread(actualiser_suggestions, _depot(), get_engine(), _horloge())
 
 
+async def _offres_ignorees(app: App) -> None:
+    """Passe en « ignorée » les Offres du Tri restées sans décision (délai d'`attentes.yaml`)."""
+    await asyncio.to_thread(actualiser_offres_ignorees, _depot(), get_engine(), _horloge())
+
+
 TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (
     TachePlanifiee(nom="demo", cron="0,30 8-20 * * *", executer=_demo),
     # Reprise toutes les 5 minutes, sauf de 3 h 43 à 4 h 16 : les trois crons se complètent
@@ -93,4 +99,6 @@ TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (
     TachePlanifiee("cache_candidatures_4h", "16-56/5 4 * * *", _cache_des_candidatures),
     # Les délais se comptent en jours : une fois par heure en journée suffit.
     TachePlanifiee("suggestions", "25 7-20 * * *", _suggestions),
+    # Un délai en jours : une passe par jour, avant le réveil de Théo.
+    TachePlanifiee("offres_ignorees", "10 6 * * *", _offres_ignorees),
 )
