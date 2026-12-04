@@ -48,6 +48,9 @@ jobs:
         with:
           packages: latexmk texlive-latex-recommended texlive-latex-extra texlive-fonts-extra
           version: 1.0
+      # Un cache restauré ne rejoue pas les scripts de post-installation des paquets : sans eux,
+      # les cartes de polices (fontawesome5…) ne sont pas déclarées et pdflatex échoue.
+      - run: sudo mktexlsr && sudo updmap-sys
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
