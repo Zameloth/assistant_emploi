@@ -1,4 +1,5 @@
-"""Digest et Alerte immédiate : les Digests envoyés, et le moment de l'Alerte de chaque Adéquation.
+"""Digest et Alerte immédiate : les Digests envoyés, les Offres présentées, l'Alerte de chaque
+Adéquation.
 
 Revision ID: 0012
 Revises: 0011
@@ -25,6 +26,18 @@ def upgrade() -> None:
         sa.Column("nb_appareils", sa.Integer(), nullable=False),
         sa.PrimaryKeyConstraint("jour", name="pk_digest_envoye"),
     )
+    op.create_table(
+        "presentation_offre",
+        sa.Column("offre_id", sa.Integer(), nullable=False),
+        sa.Column("presentee_le", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("par", sa.String(length=8), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["offre_id"],
+            ["offre_canonique.id"],
+            name="fk_presentation_offre_offre_id_offre_canonique",
+        ),
+        sa.PrimaryKeyConstraint("offre_id", name="pk_presentation_offre"),
+    )
     op.add_column(
         "adequation", sa.Column("alerte_envoyee_le", sa.DateTime(timezone=True), nullable=True)
     )
@@ -32,4 +45,5 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_column("adequation", "alerte_envoyee_le")
+    op.drop_table("presentation_offre")
     op.drop_table("digest_envoye")

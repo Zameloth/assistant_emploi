@@ -11,7 +11,6 @@ from procrastinate import App, BaseConnector, RetryStrategy
 from procrastinate.app import WorkerOptions
 from pydantic_ai.exceptions import ModelAPIError
 from sqlalchemy import create_engine
-from sqlalchemy.orm import Session
 
 from assistant_emploi.adequation.contexte import ContexteIndisponible
 from assistant_emploi.adequation.pipeline import PipelineAdequation
@@ -19,11 +18,10 @@ from assistant_emploi.config import Settings
 from assistant_emploi.db import get_engine
 from assistant_emploi.depot.client import client_depot
 from assistant_emploi.exploitation.heartbeats import Heartbeats
-from assistant_emploi.horloge import PARIS, Horloge, HorlogeReelle
+from assistant_emploi.horloge import PARIS, HorlogeReelle
 from assistant_emploi.llm import SocleLLM
 from assistant_emploi.llm.traces import traces_du_processus
 from assistant_emploi.notifications.alerte import envoyer_alerte_immediate
-from assistant_emploi.notifications.port import Push
 from assistant_emploi.notifications.reglages import depuis_reglages as push_depuis_reglages
 from assistant_emploi.redaction.generation import (
     AdequationEnAttente,
@@ -34,12 +32,15 @@ from assistant_emploi.redaction.generation import (
 from assistant_emploi.redaction.outils import toolset_redaction
 from assistant_emploi.travaux import (
     NOM_TRAVAIL_ADEQUATION,
+    NOM_TRAVAIL_ALERTE_IMMEDIATE,
     NOM_TRAVAIL_DEMO,
     NOM_TRAVAIL_GENERATION_DOSSIER,
     NOM_TRAVAIL_VERIFICATION_DOSSIER,
     connector_depuis_url,
+    mettre_en_file_alerte_immediate,
     mettre_en_file_verification_dossier,
 )
+from assistant_emploi.worker import processus
 from assistant_emploi.worker.planification import TACHES_PLANIFIEES, TachePlanifiee
 from assistant_emploi.worker.reprise import reprendre_travaux_abandonnes
 
@@ -72,6 +73,15 @@ REPRISE_VERIFICATION_DOSSIER = RetryStrategy(
 17 min puis 2 h 47 environ ; un autre échec est noté sur le Dossier (`erreur_passe`)."""
 
 
+class AlerteNonRecue(RuntimeError):
+    """Aucun appareil n'a reçu l'Alerte immédiate de cette Offre."""
+
+
+REPRISE_ALERTE_IMMEDIATE = RetryStrategy(max_attempts=5, exponential_wait=10)
+"""Une Alerte qu'aucun appareil n'a reçue (réseau, service de push, clés VAPID absentes) est
+reprise après 10 s, 100 s, 17 min puis 2 h 47 environ ; l'Adéquation n'est jamais refaite."""
+
+
 @cache
 def _generateur_dossier() -> GenerateurDossier:
     """Le générateur du processus, assemblé au premier travail de génération."""
@@ -90,33 +100,6 @@ def _generateur_dossier() -> GenerateurDossier:
 def _pipeline_adequation() -> PipelineAdequation:
     """Le pipeline du processus, assemblé au premier travail d'Adéquation."""
     return PipelineAdequation.depuis_reglages(Settings(), get_engine())
-
-
-@cache
-def _push() -> Push | None:
-    """Le port `Push` du processus ; `None` sans clés VAPID (signalé au démarrage)."""
-    return push_depuis_reglages(Settings())
-
-
-def _horloge() -> Horloge:
-    return HorlogeReelle()
-
-
-def _envoyer_l_alerte(offre_id: int) -> None:
-    push = _push()
-    if push is None:
-        return
-    with Session(get_engine()) as session, session.begin():
-        envoyer_alerte_immediate(session, push, offre_id, horloge=_horloge())
-
-
-async def _alerter(offre_id: int) -> None:
-    """L'Alerte immédiate de l'Offre, si son Adéquation complète la marque. Une panne n'annule
-    pas l'Adéquation : elle est journalisée, et une reprise du travail renvoie l'Alerte."""
-    try:
-        await asyncio.to_thread(_envoyer_l_alerte, offre_id)
-    except Exception:
-        logger.exception("Alerte immédiate de l'Offre %s en échec", offre_id)
 
 
 def construire_app(
@@ -139,8 +122,22 @@ def construire_app(
     @app.task(name=NOM_TRAVAIL_ADEQUATION, retry=REPRISE_ADEQUATION)
     async def evaluer_offre(offre_id: int) -> None:
         """Pré-tri, texte complet et Adéquation complète d'une Offre ; idempotent."""
-        await pipeline_adequation().evaluer(offre_id)
-        await _alerter(offre_id)
+        adequation = await pipeline_adequation().evaluer(offre_id)
+        if adequation is not None and adequation.alerte_immediate:
+            await mettre_en_file_alerte_immediate(app, offre_id)
+
+    @app.task(name=NOM_TRAVAIL_ALERTE_IMMEDIATE, retry=REPRISE_ALERTE_IMMEDIATE)
+    async def alerter(offre_id: int) -> None:
+        """Envoie l'Alerte immédiate de l'Offre ; échoue, donc est réessayée, tant qu'aucun
+        appareil ne l'a reçue."""
+        push = processus.push_du_processus()
+        resultat = await processus.en_session(
+            lambda session: envoyer_alerte_immediate(
+                session, push, offre_id, horloge=processus.horloge_du_processus()
+            )
+        )
+        if resultat is not None and resultat.envoyees == 0:
+            raise AlerteNonRecue(offre_id)
 
     @app.task(name=NOM_TRAVAIL_GENERATION_DOSSIER, retry=REPRISE_GENERATION_DOSSIER)
     async def generer_dossier(dossier: str) -> None:

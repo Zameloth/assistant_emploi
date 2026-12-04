@@ -1,6 +1,7 @@
 from datetime import date, datetime
+from typing import Literal
 
-from sqlalchemy import Date, DateTime, Integer, String, Text
+from sqlalchemy import Date, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from assistant_emploi.db import Base
@@ -33,3 +34,14 @@ class DigestEnvoye(Base):
     """Les Offres à regarder, citées ou non dans le corps."""
     nb_appareils: Mapped[int] = mapped_column(Integer)
     """Les appareils atteints."""
+
+
+class PresentationOffre(Base):
+    """La première présentation d'une Offre à Théo, par un Digest ou une Alerte immédiate : elle
+    ne revient plus dans un Digest, et le délai « ignorée » court depuis ce moment."""
+
+    __tablename__ = "presentation_offre"
+
+    offre_id: Mapped[int] = mapped_column(ForeignKey("offre_canonique.id"), primary_key=True)
+    presentee_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    par: Mapped[Literal["digest", "alerte"]] = mapped_column(String(8))

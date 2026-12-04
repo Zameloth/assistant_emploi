@@ -14,6 +14,7 @@ from assistant_emploi.horloge import PARIS, HorlogeReglable
 from assistant_emploi.notifications.alerte import envoyer_alerte_immediate
 from assistant_emploi.notifications.factice import PushFactice
 from assistant_emploi.notifications.port import Destinataire
+from assistant_emploi.notifications.presentation import offres_presentees
 from assistant_emploi.notifications.service import abonner
 
 LE_4_DECEMBRE = HorlogeReglable(datetime(2026, 12, 4, 10, 30, tzinfo=PARIS))
@@ -51,7 +52,7 @@ def test_l_alerte_titre_score_intitule_entreprise_et_dit_lieu_contrat_premiere_j
 
     [envoi] = push.envoyees
     assert envoi.notification.titre == "91 · Ingénieur data · Pixelia"
-    assert envoi.notification.corps == "Paris · cdi · Python et SQL au quotidien."
+    assert envoi.notification.corps == "Paris · CDI · Python et SQL au quotidien."
     assert envoi.notification.url == f"/offres/{offre}"
     assert envoi.notification.urgence == "high"
 
@@ -100,3 +101,44 @@ def test_une_alerte_qu_aucun_appareil_n_a_recue_part_a_la_reprise(evaluer, sessi
     envoyer_alerte_immediate(session, push2, offre, horloge=LE_4_DECEMBRE)
 
     assert len(push2.envoyees) == 1
+
+
+def test_un_contrat_compose_est_lisible(evaluer, session, push):
+    offre = evaluer("Pixelia", score=91.0, alerte=True)
+    _avec_contrat(session, offre, "contrat_pro")
+
+    envoyer_alerte_immediate(session, push, offre, horloge=LE_4_DECEMBRE)
+
+    assert push.envoyees[0].notification.corps.startswith("Paris · contrat pro · ")
+
+
+def test_une_adequation_sans_critere_donne_une_alerte_sans_justification(evaluer, session, push):
+    offre = evaluer("Pixelia", score=91.0, alerte=True)
+    ligne = session.scalar(select(Adequation).where(Adequation.offre_id == offre))
+    ligne.criteres = []
+    session.commit()
+
+    envoyer_alerte_immediate(session, push, offre, horloge=LE_4_DECEMBRE)
+
+    assert push.envoyees[0].notification.corps == "Paris · contrat inconnu"
+
+
+def test_une_alerte_recue_presente_l_offre_qui_ne_reviendra_pas_dans_le_digest(
+    evaluer, session, push
+):
+    offre = evaluer("Pixelia", score=91.0, alerte=True)
+
+    envoyer_alerte_immediate(session, push, offre, horloge=LE_4_DECEMBRE)
+    session.commit()
+
+    assert offres_presentees(session) == {offre}
+
+
+def test_une_alerte_sans_appareil_atteint_ne_presente_pas_l_offre(evaluer, session, push):
+    offre = evaluer("Pixelia", score=91.0, alerte=True)
+    push.echouer("https://push.example/a", OSError("réseau"))
+
+    envoyer_alerte_immediate(session, push, offre, horloge=LE_4_DECEMBRE)
+    session.commit()
+
+    assert offres_presentees(session) == set()

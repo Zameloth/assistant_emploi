@@ -38,7 +38,7 @@ from assistant_emploi.suivi.suggestions import (
     suggerer_abandons,
     suggerer_entretien,
 )
-from assistant_emploi.worker import planification
+from assistant_emploi.worker import planification, processus
 from assistant_emploi.worker.planification import TACHES_PLANIFIEES
 
 RACINE = Path(__file__).resolve().parents[1]
@@ -464,7 +464,7 @@ def test_la_tache_planifiee_calcule_les_suggestions_et_les_enregistre(
 ):
     depot = monter(brumeval=_suivi(envoi=dt.date(2026, 11, 2)))
     monkeypatch.setattr(planification, "_depot", lambda: depot)
-    monkeypatch.setattr(planification, "_horloge", lambda: _horloge(dt.date(2026, 11, 17)))
+    monkeypatch.setattr(processus, "horloge_du_processus", lambda: _horloge(dt.date(2026, 11, 17)))
     get_engine.cache_clear()
     tache = next(t for t in TACHES_PLANIFIEES if t.nom == "suggestions")
 

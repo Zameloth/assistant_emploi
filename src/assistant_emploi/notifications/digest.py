@@ -24,24 +24,18 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.horloge import Horloge
+from assistant_emploi.notifications.libelles import intitule_offre
 from assistant_emploi.notifications.models import DigestEnvoye
 from assistant_emploi.notifications.port import Notification, Push
+from assistant_emploi.notifications.presentation import offres_presentees, presenter
 from assistant_emploi.notifications.service import ResultatEnvoi, envoyer_a_tous
 from assistant_emploi.suivi.cache import historique_entreprise
+from assistant_emploi.suivi.etats import LIBELLES_ETAT
 from assistant_emploi.suivi.tri import OffreATrier, lire_tri
 
 logger = logging.getLogger(__name__)
 
 NB_OFFRES_CITEES = 3
-
-_ETATS_EN_CLAIR = {
-    "en_preparation": "en préparation",
-    "envoyee": "sans réponse",
-    "en_entretien": "en entretien",
-    "offre_recue": "offre reçue",
-    "sans_reponse": "sans réponse",
-}
-"""L'état de la dernière Candidature, tel qu'on le lit dans le Digest ; sinon, l'état brut."""
 
 FournisseurDeLignes = Callable[[Session, date], Sequence[str]]
 
@@ -79,11 +73,13 @@ def envoyer_digest(
     """Envoie le Digest du jour ; `None` (rien n'est envoyé) un jour sans Offre à regarder, ou
     si le Digest du jour est déjà parti. L'appelant commite."""
     jour = horloge.aujourd_hui()
-    pile = lire_tri(session).pile
-    if not pile or session.get(DigestEnvoye, jour) is not None:
+    deja_presentees = offres_presentees(session)
+    nouvelles = [o for o in lire_tri(session).pile if o.offre.id not in deja_presentees]
+    if not nouvelles or session.get(DigestEnvoye, jour) is not None:
         return None
-    meilleures = pile[:NB_OFFRES_CITEES]
-    titre = f"{len(pile)} Offre à regarder" if len(pile) == 1 else f"{len(pile)} Offres à regarder"
+    meilleures = nouvelles[:NB_OFFRES_CITEES]
+    nb = len(nouvelles)
+    titre = f"{nb} Offre à regarder" if nb == 1 else f"{nb} Offres à regarder"
     corps = [*(_ligne(session, o) for o in meilleures), *sections.lignes(session, jour)]
     resultat = envoyer_a_tous(
         session,
@@ -92,11 +88,17 @@ def envoyer_digest(
         maintenant=horloge.maintenant(),
     )
     if resultat.envoyees:
+        presenter(
+            session,
+            (o.offre.id for o in nouvelles),
+            par="digest",
+            maintenant=horloge.maintenant(),
+        )
         session.add(
             DigestEnvoye(
                 jour=jour,
                 envoye_le=horloge.maintenant(),
-                nb_offres=len(pile),
+                nb_offres=nb,
                 nb_appareils=resultat.envoyees,
             )
         )
@@ -108,13 +110,12 @@ def compter_digests_envoyes(session: Session) -> int:
     return session.scalar(select(func.count()).select_from(DigestEnvoye)) or 0
 
 
-def _ligne(session: Session, offre: OffreATrier) -> str:
-    score = offre.adequation.score or 0.0
-    ligne = f"{score:.0f} · {offre.offre.titre} · {offre.offre.entreprise}"
-    historique = historique_entreprise(session, offre.offre.entreprise)
+def _ligne(session: Session, a_trier: OffreATrier) -> str:
+    ligne = intitule_offre(a_trier.adequation.score, a_trier.offre.titre, a_trier.offre.entreprise)
+    historique = historique_entreprise(session, a_trier.offre.entreprise)
     if historique:
         derniere = historique[-1]
         jour = derniere.envoyee_le or derniere.creee_le
         quand = f" le {jour:%d/%m}" if jour else ""
-        ligne += f" · déjà candidaté{quand}, {_ETATS_EN_CLAIR.get(derniere.etat, derniere.etat)}"
+        ligne += f" · déjà candidaté{quand} ({LIBELLES_ETAT[derniere.etat].lower()})"
     return ligne

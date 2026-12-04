@@ -145,7 +145,7 @@ def lister_candidatures(session: Session) -> list[CandidatureResumee]:
 
 def candidatures_en_attente(session: Session) -> list[CandidatureResumee]:
     """Les Candidatures en préparation ou prêtes, pas encore envoyées, des plus anciennes aux
-    plus récentes : le rappel du Digest les relance."""
+    plus récentes ; un module peut en tirer une ligne complémentaire du Digest."""
     lignes = session.scalars(
         select(CandidatureEnCache)
         .where(CandidatureEnCache.etat.in_(("en_preparation", "prete")))

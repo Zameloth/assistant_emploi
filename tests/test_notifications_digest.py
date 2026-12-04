@@ -20,7 +20,7 @@ from assistant_emploi.notifications.factice import PushFactice
 from assistant_emploi.notifications.port import Destinataire
 from assistant_emploi.notifications.service import abonner
 from assistant_emploi.suivi.models import CandidatureEnCache
-from assistant_emploi.suivi.tri import ecarter
+from assistant_emploi.suivi.tri import ecarter, lire_tri
 
 LE_4_DECEMBRE = HorlogeReglable(datetime(2026, 12, 4, 8, tzinfo=PARIS))
 
@@ -90,6 +90,7 @@ def test_chaque_digest_envoye_est_compte_pour_le_slo(evaluer, session, push):
 
     envoyer_digest(session, push, horloge=LE_4_DECEMBRE)
     session.commit()
+    evaluer("Cobaltix")
     envoyer_digest(session, push, horloge=HorlogeReglable(datetime(2026, 12, 5, 8, tzinfo=PARIS)))
     session.commit()
 
@@ -194,6 +195,49 @@ def test_une_offre_chez_une_entreprise_deja_candidatee_le_rappelle_dans_le_diges
 
     [envoi] = push.envoyees
     assert envoi.notification.corps.splitlines() == [
-        "88 · Ingénieur data · Cobaltix · déjà candidaté le 02/11, sans réponse",
+        "88 · Ingénieur data · Cobaltix · déjà candidaté le 02/11 (envoyée)",
         "70 · Ingénieur data · Pixelia",
     ]
+
+
+LE_5_DECEMBRE = HorlogeReglable(datetime(2026, 12, 5, 8, tzinfo=PARIS))
+
+
+def test_une_offre_deja_presentee_par_un_digest_n_y_revient_pas(evaluer, session, push):
+    evaluer("Pixelia", score=70.0)
+    envoyer_digest(session, push, horloge=LE_4_DECEMBRE)
+    session.commit()
+    evaluer("Cobaltix", score=60.0)
+
+    envoyer_digest(session, push, horloge=LE_5_DECEMBRE)
+
+    lendemain = push.envoyees[1].notification
+    assert lendemain.titre == "1 Offre à regarder"
+    assert lendemain.corps == "60 · Ingénieur data · Cobaltix"
+
+
+def test_un_jour_sans_nouvelle_offre_aucun_digest_ne_part_mais_la_pile_du_tri_reste_entiere(
+    evaluer, session, push
+):
+    evaluer("Pixelia", score=70.0)
+    envoyer_digest(session, push, horloge=LE_4_DECEMBRE)
+    session.commit()
+
+    resultat = envoyer_digest(session, push, horloge=LE_5_DECEMBRE)
+
+    assert resultat is None
+    assert len(push.envoyees) == 1
+    assert compter_digests_envoyes(session) == 1
+    assert [o.offre.entreprise for o in lire_tri(session).pile] == ["Pixelia"]
+
+
+def test_un_digest_qui_n_atteint_aucun_appareil_ne_presente_pas_ses_offres(evaluer, session, push):
+    evaluer("Pixelia", score=70.0)
+    push.echouer("https://push.example/a", OSError("réseau"))
+    envoyer_digest(session, push, horloge=LE_4_DECEMBRE)
+    session.commit()
+
+    retour = PushFactice()
+    envoyer_digest(session, retour, horloge=LE_4_DECEMBRE)
+
+    assert retour.envoyees[0].notification.titre == "1 Offre à regarder"

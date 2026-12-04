@@ -2,7 +2,12 @@
 
 import pytest
 
-from assistant_emploi.suivi.etats import ETATS_CANDIDATURE, TransitionRefusee, appliquer_transition
+from assistant_emploi.suivi.etats import (
+    ETATS_CANDIDATURE,
+    LIBELLES_ETAT,
+    TransitionRefusee,
+    appliquer_transition,
+)
 
 
 def test_une_candidature_en_preparation_devient_prete():
@@ -42,3 +47,9 @@ def test_chaque_paire_d_etats_est_permise_ou_refusee_selon_la_spec(depuis, vers)
 
 def test_les_etats_de_la_machine_sont_ceux_du_suivi():
     assert set(PERMISES) == ETATS_CANDIDATURE
+
+
+def test_chaque_etat_a_son_libelle_du_glossaire():
+    assert set(LIBELLES_ETAT) == ETATS_CANDIDATURE
+    assert LIBELLES_ETAT["en_entretien"] == "En entretien"
+    assert LIBELLES_ETAT["sans_reponse"] == "Sans réponse"

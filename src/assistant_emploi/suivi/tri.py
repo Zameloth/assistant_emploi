@@ -1,8 +1,9 @@
 """Le Tri : la pile des Offres évaluées à trier, les gestes de Théo et la tâche « ignorée ».
 
 La pile est faite des Offres dont une Adéquation est terminée et sur lesquelles Théo n'a rien
-décidé. Le Digest (`notifications.digest`) annonce cette pile telle quelle, sans la restreindre
-ni changer la date d'où court le délai « ignorée » : celle de la première Adéquation terminée.
+décidé ; le Digest n'en annonce que les nouvelles, sans la restreindre. Le délai « ignorée »
+court depuis la première présentation de l'Offre (Digest ou Alerte immédiate), ou, si elle n'a
+jamais été présentée, depuis sa première Adéquation terminée.
 
 Les Labels du live set sont écrits par `evaluation.live_set`.
 """
@@ -11,7 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
-from sqlalchemy import Engine, Exists, Select, select
+from sqlalchemy import Engine, Exists, Select, func, select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.adequation.pipeline import (
@@ -26,6 +27,7 @@ from assistant_emploi.depot.port import Depot
 from assistant_emploi.evaluation.live_set import LabelLu, lire_label, noter_label
 from assistant_emploi.evaluation.models import MotifNoGo, ValeurLabel
 from assistant_emploi.horloge import PARIS, Horloge
+from assistant_emploi.notifications.models import PresentationOffre
 from assistant_emploi.suivi.cache import CandidatureResumee
 from assistant_emploi.suivi.candidatures import OffreInconnue, creer_candidature
 from assistant_emploi.suivi.models import CandidatureEnCache, DecisionTri, OffreTriee
@@ -78,14 +80,15 @@ class FicheOffre:
 
 def selection_du_tri() -> Select[tuple[OffreCanonique, datetime]]:
     """Les Offres candidates au Tri, avec la date où elles y sont entrées : celle de leur
-    première Adéquation terminée.
-
-    La couture du Tri : les autres modules la restreignent ou la complètent à partir d'ici.
-    """
+    première présentation, ou à défaut de leur première Adéquation terminée."""
     evaluees = offres_evaluees().subquery()
     return (
-        select(OffreCanonique, evaluees.c.premiere_le)
+        select(
+            OffreCanonique,
+            func.coalesce(PresentationOffre.presentee_le, evaluees.c.premiere_le),
+        )
         .join(evaluees, evaluees.c.offre_id == OffreCanonique.id)
+        .outerjoin(PresentationOffre, PresentationOffre.offre_id == OffreCanonique.id)
         .order_by(OffreCanonique.id)
     )
 

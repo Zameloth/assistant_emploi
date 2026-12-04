@@ -91,7 +91,11 @@ Ce que Théo cherche : type de contrat, lieu, nature du poste, priorités.
 _Avoid_: préférences, critères (ambigu avec les critères d'Adéquation)
 
 **Digest**:
-La notification périodique qui regroupe les nouvelles Offres jugées pertinentes.
+La notification quotidienne qui regroupe les nouvelles Offres jugées pertinentes : celles qu'aucun Digest ni aucune Alerte immédiate n'a encore présentées. Un jour sans nouvelle Offre, aucun Digest ne part.
+
+**Présentation**:
+Le moment où une Offre est annoncée à Théo pour la première fois, par un Digest ou une Alerte immédiate. Une Offre présentée ne revient plus dans un Digest, et le délai « ignorée » court depuis ce moment (depuis sa première Adéquation terminée si elle n'a jamais été présentée) ; la pile du Tri, elle, garde toutes les Offres sans décision.
+_Avoid_: notification (désigne le message, pas l'Offre annoncée)
 
 **Alerte immédiate**:
 La notification envoyée sans attendre le Digest quand l'Adéquation d'une Offre dépasse un seuil élevé.

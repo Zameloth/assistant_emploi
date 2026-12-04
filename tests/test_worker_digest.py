@@ -22,7 +22,7 @@ from assistant_emploi.notifications.digest import compter_digests_envoyes
 from assistant_emploi.notifications.factice import PushFactice
 from assistant_emploi.notifications.port import Destinataire
 from assistant_emploi.notifications.service import abonner
-from assistant_emploi.worker import planification
+from assistant_emploi.worker import processus
 from assistant_emploi.worker.app import construire_app
 from assistant_emploi.worker.planification import (
     TACHES_PLANIFIEES,
@@ -66,8 +66,8 @@ def test_une_heure_de_digest_dans_la_fenetre_de_sauvegarde_est_refusee():
 def pousser(engine, monkeypatch):
     """Le push factice du worker, un appareil abonné, l'horloge réglée le 4 décembre."""
     push = PushFactice()
-    monkeypatch.setattr(planification, "_push", lambda: push)
-    monkeypatch.setattr(planification, "_horloge", lambda: LE_4_DECEMBRE)
+    monkeypatch.setattr(processus, "push_du_processus", lambda: push)
+    monkeypatch.setattr(processus, "horloge_du_processus", lambda: LE_4_DECEMBRE)
     get_engine.cache_clear()
     with Session(engine) as session, session.begin():
         abonner(
@@ -119,10 +119,22 @@ def test_sans_push_configure_la_tache_echoue_et_n_ecrit_pas_de_heartbeat(
     monkeypatch.setenv("AUTH_MODE", "tailscale")
     monkeypatch.delenv("VAPID_PRIVATE_KEY", raising=False)
     monkeypatch.delenv("VAPID_SUJET", raising=False)
-    monkeypatch.setattr(planification, "_horloge", lambda: LE_4_DECEMBRE)
-    planification._push.cache_clear()
+    monkeypatch.setattr(processus, "horloge_du_processus", lambda: LE_4_DECEMBRE)
+    processus.push_du_processus.cache_clear()
     get_engine.cache_clear()
     evaluer("Pixelia")
+
+    heartbeats, connector = _passer_la_tache(engine, tache_digest(time(8, 0)))
+
+    assert heartbeats.derniere_reussite("digest") is None
+    assert [j["status"] for j in connector.jobs.values()] == ["failed"]
+
+
+def test_un_digest_qu_aucun_appareil_n_a_recu_fait_echouer_la_tache_sans_heartbeat(
+    engine, evaluer, pousser
+):
+    evaluer("Pixelia")
+    pousser.echouer("https://push.example/a", OSError("réseau"))
 
     heartbeats, connector = _passer_la_tache(engine, tache_digest(time(8, 0)))
 
