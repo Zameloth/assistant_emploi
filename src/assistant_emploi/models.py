@@ -9,6 +9,7 @@ from assistant_emploi.collecte import models as collecte_models
 from assistant_emploi.exploitation import heartbeats as exploitation_heartbeats
 from assistant_emploi.llm import couts as llm_couts
 from assistant_emploi.notifications import models as notifications_models
+from assistant_emploi.redaction import models as redaction_models
 from assistant_emploi.suivi import models as suivi_models
 
 __all__ = [
@@ -17,5 +18,6 @@ __all__ = [
     "exploitation_heartbeats",
     "llm_couts",
     "notifications_models",
+    "redaction_models",
     "suivi_models",
 ]
