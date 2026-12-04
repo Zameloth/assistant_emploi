@@ -7,6 +7,8 @@ from sqlalchemy.engine import make_url
 NOM_TRAVAIL_DEMO = "demo.saluer"
 NOM_TRAVAIL_ADEQUATION = "adequation.evaluer"
 """Évalue une Offre canonique (Pré-tri puis Adéquation complète) ; argument : `offre_id`."""
+NOM_TRAVAIL_GENERATION_DOSSIER = "redaction.generer_dossier"
+"""Génère le Dossier de candidature d'une Candidature ; argument : `dossier`."""
 
 
 def connector_depuis_url(database_url: str) -> PsycopgConnector:
@@ -26,6 +28,20 @@ async def mettre_en_file_adequation(job_queue: App, offre_id: int) -> int | None
     tache = job_queue.configure_task(name=NOM_TRAVAIL_ADEQUATION, queueing_lock=verrou, lock=verrou)
     try:
         return await tache.defer_async(offre_id=offre_id)
+    except AlreadyEnqueued:
+        return None
+
+
+async def mettre_en_file_generation_dossier(job_queue: App, dossier: str) -> int | None:
+    """Met en file la génération du Dossier de candidature ; renvoie l'identifiant du travail,
+    ou `None` s'il y attend déjà. Un seul travail en attente et un seul en cours par
+    Candidature : le Dossier n'est pas rédigé (ni payé) deux fois en même temps."""
+    verrou = f"dossier:{dossier}"
+    tache = job_queue.configure_task(
+        name=NOM_TRAVAIL_GENERATION_DOSSIER, queueing_lock=verrou, lock=verrou
+    )
+    try:
+        return await tache.defer_async(dossier=dossier)
     except AlreadyEnqueued:
         return None
 

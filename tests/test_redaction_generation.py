@@ -11,9 +11,12 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 import uvicorn
+from procrastinate import App
+from procrastinate.testing import InMemoryConnector
 from pydantic_ai.messages import (
     ModelMessage,
     ModelResponse,
@@ -29,6 +32,7 @@ from sqlalchemy.orm import Session
 from assistant_emploi.adequation.models import Adequation
 from assistant_emploi.collecte.service import enregistrer_offre
 from assistant_emploi.config import Settings
+from assistant_emploi.db import get_session
 from assistant_emploi.depot.api import create_app as create_app_depot
 from assistant_emploi.depot.compilation import ConfigCompilation
 from assistant_emploi.depot.factice import depot_factice
@@ -40,6 +44,8 @@ from assistant_emploi.notifications.service import abonner
 from assistant_emploi.redaction.dossier import inscrire_je_postule, lire_dossier
 from assistant_emploi.redaction.generation import AdequationEnAttente, GenerateurDossier
 from assistant_emploi.suivi.candidatures import creer_candidature
+from assistant_emploi.travaux import mettre_en_file_generation_dossier
+from assistant_emploi.worker.app import construire_app
 from assistant_emploi.worker.depot_mcp import toolset_redaction
 
 RACINE = Path(__file__).resolve().parents[1]
@@ -323,3 +329,63 @@ def test_le_dossier_pret_a_relire_est_annonce_par_web_push(engine, service, gene
     assert envoi.notification.titre == "Dossier prêt à relire"
     assert envoi.notification.url == f"/candidatures/{dossier}"
     assert "Pixelia" in envoi.notification.corps
+
+
+class AdequationDejaFaite:
+    async def evaluer(self, offre_id: int) -> None:
+        return None
+
+
+def test_je_postule_lance_la_generation_du_dossier_dans_le_worker(
+    engine, service, generateur, client_web
+):
+    connector = InMemoryConnector()
+    client = client_web(
+        job_queue=App(connector=connector), depot=service, horloge=HorlogeReglable(JE_POSTULE)
+    )
+
+    def session_de_test():
+        with Session(engine) as session:
+            yield session
+
+    client.app.dependency_overrides[get_session] = session_de_test
+    with Session(engine) as session, session.begin():
+        offre_id = _offre(session)
+    agent = AgentJoue(_ecritures("Pixelia_2026-12-04"), SORTIE)
+    worker = construire_app(
+        connector,
+        Mock(),
+        (),
+        pipeline_adequation=AdequationDejaFaite,
+        generateur_dossier=lambda: generateur(agent),
+    )
+
+    reponse = client.post("/api/candidatures", json={"offre_id": offre_id})
+    asyncio.run(worker.run_worker_async(wait=False, install_signal_handlers=False))
+
+    assert reponse.json()["dossier"] == "Pixelia_2026-12-04"
+    assert [j["status"] for j in connector.jobs.values()] == ["succeeded", "succeeded"]
+    with Session(engine) as session:
+        lu = lire_dossier(session, "Pixelia_2026-12-04")
+    assert (lu.statut, lu.je_postule_le, lu.pret_a_relire_le) == ("pret_a_relire", JE_POSTULE, PRET)
+
+
+def test_une_generation_qui_attend_l_adequation_est_remise_en_file(engine):
+    connector = InMemoryConnector()
+    file = App(connector=connector)
+
+    class GenerateurEnAttente:
+        async def generer(self, dossier: str):
+            raise AdequationEnAttente(dossier)
+
+    worker = construire_app(connector, Mock(), (), generateur_dossier=GenerateurEnAttente)
+
+    async def scenario():
+        async with file.open_async():
+            await mettre_en_file_generation_dossier(file, "Pixelia_2026-12-04")
+        await worker.run_worker_async(wait=False, install_signal_handlers=False)
+
+    asyncio.run(scenario())
+
+    [travail] = connector.jobs.values()
+    assert (travail["status"], travail["attempts"]) == ("todo", 1)

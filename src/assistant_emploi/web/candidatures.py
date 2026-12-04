@@ -1,5 +1,6 @@
 """API de création d'une Candidature : « Je postule » sur une Offre, ou à la main."""
 
+import logging
 from datetime import timedelta
 from typing import Annotated
 
@@ -14,17 +15,21 @@ from assistant_emploi.config import Settings
 from assistant_emploi.db import get_session
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge
+from assistant_emploi.redaction.dossier import inscrire_je_postule
 from assistant_emploi.suivi.candidatures import (
     CandidatureExistante,
     OffreInconnue,
     creer_candidature,
 )
+from assistant_emploi.travaux import mettre_en_file_generation_dossier
 from assistant_emploi.web.erreurs_depot import ERREURS_DU_DEPOT, STATUTS_DU_DEPOT
 from assistant_emploi.web.offres import (
     get_job_queue,
     get_settings,
     mettre_en_file_adequation_sans_echec,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -77,10 +82,21 @@ async def postuler(
     job_queue: Annotated[App, Depends(get_job_queue)],
 ) -> CandidatureCreee:
     """Crée la Candidature, puis met en file l'Adéquation de son Offre (sans effet si l'Offre
-    est déjà évaluée) : une Offre créée à la main n'a pas encore été évaluée."""
+    est déjà évaluée : une Offre créée à la main ne l'est pas encore) et la génération de son
+    Dossier de candidature, qui attend l'Adéquation. « Je postule » est horodaté pour le SLO."""
     creee = await run_in_threadpool(_postuler, body, session, depot, horloge, settings)
     await mettre_en_file_adequation_sans_echec(job_queue, creee.offre_id)
+    await _mettre_en_file_generation_sans_echec(job_queue, creee.dossier)
     return creee
+
+
+async def _mettre_en_file_generation_sans_echec(job_queue: App, dossier: str) -> None:
+    """La Candidature est déjà commitée : un échec de la file est journalisé, il ne doit pas
+    faire refaire la création. Le Dossier reste « en attente » en base."""
+    try:
+        await mettre_en_file_generation_dossier(job_queue, dossier)
+    except Exception:
+        logger.exception("Génération du Dossier %s non mise en file", dossier)
 
 
 def _postuler(
@@ -107,6 +123,9 @@ def _postuler(
             raise HTTPException(422, str(erreur)) from erreur
     try:
         candidature = creer_candidature(session, depot, offre_id, horloge.aujourd_hui())
+        inscrire_je_postule(
+            session, candidature.dossier, offre_id=offre_id, moment=horloge.maintenant()
+        )
     except (OffreInconnue, CandidatureExistante, *ERREURS_DU_DEPOT) as erreur:
         session.rollback()
         raise HTTPException(_STATUTS[type(erreur)], str(erreur)) from erreur

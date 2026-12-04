@@ -19,9 +19,12 @@ from assistant_emploi.db import get_engine
 from assistant_emploi.exploitation.heartbeats import Heartbeats
 from assistant_emploi.horloge import PARIS, HorlogeReelle
 from assistant_emploi.llm.traces import traces_du_processus
+from assistant_emploi.notifications.reglages import depuis_reglages as push_depuis_reglages
+from assistant_emploi.redaction.generation import AdequationEnAttente, GenerateurDossier
 from assistant_emploi.travaux import (
     NOM_TRAVAIL_ADEQUATION,
     NOM_TRAVAIL_DEMO,
+    NOM_TRAVAIL_GENERATION_DOSSIER,
     connector_depuis_url,
 )
 from assistant_emploi.worker.planification import TACHES_PLANIFIEES, TachePlanifiee
@@ -39,6 +42,24 @@ REPRISE_ADEQUATION = RetryStrategy(
 puis 17 min environ ; le Pré-tri déjà fait n'est pas repayé."""
 
 
+REPRISE_GENERATION_DOSSIER = RetryStrategy(
+    max_attempts=7,
+    exponential_wait=5,
+    retry_exceptions={AdequationEnAttente, ModelAPIError, httpx.HTTPError, OSError},
+)
+"""La génération attend l'Adéquation de l'Offre (texte complet, contrat) et reprend les pannes
+passagères : 5 s, 25 s, 2 min, 10 min, 52 min puis 4 h 20 environ."""
+
+
+@cache
+def _generateur_dossier() -> GenerateurDossier:
+    """Le générateur du processus, assemblé au premier travail de génération."""
+    reglages = Settings()
+    return GenerateurDossier.depuis_reglages(
+        reglages, get_engine(), push=push_depuis_reglages(reglages)
+    )
+
+
 @cache
 def _pipeline_adequation() -> PipelineAdequation:
     """Le pipeline du processus, assemblé au premier travail d'Adéquation."""
@@ -50,9 +71,11 @@ def construire_app(
     heartbeats: Heartbeats,
     taches: tuple[TachePlanifiee, ...] = TACHES_PLANIFIEES,
     pipeline_adequation: Callable[[], PipelineAdequation] = _pipeline_adequation,
+    generateur_dossier: Callable[[], GenerateurDossier] = _generateur_dossier,
 ) -> App:
-    """`pipeline_adequation` fournit le pipeline des travaux d'Adéquation ; par défaut, celui des
-    réglages de l'environnement, assemblé au premier travail."""
+    """`pipeline_adequation` et `generateur_dossier` fournissent le pipeline des travaux
+    d'Adéquation et le générateur des Dossiers de candidature ; par défaut, ceux des réglages de
+    l'environnement, assemblés au premier travail."""
     app = App(connector=connector)
 
     @app.task(name=NOM_TRAVAIL_DEMO)
@@ -64,6 +87,11 @@ def construire_app(
     async def evaluer_offre(offre_id: int) -> None:
         """Pré-tri, texte complet et Adéquation complète d'une Offre ; idempotent."""
         await pipeline_adequation().evaluer(offre_id)
+
+    @app.task(name=NOM_TRAVAIL_GENERATION_DOSSIER, retry=REPRISE_GENERATION_DOSSIER)
+    async def generer_dossier(dossier: str) -> None:
+        """Rédige, compile et vérifie le Dossier de candidature, dès « Je postule »."""
+        await generateur_dossier().generer(dossier)
 
     for tache in taches:
         _enregistrer_planifiee(app, heartbeats, tache)
