@@ -1,7 +1,8 @@
 """Sert l'app web contre le vrai backend, pour l'e2e « réel » : le Dépôt emploi est le persona
 dans un dépôt git temporaire, la base un SQLite monté par les migrations, la SPA le build de
-`frontend/dist`. Une Candidature envoyée et sa suggestion « sans réponse » sont déjà là, ainsi
-que trois Offres évaluées (entreprises fictives) dans la pile de Tri.
+`frontend/dist`. Une Candidature envoyée et sa suggestion « sans réponse » sont déjà là, une
+Candidature en préparation au Dossier prêt à relire, ainsi que trois Offres évaluées
+(entreprises fictives) dans la pile de Tri.
 
 Usage : `python serveur-reel.py <dossier de travail> <port>` ; le Dépôt est lu par le test dans
 `<dossier de travail>/depot/clone`.
@@ -35,6 +36,17 @@ from assistant_emploi.depot.factice import depot_factice  # noqa: E402
 from assistant_emploi.depot.fichiers import Envoi, Evenement, OffreSuivie  # noqa: E402
 from assistant_emploi.depot.port import NouvelleCandidature, Transition  # noqa: E402
 from assistant_emploi.horloge import HorlogeReelle  # noqa: E402
+from assistant_emploi.redaction.dossier import empreinte_des_brouillons  # noqa: E402
+from assistant_emploi.redaction.models import DossierEnBase  # noqa: E402
+from assistant_emploi.redaction.rapport import (  # noqa: E402
+    Affirmation,
+    Check,
+    CheckId,
+    CheckStatus,
+    RapportPasse,
+    RapportVerification,
+    StatutAffirmation,
+)
 from assistant_emploi.suivi.cache import mettre_a_jour_cache  # noqa: E402
 from assistant_emploi.suivi.models import SuggestionEnBase  # noqa: E402
 from assistant_emploi.web.app import create_app  # noqa: E402
@@ -79,8 +91,122 @@ cobaltix = depot.creer_candidature(
 depot.ajouter_evenement(
     cobaltix, Evenement(date=dt.date(2026, 11, 6), type="note", note="Annonce relue avec soin")
 )
+
+
+def pdf_d_une_page(texte: str) -> bytes:
+    """Un PDF minimal et valide d'une page, à la place d'une compilation LaTeX (TeX Live n'est
+    pas requis par les e2e)."""
+    flux = f"BT /F1 18 Tf 72 720 Td ({texte}) Tj ET".encode()
+    objets = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R"
+        b" /Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n" % len(flux) + flux + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    sortie, positions = bytearray(b"%PDF-1.4\n"), []
+    for numero, objet in enumerate(objets, start=1):
+        positions.append(len(sortie))
+        sortie += b"%d 0 obj\n" % numero + objet + b"\nendobj\n"
+    xref = len(sortie)
+    sortie += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objets) + 1)
+    sortie += b"".join(b"%010d 00000 n \n" % p for p in positions)
+    sortie += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (
+        len(objets) + 1,
+        xref,
+    )
+    return bytes(sortie)
+
+
+# Une Candidature « en préparation » dont le Dossier est prêt à relire : brouillons écrits, PDF
+# posés comme par une compilation, rapports enregistrés comme par la génération (#60).
+orvanne = depot.creer_candidature(
+    NouvelleCandidature(
+        offre=OffreSuivie(
+            intitule="Ingénieur ML",
+            entreprise="Orvanne",
+            url="https://example.com/orvanne/1",
+            source="LinkedIn",
+        ),
+        date=dt.date(2026, 11, 20),
+    )
+)
+cv = depot.ecrire_variante_cv(
+    orvanne,
+    langue="fr",
+    contenu="fr_content",
+    jobtitle="Ingénieure ML junior",
+    cvaccroche="Ingénieure ML junior, j'entraîne des modèles, je les évalue sur des jeux "
+    "construits à la main et je les livre en production.",
+)
+lettre = depot.ecrire_lettre(
+    orvanne,
+    macros={
+        "entreprise": "Orvanne",
+        "poste": "Ingénieur ML",
+        "motivation": "J'ai construit un jeu de 60 questions pour évaluer un assistant.",
+    },
+)
+clone = travail / "depot" / "clone"
+(clone / cv).with_suffix(".pdf").write_bytes(pdf_d_une_page("CV Orvanne"))
+(clone / lettre).with_suffix(".pdf").write_bytes(pdf_d_une_page("Lettre Orvanne"))
+passe = RapportPasse(
+    affirmations=[
+        Affirmation(
+            id="s1",
+            affirmation="je les livre en production",
+            statut=StatutAffirmation.NON_ETAYEE,
+            motif="Aucune Fiche projet ne parle d'un modèle déployé en production.",
+            document="cv",
+            macro="cvaccroche",
+        ),
+        Affirmation(
+            id="s2",
+            affirmation="une première expérience de Kubernetes",
+            statut=StatutAffirmation.INTERDITE,
+            motif="Kubernetes est dans la liste « pas d'expérience ».",
+            code="terme_interdit",
+            document="lettre",
+            macro="motivation",
+        ),
+        Affirmation(
+            id="s3",
+            affirmation="un jeu de 60 questions",
+            fiche_id="assistant_recherche_documentaire",
+            passage="un jeu de 60 questions",
+            statut=StatutAffirmation.ETAYEE,
+            motif="La Fiche projet le dit.",
+            document="lettre",
+            macro="motivation",
+        ),
+    ],
+    version_prompt="v2",
+    modele="modele-de-demo",
+)
+
 mettre_a_jour_cache(depot, engine)
 with Session(engine) as session, session.begin():
+    session.add(
+        DossierEnBase(
+            dossier=orvanne,
+            offre_id=None,  # aucune Offre de plus dans la pile de Tri des autres e2e
+            statut="pret_a_relire",
+            je_postule_le=horloge.maintenant(),
+            pret_a_relire_le=horloge.maintenant(),
+            langue="fr",
+            variante_cv=cv,
+            lettre=lettre,
+            reprises=0,
+            rapport=RapportVerification(
+                checks=[Check(id=CheckId.COMPILATION, status=CheckStatus.OK)]
+            ).model_dump(mode="json"),
+            passe=passe.model_dump(mode="json"),
+            empreinte_passe=empreinte_des_brouillons(depot.brouillons(orvanne)),
+            justifications={},
+            citations=[],
+        )
+    )
     session.add(
         SuggestionEnBase(
             dossier=dossier, type="sans_reponse", statut="en_attente", creee_le=horloge.maintenant()

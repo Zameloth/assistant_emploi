@@ -97,8 +97,18 @@ export function Panneau({ dossier, surPc }: { dossier: string; surPc: boolean })
           {c?.journal.map((e, i) => <LigneDuJournal key={i} evenement={e} />)}
         </ol>
       </section>
-      {/* Emplacement du Dossier de candidature (CV, lettre) : #58. */}
-      <section aria-label="Dossier" data-emplacement="dossier" className="mt-4" />
+      {c?.etat === "en_preparation" && (
+        <section aria-label="Dossier" className="mt-4">
+          <h3 className="text-sm font-semibold">Dossier de candidature</h3>
+          <Link
+            to="/candidatures"
+            search={{ dossier, vue: "relecture" }}
+            className="mt-1 inline-block text-sm text-primary underline"
+          >
+            {c.a_relire ? "Relire le Dossier" : "Voir le Dossier"}
+          </Link>
+        </section>
+      )}
     </aside>
   );
 }

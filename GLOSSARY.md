@@ -116,6 +116,14 @@ _Avoid_: question type, champ libre
 Le texte rédigé pour une Question de formulaire ; elle fait partie du Dossier de candidature et passe par la Passe de vérification.
 _Avoid_: réponse type
 
+**Relecture**:
+L'examen du Dossier de candidature par Théo avant « prête » : PDF compilés, rapport de vérification, diff de l'accroche par rapport à la Variante CV de base, propositions de l'agent à accepter ou refuser. « Marquer prête » exige un geste sur chaque Signalement et la réussite des vérifications déterministes.
+_Avoid_: validation, revue
+
+**Signalement**:
+Une affirmation que la Passe de vérification juge non étayée ou interdite ; en Relecture, Théo lui donne un geste : À corriger, Faux signalement ou Fait nouveau, enregistré pour l'évaluation de la passe.
+_Avoid_: alerte, warning
+
 **Tour de relecture**:
 Un retour libre de Théo sur le Dossier de candidature, suivi d'une régénération ; le nombre de tours mesure la qualité de la rédaction.
 _Avoid_: itération, round
