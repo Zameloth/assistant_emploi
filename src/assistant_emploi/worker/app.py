@@ -21,6 +21,7 @@ from assistant_emploi.exploitation.heartbeats import Heartbeats
 from assistant_emploi.horloge import PARIS, HorlogeReelle
 from assistant_emploi.llm import SocleLLM
 from assistant_emploi.llm.traces import traces_du_processus
+from assistant_emploi.notifications.alerte import envoyer_alerte_immediate
 from assistant_emploi.notifications.reglages import depuis_reglages as push_depuis_reglages
 from assistant_emploi.redaction.generation import (
     AdequationEnAttente,
@@ -31,12 +32,15 @@ from assistant_emploi.redaction.generation import (
 from assistant_emploi.redaction.outils import toolset_redaction
 from assistant_emploi.travaux import (
     NOM_TRAVAIL_ADEQUATION,
+    NOM_TRAVAIL_ALERTE_IMMEDIATE,
     NOM_TRAVAIL_DEMO,
     NOM_TRAVAIL_GENERATION_DOSSIER,
     NOM_TRAVAIL_VERIFICATION_DOSSIER,
     connector_depuis_url,
+    mettre_en_file_alerte_immediate,
     mettre_en_file_verification_dossier,
 )
+from assistant_emploi.worker import processus
 from assistant_emploi.worker.planification import TACHES_PLANIFIEES, TachePlanifiee
 from assistant_emploi.worker.reprise import reprendre_travaux_abandonnes
 
@@ -67,6 +71,15 @@ REPRISE_VERIFICATION_DOSSIER = RetryStrategy(
 )
 """Une Passe de vérification interrompue par le fournisseur est reprise après 10 s, 100 s,
 17 min puis 2 h 47 environ ; un autre échec est noté sur le Dossier (`erreur_passe`)."""
+
+
+class AlerteNonRecue(RuntimeError):
+    """Aucun appareil n'a reçu l'Alerte immédiate de cette Offre."""
+
+
+REPRISE_ALERTE_IMMEDIATE = RetryStrategy(max_attempts=5, exponential_wait=10)
+"""Une Alerte qu'aucun appareil n'a reçue (réseau, service de push, clés VAPID absentes) est
+reprise après 10 s, 100 s, 17 min puis 2 h 47 environ ; l'Adéquation n'est jamais refaite."""
 
 
 @cache
@@ -109,7 +122,22 @@ def construire_app(
     @app.task(name=NOM_TRAVAIL_ADEQUATION, retry=REPRISE_ADEQUATION)
     async def evaluer_offre(offre_id: int) -> None:
         """Pré-tri, texte complet et Adéquation complète d'une Offre ; idempotent."""
-        await pipeline_adequation().evaluer(offre_id)
+        adequation = await pipeline_adequation().evaluer(offre_id)
+        if adequation is not None and adequation.alerte_immediate:
+            await mettre_en_file_alerte_immediate(app, offre_id)
+
+    @app.task(name=NOM_TRAVAIL_ALERTE_IMMEDIATE, retry=REPRISE_ALERTE_IMMEDIATE)
+    async def alerter(offre_id: int) -> None:
+        """Envoie l'Alerte immédiate de l'Offre ; échoue, donc est réessayée, tant qu'aucun
+        appareil ne l'a reçue."""
+        push = processus.push_du_processus()
+        resultat = await processus.en_session(
+            lambda session: envoyer_alerte_immediate(
+                session, push, offre_id, horloge=processus.horloge_du_processus()
+            )
+        )
+        if resultat is not None and resultat.envoyees == 0:
+            raise AlerteNonRecue(offre_id)
 
     @app.task(name=NOM_TRAVAIL_GENERATION_DOSSIER, retry=REPRISE_GENERATION_DOSSIER)
     async def generer_dossier(dossier: str) -> None:
@@ -163,7 +191,8 @@ def signaler_le_push(reglages: Settings) -> None:
     if push_depuis_reglages(reglages) is None:
         logger.info(
             "Web Push : push désactivé, VAPID_PRIVATE_KEY ou VAPID_SUJET manquant ; "
-            "les Dossiers prêts à relire ne seront pas annoncés."
+            "ni les Dossiers prêts à relire, ni le Digest, ni les Alertes immédiates "
+            "ne seront envoyés."
         )
 
 

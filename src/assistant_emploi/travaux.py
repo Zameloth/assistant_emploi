@@ -7,6 +7,8 @@ from sqlalchemy.engine import make_url
 NOM_TRAVAIL_DEMO = "demo.saluer"
 NOM_TRAVAIL_ADEQUATION = "adequation.evaluer"
 """Évalue une Offre canonique (Pré-tri puis Adéquation complète) ; argument : `offre_id`."""
+NOM_TRAVAIL_ALERTE_IMMEDIATE = "notifications.alerte_immediate"
+"""Envoie l'Alerte immédiate d'une Offre dont l'Adéquation est complète ; argument : `offre_id`."""
 NOM_TRAVAIL_GENERATION_DOSSIER = "redaction.generer_dossier"
 """Génère le Dossier de candidature d'une Candidature ; argument : `dossier`."""
 NOM_TRAVAIL_VERIFICATION_DOSSIER = "redaction.verifier_dossier"
@@ -29,6 +31,19 @@ async def mettre_en_file_adequation(job_queue: App, offre_id: int) -> int | None
     """
     verrou = f"adequation:{offre_id}"
     tache = job_queue.configure_task(name=NOM_TRAVAIL_ADEQUATION, queueing_lock=verrou, lock=verrou)
+    try:
+        return await tache.defer_async(offre_id=offre_id)
+    except AlreadyEnqueued:
+        return None
+
+
+async def mettre_en_file_alerte_immediate(job_queue: App, offre_id: int) -> int | None:
+    """Met en file l'Alerte immédiate d'une Offre ; `None` si elle y attend déjà. Le travail
+    n'évalue rien : il ne fait que notifier, et se réessaie sans refaire l'Adéquation."""
+    verrou = f"alerte:{offre_id}"
+    tache = job_queue.configure_task(
+        name=NOM_TRAVAIL_ALERTE_IMMEDIATE, queueing_lock=verrou, lock=verrou
+    )
     try:
         return await tache.defer_async(offre_id=offre_id)
     except AlreadyEnqueued:

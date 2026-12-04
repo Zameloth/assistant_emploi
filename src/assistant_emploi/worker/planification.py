@@ -14,9 +14,11 @@ from assistant_emploi.db import get_engine
 from assistant_emploi.depot.client import client_depot
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import PARIS, Horloge, HorlogeReelle
+from assistant_emploi.notifications.digest import envoyer_digest
 from assistant_emploi.suivi.cache import mettre_a_jour_cache
 from assistant_emploi.suivi.suggestions import actualiser_suggestions
 from assistant_emploi.suivi.tri import actualiser_offres_ignorees
+from assistant_emploi.worker import processus
 from assistant_emploi.worker.reprise import reprendre_travaux_abandonnes
 
 # Aucune tâche planifiée ne se déclenche pendant la sauvegarde de la base.
@@ -68,18 +70,39 @@ async def _cache_des_candidatures(app: App) -> None:
     await asyncio.to_thread(mettre_a_jour_cache, _depot(), get_engine())
 
 
-def _horloge() -> Horloge:
-    return HorlogeReelle()
-
-
 async def _suggestions(app: App) -> None:
     """Suggère la Relance et le passage à « sans réponse » dus selon `attentes.yaml`."""
-    await asyncio.to_thread(actualiser_suggestions, _depot(), get_engine(), _horloge())
+    await asyncio.to_thread(
+        actualiser_suggestions, _depot(), get_engine(), processus.horloge_du_processus()
+    )
 
 
 async def _offres_ignorees(app: App) -> None:
     """Passe en « ignorée » les Offres du Tri restées sans décision (délai d'`attentes.yaml`)."""
-    await asyncio.to_thread(actualiser_offres_ignorees, _depot(), get_engine(), _horloge())
+    await asyncio.to_thread(
+        actualiser_offres_ignorees, _depot(), get_engine(), processus.horloge_du_processus()
+    )
+
+
+class DigestNonRecu(RuntimeError):
+    """Des Offres sont à annoncer, mais aucun appareil n'a reçu le Digest."""
+
+
+async def _digest(app: App) -> None:
+    """Envoie le Digest du jour. La tâche échoue (pas de heartbeat) si le push n'est pas
+    configuré, ou si aucun appareil n'a reçu un Digest dû ; un jour sans nouvelle Offre est un
+    succès."""
+    push = processus.push_du_processus()
+    resultat = await processus.en_session(
+        lambda session: envoyer_digest(session, push, horloge=processus.horloge_du_processus())
+    )
+    if resultat is not None and resultat.envoyees == 0:
+        raise DigestNonRecu(f"{resultat.echecs} appareil(s) en échec, aucun n'a reçu le Digest")
+
+
+def tache_digest(heure: time) -> TachePlanifiee:
+    """Le Digest quotidien à `heure` (Paris) ; refusée dans la fenêtre de sauvegarde."""
+    return TachePlanifiee("digest", f"{heure.minute} {heure.hour} * * *", _digest)
 
 
 TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (
@@ -101,4 +124,6 @@ TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (
     TachePlanifiee("suggestions", "25 7-20 * * *", _suggestions),
     # Un délai en jours : une passe par jour, avant le réveil de Théo.
     TachePlanifiee("offres_ignorees", "10 6 * * *", _offres_ignorees),
+    # Une notification par jour, à l'heure de DIGEST_HEURE (hors sauvegarde, vérifié ici).
+    tache_digest(Settings().digest_heure),
 )

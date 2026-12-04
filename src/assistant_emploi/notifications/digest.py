@@ -1,0 +1,121 @@
+"""Le Digest : la notification quotidienne des Offres à regarder.
+
+Usage, depuis la tâche planifiée `digest` :
+
+    envoyer_digest(session, push, horloge=horloge)
+
+Titre « N Offres à regarder » ; corps : les trois meilleures Offres du Tri (score · intitulé ·
+entreprise), puis les lignes complémentaires des autres modules. Un tap ouvre `/tri`.
+
+Un module ajoute ses lignes (Candidatures en attente, Entreprises cibles ajoutées…) en
+enregistrant un fournisseur, `(session, jour) -> lignes`, dans `SECTIONS_DIGEST` :
+
+    SECTIONS_DIGEST.ajouter(mes_lignes)
+
+Un fournisseur en panne est journalisé et ignoré : il n'empêche jamais le Digest. Un jour sans
+Offre à regarder, aucune notification ne part, même s'il y a des lignes complémentaires.
+"""
+
+import logging
+from collections.abc import Callable, Sequence
+from datetime import date
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from assistant_emploi.horloge import Horloge
+from assistant_emploi.notifications.libelles import intitule_offre
+from assistant_emploi.notifications.models import DigestEnvoye
+from assistant_emploi.notifications.port import Notification, Push
+from assistant_emploi.notifications.presentation import offres_presentees, presenter
+from assistant_emploi.notifications.service import ResultatEnvoi, envoyer_a_tous
+from assistant_emploi.suivi.cache import historique_entreprise
+from assistant_emploi.suivi.etats import LIBELLES_ETAT
+from assistant_emploi.suivi.tri import OffreATrier, lire_tri
+
+logger = logging.getLogger(__name__)
+
+NB_OFFRES_CITEES = 3
+
+FournisseurDeLignes = Callable[[Session, date], Sequence[str]]
+
+
+class SectionsDigest:
+    """Les fournisseurs de lignes complémentaires, appelés dans l'ordre où ils s'enregistrent."""
+
+    def __init__(self) -> None:
+        self._fournisseurs: list[FournisseurDeLignes] = []
+
+    def ajouter(self, fournisseur: FournisseurDeLignes) -> None:
+        self._fournisseurs.append(fournisseur)
+
+    def lignes(self, session: Session, jour: date) -> list[str]:
+        lignes: list[str] = []
+        for fournisseur in self._fournisseurs:
+            try:
+                lignes.extend(fournisseur(session, jour))
+            except Exception:
+                logger.exception("Digest : une section complémentaire est en panne, ignorée")
+        return lignes
+
+
+SECTIONS_DIGEST = SectionsDigest()
+"""Les sections du Digest de production."""
+
+
+def envoyer_digest(
+    session: Session,
+    push: Push,
+    *,
+    horloge: Horloge,
+    sections: SectionsDigest = SECTIONS_DIGEST,
+) -> ResultatEnvoi | None:
+    """Envoie le Digest du jour ; `None` (rien n'est envoyé) un jour sans Offre à regarder, ou
+    si le Digest du jour est déjà parti. L'appelant commite."""
+    jour = horloge.aujourd_hui()
+    deja_presentees = offres_presentees(session)
+    nouvelles = [o for o in lire_tri(session).pile if o.offre.id not in deja_presentees]
+    if not nouvelles or session.get(DigestEnvoye, jour) is not None:
+        return None
+    meilleures = nouvelles[:NB_OFFRES_CITEES]
+    nb = len(nouvelles)
+    titre = f"{nb} Offre à regarder" if nb == 1 else f"{nb} Offres à regarder"
+    corps = [*(_ligne(session, o) for o in meilleures), *sections.lignes(session, jour)]
+    resultat = envoyer_a_tous(
+        session,
+        push,
+        Notification(titre=titre, corps="\n".join(corps), url="/tri"),
+        maintenant=horloge.maintenant(),
+    )
+    if resultat.envoyees:
+        presenter(
+            session,
+            (o.offre.id for o in nouvelles),
+            par="digest",
+            maintenant=horloge.maintenant(),
+        )
+        session.add(
+            DigestEnvoye(
+                jour=jour,
+                envoye_le=horloge.maintenant(),
+                nb_offres=nb,
+                nb_appareils=resultat.envoyees,
+            )
+        )
+    return resultat
+
+
+def compter_digests_envoyes(session: Session) -> int:
+    """Le nombre de Digests envoyés depuis le début : le compteur du SLO « Digest à l'heure »."""
+    return session.scalar(select(func.count()).select_from(DigestEnvoye)) or 0
+
+
+def _ligne(session: Session, a_trier: OffreATrier) -> str:
+    ligne = intitule_offre(a_trier.adequation.score, a_trier.offre.titre, a_trier.offre.entreprise)
+    historique = historique_entreprise(session, a_trier.offre.entreprise)
+    if historique:
+        derniere = historique[-1]
+        jour = derniere.envoyee_le or derniere.creee_le
+        quand = f" le {jour:%d/%m}" if jour else ""
+        ligne += f" · déjà candidaté{quand} ({LIBELLES_ETAT[derniere.etat].lower()})"
+    return ligne

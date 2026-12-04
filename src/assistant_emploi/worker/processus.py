@@ -1,0 +1,42 @@
+"""Ce que les tâches et travaux du worker partagent du processus : le port `Push`, l'horloge, la
+session de base. Les tests en substituent les fonctions (`monkeypatch.setattr(processus, ...)`)."""
+
+import asyncio
+from collections.abc import Callable
+from functools import cache
+
+from sqlalchemy.orm import Session
+
+from assistant_emploi.config import Settings
+from assistant_emploi.db import get_engine
+from assistant_emploi.horloge import Horloge, HorlogeReelle
+from assistant_emploi.notifications.port import Push
+from assistant_emploi.notifications.reglages import depuis_reglages as push_depuis_reglages
+
+
+class PushNonConfigure(RuntimeError):
+    """Rien ne peut partir : VAPID_PRIVATE_KEY ou VAPID_SUJET manque au worker."""
+
+
+@cache
+def push_du_processus() -> Push:
+    """Le port `Push` du processus ; lève `PushNonConfigure` sans clés VAPID, pour que la tâche
+    ou le travail échoue plutôt que de se croire envoyé."""
+    push = push_depuis_reglages(Settings())
+    if push is None:
+        raise PushNonConfigure("Web Push non configuré (VAPID_PRIVATE_KEY, VAPID_SUJET)")
+    return push
+
+
+def horloge_du_processus() -> Horloge:
+    return HorlogeReelle()
+
+
+async def en_session[T](travail: Callable[[Session], T]) -> T:
+    """Exécute `travail` dans un fil, dans une transaction que la sortie valide."""
+
+    def executer() -> T:
+        with Session(get_engine()) as session, session.begin():
+            return travail(session)
+
+    return await asyncio.to_thread(executer)

@@ -22,6 +22,21 @@ def valeurs(literal: Any) -> frozenset[str]:
 
 ETATS_CANDIDATURE = valeurs(EtatCandidature)
 
+LIBELLES_ETAT: dict[EtatCandidature, str] = {
+    "en_preparation": "En préparation",
+    "prete": "Prête",
+    "envoyee": "Envoyée",
+    "en_entretien": "En entretien",
+    "offre_recue": "Offre reçue",
+    "abandonnee": "Abandonnée",
+    "acceptee": "Acceptée",
+    "refusee": "Refusée",
+    "declinee": "Déclinée",
+    "sans_reponse": "Sans réponse",
+}
+"""Les libellés des États (ceux de la SPA, `LIBELLES_ETAT` de `candidatures/libelles.ts`) ; un
+état et une Issue y ont chacun le leur."""
+
 
 class TransitionRefusee(ValueError):
     """La Candidature ne peut pas passer de son état à l'état demandé."""

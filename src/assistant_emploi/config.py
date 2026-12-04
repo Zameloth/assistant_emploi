@@ -1,3 +1,4 @@
+import datetime as dt
 import logging
 from pathlib import Path
 from typing import Literal
@@ -27,6 +28,10 @@ class Settings(BaseSettings):
     delai_worker_mort: float = 300.0
 
     database_url: str = "postgresql+psycopg://assistant:assistant@localhost:5432/assistant_emploi"
+
+    # Heure (Paris) du Digest quotidien : hors de la fenêtre de sauvegarde (3 h 45 à 4 h 15), sinon
+    # le worker refuse de démarrer.
+    digest_heure: dt.time = dt.time(8, 0)
 
     # Fenêtre glissante de la déduplication floue, depuis la dernière vue de l'Offre.
     fenetre_deduplication_jours: int = Field(default=30, ge=30, le=45)

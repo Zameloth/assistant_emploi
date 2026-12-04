@@ -585,7 +585,13 @@ def test_une_candidature_a_la_main_fait_evaluer_son_offre_par_le_worker(
         json={"texte": TEXTE_LUMEN, "entreprise": "Exemple Prévision", "titre": "ML Engineer"},
     )
     offre_id = reponse.json()["offre_id"]
-    asyncio.run(worker.run_worker_async(wait=False, install_signal_handlers=False))
+
+    async def travailler():
+        # Ouverte comme en production : l'Adéquation met l'Alerte immédiate en file.
+        async with worker.open_async():
+            await worker.run_worker_async(wait=False, install_signal_handlers=False)
+
+    asyncio.run(travailler())
 
     assert reponse.status_code == 201
     adequations = [j for j in connector.jobs.values() if j["task_name"] == NOM_TRAVAIL_ADEQUATION]

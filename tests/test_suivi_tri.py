@@ -10,8 +10,9 @@ import pytest
 from assistant_emploi.db import get_engine
 from assistant_emploi.depot.factice import depot_factice
 from assistant_emploi.horloge import PARIS, HorlogeReglable
+from assistant_emploi.notifications.presentation import presenter
 from assistant_emploi.suivi.tri import ecarter, lire_fiche, lire_tri, plus_tard
-from assistant_emploi.worker import planification
+from assistant_emploi.worker import planification, processus
 from assistant_emploi.worker.planification import TACHES_PLANIFIEES
 
 RACINE = Path(__file__).resolve().parents[1]
@@ -25,7 +26,7 @@ def passer_la_tache(tmp_path, monkeypatch):
     persona (délai « ignorée » de 14 jours)."""
     depot = depot_factice(PERSONA, tmp_path / "depot")
     monkeypatch.setattr(planification, "_depot", lambda: depot)
-    monkeypatch.setattr(planification, "_horloge", lambda: LE_3_DECEMBRE)
+    monkeypatch.setattr(processus, "horloge_du_processus", lambda: LE_3_DECEMBRE)
     get_engine.cache_clear()
     tache = next(t for t in TACHES_PLANIFIEES if t.nom == "offres_ignorees")
     yield lambda: asyncio.run(tache.executer(None))
@@ -85,3 +86,30 @@ def test_le_delai_court_depuis_la_premiere_adequation_meme_apres_une_reevaluatio
     passer_la_tache()
 
     assert lire_fiche(session, offre_id).decision == "ignoree"
+
+
+def test_le_delai_court_depuis_la_presentation_par_un_digest_ou_une_alerte(
+    evaluer, passer_la_tache, session
+):
+    presentee_tard = evaluer("Pixelia", evaluee_le=_evaluee_le(19))
+    alertee_tard = evaluer("Cobaltix", evaluee_le=_evaluee_le(19))
+    presentee_tot = evaluer("Verdalia", evaluee_le=_evaluee_le(19))
+    jamais_presentee = evaluer("Lumidoc", evaluee_le=_evaluee_le(19))
+    presenter(
+        session, [presentee_tard], par="digest", maintenant=datetime(2026, 12, 2, 8, tzinfo=UTC)
+    )
+    presenter(
+        session, [alertee_tard], par="alerte", maintenant=datetime(2026, 12, 1, 8, tzinfo=UTC)
+    )
+    presenter(
+        session, [presentee_tot], par="digest", maintenant=datetime(2026, 11, 19, 8, tzinfo=UTC)
+    )
+    session.commit()
+
+    passer_la_tache()
+
+    session.expire_all()
+    assert [
+        lire_fiche(session, o).decision
+        for o in (presentee_tard, alertee_tard, presentee_tot, jamais_presentee)
+    ] == [None, None, "ignoree", "ignoree"]

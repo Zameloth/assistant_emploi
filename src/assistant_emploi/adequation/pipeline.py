@@ -131,6 +131,12 @@ class AdequationLue(BaseModel):
     complete: AdequationComplete | None
     """Vide pour une Offre éliminée au Pré-tri ou dont l'Adéquation complète reste à faire."""
     alerte_immediate: bool
+    alerte_envoyee_le: datetime | None
+    """Quand l'Alerte immédiate est partie ; vide tant qu'aucun appareil ne l'a reçue."""
+
+    @property
+    def terminee(self) -> bool:
+        return self.etape == "terminee"
 
     @property
     def eliminee(self) -> bool:
@@ -516,4 +522,5 @@ def _lue(ligne: Adequation) -> AdequationLue:
         etape_elimination=ligne.etape_elimination,
         complete=complete,
         alerte_immediate=ligne.alerte_immediate,
+        alerte_envoyee_le=en_utc(ligne.alerte_envoyee_le) if ligne.alerte_envoyee_le else None,
     )
