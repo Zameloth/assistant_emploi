@@ -30,7 +30,11 @@ docker compose run --rm bridge init
 # à l'invite de Bridge : `login` (identifiants Proton, 2FA), puis `info`, puis `exit`
 ```
 
-`info` affiche le nom d'utilisateur et le mot de passe propres à Bridge (pas ceux du compte Proton) : les copier dans `BRIDGE_UTILISATEUR` et `BRIDGE_MOT_DE_PASSE` du `.env`, puis `docker compose up -d bridge worker` (le worker relit alors son environnement). Le compte reste dans le volume `bridge-data`. L'image est construite depuis les sources de Proton (`docker/bridge/`, compilation de quelques minutes au premier build) : Proton n'en publie pas, et l'image communautaire `shenxn/protonmail-bridge` n'est plus publiée sur Docker Hub depuis avril 2025. `BRIDGE_VERSION` choisit la version de Bridge.
+`info` affiche le nom d'utilisateur et le mot de passe propres à Bridge (pas ceux du compte Proton) : les copier dans `BRIDGE_UTILISATEUR` et `BRIDGE_MOT_DE_PASSE` du `.env`, puis `docker compose up -d bridge worker` (le worker relit alors son environnement). Le compte reste dans le volume `bridge-data` (le home de l'utilisateur `bridge`, UID 10001, le container ne tourne pas en root).
+
+L'image est construite depuis les sources de Proton (`docker/bridge/`, compilation de quelques minutes au premier build) : Proton n'en publie pas, et l'image communautaire `shenxn/protonmail-bridge` n'est plus publiée sur Docker Hub depuis avril 2025. `BRIDGE_VERSION` et `BRIDGE_COMMIT` (le commit de ce tag) choisissent la version de Bridge ; les images de base sont épinglées par condensat.
+
+Risque à connaître : Bridge range ses secrets dans un coffre `pass` dont la clé GPG est créée sans phrase de passe (`%no-protection`, dans `docker/bridge/gpgparams`), faute d'humain pour la saisir au démarrage. Quiconque lit le volume `bridge-data` peut donc déchiffrer le coffre et se faire passer pour Bridge : le volume se protège comme un secret (sauvegardes comprises). Un volume `bridge-data` créé par une version antérieure de l'image (qui tournait en root, home `/root`) n'est pas repris : refaire le premier login.
 
 Tests et lint, sans Docker :
 

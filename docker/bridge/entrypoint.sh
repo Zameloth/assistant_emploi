@@ -4,9 +4,9 @@
 set -eu
 
 # Bridge exige un gestionnaire de mots de passe : sans coffre `pass` il s'arrête. On le crée
-# (clé GPG sans phrase de passe) au premier démarrage, pour que Bridge tourne à vide tant qu'aucun
-# compte n'est connecté. Le coffre vit dans /root, sur le volume du compose.
-if [[ ! -d /root/.password-store ]]; then
+# (clé GPG sans phrase de passe, voir README) au premier démarrage, pour que Bridge tourne à vide
+# tant qu'aucun compte n'est connecté. Le coffre vit dans $HOME, sur le volume du compose.
+if [[ ! -d "$HOME/.password-store" ]]; then
     gpg --generate-key --batch /protonmail/gpgparams
     pass init pass-key
 fi
@@ -22,8 +22,4 @@ fi
 socat TCP-LISTEN:25,fork TCP:127.0.0.1:1025 &
 socat TCP-LISTEN:143,fork TCP:127.0.0.1:1143 &
 
-# Sans terminal, la CLI quitte sur EOF : on lui donne un tube qui ne se ferme jamais.
-rm -f /tmp/faketty
-mkfifo /tmp/faketty
-exec 3<>/tmp/faketty
-exec /protonmail/proton-bridge --cli <&3
+exec /protonmail/proton-bridge --noninteractive

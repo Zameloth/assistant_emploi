@@ -39,7 +39,7 @@ Un **monolithe modulaire Python** : un package, une image, plusieurs commandes (
 | `web` | FastAPI : API de l'app, SPA React servie en statique, `/metrics`, `/healthz` | postgres, depot |
 | `worker` | tâches planifiées et file de travaux (`procrastinate`) : collecte, Pré-tri, Adéquation, Digest, Relève IMAP, rédaction, Fiches d'entretien | postgres, depot |
 | `migrate` | `alembic upgrade head`, derrière `profiles: [migrate]`, jamais au démarrage de web ou worker | postgres |
-| `bridge` | Proton Mail Bridge headless (image construite depuis les sources de Proton, `docker/bridge/`, version épinglée) ; rien n'attend Bridge, `up --wait` réussit sans compte connecté ; premier login : `docker compose run --rm bridge init` | – |
+| `bridge` | Proton Mail Bridge headless (image construite depuis les sources de Proton (`docker/bridge/` : tag et commit épinglés, bases Go et Debian bookworm épinglées par condensat, utilisateur non root), healthcheck sur le port IMAP qui n'exige aucun compte connecté) ; rien n'attend Bridge, `up --wait` réussit sans compte connecté ; premier login : `docker compose run --rm bridge init` | – |
 | `neko` | Chromium persistant streamé en WebRTC (navigateur supervisé) | – |
 | `pilote` | même image que worker ; pilote le CDP de neko sur `localhost:9222` (`network_mode: service:neko`) | postgres, neko |
 

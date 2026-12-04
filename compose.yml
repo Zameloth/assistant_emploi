@@ -64,19 +64,28 @@ services:
   #   docker compose stop bridge && docker compose run --rm bridge init   (puis `login`, `info`, `exit`)
   # Image construite ici depuis les sources de Proton (`docker/bridge/`) : Proton n'en publie
   # pas, et l'image de la communauté n'est plus publiée sur Docker Hub depuis avril 2025.
-  # `BRIDGE_VERSION` choisit la version de Bridge (compilation de quelques minutes).
+  # `BRIDGE_VERSION` et `BRIDGE_COMMIT` (le commit de ce tag, vérifié au build) choisissent la
+  # version de Bridge ; compilation de quelques minutes.
   bridge:
     build:
       context: docker/bridge
       args:
         version: ${BRIDGE_VERSION:-v3.27.2}
+        commit: ${BRIDGE_COMMIT:-3e9f85aa3c676a573b64b1d90829970ded26dbfa}
     image: assistant-emploi-bridge:local
     restart: unless-stopped
     volumes:
-      - bridge-data:/root
+      - bridge-data:/home/bridge
     expose:
       - "143"
       - "25"
+    # Le port IMAP de Bridge répond sans compte connecté : `up --wait` n'attend jamais un login.
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/1143"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 60s
 
   web:
     <<: *app
