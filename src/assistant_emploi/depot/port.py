@@ -1,4 +1,5 @@
 import datetime as dt
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -7,6 +8,8 @@ from pydantic import BaseModel, ConfigDict
 from assistant_emploi.depot.compilation import ResultatCompilation
 from assistant_emploi.depot.fichiers import (
     Attentes,
+    Brouillons,
+    ContexteRedaction,
     Coordonnees,
     EntrepriseCible,
     Envoi,
@@ -16,6 +19,7 @@ from assistant_emploi.depot.fichiers import (
     OffreSuivie,
     SuiviCandidature,
 )
+from assistant_emploi.texte import Langue
 
 CANDIDATURES = "Candidatures"
 """Le dossier du Dépôt emploi qui contient un dossier par Candidature."""
@@ -80,6 +84,27 @@ class Transition(BaseModel):
     """Exigé pour passer à « envoyée », et seulement pour elle."""
 
 
+class VarianteCv(BaseModel):
+    """Ce que l'agent écrit dans une Variante CV : le fichier de contenu de base, `\\jobtitle`
+    et `\\cvaccroche`."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    langue: Langue
+    contenu: str
+    jobtitle: str
+    cvaccroche: str
+
+
+class SourcesACompiler(BaseModel):
+    """La lettre et la Variante CV à compiler, telles que l'agent les a écrites."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    lettre_tex: str
+    cv_tex: str
+
+
 class Depot(Protocol):
     """Port `Depot` : lecture du Dépôt emploi, dont le service Dépôt est le seul détenteur.
 
@@ -95,6 +120,12 @@ class Depot(Protocol):
     def coordonnees(self) -> Coordonnees: ...
 
     def fiches_projet(self) -> list[FicheProjet]: ...
+
+    def contexte_redaction(self, dossier: str) -> ContexteRedaction:
+        """Ce que la rédaction du Dossier de la Candidature lit du Dépôt, en une lecture :
+        `CLAUDE.md`, Fiches projet, fichiers de contenu du CV, lettres validées (sans les
+        lettres d'exemple du template), template de lettre. Lève `CandidatureInconnue`."""
+        ...
 
     def compiler(self, lettre_tex: str, cv_tex: str) -> list[ResultatCompilation]:
         """Compile la lettre et la Variante CV avec les templates du Dépôt (ADR 0001).
@@ -125,6 +156,31 @@ class Depot(Protocol):
 
         Lève `EcritureRefusee` si la machine à états refuse la transition.
         """
+        ...
+
+    def ecrire_variante_cv(
+        self, dossier: str, *, langue: Langue, contenu: str, jobtitle: str, cvaccroche: str
+    ) -> str:
+        """Écrit la Variante CV de la Candidature en brouillon, sans commit ; renvoie son chemin.
+
+        Lève `CandidatureInconnue`, ou `EcritureRefusee` : contenu absent ou pas dans la
+        `langue` de l'Offre, valeur qui lit ou écrit un fichier, accolades non équilibrées.
+        """
+        ...
+
+    def ecrire_lettre(self, dossier: str, *, macros: Mapping[str, str]) -> str:
+        """Écrit la lettre de la Candidature en brouillon (ses macros, puis le template du
+        Dépôt), sans commit ; renvoie son chemin. Lève `EcritureRefusee` pour une macro hors de
+        la liste blanche ou une valeur qui lit ou écrit un fichier."""
+        ...
+
+    def brouillons(self, dossier: str) -> Brouillons:
+        """Les brouillons de la Candidature (Variante CV, lettre), non commités."""
+        ...
+
+    def compiler_brouillons(self, dossier: str) -> list[ResultatCompilation]:
+        """Compile les brouillons de la Candidature et laisse chaque PDF à côté de son
+        brouillon, sans commit ; un échec est un résultat, jamais une exception."""
         ...
 
     def modifications_depuis(self, commit: str | None) -> Modifications:

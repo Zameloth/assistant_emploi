@@ -17,9 +17,10 @@ export interface paths {
         /**
          * Postuler
          * @description Crée la Candidature, puis met en file l'Adéquation de son Offre (sans effet si l'Offre
-         *     est déjà évaluée) : une Offre créée à la main n'a pas encore été évaluée. Les champs qui
-         *     manquent à une Offre inconnue sont extraits comme pour `POST /offres`, avec les mêmes réponses
-         *     d'erreur.
+         *     est déjà évaluée : une Offre créée à la main ne l'est pas encore) et la génération de son
+         *     Dossier de candidature, qui attend l'Adéquation. « Je postule » est horodaté pour le SLO. Les
+         *     champs qui manquent à une Offre inconnue sont extraits comme pour `POST /offres`, avec les
+         *     mêmes réponses d'erreur.
          */
         post: operations["postuler_api_candidatures_post"];
         delete?: never;

@@ -185,3 +185,14 @@ def test_un_latexmkrc_du_depot_n_est_pas_execute(tmp_path):
     service(tmp_path, source=avec_rc).compiler(LETTRE, CV)
 
     assert not marque.exists()
+
+
+def test_la_compilation_est_exposee_par_l_api_interne_au_client_du_depot(
+    tmp_path, client_depot_http
+):
+    client = client_depot_http(service(tmp_path))
+
+    resultats = par_document(client.compiler(LETTRE.replace("{template}", "{autre}"), CV))
+
+    assert not resultats["lettre"].reussie
+    assert "input" in resultats["lettre"].erreur

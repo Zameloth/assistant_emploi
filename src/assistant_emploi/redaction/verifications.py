@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass
 
 from assistant_emploi.adequation.citations import citations_introuvables
+from assistant_emploi.depot.brouillons import MACROS_CV, MACROS_LETTRE, MACROS_LETTRE_JUSTIFIEES
 from assistant_emploi.depot.compilation import ResultatCompilation
 from assistant_emploi.redaction.coherence import entreprise_coherente, similarite
 from assistant_emploi.redaction.config import ConfigVerification
@@ -23,13 +24,8 @@ from assistant_emploi.redaction.rapport import (
     RapportVerification,
 )
 from assistant_emploi.redaction.termes import termes_presents
-from assistant_emploi.texte import detecter_langue
+from assistant_emploi.texte import Langue, detecter_langue
 
-MACROS_LETTRE = frozenset(
-    {"motivation", "entreprise", "poste", "recruteur", "formuleappel", "dateenvoi"}
-)
-MACROS_LETTRE_JUSTIFIEES = frozenset({"accroche", "valeur", "conclusion"})
-MACROS_CV = frozenset({"jobtitle", "cvaccroche", "contentfile"})
 OBLIGATOIRES_LETTRE = frozenset({"motivation", "entreprise", "poste"})
 OBLIGATOIRES_CV = frozenset({"jobtitle", "cvaccroche"})
 MACROS_DE_PROSE = frozenset({"motivation", "accroche", "valeur", "conclusion", "cvaccroche"})
@@ -66,6 +62,7 @@ def verifier_redaction(
     analyses = {document: analyser_source(source) for document, source in entree.sources().items()}
     textes = _textes_agent(analyses, entree.textes_libres)
     return RapportVerification(
+        avertissements=_avertissements(entree),
         checks=[
             _compilation(entree.compilations),
             _une_page(entree.compilations),
@@ -77,7 +74,8 @@ def verifier_redaction(
             _longueur_motivation(textes, config),
             _tirets(textes),
             _listes(textes),
-        ]
+            _conclusion(entree, analyses),
+        ],
     )
 
 
@@ -185,8 +183,12 @@ def _macros_autorisees(
     return _check(CheckId.MACROS_AUTORISEES, details)
 
 
+def _hors_cdi(entree: EntreeVerification) -> bool:
+    return entree.offre.contrat not in (None, "cdi")
+
+
 def _justifiee(entree: EntreeVerification, macro: str) -> bool:
-    if macro == "conclusion" and entree.offre.contrat not in (None, "cdi"):
+    if macro == "conclusion" and _hors_cdi(entree):
         return True
     return bool(entree.justifications.get(macro, "").strip())
 
@@ -301,10 +303,14 @@ def _entreprise_poste(
     return _check(CheckId.ENTREPRISE_POSTE, details)
 
 
-def _langue(entree: EntreeVerification, textes: list[TexteAgent]) -> Check:
-    attendue = entree.offre.langue or (
+def _langue_attendue(entree: EntreeVerification) -> Langue | None:
+    return entree.offre.langue or (
         detecter_langue(entree.offre.texte) if entree.offre.texte else None
     )
+
+
+def _langue(entree: EntreeVerification, textes: list[TexteAgent]) -> Check:
+    attendue = _langue_attendue(entree)
     if attendue is None:
         return _non_evalue(
             CheckId.LANGUE,
@@ -399,3 +405,51 @@ def _listes(textes: list[TexteAgent]) -> Check:
                 )
             )
     return _check(CheckId.LISTES, details)
+
+
+# --- \conclusion hors CDI et template de lettre --------------------------------------------
+
+
+def _conclusion(entree: EntreeVerification, analyses: dict[Document, SourceAnalysee]) -> Check:
+    """Hors CDI, `\\conclusion` est surchargée d'office (#8) ; une surcharge n'a d'effet que
+    si le template retenu lit `\\conclusion` (le repli `template.tex` du Dépôt ne la lit pas)."""
+    surchargee = any(m.nom == "conclusion" for m in analyses["lettre"].macros)
+    details = []
+    if _hors_cdi(entree) and not surchargee:
+        details.append(
+            Detail(
+                code="conclusion_non_adaptee",
+                message=f"Le contrat est un {entree.offre.contrat} : \\conclusion doit être "
+                "surchargée pour l'adapter.",
+                document="lettre",
+                macro="conclusion",
+            )
+        )
+    template = entree.template_lettre
+    if surchargee and template is not None and not template.lit_conclusion:
+        details.append(
+            Detail(
+                code="template_sans_conclusion",
+                message=f"Le template {template.nom} ne lit pas \\conclusion : la surcharge "
+                "n'apparaît pas dans la lettre.",
+                document="lettre",
+                macro="conclusion",
+            )
+        )
+    return _check(CheckId.CONCLUSION, details)
+
+
+def _avertissements(entree: EntreeVerification) -> list[Detail]:
+    template = entree.template_lettre
+    attendue = _langue_attendue(entree)
+    if template is None or attendue is None or template.langue == attendue:
+        return []
+    return [
+        Detail(
+            code="template_d_une_autre_langue",
+            message=f"La lettre est en {_NOMS_LANGUES[attendue]}, mais le template "
+            f"{template.nom} est en {_NOMS_LANGUES[template.langue]} : ses textes fixes "
+            "(objet, formule de politesse) restent dans cette langue.",
+            document="lettre",
+        )
+    ]

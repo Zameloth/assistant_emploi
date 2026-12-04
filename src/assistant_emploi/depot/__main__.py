@@ -10,7 +10,7 @@ import uvicorn
 
 from assistant_emploi.config import Settings
 from assistant_emploi.depot.api import create_app
-from assistant_emploi.depot.demarrage import environnement_git
+from assistant_emploi.depot.demarrage import config_compilation, environnement_git
 from assistant_emploi.depot.service import ServiceDepot
 
 logger = logging.getLogger("assistant_emploi.depot")
@@ -40,7 +40,11 @@ def main() -> None:
             connect_timeout=settings.depot_timeout_connexion_ssh,
         )
         service = ServiceDepot.ouvrir(
-            settings.depot_clone, settings.depot_distant, env, settings.depot_timeout_git
+            settings.depot_clone,
+            settings.depot_distant,
+            env,
+            settings.depot_timeout_git,
+            compilation=config_compilation(settings),
         )
         threading.Thread(
             target=_synchroniser_periodiquement,

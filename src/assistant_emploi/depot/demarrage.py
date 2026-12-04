@@ -5,6 +5,17 @@ import os
 import shlex
 from pathlib import Path
 
+from assistant_emploi.config import Settings
+from assistant_emploi.depot.compilation import ConfigCompilation
+
+
+def config_compilation(settings: Settings) -> ConfigCompilation:
+    """La compilation LaTeX du service Dépôt, réglée par `DEPOT_CHEMINS_TEX` et
+    `DEPOT_DELAI_COMPILATION` ; les templates acceptés restent ceux du code."""
+    return ConfigCompilation(
+        chemins_tex=tuple(settings.depot_chemins_tex), delai=settings.depot_delai_compilation
+    )
+
 
 class ConfigurationSshIncomplete(ValueError):
     """Un Dépôt distant en SSH exige la deploy key et la ligne known_hosts de l'hôte."""

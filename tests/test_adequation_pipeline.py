@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from procrastinate import App
@@ -572,7 +572,13 @@ def test_une_candidature_a_la_main_fait_evaluer_son_offre_par_le_worker(
     client.app.dependency_overrides[get_session] = session_de_test
     modeles = FauxModeles({"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER})
     evaluateur = pipeline(modeles)
-    worker = construire_app(connector, Mock(), (), pipeline_adequation=lambda: evaluateur)
+    worker = construire_app(
+        connector,
+        Mock(),
+        (),
+        pipeline_adequation=lambda: evaluateur,
+        generateur_dossier=lambda: Mock(generer=AsyncMock()),
+    )
 
     reponse = client.post(
         "/api/candidatures",
@@ -582,10 +588,10 @@ def test_une_candidature_a_la_main_fait_evaluer_son_offre_par_le_worker(
     asyncio.run(worker.run_worker_async(wait=False, install_signal_handlers=False))
 
     assert reponse.status_code == 201
-    assert [(j["task_name"], j["args"]) for j in connector.jobs.values()] == [
-        (NOM_TRAVAIL_ADEQUATION, {"offre_id": offre_id})
+    adequations = [j for j in connector.jobs.values() if j["task_name"] == NOM_TRAVAIL_ADEQUATION]
+    assert [(j["args"], j["status"]) for j in adequations] == [
+        ({"offre_id": offre_id}, "succeeded")
     ]
-    assert [j["status"] for j in connector.jobs.values()] == ["succeeded"]
     with Session(engine) as session:
         adequation = derniere_adequation(session, offre_id)
     assert adequation.complete.verdict == "postuler"

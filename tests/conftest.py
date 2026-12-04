@@ -4,6 +4,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
+import httpx
 import pytest
 import uvicorn
 from alembic import command
@@ -17,6 +18,7 @@ from sqlalchemy.orm import Session
 from assistant_emploi.adequation.factice import evaluer_offre_fictive
 from assistant_emploi.config import Settings
 from assistant_emploi.depot.api import create_app as create_app_depot
+from assistant_emploi.depot.client import ClientDepot
 from assistant_emploi.depot.factice import depot_factice
 from assistant_emploi.llm import SocleLLM
 from assistant_emploi.web.app import create_app
@@ -96,24 +98,57 @@ def persona() -> Path:
 
 
 @pytest.fixture
-def url_depot(persona, tmp_path):
-    """L'URL du service Dépôt du persona (API interne et façade MCP), servi par uvicorn."""
-    serveur = uvicorn.Server(
-        uvicorn.Config(
-            create_app_depot(depot_factice(persona, tmp_path)),
-            host="127.0.0.1",
-            port=0,
-            log_level="warning",
+def client_depot_http():
+    """Fabrique le client HTTP réel du service Dépôt, servi en mémoire par son API interne."""
+
+    def _client(service) -> ClientDepot:
+        api = TestClient(create_app_depot(service))
+
+        def servir(requete: httpx.Request) -> httpx.Response:
+            reponse = api.request(
+                requete.method,
+                requete.url.path,
+                params=requete.url.params,
+                content=requete.content,
+                headers=requete.headers,
+            )
+            return httpx.Response(
+                reponse.status_code, headers=reponse.headers, content=reponse.content
+            )
+
+        return ClientDepot(
+            httpx.Client(base_url="http://depot:8000", transport=httpx.MockTransport(servir))
         )
-    )
-    fil = threading.Thread(target=serveur.run, daemon=True)
-    fil.start()
-    while not serveur.started:
-        time.sleep(0.01)
-    port = serveur.servers[0].sockets[0].getsockname()[1]
-    yield f"http://127.0.0.1:{port}"
-    serveur.should_exit = True
-    fil.join(timeout=5)
+
+    return _client
+
+
+@pytest.fixture
+def servir_depot():
+    """Fabrique l'URL d'un service Dépôt donné (API interne et façade MCP), servi par uvicorn."""
+    serveurs = []
+
+    def _servir(service) -> str:
+        serveur = uvicorn.Server(
+            uvicorn.Config(create_app_depot(service), host="127.0.0.1", port=0, log_level="warning")
+        )
+        fil = threading.Thread(target=serveur.run, daemon=True)
+        fil.start()
+        while not serveur.started:
+            time.sleep(0.01)
+        serveurs.append((serveur, fil))
+        return f"http://127.0.0.1:{serveur.servers[0].sockets[0].getsockname()[1]}"
+
+    yield _servir
+    for serveur, fil in serveurs:
+        serveur.should_exit = True
+        fil.join(timeout=5)
+
+
+@pytest.fixture
+def url_depot(persona, tmp_path, servir_depot):
+    """L'URL du service Dépôt du persona (API interne et façade MCP), servi par uvicorn."""
+    return servir_depot(depot_factice(persona, tmp_path))
 
 
 CASSETTES = RACINE / "tests" / "fixtures" / "llm" / "cassettes"

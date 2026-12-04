@@ -11,7 +11,7 @@ import pytest
 
 from assistant_emploi.depot.compilation import ConfigCompilation, ResultatCompilation
 from assistant_emploi.depot.factice import depot_factice
-from assistant_emploi.depot.fichiers import load_fiches_projet
+from assistant_emploi.depot.fichiers import TemplateLettre, load_fiches_projet
 from assistant_emploi.redaction import (
     CheckId,
     CheckStatus,
@@ -769,3 +769,58 @@ def test_le_service_depot_compile_et_la_verification_juge_le_resultat_de_bout_en
     rapport = verifier_redaction(entree)
 
     assert rapport.reussi, rapport.model_dump_json(indent=1)
+
+
+# --- \conclusion hors CDI et template de lettre ------------------------------------------------
+
+CONCLUSION = "\\def\\conclusion{Je serais heureuse d'échanger sur ce CDD de six mois.}\n"
+TEMPLATE_FR = TemplateLettre(nom="template", langue="fr", lit_conclusion=True)
+TEMPLATE_SANS_CONCLUSION = TemplateLettre(nom="template", langue="fr", lit_conclusion=False)
+CDD = OFFRE.model_copy(update={"contrat": "cdd"})
+
+
+def test_une_offre_hors_cdi_sans_conclusion_surchargee_echoue():
+    c = check(verifier(offre=CDD, template_lettre=TEMPLATE_FR), CheckId.CONCLUSION)
+
+    assert c.status == CheckStatus.ECHEC
+    assert [(d.code, d.macro) for d in c.details] == [("conclusion_non_adaptee", "conclusion")]
+
+
+def test_une_offre_hors_cdi_avec_conclusion_surchargee_passe_et_un_cdi_n_exige_rien():
+    lettre = LETTRE_OK.replace("\\input", CONCLUSION + "\\input")
+
+    hors_cdi = check(
+        verifier(lettre=lettre, offre=CDD, template_lettre=TEMPLATE_FR), CheckId.CONCLUSION
+    )
+    cdi = check(verifier(template_lettre=TEMPLATE_FR), CheckId.CONCLUSION)
+    contrat_inconnu = check(
+        verifier(offre=OFFRE.model_copy(update={"contrat": None})), CheckId.CONCLUSION
+    )
+
+    assert [hors_cdi.status, cdi.status, contrat_inconnu.status] == [CheckStatus.OK] * 3
+
+
+def test_une_conclusion_surchargee_dans_un_template_qui_ne_la_lit_pas_echoue():
+    lettre = LETTRE_OK.replace("\\input", CONCLUSION + "\\input")
+
+    c = check(
+        verifier(lettre=lettre, offre=CDD, template_lettre=TEMPLATE_SANS_CONCLUSION),
+        CheckId.CONCLUSION,
+    )
+
+    assert c.status == CheckStatus.ECHEC
+    assert [d.code for d in c.details] == ["template_sans_conclusion"]
+
+
+def test_une_lettre_anglaise_dans_le_template_francais_est_signalee_sans_bloquer():
+    offre = OFFRE.model_copy(update={"langue": "en"})
+
+    rapport = verifier(offre=offre, template_lettre=TEMPLATE_FR)
+    francais = verifier(template_lettre=TEMPLATE_FR)
+
+    assert [(a.code, a.document) for a in rapport.avertissements] == [
+        ("template_d_une_autre_langue", "lettre")
+    ]
+    assert "français" in rapport.avertissements[0].message
+    assert francais.avertissements == []
+    assert CheckId.CONCLUSION in {c.id for c in rapport.checks}

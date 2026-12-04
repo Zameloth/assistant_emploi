@@ -68,6 +68,10 @@ class Settings(BaseSettings):
     # Délais : une commande git (un fetch bloqué ne garde pas le verrou), la connexion SSH.
     depot_timeout_git: float = Field(default=120.0, gt=0)
     depot_timeout_connexion_ssh: int = Field(default=15, gt=0)
+    # Compilation LaTeX par le service Dépôt : répertoires ajoutés à TEXINPUTS (JSON, par
+    # exemple `["/depot/cv"]` si `altacv.cls` n'est pas dans TeX Live) et délai en secondes.
+    depot_chemins_tex: list[Path] = []
+    depot_delai_compilation: float = Field(default=180.0, gt=0)
     # L'API interne du service Dépôt, pour web et worker.
     depot_api_url: str = "http://depot:8000"
     depot_timeout_api: float = Field(default=30.0, gt=0)

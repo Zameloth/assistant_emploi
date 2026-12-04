@@ -8,9 +8,12 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
+from assistant_emploi.depot.compilation import ResultatCompilation
 from assistant_emploi.depot.facade_mcp import application_mcp
 from assistant_emploi.depot.fichiers import (
     Attentes,
+    Brouillons,
+    ContexteRedaction,
     Coordonnees,
     DepotFileError,
     EntrepriseCible,
@@ -25,7 +28,9 @@ from assistant_emploi.depot.port import (
     EcrituresBloquees,
     Modifications,
     NouvelleCandidature,
+    SourcesACompiler,
     Transition,
+    VarianteCv,
 )
 from assistant_emploi.depot.service import ServiceDepot
 
@@ -136,6 +141,30 @@ def create_app(service: ServiceDepot) -> FastAPI:
     @app.post("/candidatures/{dossier}/transitions", status_code=204)
     def appliquer_transition(dossier: str, transition: Transition) -> None:
         service.appliquer_transition(dossier, transition)
+
+    @app.post("/candidatures/{dossier}/brouillons/cv")
+    def ecrire_variante_cv(dossier: str, variante: VarianteCv) -> dict[str, str]:
+        return {"chemin": service.ecrire_variante_cv(dossier, **variante.model_dump())}
+
+    @app.post("/candidatures/{dossier}/brouillons/lettre")
+    def ecrire_lettre(dossier: str, macros: dict[str, str]) -> dict[str, str]:
+        return {"chemin": service.ecrire_lettre(dossier, macros=macros)}
+
+    @app.post("/compilation")
+    def compiler(sources: SourcesACompiler) -> list[ResultatCompilation]:
+        return service.compiler(sources.lettre_tex, sources.cv_tex)
+
+    @app.post("/candidatures/{dossier}/brouillons/compilation")
+    def compiler_brouillons(dossier: str) -> list[ResultatCompilation]:
+        return service.compiler_brouillons(dossier)
+
+    @app.get("/candidatures/{dossier}/contexte-redaction")
+    def contexte_redaction(dossier: str) -> ContexteRedaction:
+        return service.contexte_redaction(dossier)
+
+    @app.get("/candidatures/{dossier}/brouillons")
+    def brouillons(dossier: str) -> Brouillons:
+        return service.brouillons(dossier)
 
     @app.get("/modifications")
     def modifications(depuis: str | None = None) -> Modifications:

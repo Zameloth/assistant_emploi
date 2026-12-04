@@ -4,7 +4,7 @@ from pydantic import BaseModel
 
 from assistant_emploi.collecte.vocabulaire import Contrat
 from assistant_emploi.depot.compilation import ResultatCompilation
-from assistant_emploi.depot.fichiers import FicheProjet
+from assistant_emploi.depot.fichiers import FicheProjet, TemplateLettre
 from assistant_emploi.redaction.rapport import Document
 from assistant_emploi.texte import Langue
 
@@ -12,6 +12,7 @@ from assistant_emploi.texte import Langue
 class OffreVisee(BaseModel):
     entreprise: str
     intitule: str
+    ville: str | None = None
     langue: Langue | None = None
     texte: str | None = None
     """Texte de l'Offre, pour en déduire la langue si `langue` n'est pas donnée."""
@@ -47,6 +48,8 @@ class EntreeVerification(BaseModel):
     """Justification d'une surcharge de `accroche`, `valeur` ou `conclusion`, par macro."""
     compilations: list[ResultatCompilation] | None = None
     """Résultats de `Depot.compiler` ; absents, la compilation n'est pas évaluée."""
+    template_lettre: TemplateLettre | None = None
+    """Le template chargé par la lettre ; absent, ce qu'il lit n'est pas évalué."""
 
     def sources(self) -> dict[Document, str]:
         """Les deux sources LaTeX écrites par l'agent, par document."""

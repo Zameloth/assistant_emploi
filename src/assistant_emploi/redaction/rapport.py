@@ -20,6 +20,7 @@ class CheckId(StrEnum):
     LONGUEUR_MOTIVATION = "longueur_motivation"
     TIRETS = "tirets"
     LISTES = "listes"
+    CONCLUSION = "conclusion"
 
 
 class CheckStatus(StrEnum):
@@ -55,6 +56,9 @@ class Check(BaseModel):
 
 class RapportVerification(BaseModel):
     checks: list[Check]
+    avertissements: list[Detail] = []
+    """Ce que Théo doit voir en Relecture sans que cela bloque « prête » (lettre anglaise dans
+    un template français…)."""
 
     @computed_field
     @property
