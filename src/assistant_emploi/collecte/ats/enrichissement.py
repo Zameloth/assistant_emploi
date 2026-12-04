@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from assistant_emploi.collecte.ats.port import Ats, OffreAts
 from assistant_emploi.collecte.ats.texte import extraire_ville
 from assistant_emploi.collecte.models import Apparition, OffreCanonique
-from assistant_emploi.collecte.service import en_utc
+from assistant_emploi.collecte.service import completer_champs, en_utc
 from assistant_emploi.collecte.url import analyser_url, normaliser_url
 
 
@@ -36,7 +36,8 @@ def appliquer_enrichissement(
     session: Session, offre: OffreCanonique, url: str, trouvee: OffreAts, *, vue_le: datetime
 ) -> Apparition:
     """Pose le texte complet sur l'Apparition de l'ATS de `url` (créée si l'Offre n'avait été vue
-    qu'ailleurs, réutilisée sinon) et reprend la ville si elle manquait et n'est pas ambiguë."""
+    qu'ailleurs, réutilisée sinon) et reprend la ville, le contrat et le télétravail qui manquaient
+    (la ville seulement si elle n'est pas ambiguë ; une valeur connue n'est jamais écrasée)."""
     reference = analyser_url(url)
     assert reference is not None  # `trouvee` vient de cette URL
     apparition = next(
@@ -62,6 +63,7 @@ def appliquer_enrichissement(
     apparition.texte = trouvee.texte
     if not offre.ville and (ville := extraire_ville(trouvee.lieu)):
         offre.ville = ville
+    completer_champs(offre, contrat=trouvee.contrat, teletravail=trouvee.teletravail)
     session.flush()
     return apparition
 

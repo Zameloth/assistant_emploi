@@ -14,7 +14,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from procrastinate import PsycopgConnector
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect
 from sqlalchemy.engine import make_url
 
 from assistant_emploi.exploitation.heartbeats import Heartbeats
@@ -297,3 +297,35 @@ def test_les_migrations_redescendent_et_remontent_sur_postgresql(base):
     command.upgrade(config, "head")
 
     command.check(config)
+
+
+def test_la_migration_du_contrat_et_du_teletravail_fait_l_aller_retour_sur_postgresql(base):
+    config = Config(str(RACINE / "alembic.ini"))
+    moteur = create_engine(base)
+
+    def colonnes() -> set[str]:
+        return {c["name"] for c in inspect(moteur).get_columns("offre_canonique")}
+
+    assert {"contrat", "teletravail"} <= colonnes()
+    with moteur.begin() as connexion:
+        connexion.exec_driver_sql(
+            "INSERT INTO offre_canonique (entreprise, titre, ville, contrat, teletravail, "
+            "creee_le, derniere_vue_le) VALUES ('Acme', 'Data', '', 'cdi', 'hybride', now(), now())"
+        )
+
+    command.downgrade(config, "0011")
+    assert not {"contrat", "teletravail"} & colonnes()
+
+    command.upgrade(config, "head")
+    assert {"contrat", "teletravail"} <= colonnes()
+    with moteur.connect() as connexion:
+        ligne = connexion.exec_driver_sql(
+            "SELECT entreprise, contrat, teletravail FROM offre_canonique"
+        )
+        assert ligne.one() == (
+            "Acme",
+            None,
+            None,
+        )  # l'Offre survit, ses champs redeviennent inconnus
+    command.check(config)
+    moteur.dispose()

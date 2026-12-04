@@ -160,6 +160,7 @@ def _offre(
     titre="Ingénieur ML junior",
     texte=TEXTE_FR,
     contrat="cdi",
+    contrat_stocke=None,
     langue="fr",
 ) -> int:
     offre = enregistrer_offre(
@@ -169,6 +170,7 @@ def _offre(
         titre=titre,
         ville="Paris",
         texte=texte,
+        contrat=contrat_stocke,
         vue_le=datetime(2026, 12, 1, tzinfo=UTC),
     ).offre
     session.add(
@@ -474,6 +476,15 @@ def test_une_erreur_transitoire_du_fournisseur_n_est_reprise_qu_une_fois(
     assert agent.runs == 2
     assert (lu.statut, lu.reprises) == ("echec", 1)
     assert lu.erreur.startswith("ModelAPIError")
+
+
+def test_le_contrat_stocke_sur_l_offre_est_celui_de_la_redaction(engine, service, generateur):
+    dossier = _je_postule(engine, service, contrat=None, contrat_stocke="cdd")
+    agent = AgentJoue(_ecritures(dossier), SORTIE)
+
+    asyncio.run(generateur(agent).generer(dossier))
+
+    assert "Contrat : cdd" in agent.message
 
 
 def test_une_offre_en_anglais_ne_propose_que_le_contenu_anglais_du_cv(engine, service, generateur):

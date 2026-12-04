@@ -108,6 +108,8 @@ async def enregistrer_offre_saisie(
             ville=ville or extraite.ville or "",
             url=url,
             texte=texte or extraite.texte,
+            contrat=extraite.contrat,
+            teletravail=extraite.teletravail,
             vue_le=vue_le,
             fenetre=fenetre,
             champs_requis=requis,

@@ -17,7 +17,7 @@ La présence d'une Offre sur une Source donnée ; une même Offre peut avoir plu
 _Avoid_: doublon, listing
 
 **Offre canonique**:
-L'enregistrement unique qui représente une Offre dans l'assistant, quelle que soit la Source : la déduplication y rattache chaque Apparition. C'est elle qu'on évalue, qu'on trie et à laquelle on candidate.
+L'enregistrement unique qui représente une Offre dans l'assistant, quelle que soit la Source : la déduplication y rattache chaque Apparition. C'est elle qu'on évalue, qu'on trie et à laquelle on candidate. Elle porte le contrat et le télétravail trouvés à la collecte (inconnus tant qu'aucune Apparition ne les apporte) ; une valeur connue n'est jamais écrasée.
 _Avoid_: offre maître, offre dédupliquée
 
 **Entreprise cible**:
