@@ -318,6 +318,10 @@ class Brouillons(_Schema):
     cv: Brouillon | None = None
     lettre: Brouillon | None = None
 
+    def du(self, document: Literal["lettre", "cv"]) -> Brouillon | None:
+        """Le brouillon d'un document (`cv` ou `lettre`)."""
+        return self.cv if document == "cv" else self.lettre
+
 
 class ContenuCv(_Schema):
     """Un fichier de contenu du CV (`cv/fr_content.tex`, `cv/eng_content_ml.tex`…), sur lequel

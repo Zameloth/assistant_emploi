@@ -188,15 +188,17 @@ class Depot(Protocol):
     ) -> str:
         """Écrit la Variante CV de la Candidature en brouillon, sans commit ; renvoie son chemin.
 
-        Lève `CandidatureInconnue`, ou `EcritureRefusee` : contenu absent ou pas dans la
-        `langue` de l'Offre, valeur qui lit ou écrit un fichier, accolades non équilibrées.
+        Lève `CandidatureInconnue`, ou `EcritureRefusee` : Candidature plus en préparation,
+        contenu absent ou pas dans la `langue` de l'Offre, valeur qui lit ou écrit un fichier,
+        accolades non équilibrées.
         """
         ...
 
     def ecrire_lettre(self, dossier: str, *, macros: Mapping[str, str]) -> str:
         """Écrit la lettre de la Candidature en brouillon (ses macros, puis le template du
-        Dépôt), sans commit ; renvoie son chemin. Lève `EcritureRefusee` pour une macro hors de
-        la liste blanche ou une valeur qui lit ou écrit un fichier."""
+        Dépôt), sans commit ; renvoie son chemin. Lève `EcritureRefusee` hors de « en
+        préparation », pour une macro hors de la liste blanche ou une valeur qui lit ou écrit
+        un fichier."""
         ...
 
     def brouillons(self, dossier: str) -> Brouillons:
@@ -207,8 +209,10 @@ class Depot(Protocol):
         self, dossier: str, *, fichier: str, avant: str, apres: str
     ) -> None:
         """Remplace `avant` par `apres` dans un fichier de contenu du CV, en un commit : la
-        proposition de l'agent pour la Candidature, acceptée par Théo. Lève `EcritureRefusee`
-        hors d'un fichier de contenu, ou si `avant` n'y figure pas mot pour mot."""
+        proposition de l'agent pour la Candidature, acceptée par Théo. Idempotente : déjà
+        appliquée (`apres` présent, `avant` absent), elle ne change rien. Lève `EcritureRefusee`
+        hors d'un fichier de contenu ou de « en préparation », ou si ni `avant` ni `apres` n'y
+        figurent mot pour mot."""
         ...
 
     def pdf_brouillon(self, dossier: str, document: DocumentCompile) -> bytes | None:

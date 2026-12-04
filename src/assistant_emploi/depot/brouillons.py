@@ -16,6 +16,7 @@ import re
 import unicodedata
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 from assistant_emploi.depot.compilation import REPERTOIRES
@@ -54,11 +55,25 @@ _COMMANDE_INTERDITE = re.compile(
 _CONTENU = re.compile(r"[A-Za-z0-9_]+")
 _HORS_NOM = re.compile(r"[^a-z0-9]+")
 _RANG = re.compile(r"_\d+$")
-_ENTETE = re.compile(r"^% Brouillon de la Candidature (?P<dossier>\S+), non commité\.$")
+_ENTETE = re.compile(
+    r"^% (?:Brouillon de la Candidature (?P<brouillon>\S+), non commité"
+    r"|Candidature (?P<prete>\S+), prête le \d{4}-\d{2}-\d{2})\.$"
+)
 
 
 def entete(dossier: str) -> str:
     return f"% Brouillon de la Candidature {dossier}, non commité.\n"
+
+
+def entete_prete(dossier: str, jour: date) -> str:
+    """L'en-tête d'une source commitée à « prête » : elle n'est plus un brouillon, mais reste
+    liée à sa Candidature (exemples de style, Variantes CV de base)."""
+    return f"% Candidature {dossier}, prête le {jour.isoformat()}.\n"
+
+
+def sans_entete_de_brouillon(tex: str, dossier: str, jour: date) -> str:
+    """La source d'un brouillon, son en-tête remplacé par celui de « prête »."""
+    return entete_prete(dossier, jour) + tex.removeprefix(entete(dossier))
 
 
 def nom_entreprise(entreprise: str) -> str:
@@ -150,7 +165,7 @@ def candidature_de(tex: str) -> str | None:
     """La Candidature dont une source est le brouillon (sa première ligne), ou `None`."""
     premiere = tex.split("\n", 1)[0]
     trouve = _ENTETE.match(premiere)
-    return trouve["dossier"] if trouve else None
+    return (trouve["brouillon"] or trouve["prete"]) if trouve else None
 
 
 def lettre_validee(racine: Path, chemin: str, date) -> LettreValidee:

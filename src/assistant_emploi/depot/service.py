@@ -16,7 +16,9 @@ from typing import Literal
 
 from assistant_emploi.depot import brouillons as fichiers_brouillons
 from assistant_emploi.depot.compilation import (
+    LIBELLES,
     REPERTOIRES,
+    TITRES_DES_PDF,
     ConfigCompilation,
     DocumentCompile,
     ResultatCompilation,
@@ -55,10 +57,12 @@ from assistant_emploi.depot.port import (
     Transition,
     verifier_nom_de_dossier,
 )
-from assistant_emploi.suivi.etats import TransitionRefusee, appliquer_transition
+from assistant_emploi.suivi.etats import EtatCandidature, TransitionRefusee, appliquer_transition
 from assistant_emploi.texte import Langue
 
 logger = logging.getLogger(__name__)
+
+DOCUMENTS: tuple[DocumentCompile, ...] = ("cv", "lettre")
 
 IDENTITE_GIT = {
     "GIT_AUTHOR_NAME": "Assistant emploi",
@@ -355,12 +359,18 @@ class ServiceDepot:
         Candidature et leurs PDF : il ne reste que son suivi (#17)."""
         if (transition.vers == "envoyee") != (transition.envoi is not None):
             raise EcritureRefusee("l'Envoi, et lui seul, porte sa date et sa Source")
+        changer = _transition(transition)
+        avant: list[EtatCandidature] = []
+
+        def changer_et_noter(suivi: SuiviCandidature) -> dict[str, object]:
+            avant.append(suivi.etat)  # lu après le pull qui précède l'écriture
+            return changer(suivi)
+
         with self._verrou:
-            avant = self.suivi(dossier).etat
             self._modifier_suivi(
-                dossier, f"Candidature {dossier} : {transition.vers}", _transition(transition)
+                dossier, f"Candidature {dossier} : {transition.vers}", changer_et_noter
             )
-            if transition.vers == "abandonnee" and avant == "en_preparation":
+            if transition.vers == "abandonnee" and avant == ["en_preparation"]:
                 self._supprimer_brouillons(dossier)
 
     def _supprimer_brouillons(self, dossier: str) -> None:
@@ -385,16 +395,23 @@ class ServiceDepot:
                 brouillons = self.brouillons(dossier)
                 prete = _transition(Transition(vers="prete", date=jour))
                 chemins = [self._changer_suivi(racine, dossier, prete)]
-                for document, brouillon in (("CV", brouillons.cv), ("lettre", brouillons.lettre)):
+                for document in DOCUMENTS:
+                    brouillon = brouillons.du(document)
                     if brouillon is None or brouillon.pdf is None:
                         raise EcritureRefusee(
-                            f"PDF {'du' if document == 'CV' else 'de la'} {document} absent :"
-                            " compiler les brouillons avant « prête »"
+                            f"PDF absent pour {LIBELLES[document]} : compiler les brouillons"
+                            " avant « prête »"
                         )
-                    titre = "CV" if document == "CV" else "Lettre de motivation"
-                    copie = Path(CANDIDATURES) / dossier / _nom_de_pdf(titre, nom)
+                    copie = (
+                        Path(CANDIDATURES) / dossier / _nom_de_pdf(TITRES_DES_PDF[document], nom)
+                    )
                     (racine / copie).write_bytes((racine / brouillon.pdf).read_bytes())
-                    chemins += [copie.as_posix(), brouillon.chemin]
+                    source = racine / brouillon.chemin
+                    source.write_text(
+                        fichiers_brouillons.sans_entete_de_brouillon(brouillon.tex, dossier, jour),
+                        encoding="utf-8",
+                    )
+                    chemins += [copie.as_posix(), brouillon.chemin, brouillon.pdf]
                 return chemins
 
             self.ecrire(f"Candidature {entreprise}", preparer)
@@ -423,6 +440,7 @@ class ServiceDepot:
         retiré : une Candidature n'a qu'une Variante CV.
         """
         with self._verrou:
+            self._verifier_en_preparation(dossier)
             emplacements = self._emplacements(dossier)
             fichiers_brouillons.verifier_contenu(self._racine, contenu, langue)
             source = fichiers_brouillons.source_variante_cv(dossier, contenu, jobtitle, cvaccroche)
@@ -439,6 +457,7 @@ class ServiceDepot:
         de lettre du Dépôt est chargé ; les templates ne sont jamais modifiés.
         """
         with self._verrou:
+            self._verifier_en_preparation(dossier)
             emplacements = self._emplacements(dossier)
             template = fichiers_brouillons.template_lettre(self._racine)
             source = fichiers_brouillons.source_lettre(dossier, macros, template.nom)
@@ -476,25 +495,35 @@ class ServiceDepot:
             or fichiers_brouillons.langue_du_contenu(chemin.stem) is None
         ):
             raise EcritureRefusee(f"{fichier} n'est pas un fichier de contenu du CV")
-        self._entreprise(dossier)  # la Candidature existe
+        entreprise = self._entreprise(dossier)
 
         def modifier(racine: Path) -> list[str]:
+            self._verifier_en_preparation(dossier)
             if not self._est_suivi(fichier):
                 raise EcritureRefusee(f"fichier de contenu absent du Dépôt : {fichier}")
             texte = (racine / fichier).read_text(encoding="utf-8")
-            if not avant or avant not in texte:
-                raise EcritureRefusee(f"le passage à remplacer ne figure plus dans {fichier}")
-            (racine / fichier).write_text(texte.replace(avant, apres, 1), encoding="utf-8")
-            return [fichier]
+            if avant and avant in texte:
+                (racine / fichier).write_text(texte.replace(avant, apres, 1), encoding="utf-8")
+                return [fichier]
+            if apres and apres in texte:
+                return []  # déjà appliquée : une acceptation reprise après une panne
+            raise EcritureRefusee(f"le passage à remplacer ne figure plus dans {fichier}")
 
-        self.ecrire(f"Candidature {dossier} : proposition acceptée sur {fichier}", modifier)
+        self.ecrire(f"Candidature {entreprise} : proposition acceptée sur {fichier}", modifier)
+
+    def _verifier_en_preparation(self, dossier: str) -> None:
+        """Sous le verrou : lève `EcritureRefusee` si la Candidature n'est plus « en
+        préparation » (abandonnée ou prête pendant une génération, par exemple)."""
+        with self._verrou:
+            etat = self.suivi(dossier).etat
+        if etat != "en_preparation":
+            raise EcritureRefusee(f"la Candidature {dossier} n'est plus en préparation ({etat})")
 
     def pdf_brouillon(self, dossier: str, document: DocumentCompile) -> bytes | None:
         """Le PDF compilé du brouillon de la Variante CV (`cv`) ou de la lettre, ou `None` tant
         que le brouillon n'est pas écrit ou compilé."""
         with self._verrou:
-            brouillons = self.brouillons(dossier)
-            brouillon = brouillons.cv if document == "cv" else brouillons.lettre
+            brouillon = self.brouillons(dossier).du(document)
             if brouillon is None or brouillon.pdf is None:
                 return None
             return (self._racine / brouillon.pdf).read_bytes()

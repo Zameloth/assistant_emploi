@@ -25,6 +25,10 @@ DocumentCompile = Literal["lettre", "cv"]
 
 REPERTOIRES: dict[DocumentCompile, str] = {"lettre": "lettre_motivation", "cv": "cv"}
 """Le répertoire du Dépôt emploi où vit chaque document, avec son template."""
+TITRES_DES_PDF: dict[DocumentCompile, str] = {"lettre": "Lettre de motivation", "cv": "CV"}
+"""Le titre de chaque PDF envoyé, dans son nom de fichier (`CV <nom>.pdf`)."""
+LIBELLES: dict[DocumentCompile, str] = {"lettre": "la lettre", "cv": "le CV"}
+"""Chaque document nommé dans un message en français."""
 
 _NOM_DU_FICHIER = "_verification"
 _PAGES = re.compile(r"Output written on .*? \((\d+) pages?")

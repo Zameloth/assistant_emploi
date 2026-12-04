@@ -6,6 +6,7 @@ compilés sont simulés : la compilation a ses propres tests (`test_depot_brouil
 """
 
 import datetime as dt
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -81,12 +82,34 @@ def test_marquer_prete_copie_les_pdf_sous_les_noms_actuels_et_commite_le_tout(de
     assert dernier.splitlines()[0] == "Candidature Pixelia"
     fichiers_du_commit = _git(clone, "show", "--name-only", "--format=", "HEAD").splitlines()
     assert f"{candidature}/suivi.yaml" in fichiers_du_commit
-    assert "cv/cv_fr_pixelia.tex" in fichiers_du_commit
+    # « Le tout est commité » (#8) : les sources et leurs PDF compilés, comme dans le Dépôt.
+    assert {
+        "cv/cv_fr_pixelia.tex",
+        "cv/cv_fr_pixelia.pdf",
+        "lettre_motivation/lettre_pixelia.tex",
+        "lettre_motivation/lettre_pixelia.pdf",
+    } <= set(fichiers_du_commit)
+    assert _git(clone, "status", "--porcelain", "--untracked-files=all") == ""
+
+
+def test_a_prete_l_en_tete_des_sources_dit_leur_candidature_sans_les_dire_brouillons(depot, clone):
+    dossier = _candidature(depot)
+    _brouillons_compiles(depot, clone, dossier)
+
+    depot.marquer_prete(dossier, JOUR)
+
+    for source in ("cv/cv_fr_pixelia.tex", "lettre_motivation/lettre_pixelia.tex"):
+        premiere = (clone / source).read_text().splitlines()[0]
+        assert premiere == f"% Candidature {dossier}, prête le 2026-12-04."
+    contexte = depot.contexte_redaction(_candidature(depot, "Nébuleuse"))
+    lettre = next(
+        lettre for lettre in contexte.lettres_validees if lettre.chemin.endswith("pixelia.tex")
+    )
+    variante = next(v for v in contexte.variantes_cv if v.chemin == "cv/cv_fr_pixelia.tex")
+    assert (lettre.candidature, variante.candidature) == (dossier, dossier)
 
 
 def _git(clone: Path, *arguments: str) -> str:
-    import subprocess
-
     return subprocess.run(
         ["git", "-c", "core.quotePath=false", *arguments],
         cwd=clone,
@@ -185,7 +208,39 @@ def test_une_modification_de_contenu_acceptee_est_commitee_sur_son_fichier(depot
         passage, "% Passage réécrit", 1
     )
     assert _git(clone, "status", "--porcelain", "--", "cv/fr_content.tex") == ""
-    assert _git(clone, "log", "-1", "--format=%s").startswith(f"Candidature {dossier} : ")
+    assert _git(clone, "log", "-1", "--format=%s").startswith("Candidature Pixelia : ")
+
+
+def test_une_modification_deja_appliquee_se_reapplique_sans_rien_changer(depot, clone):
+    dossier = _candidature(depot)
+    passage = (PERSONA / "cv" / "fr_content.tex").read_text().splitlines()[0]
+    modification = {"fichier": "cv/fr_content.tex", "avant": passage, "apres": "% Réécrit"}
+    depot.appliquer_modification_de_contenu(dossier, **modification)
+    tete = _git(clone, "rev-parse", "HEAD")
+
+    depot.appliquer_modification_de_contenu(dossier, **modification)
+
+    assert _git(clone, "rev-parse", "HEAD") == tete
+    assert (clone / "cv" / "fr_content.tex").read_text().startswith("% Réécrit")
+
+
+def test_hors_preparation_aucun_brouillon_ni_fichier_de_contenu_ne_s_ecrit(depot, clone):
+    dossier = _candidature(depot)
+    depot.appliquer_transition(dossier, Transition(vers="abandonnee", date=JOUR))
+    passage = (PERSONA / "cv" / "fr_content.tex").read_text().splitlines()[0]
+
+    # Une génération encore en cours dans le worker ne réécrit pas les brouillons supprimés.
+    with pytest.raises(EcritureRefusee, match="en préparation"):
+        depot.ecrire_variante_cv(
+            dossier, langue="fr", contenu="fr_content", jobtitle="ML", cvaccroche="A."
+        )
+    with pytest.raises(EcritureRefusee, match="en préparation"):
+        depot.ecrire_lettre(dossier, macros={"motivation": "M."})
+    with pytest.raises(EcritureRefusee, match="en préparation"):
+        depot.appliquer_modification_de_contenu(
+            dossier, fichier="cv/fr_content.tex", avant=passage, apres="x"
+        )
+    assert depot.brouillons(dossier) == Brouillons()
 
 
 @pytest.mark.parametrize(
@@ -202,4 +257,25 @@ def test_une_modification_hors_d_un_fichier_de_contenu_ou_introuvable_est_refuse
     dossier = _candidature(depot)
 
     with pytest.raises(EcritureRefusee):
-        depot.appliquer_modification_de_contenu(dossier, fichier=fichier, avant=avant, apres="x")
+        depot.appliquer_modification_de_contenu(
+            dossier, fichier=fichier, avant=avant, apres="% Un passage absent du fichier"
+        )
+
+
+def test_l_abandon_lit_l_etat_apres_avoir_tire_le_depot(depot, clone, tmp_path):
+    """Théo a passé la Candidature à « prête » depuis son poste : l'abandon qui suit ne la voit
+    pas « en préparation », et ne supprime rien."""
+    dossier = _candidature(depot)
+    _brouillons_compiles(depot, clone, dossier)
+    poste = tmp_path / "poste"
+    subprocess.run(
+        ["git", "clone", "-q", str(tmp_path / "depot" / "distant.git"), str(poste)], check=True
+    )
+    suivi = poste / CANDIDATURES / dossier / "suivi.yaml"
+    suivi.write_text(suivi.read_text().replace("etat: en_preparation", "etat: prete", 1))
+    _git(poste, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-qam", "prête")
+    _git(poste, "push", "-q")
+
+    depot.appliquer_transition(dossier, Transition(vers="abandonnee", date=JOUR))
+
+    assert (clone / "cv" / "cv_fr_pixelia.tex").exists()
