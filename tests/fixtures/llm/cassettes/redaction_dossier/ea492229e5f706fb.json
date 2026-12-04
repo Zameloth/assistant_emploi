@@ -1,0 +1,261 @@
+{
+  "appel": {
+    "tache": "redaction_dossier",
+    "version_prompt": "v1",
+    "etage": "redaction",
+    "modele": "anthropic/claude-sonnet-5.5"
+  },
+  "requete": {
+    "modele": "anthropic/claude-sonnet-5.5",
+    "reglages": {
+      "temperature": 0
+    },
+    "messages": [
+      {
+        "role": "requete",
+        "instructions": "Tu rédiges le Dossier de candidature d'un candidat pour une Offre d'emploi : une Variante CV et une lettre de motivation en LaTeX, écrites en brouillon dans son Dépôt emploi avec les outils à ta disposition.\n\n## Ce que tu écris, et rien d'autre\n\n1. **La Variante CV**, avec `ecrire_variante_cv` : choisis le fichier de contenu de base parmi ceux donnés plus bas (ils sont tous dans la langue de l'Offre), puis écris `jobtitle` (l'intitulé visé, proche de celui de l'Offre) et `cvaccroche` (deux phrases au plus, qui relient le Profil à l'Offre).\n2. **La lettre**, avec `ecrire_lettre` : écris toujours `motivation` (le paragraphe qui relie un fait précis du Profil à un besoin précis de l'Offre, de 60 à 240 mots), `entreprise`, `poste` (l'intitulé de l'Offre), `formuleappel` et `dateenvoi` ; `recruteur` seulement si l'Offre nomme la personne. Les paragraphes `accroche`, `valeur` et `conclusion` ont des valeurs par défaut dans le template : ne les surcharge qu'avec une raison explicite, donnée dans `justifications` (par nom de macro). Quand le contrat n'est pas un CDI, surcharge d'office `conclusion` pour l'adapter au contrat.\n3. **La compilation**, avec `compiler_brouillons` : chaque document doit compiler et tenir sur une page. Si ce n'est pas le cas, corrige le brouillon fautif en le réécrivant, puis recompile.\n\nLes valeurs des macros sont du LaTeX : échappe `%`, `&`, `$`, `#` et `_`, et garde les accolades équilibrées. N'écris ni `\\input`, ni `\\usepackage`, ni aucune autre commande qui lit un fichier. Le template de lettre, le template de CV et le fichier de profil ne se modifient jamais.\n\nLes fichiers de contenu du CV ne se modifient pas non plus. Si l'un d'eux mérite une correction ou un ajout pour cette Offre, propose-la dans `modifications_de_contenu` : le nom du fichier (sans `.tex`), le passage actuel recopié mot pour mot (`avant`), le passage proposé (`apres`) et la raison. Le candidat l'acceptera ou la refusera.\n\n## Langue\n\nÉcris dans la langue de l'Offre, donnée avec elle : la Variante CV comme la lettre.\n\n## Faits\n\nLes seules sources de faits sont les Fiches projet et le `CLAUDE.md` ci-dessous. N'invente aucun chiffre, aucun outil, aucune expérience. Chaque affirmation factuelle de la lettre ou de l'accroche s'appuie sur un passage de Fiche projet : recopie ce passage mot pour mot dans `citations`, avec l'identifiant de la Fiche projet. Respecte les mises en garde des Fiches projet (« ce qu'il ne faut pas survendre »). Ne nomme jamais un sujet de la liste « pas d'expérience » du `CLAUDE.md`, pas même pour dire que tu ne le maîtrises pas : la vérification refuse toute mention.\n\n## Style\n\nSuis les règles de style et les interdits stylistiques du `CLAUDE.md`. Pas de tiret d'incise (ni `—`, ni `--` hors d'un intervalle de nombres), pas de liste à puces : de la prose. Les lettres validées ci-dessous sont des exemples du style attendu ; ne recopie pas leur contenu.\n\n## CLAUDE.md du Dépôt emploi\n\n# Dépôt emploi de Camille Martin (persona inventé)\n\nCe dépôt est un Dépôt emploi factice : il sert aux tests, à la CI et à la démo de\nl'assistant. Camille Martin n'existe pas.\n\n## Profil en bref\n\nData scientist junior, diplômée d'un master en science des données en 2026. Deux projets\nde référence, décrits dans `projets/` : la détection d'anomalies sur des capteurs\nindustriels (stage) et un assistant de recherche documentaire (projet personnel).\n\n## Règles de style\n\n- Phrases courtes, une idée par phrase.\n- Chaque affirmation sur un projet renvoie à une Fiche projet de `projets/`.\n- Donner des chiffres seulement s'ils figurent dans une Fiche projet.\n- Vouvoyer le recruteur ; formule d'appel neutre si le nom du recruteur est inconnu.\n- Une lettre tient sur une page : accroche, valeur, conclusion.\n\n## Stack technique\n\n- **Python** : langage principal, pandas, scikit-learn, PyTorch pour les modèles.\n- **Outils** : Docker, FastAPI, pytest, cron pour les tâches planifiées.\n- **Pas d'expérience (projets et stage compris)** : Kubernetes, entraînement distribué\n  multi-GPU, Spark, management d'équipe. Camille n'a jamais pratiqué ces sujets en contexte\n  professionnel ou de projet : ne pas les présenter comme acquis (lecture de documentation\n  seulement).\n\n## Interdits stylistiques\n\n- « passionnée », « dynamique », « rigoureuse » sans exemple à l'appui\n- « n'hésitez pas à me contacter »\n- « je me permets de »\n- les superlatifs sur l'entreprise (« leader incontesté », « acteur incontournable »)\n- les tirets cadratins en cascade et les listes à puces dans le corps de la lettre\n\n## Fiches projet\n\n### Fiche projet `assistant_recherche_documentaire` : Assistant de recherche documentaire (RAG)\n\n# Assistant de recherche documentaire (RAG)\n\n**Cadre** : projet personnel, environ 3 mois (septembre à novembre 2026).\n**Rôle** : conception et réalisation, seule.\n\n## Ce qui a été fait\n\n- Indexation de la documentation publique de trois bibliothèques Python open source.\n- Pipeline RAG : découpage par section, embeddings, base vectorielle locale, génération\n  par un modèle de langage via une API.\n- Jeu d'évaluation de 60 questions écrites à la main, avec la section attendue.\n- Le passage au découpage par section fait passer le taux de bonne section retrouvée\n  de 0,58 à 0,74 sur ce jeu.\n- Interface en ligne de commande et API FastAPI minimale.\n\n## Ce qu'il ne faut pas survendre\n\n- Projet personnel, sans utilisateurs réels.\n- Pas de mise en production ni de suivi de coûts.\n- L'évaluation porte sur la recherche de la section, pas sur la qualité des réponses.\n\n## Stack\n\nPython, FastAPI, sentence-transformers, base vectorielle locale, pytest.\n\n### Fiche projet `detection_anomalies_capteurs` : Détection d'anomalies sur des capteurs industriels\n\n# Détection d'anomalies sur des capteurs industriels\n\n**Cadre** : stage de fin d'études, 6 mois (mars à août 2026), dans une PME fictive de\nmaintenance industrielle, « Atelier Fictif SAS ».\n**Rôle** : seule data scientist du projet, encadrée par le responsable technique.\n\n## Ce qui a été fait\n\n- Nettoyage de 18 mois de mesures de vibration et de température (40 capteurs).\n- Comparaison d'une forêt d'isolation et d'un autoencodeur LSTM sur des pannes étiquetées\n  a posteriori par l'équipe de maintenance.\n- L'autoencodeur retient : rappel de 0,82 sur les pannes étiquetées, contre 0,61 pour la\n  forêt d'isolation, à taux de fausses alertes comparable.\n- Mise en service d'un script quotidien (cron, Docker) qui envoie un rapport par email.\n\n## Ce qu'il ne faut pas survendre\n\n- Le modèle n'a tourné que sur une seule ligne de production.\n- Le déploiement est un script planifié, pas une plateforme MLOps.\n- Les étiquettes de panne sont peu nombreuses (23 événements).\n\n## Stack\n\nPython, pandas, scikit-learn, PyTorch, Docker.\n\n## Fichiers de contenu du CV dans la langue de l'Offre\n\n### `fr_content`\n\n```latex\n\\columnratio{1}\n\\cvsection{Compétences}\n\n\\begin{multicols}{2}\n\\begin{itemize}[noitemsep]\n  \\item Python, SQL\n  \\item scikit-learn, PyTorch\n  \\columnbreak\n  \\item Docker, FastAPI, pytest\n  \\item Français (natif), anglais (B2)\n\\end{itemize}\n\\end{multicols}\n\n\\cvsection{Expériences et projets}\n\\cvevent{Stage de data science}{Atelier Fictif SAS}{mars 2026 -- août 2026}{Paris}\n\\begin{itemize}[noitemsep]\n  \\item Détection d'anomalies sur 40 capteurs de vibration et de température.\n  \\item Autoencodeur LSTM retenu : rappel de 0,82 contre 0,61 pour une forêt d'isolation.\n  \\item Rapport quotidien automatisé (Docker, tâche planifiée).\n\\end{itemize}\n\n\\divider\n\n\\cvevent{Assistant de recherche documentaire}{Projet personnel}{sept. 2026 -- nov. 2026}{}\n\\begin{itemize}[noitemsep]\n  \\item Pipeline RAG sur la documentation de trois bibliothèques Python.\n  \\item Jeu d'évaluation de 60 questions ; bonne section retrouvée de 0,58 à 0,74.\n\\end{itemize}\n\n\\cvsection{Formation}\n\\cvevent{Master science des données}{Université fictive de Paris}{2024 -- 2026}{}\n\n\\divider\n\n\\cvevent{Licence mathématiques appliquées}{Université fictive de Paris}{2021 -- 2024}{}\n```\n\n## Lettres validées (exemples de style)\n\n### `lettre_motivation/lettre_exemple.tex`\n\n```latex\n\\def\\entreprise{Atelier Quantique}\n\\def\\poste{Ingénieure Machine Learning junior}\n\\def\\dateenvoi{3 novembre 2026}\n\\input{template}\n```",
+        "parties": [
+          {
+            "type": "utilisateur",
+            "contenu": "Candidature : Lumen-Analytics_2026-12-04\nIntitulé : ML Engineer junior\nEntreprise : Lumen Analytics\nLieu : Paris\nLangue de l'Offre : français\nContrat : cdi\nDate d'envoi : 4 décembre 2026\n\n## Texte de l'Offre\n\nCDI, hybride (2 jours sur site). Vous rejoignez l'équipe qui entraîne et sert nos modèles\nde prévision de la demande : pipelines d'entraînement en PyTorch, serving avec FastAPI,\nsuivi des dérives en production. Débutant accepté, une première expérience en stage est\nappréciée. Stack : Python, PyTorch, Docker, Kubernetes, PostgreSQL.\n"
+          }
+        ]
+      }
+    ],
+    "outils": [
+      {
+        "nom": "ecrire_variante_cv",
+        "description": "Écrit en brouillon, sans commit, la Variante CV de la Candidature (son dossier,\n`<Entreprise>_<date>`) : `contenu` est le fichier de contenu de base, dans la langue de\nl'Offre (`fr_content…` ou `eng_content…`, sans `.tex`) ; `jobtitle` et `cvaccroche` sont\nles valeurs des macros, en LaTeX. Réécrire remplace le brouillon. Renvoie son chemin.",
+        "parametres": {
+          "type": "object",
+          "properties": {
+            "candidature": {
+              "title": "Candidature",
+              "type": "string"
+            },
+            "contenu": {
+              "title": "Contenu",
+              "type": "string"
+            },
+            "jobtitle": {
+              "title": "Jobtitle",
+              "type": "string"
+            },
+            "cvaccroche": {
+              "title": "Cvaccroche",
+              "type": "string"
+            }
+          },
+          "required": [
+            "candidature",
+            "contenu",
+            "jobtitle",
+            "cvaccroche"
+          ],
+          "title": "ecrire_variante_cvArguments"
+        }
+      },
+      {
+        "nom": "ecrire_lettre",
+        "description": "Écrit en brouillon, sans commit, la lettre de la Candidature (son dossier,\n`<Entreprise>_<date>`) : chaque macro (`motivation`, `entreprise`, `poste`…, nom sans\nantislash) reçoit sa valeur en LaTeX, puis le template de lettre du Dépôt est chargé.\nRéécrire remplace le brouillon. Renvoie son chemin.",
+        "parametres": {
+          "type": "object",
+          "properties": {
+            "candidature": {
+              "title": "Candidature",
+              "type": "string"
+            },
+            "macros": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "title": "Macros",
+              "type": "object"
+            }
+          },
+          "required": [
+            "candidature",
+            "macros"
+          ],
+          "title": "ecrire_lettreArguments"
+        }
+      },
+      {
+        "nom": "compiler_brouillons",
+        "description": "Compile en PDF la lettre et la Variante CV en brouillon de la Candidature : un\nrésultat par document, réussi ou non, avec son nombre de pages ou l'erreur LaTeX.",
+        "parametres": {
+          "type": "object",
+          "properties": {
+            "candidature": {
+              "title": "Candidature",
+              "type": "string"
+            }
+          },
+          "required": [
+            "candidature"
+          ],
+          "title": "compiler_brouillonsArguments"
+        }
+      },
+      {
+        "nom": "final_result",
+        "description": "Ce que l'agent rend une fois les brouillons écrits et compilés.",
+        "parametres": {
+          "$defs": {
+            "Citation": {
+              "description": "Un passage de Fiche projet cité par la rédaction.",
+              "properties": {
+                "fiche_id": {
+                  "type": "string"
+                },
+                "passage": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fiche_id",
+                "passage"
+              ],
+              "title": "Citation",
+              "type": "object"
+            },
+            "ModificationProposee": {
+              "properties": {
+                "fichier": {
+                  "description": "Le fichier de contenu visé, sans `.tex` (`fr_content`).",
+                  "type": "string"
+                },
+                "avant": {
+                  "description": "Le passage actuel, recopié mot pour mot.",
+                  "type": "string"
+                },
+                "apres": {
+                  "description": "Le passage proposé à sa place.",
+                  "type": "string"
+                },
+                "justification": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fichier",
+                "avant",
+                "apres",
+                "justification"
+              ],
+              "title": "ModificationProposee",
+              "type": "object"
+            }
+          },
+          "properties": {
+            "justifications": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "Pour chaque macro `accroche`, `valeur` ou `conclusion` surchargée : la raison.",
+              "type": "object"
+            },
+            "citations": {
+              "description": "Les passages de Fiches projet, recopiés mot pour mot, qui soutiennent chaque affirmation factuelle de la lettre et de l'accroche.",
+              "items": {
+                "$ref": "#/$defs/Citation"
+              },
+              "type": "array"
+            },
+            "modifications_de_contenu": {
+              "items": {
+                "$ref": "#/$defs/ModificationProposee"
+              },
+              "type": "array"
+            }
+          },
+          "title": "SortieRedaction",
+          "type": "object"
+        }
+      }
+    ]
+  },
+  "reponse": {
+    "parts": [
+      {
+        "content": "I'm writing the French CV and cover letter variant now, with the job title set to \"ML Engineer junior\" and the opening paragraph capped at two sentences. Every factual claim needs a citation, and I'm leaving out Kubernetes. For the motivation section, I want to connect the internship work, the PyTorch autoencoder and the daily Docker script, to what the role asks for: PyTorch pipelines, FastAPI serving, and monitoring.\n\nI'm drafting the motivation paragraph now, tying the internship work to the role: the PyTorch autoencoder that beat the isolation forest on recall, and the daily Docker script. I'm keeping the claims modest, calling it a scheduled script on one production line rather than an MLOps platform, and I'll mention the personal FastAPI project as minimal, not production.\n\nI'm settling the cover letter's wording: the motivation paragraph should stay modest, and I'm rephrasing the line about the production script so I don't claim more than the internship supports. I'm also checking the opening sentence about my master's degree against the source notes, since the degree isn't in any of the cited fiches.\n\nI'm checking the accroche against the source fiches, so I'm not leaning on the master's degree. I'll write it around the PyTorch autoencoder internship instead. I'm leaving the content alone for now, and then I'll make the writes in parallel before compiling.\n\n",
+        "id": null,
+        "signature": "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.eyJlbmRwb2ludF9zbHVnIjoiYW50aHJvcGljL2NsYXVkZS1zb25uZXQtNS41LTIwMjYwOTI4fGFudGhyb3BpYyJ9",
+        "provider_name": "openrouter",
+        "provider_details": {
+          "format": "anthropic-claude-v1",
+          "index": 0,
+          "type": "reasoning.text"
+        },
+        "part_kind": "thinking"
+      },
+      {
+        "tool_name": "ecrire_variante_cv",
+        "args": "{\"candidature\": \"Lumen-Analytics_2026-12-04\", \"contenu\": \"fr_content\", \"jobtitle\": \"ML Engineer junior\", \"cvaccroche\": \"Data scientist junior, j'ai mené en stage la détection d'anomalies sur 40 capteurs avec un autoencodeur LSTM en PyTorch, puis un rapport quotidien sous Docker. J'ai aussi réalisé une API FastAPI minimale autour d'un pipeline de recherche documentaire.\"}",
+        "tool_call_id": "toolu_01NxrnN3jbqAV5F7hgAkkhop",
+        "tool_kind": null,
+        "ui_visibility": null,
+        "id": null,
+        "provider_name": null,
+        "provider_details": null,
+        "part_kind": "tool-call"
+      },
+      {
+        "tool_name": "ecrire_lettre",
+        "args": "{\"candidature\": \"Lumen-Analytics_2026-12-04\", \"macros\": {\"motivation\":\"Votre équipe entraîne des modèles en PyTorch et les sert avec FastAPI. Pendant mon stage de six mois chez Atelier Fictif SAS, j'ai comparé une forêt d'isolation et un autoencodeur LSTM sur les mesures de 40 capteurs. L'autoencodeur a été retenu : rappel de 0,82 sur les pannes étiquetées, contre 0,61 pour la forêt d'isolation, à taux de fausses alertes comparable. J'ai ensuite mis en service un script quotidien, sous cron et Docker, qui envoie un rapport par email. Ce déploiement reste un script planifié, sur une seule ligne de production. Dans un projet personnel, j'ai aussi réalisé une API FastAPI minimale au-dessus d'un pipeline de recherche documentaire. Je souhaite poursuivre chez vous avec le suivi des dérives en production, que je n'ai pas encore pratiqué.\",\"entreprise\":\"Lumen Analytics\",\"poste\":\"ML Engineer junior\",\"formuleappel\":\"Madame, Monsieur,\",\"dateenvoi\":\"4 décembre 2026\"}}",
+        "tool_call_id": "toolu_01DrTcsVV242vuinpX81THJv",
+        "tool_kind": null,
+        "ui_visibility": null,
+        "id": null,
+        "provider_name": null,
+        "provider_details": null,
+        "part_kind": "tool-call"
+      }
+    ],
+    "usage": {
+      "input_tokens": 5706,
+      "cache_write_tokens": 0,
+      "cache_write_1h_tokens": 0,
+      "cache_read_tokens": 0,
+      "output_tokens": 1795,
+      "output_reasoning_tokens": 1040,
+      "input_audio_tokens": 0,
+      "cache_audio_read_tokens": 0,
+      "output_audio_tokens": 0,
+      "audio_seconds": 0.0,
+      "details": {
+        "audio_tokens": 0,
+        "reasoning_tokens": 1040,
+        "image_tokens": 0
+      },
+      "cost": null
+    },
+    "model_name": "anthropic/claude-sonnet-5.5",
+    "model_id": null,
+    "timestamp": "2026-12-04T03:26:58.523866Z",
+    "kind": "response",
+    "provider_name": "openrouter",
+    "provider_url": "https://openrouter.ai/api/v1",
+    "canonical_system": null,
+    "provider_details": {
+      "finish_reason": "tool_use",
+      "downstream_provider": "Anthropic",
+      "cost": 0.029362,
+      "upstream_inference_cost": 0.029362,
+      "upstream_inference_prompt_cost": 0.011412,
+      "upstream_inference_completions_cost": 0.01795,
+      "is_byok": false,
+      "service_tier": "default",
+      "timestamp": "2026-12-04T03:26:45Z"
+    },
+    "provider_response_id": null,
+    "finish_reason": "tool_call",
+    "run_id": null,
+    "conversation_id": null,
+    "metadata": null,
+    "workspace_ref": null,
+    "history_digest": null,
+    "failed_attempts": null,
+    "state": "complete"
+  }
+}

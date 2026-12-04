@@ -16,7 +16,7 @@ Les fichiers de contenu du CV ne se modifient pas non plus. Si l'un d'eux mérit
 
 ## Faits
 
-Les seules sources de faits sont les Fiches projet et le `CLAUDE.md` ci-dessous. N'invente aucun chiffre, aucun outil, aucune expérience. Chaque affirmation factuelle de la lettre ou de l'accroche s'appuie sur un passage de Fiche projet : recopie ce passage mot pour mot dans `citations`, avec l'identifiant de la Fiche projet. Respecte la liste « pas d'expérience » et les mises en garde des Fiches projet (« ce qu'il ne faut pas survendre »).
+Les seules sources de faits sont les Fiches projet et le `CLAUDE.md` ci-dessous. N'invente aucun chiffre, aucun outil, aucune expérience. Chaque affirmation factuelle de la lettre ou de l'accroche s'appuie sur un passage de Fiche projet : recopie ce passage mot pour mot dans `citations`, avec l'identifiant de la Fiche projet. Respecte les mises en garde des Fiches projet (« ce qu'il ne faut pas survendre »). Ne nomme jamais un sujet de la liste « pas d'expérience » du `CLAUDE.md`, pas même pour dire que tu ne le maîtrises pas : la vérification refuse toute mention.
 
 ## Style
 

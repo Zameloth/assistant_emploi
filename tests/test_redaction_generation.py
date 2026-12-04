@@ -6,6 +6,8 @@ sortie typée. Le bout en bout sur cassettes est dans `test_redaction_generation
 """
 
 import asyncio
+import os
+import shutil
 import threading
 import time
 from datetime import UTC, datetime
@@ -36,6 +38,7 @@ from assistant_emploi.db import get_session
 from assistant_emploi.depot.api import create_app as create_app_depot
 from assistant_emploi.depot.compilation import ConfigCompilation
 from assistant_emploi.depot.factice import depot_factice
+from assistant_emploi.depot.fichiers import load_golden_set
 from assistant_emploi.horloge import PARIS, HorlogeReglable
 from assistant_emploi.llm import Etage, JournalCouts, Prompt, SocleLLM
 from assistant_emploi.notifications.factice import PushFactice
@@ -389,3 +392,95 @@ def test_une_generation_qui_attend_l_adequation_est_remise_en_file(engine):
 
     [travail] = connector.jobs.values()
     assert (travail["status"], travail["attempts"]) == ("todo", 1)
+
+
+# --- De bout en bout, sur cassettes et sur le persona ----------------------------------------
+
+CASSETTES = RACINE / "tests" / "fixtures" / "llm" / "cassettes"
+TEMPLATES = ("lettre_motivation/template.tex", "lettre_motivation/profil.tex", "cv/cv_main.tex")
+"""Les templates du persona (il n'a pas de `template_v2.tex`) : jamais modifiés."""
+OFFRE_EN = (
+    "Pixelia builds computer vision models for retail shelves. As a Junior Machine Learning "
+    "Engineer in our Paris team (permanent contract, hybrid), you will train and evaluate "
+    "image models in PyTorch, build evaluation sets with the product team, and ship models "
+    "as tested Python services with FastAPI and Docker. Junior profiles with an internship "
+    "in machine learning are welcome. The team works in English."
+)
+
+avec_tex = pytest.mark.skipif(shutil.which("latexmk") is None, reason="TeX Live absent")
+
+
+def _generateur_sur_cassettes(engine, service, url_service) -> GenerateurDossier:
+    """Le générateur de production, LLM sur cassettes et Dépôt du persona servi en HTTP.
+
+    `ENREGISTRER_CASSETTES=1` (avec `OPENROUTER_API_KEY`) enregistre les cassettes manquantes
+    par de vrais appels OpenRouter ; sans, une cassette manquante fait échouer le test.
+    """
+    mode = "enregistrement" if os.environ.get("ENREGISTRER_CASSETTES") == "1" else "cassette"
+    reglages = Settings(
+        _env_file=None,
+        llm_mode=mode,
+        llm_cassettes=CASSETTES,
+        llm_modele_triage="anthropic/claude-haiku-5.5",
+        llm_modele_redaction="anthropic/claude-sonnet-5.5",
+        depot_api_url=url_service,
+    )
+    return GenerateurDossier(
+        engine=engine,
+        socle=SocleLLM.depuis_reglages(reglages, engine),
+        depot=service,
+        toolset=toolset_redaction(reglages),
+        horloge=HorlogeReglable(PRET),
+    )
+
+
+def _templates(racine: Path) -> dict[str, bytes]:
+    return {chemin: (racine / chemin).read_bytes() for chemin in TEMPLATES}
+
+
+@pytest.mark.tex
+@avec_tex
+def test_de_bout_en_bout_deux_pdf_compiles_passent_les_verifications_sans_toucher_aux_templates(
+    engine, service, url_service, tmp_path
+):
+    offre = next(
+        o
+        for o in load_golden_set(PERSONA / "evaluation" / "golden_set")
+        if o.id == "01_lumen_ml_engineer_junior"
+    )
+    dossier = _je_postule(
+        engine, service, entreprise=offre.entreprise, titre=offre.intitule, texte=offre.texte
+    )
+
+    lu = asyncio.run(_generateur_sur_cassettes(engine, service, url_service).generer(dossier))
+
+    clone = tmp_path / "depot" / "clone"
+    brouillons = service.brouillons(dossier)
+    assert lu.statut == "pret_a_relire"
+    assert lu.rapport.reussi, lu.rapport.model_dump_json(indent=2)
+    for brouillon in (brouillons.cv, brouillons.lettre):
+        assert (clone / brouillon.pdf).read_bytes().startswith(b"%PDF")
+    assert brouillons.lettre.chemin == "lettre_motivation/lettre_lumen_analytics_2.tex"
+    assert _templates(clone) == _templates(PERSONA)
+    suivis = service.modifications_depuis(None).chemins
+    assert not {brouillons.cv.chemin, brouillons.lettre.chemin} & set(suivis)
+    assert lu.version_prompt == "v1"
+    assert lu.modele == "anthropic/claude-sonnet-5.5"
+
+
+@pytest.mark.tex
+@avec_tex
+def test_de_bout_en_bout_une_offre_en_anglais_utilise_le_contenu_anglais(
+    engine, service, url_service
+):
+    dossier = _je_postule(
+        engine, service, titre="Junior Machine Learning Engineer", texte=OFFRE_EN, langue="en"
+    )
+
+    lu = asyncio.run(_generateur_sur_cassettes(engine, service, url_service).generer(dossier))
+
+    cv = service.brouillons(dossier).cv
+    assert cv.chemin == "cv/cv_eng_pixelia.tex"
+    assert "\\def\\contentfile{eng_content}" in cv.tex
+    assert lu.langue == "en"
+    assert lu.rapport.reussi, lu.rapport.model_dump_json(indent=2)
