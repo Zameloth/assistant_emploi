@@ -8,13 +8,14 @@ lisent pas ici : `assistant_emploi.redaction.dossier` les rend typés.
 from datetime import datetime
 from typing import Any, Literal
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from assistant_emploi.db import Base
 
-StatutGeneration = Literal["en_attente", "pret_a_relire"]
-"""`en_attente` : « Je postule » est enregistré, la génération reste à faire (ou à refaire)."""
+StatutGeneration = Literal["en_attente", "pret_a_relire", "echec"]
+"""`en_attente` : « Je postule » est enregistré, la génération reste à faire ; `echec` : elle a
+échoué après l'appel au LLM, sa cause est dans `erreur`."""
 
 StatutModification = Literal["proposee", "acceptee", "refusee"]
 
@@ -36,6 +37,15 @@ class DossierEnBase(Base):
     variante_cv: Mapped[str | None] = mapped_column(String)
     """Le chemin du brouillon de la Variante CV dans le Dépôt emploi."""
     lettre: Mapped[str | None] = mapped_column(String)
+    premier_jet: Mapped[dict[str, str | None] | None] = mapped_column(JSON)
+    """`\\motivation`, `\\cvaccroche` et `\\jobtitle` tels que l'agent les a écrits, avant
+    toute édition : la référence de la distance d'édition (#14)."""
+    trace: Mapped[str | None] = mapped_column(String(32))
+    """L'identifiant de la trace Langfuse du run de rédaction, s'il a été exporté."""
+    erreur: Mapped[str | None] = mapped_column(Text)
+    """La cause d'un échec de la génération."""
+    reprises: Mapped[int] = mapped_column(Integer, default=0)
+    """Les reprises déjà faites après une erreur transitoire du fournisseur."""
     rapport: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     """Le `RapportVerification` des vérifications déterministes."""
     justifications: Mapped[dict[str, str] | None] = mapped_column(JSON)
@@ -52,7 +62,7 @@ class ModificationDeContenu(Base):
     __table_args__ = (Index("ix_modification_de_contenu_dossier", "dossier"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    dossier: Mapped[str] = mapped_column(String)
+    dossier: Mapped[str] = mapped_column(ForeignKey("dossier_candidature.dossier"))
     fichier: Mapped[str] = mapped_column(String)
     """Le fichier de contenu visé, par exemple `cv/fr_content.tex`."""
     avant: Mapped[str] = mapped_column(Text)

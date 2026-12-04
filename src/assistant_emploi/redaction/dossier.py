@@ -32,6 +32,16 @@ class ModificationLue(BaseModel):
     proposee_le: datetime
 
 
+class PremierJet(BaseModel):
+    """Les textes de l'agent avant toute édition de Théo (#14 : distance d'édition)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    motivation: str | None = None
+    cvaccroche: str | None = None
+    jobtitle: str | None = None
+
+
 class DossierLu(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -43,6 +53,11 @@ class DossierLu(BaseModel):
     langue: str | None
     variante_cv: str | None
     lettre: str | None
+    premier_jet: PremierJet | None
+    trace: str | None
+    """L'identifiant de la trace Langfuse du run de rédaction."""
+    erreur: str | None
+    reprises: int
     rapport: RapportVerification | None
     justifications: dict[str, str]
     citations: list[Citation]
@@ -59,6 +74,7 @@ def inscrire_je_postule(session: Session, dossier: str, *, offre_id: int, moment
             offre_id=offre_id,
             statut="en_attente",
             je_postule_le=moment.astimezone(UTC),
+            reprises=0,
         )
     )
     session.flush()
@@ -82,6 +98,10 @@ def lire_dossier(session: Session, dossier: str) -> DossierLu | None:
         langue=ligne.langue,
         variante_cv=ligne.variante_cv,
         lettre=ligne.lettre,
+        premier_jet=PremierJet.model_validate(ligne.premier_jet) if ligne.premier_jet else None,
+        trace=ligne.trace,
+        erreur=ligne.erreur,
+        reprises=ligne.reprises,
         rapport=RapportVerification.model_validate(ligne.rapport) if ligne.rapport else None,
         justifications=ligne.justifications or {},
         citations=[Citation.model_validate(c) for c in ligne.citations or []],

@@ -1,4 +1,4 @@
-"""Dossiers de candidature : génération, horodatages du SLO, modifications de contenu proposées.
+"""Dossiers de candidature : génération, SLO, premier jet, modifications de contenu proposées.
 
 Revision ID: 0009
 Revises: 0008
@@ -27,6 +27,10 @@ def upgrade() -> None:
         sa.Column("langue", sa.String(length=8), nullable=True),
         sa.Column("variante_cv", sa.String(), nullable=True),
         sa.Column("lettre", sa.String(), nullable=True),
+        sa.Column("premier_jet", sa.JSON(), nullable=True),
+        sa.Column("trace", sa.String(length=32), nullable=True),
+        sa.Column("erreur", sa.Text(), nullable=True),
+        sa.Column("reprises", sa.Integer(), nullable=False),
         sa.Column("rapport", sa.JSON(), nullable=True),
         sa.Column("justifications", sa.JSON(), nullable=True),
         sa.Column("citations", sa.JSON(), nullable=True),
@@ -50,6 +54,11 @@ def upgrade() -> None:
         sa.Column("justification", sa.Text(), nullable=False),
         sa.Column("statut", sa.String(length=16), nullable=False),
         sa.Column("proposee_le", sa.DateTime(timezone=True), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["dossier"],
+            ["dossier_candidature.dossier"],
+            name="fk_modification_de_contenu_dossier_dossier_candidature",
+        ),
         sa.PrimaryKeyConstraint("id", name="pk_modification_de_contenu"),
     )
     op.create_index("ix_modification_de_contenu_dossier", "modification_de_contenu", ["dossier"])

@@ -8,7 +8,8 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from assistant_emploi.config import Settings
 from assistant_emploi.llm import Cassettes, Etage, JournalCouts, Prompt, SocleLLM
-from assistant_emploi.worker.depot_mcp import toolset_depot, toolset_redaction
+from assistant_emploi.redaction.outils import toolset_redaction
+from assistant_emploi.worker.depot_mcp import toolset_depot
 
 RACINE = Path(__file__).resolve().parents[1]
 FIXTURES = RACINE / "tests" / "fixtures" / "llm"

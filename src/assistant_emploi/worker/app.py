@@ -16,11 +16,18 @@ from assistant_emploi.adequation.contexte import ContexteIndisponible
 from assistant_emploi.adequation.pipeline import PipelineAdequation
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_engine
+from assistant_emploi.depot.client import client_depot
 from assistant_emploi.exploitation.heartbeats import Heartbeats
 from assistant_emploi.horloge import PARIS, HorlogeReelle
+from assistant_emploi.llm import SocleLLM
 from assistant_emploi.llm.traces import traces_du_processus
 from assistant_emploi.notifications.reglages import depuis_reglages as push_depuis_reglages
-from assistant_emploi.redaction.generation import AdequationEnAttente, GenerateurDossier
+from assistant_emploi.redaction.generation import (
+    AdequationEnAttente,
+    GenerateurDossier,
+    RedactionAReprendre,
+)
+from assistant_emploi.redaction.outils import toolset_redaction
 from assistant_emploi.travaux import (
     NOM_TRAVAIL_ADEQUATION,
     NOM_TRAVAIL_DEMO,
@@ -45,18 +52,24 @@ puis 17 min environ ; le Pré-tri déjà fait n'est pas repayé."""
 REPRISE_GENERATION_DOSSIER = RetryStrategy(
     max_attempts=7,
     exponential_wait=5,
-    retry_exceptions={AdequationEnAttente, ModelAPIError, httpx.HTTPError, OSError},
+    retry_exceptions={AdequationEnAttente, RedactionAReprendre},
 )
-"""La génération attend l'Adéquation de l'Offre (texte complet, contrat) et reprend les pannes
-passagères : 5 s, 25 s, 2 min, 10 min, 52 min puis 4 h 20 environ."""
+"""Seule l'attente de l'Adéquation, avant tout appel au LLM, est reprise (5 s, 25 s, 2 min,
+10 min, 52 min puis 4 h 20 environ), plus la reprise unique qu'accorde le générateur après une
+erreur transitoire du fournisseur. Tout autre échec est enregistré sur le Dossier."""
 
 
 @cache
 def _generateur_dossier() -> GenerateurDossier:
     """Le générateur du processus, assemblé au premier travail de génération."""
     reglages = Settings()
-    return GenerateurDossier.depuis_reglages(
-        reglages, get_engine(), push=push_depuis_reglages(reglages)
+    return GenerateurDossier(
+        engine=get_engine(),
+        socle=SocleLLM.depuis_reglages(reglages, get_engine()),
+        depot=client_depot(reglages),
+        toolset=toolset_redaction(reglages),
+        horloge=HorlogeReelle(),
+        push=push_depuis_reglages(reglages),
     )
 
 

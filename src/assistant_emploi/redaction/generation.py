@@ -2,15 +2,21 @@
 
 Usage :
 
-    generateur = GenerateurDossier.depuis_reglages(Settings(), engine)
+    generateur = GenerateurDossier(engine=..., socle=..., depot=..., toolset=..., horloge=...)
     dossier = await generateur.generer("Lumen-Analytics_2026-12-04")
 
 L'agent (étage `redaction`) écrit la Variante CV et la lettre en brouillon par les outils MCP
-d'écriture du service Dépôt, sans commit, et peut les compiler pour les corriger. Le code
-compile ensuite les brouillons, lance les vérifications déterministes et enregistre le Dossier
-« prêt à relire », avec l'horodatage du SLO. Le premier jet est la sortie de l'agent, gardée
-dans sa trace Langfuse ; les modifications de fichiers de contenu qu'il propose sont stockées
-à part avec leur diff, jamais écrites dans le Dépôt.
+d'écriture du service Dépôt, liés à la Candidature (`redaction.outils`), sans commit, et peut
+les compiler pour les corriger. Le code compile ensuite les brouillons, lance les vérifications
+déterministes et enregistre le Dossier « prêt à relire », avec l'horodatage du SLO, le premier
+jet (`\\motivation`, `\\cvaccroche`, `\\jobtitle` tels qu'écrits avant toute édition) et la trace
+Langfuse du run. Les modifications de fichiers de contenu que l'agent propose sont stockées à
+part avec leur diff, jamais écrites dans le Dépôt.
+
+Reprises : seule l'attente de l'Adéquation, avant tout appel au LLM, est reprise sans limite
+par le worker (`AdequationEnAttente`). Une erreur transitoire du fournisseur pendant la
+rédaction est reprise une fois (`RedactionAReprendre`) ; tout autre échec passe le Dossier en
+« echec » avec sa cause, sans repayer la rédaction en boucle.
 """
 
 import asyncio
@@ -18,35 +24,34 @@ import difflib
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
+import httpx
 from pydantic import BaseModel, Field
+from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.toolsets import AbstractToolset
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.adequation.pipeline import derniere_adequation
-from assistant_emploi.collecte.dedup import normaliser_entreprise
 from assistant_emploi.collecte.models import Apparition, OffreCanonique
-from assistant_emploi.collecte.vocabulaire import Contrat
-from assistant_emploi.config import Settings
-from assistant_emploi.depot.client import client_depot
-from assistant_emploi.depot.fichiers import ContenuCv, FicheProjet, LettreValidee
+from assistant_emploi.depot.fichiers import Brouillons, ContenuCv, ContexteRedaction, LettreValidee
 from assistant_emploi.depot.port import Depot
-from assistant_emploi.horloge import Horloge, HorlogeReelle
+from assistant_emploi.horloge import Horloge
 from assistant_emploi.llm import Etage, Prompt, SocleLLM
 from assistant_emploi.notifications.port import Notification, Push
 from assistant_emploi.notifications.service import envoyer_a_tous
-from assistant_emploi.redaction.dossier import DossierLu, lire_dossier
-from assistant_emploi.redaction.latex import analyser_source, texte_brut
+from assistant_emploi.redaction.dossier import DossierLu, PremierJet, lire_dossier
+from assistant_emploi.redaction.latex import analyser_source
 from assistant_emploi.redaction.modeles import Citation, EntreeVerification, OffreVisee
 from assistant_emploi.redaction.models import DossierEnBase, ModificationDeContenu
+from assistant_emploi.redaction.outils import CandidatureEnRedaction
+from assistant_emploi.redaction.rapport import RapportVerification
 from assistant_emploi.redaction.termes import termes_pas_d_experience
 from assistant_emploi.redaction.verifications import verifier_redaction
-from assistant_emploi.texte import Langue, detecter_langue
-from assistant_emploi.worker.depot_mcp import toolset_redaction
+from assistant_emploi.texte import detecter_langue
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +60,11 @@ PROMPT_PAR_DEFAUT = DOSSIER_PROMPTS / "redaction_dossier.v1.md"
 
 NOMBRE_D_EXEMPLES = 3
 """Les lettres validées les plus récentes données en exemples de style (#8 : 2 ou 3)."""
+
+REPRISES_DU_FOURNISSEUR = 1
+"""Les reprises permises après une erreur transitoire du fournisseur pendant la rédaction."""
+
+ERREURS_TRANSITOIRES = (ModelAPIError, httpx.TransportError)
 
 REGLAGES = ModelSettings(temperature=0)
 
@@ -76,7 +86,11 @@ class CandidatureSansDossier(LookupError):
 
 class AdequationEnAttente(RuntimeError):
     """L'Adéquation de l'Offre n'est pas terminée : son texte complet et son contrat manquent
-    encore. Le travail est repris plus tard."""
+    encore. Rien n'a été payé : le travail est repris plus tard."""
+
+
+class RedactionAReprendre(RuntimeError):
+    """Une erreur transitoire du fournisseur a interrompu la rédaction : une reprise reste."""
 
 
 class ModificationProposee(BaseModel):
@@ -103,20 +117,20 @@ class SortieRedaction(BaseModel):
 
 
 @dataclass(frozen=True)
-class _Offre:
-    id: int
-    intitule: str
-    entreprise: str
-    ville: str
-    texte: str | None
-    langue: Langue
-    contrat: Contrat | None
+class _Redaction:
+    """Ce que l'agent a produit : sa sortie, ses brouillons et la trace de son run."""
+
+    sortie: SortieRedaction
+    brouillons: Brouillons
+    trace: str | None
 
 
 class GenerateurDossier:
     """Génère le Dossier de candidature d'une Candidature « en préparation ».
 
-    Aucune transaction n'est ouverte pendant un appel au LLM ou au service Dépôt.
+    Aucune transaction n'est ouverte pendant un appel au LLM ou au service Dépôt. Le `toolset`
+    (outils de rédaction liés à la Candidature) est injecté par l'appelant : le worker, qui
+    l'assemble depuis les réglages.
     """
 
     def __init__(
@@ -125,7 +139,7 @@ class GenerateurDossier:
         engine: Engine,
         socle: SocleLLM,
         depot: Depot,
-        toolset: AbstractToolset,
+        toolset: AbstractToolset[CandidatureEnRedaction],
         horloge: Horloge,
         push: Push | None = None,
         prompt: Prompt | None = None,
@@ -138,113 +152,148 @@ class GenerateurDossier:
         self._push = push
         self._prompt = prompt or Prompt.charger(PROMPT_PAR_DEFAUT)
 
-    @classmethod
-    def depuis_reglages(
-        cls, reglages: Settings, engine: Engine, push: Push | None = None
-    ) -> "GenerateurDossier":
-        """Le générateur de production : socle LLM selon `LLM_MODE`, service Dépôt des
-        réglages (API interne et façade MCP), horloge réelle."""
-        return cls(
-            engine=engine,
-            socle=SocleLLM.depuis_reglages(reglages, engine),
-            depot=client_depot(reglages),
-            toolset=toolset_redaction(reglages),
-            horloge=HorlogeReelle(),
-            push=push,
-        )
-
     async def generer(self, dossier: str) -> DossierLu:
-        """Rédige, compile et vérifie le Dossier, puis l'enregistre « prêt à relire ».
+        """Rédige, compile et vérifie le Dossier, puis l'enregistre « prêt à relire ». Un
+        Dossier déjà prêt à relire est rendu tel quel.
 
         Lève `CandidatureSansDossier` sans « Je postule » enregistré, `AdequationEnAttente`
-        tant que l'Adéquation de l'Offre n'est pas terminée.
+        tant que l'Adéquation de l'Offre n'est pas terminée, `RedactionAReprendre` après une
+        erreur transitoire du fournisseur s'il reste une reprise ; sinon, un échec est
+        enregistré (statut « echec ») et le Dossier est rendu.
         """
-        offre = await asyncio.to_thread(self._offre, dossier)
-        claude_md, fiches, contenus, lettres = await asyncio.gather(
-            asyncio.to_thread(self._depot.claude_md),
-            asyncio.to_thread(self._depot.fiches_projet),
-            asyncio.to_thread(self._depot.contenus_cv),
-            asyncio.to_thread(self._depot.lettres_validees),
+        deja = await asyncio.to_thread(self._lire, dossier)
+        if deja.statut == "pret_a_relire":
+            return deja
+        offre_id, offre = await asyncio.to_thread(self._offre, dossier)
+        try:
+            contexte = await asyncio.to_thread(self._depot.contexte_redaction, dossier)
+            redaction = await self._rediger(dossier, offre_id, offre, contexte)
+            rapport = await self._verifier(dossier, offre, contexte, redaction)
+        except ERREURS_TRANSITOIRES as erreur:
+            if deja.reprises < REPRISES_DU_FOURNISSEUR:
+                await asyncio.to_thread(self._compter_une_reprise, dossier)
+                raise RedactionAReprendre(dossier) from erreur
+            return await asyncio.to_thread(self._echouer, dossier, erreur)
+        except Exception as erreur:
+            logger.exception("Dossier %s : génération en échec", dossier)
+            return await asyncio.to_thread(self._echouer, dossier, erreur)
+        lu = await asyncio.to_thread(
+            self._enregistrer, dossier, offre, contexte, redaction, rapport
         )
-        contenus = [c for c in contenus if c.langue == offre.langue]
+        await asyncio.to_thread(self._notifier, lu, offre)
+        return lu
+
+    # --- les étapes ----------------------------------------------------------------------
+
+    async def _rediger(
+        self, dossier: str, offre_id: int, offre: OffreVisee, contexte: ContexteRedaction
+    ) -> _Redaction:
+        """Le run de l'agent : il écrit et compile les brouillons par ses outils."""
+        assert offre.langue is not None
         agent = self._socle.agent(
             self._prompt,
             etage=Etage.REDACTION,
             output_type=SortieRedaction,
-            variables={
-                "claude_md": claude_md.strip(),
-                "fiches_projet": _fiches_projet(fiches),
-                "contenus_cv": _contenus_cv(contenus),
-                "exemples": _exemples(lettres, offre.entreprise),
-            },
+            variables=_variables(contexte, offre),
             model_settings=REGLAGES,
-            offre_id=offre.id,
+            offre_id=offre_id,
             toolsets=[self._toolset],
+            deps_type=CandidatureEnRedaction,
         )
-        jour = self._horloge.aujourd_hui()
-        sortie = (await agent.run(_message(dossier, offre, jour))).output
-
-        compilations = await asyncio.to_thread(self._depot.compiler_brouillons, dossier)
+        resultat = await agent.run(
+            _message(offre, self._horloge.aujourd_hui()),
+            deps=CandidatureEnRedaction(dossier=dossier, langue=offre.langue),
+        )
         brouillons = await asyncio.to_thread(self._depot.brouillons, dossier)
-        rapport = verifier_redaction(
+        return _Redaction(resultat.output, brouillons, _trace(resultat))
+
+    async def _verifier(
+        self,
+        dossier: str,
+        offre: OffreVisee,
+        contexte: ContexteRedaction,
+        redaction: _Redaction,
+    ) -> RapportVerification:
+        compilations = await asyncio.to_thread(self._depot.compiler_brouillons, dossier)
+        brouillons = redaction.brouillons
+        return verifier_redaction(
             EntreeVerification(
-                offre=OffreVisee(
-                    entreprise=offre.entreprise,
-                    intitule=offre.intitule,
-                    langue=offre.langue,
-                    contrat=offre.contrat,
-                ),
+                offre=offre,
                 lettre_tex=brouillons.lettre.tex if brouillons.lettre else "",
                 cv_tex=brouillons.cv.tex if brouillons.cv else "",
-                citations=sortie.citations,
-                fiches=fiches,
-                termes_interdits=termes_pas_d_experience(claude_md),
-                justifications=sortie.justifications,
+                citations=redaction.sortie.citations,
+                fiches=contexte.fiches_projet,
+                termes_interdits=termes_pas_d_experience(contexte.claude_md),
+                justifications=redaction.sortie.justifications,
                 compilations=compilations,
+                template_lettre=contexte.template_lettre,
             )
         )
+
+    def _enregistrer(
+        self,
+        dossier: str,
+        offre: OffreVisee,
+        contexte: ContexteRedaction,
+        redaction: _Redaction,
+        rapport: RapportVerification,
+    ) -> DossierLu:
+        maintenant = self._horloge.maintenant().astimezone(UTC)
+        brouillons = redaction.brouillons
         with Session(self._engine) as session, session.begin():
             ligne = session.get_one(DossierEnBase, dossier)
             ligne.statut = "pret_a_relire"
-            ligne.pret_a_relire_le = self._horloge.maintenant().astimezone(UTC)
+            ligne.pret_a_relire_le = maintenant
+            ligne.erreur = None
             ligne.langue = offre.langue
             ligne.variante_cv = brouillons.cv.chemin if brouillons.cv else None
             ligne.lettre = brouillons.lettre.chemin if brouillons.lettre else None
+            ligne.premier_jet = premier_jet(brouillons).model_dump()
+            ligne.trace = redaction.trace
             ligne.rapport = rapport.model_dump(mode="json")
-            ligne.justifications = sortie.justifications
-            ligne.citations = [c.model_dump() for c in sortie.citations]
+            ligne.justifications = redaction.sortie.justifications
+            ligne.citations = [c.model_dump() for c in redaction.sortie.citations]
             ligne.version_prompt = self._prompt.version
             ligne.modele = self._socle.nom_du_modele(self._prompt, etage=Etage.REDACTION)
-            for modification in sortie.modifications_de_contenu:
-                session.add(_modification(dossier, modification, contenus, ligne.pret_a_relire_le))
-            if self._push is not None:
-                envoyer_a_tous(
-                    session,
-                    self._push,
-                    Notification(
-                        titre="Dossier prêt à relire",
-                        corps=f"{offre.intitule} chez {offre.entreprise}",
-                        url=f"/candidatures/{dossier}",
-                    ),
-                    maintenant=ligne.pret_a_relire_le,
-                )
+            for proposee in redaction.sortie.modifications_de_contenu:
+                session.add(_modification(dossier, proposee, contexte.contenus_cv, maintenant))
+        return self._lire(dossier)
+
+    def _notifier(self, lu: DossierLu, offre: OffreVisee) -> None:
+        if self._push is None:
+            return
+        with Session(self._engine) as session, session.begin():
+            envoyer_a_tous(
+                session,
+                self._push,
+                Notification(
+                    titre="Dossier prêt à relire",
+                    corps=f"{offre.intitule} chez {offre.entreprise}",
+                    url=f"/candidatures/{lu.dossier}",
+                ),
+                maintenant=self._horloge.maintenant().astimezone(UTC),
+            )
+
+    # --- la base ---------------------------------------------------------------------------
+
+    def _lire(self, dossier: str) -> DossierLu:
         with Session(self._engine) as session:
             lu = lire_dossier(session, dossier)
-        assert lu is not None
+        if lu is None or lu.offre_id is None:
+            raise CandidatureSansDossier(dossier)
         return lu
 
-    def _offre(self, dossier: str) -> _Offre:
+    def _offre(self, dossier: str) -> tuple[int, OffreVisee]:
         with Session(self._engine) as session:
-            ligne = session.get(DossierEnBase, dossier)
-            if ligne is None or ligne.offre_id is None:
-                raise CandidatureSansDossier(dossier)
-            adequation = derniere_adequation(session, ligne.offre_id)
+            offre_id = session.get_one(DossierEnBase, dossier).offre_id
+            assert offre_id is not None
+            adequation = derniere_adequation(session, offre_id)
             if adequation is None or adequation.etape != "terminee":
                 raise AdequationEnAttente(dossier)
-            offre = session.get_one(OffreCanonique, ligne.offre_id)
+            offre = session.get_one(OffreCanonique, offre_id)
             textes = session.scalars(
                 select(Apparition.texte).where(
-                    Apparition.offre_id == offre.id, Apparition.texte.is_not(None)
+                    Apparition.offre_id == offre_id, Apparition.texte.is_not(None)
                 )
             )
             texte = max((t for t in textes if t.strip()), key=len, default=None)
@@ -253,22 +302,99 @@ class GenerateurDossier:
                 or (detecter_langue(texte) if texte else None)
                 or "fr"
             )
-            return _Offre(
-                id=offre.id,
-                intitule=offre.titre,
+            return offre_id, OffreVisee(
                 entreprise=offre.entreprise,
+                intitule=offre.titre,
                 ville=offre.ville,
-                texte=texte,
                 langue=langue,
+                texte=texte,
                 contrat=adequation.champs.contrat,
             )
 
+    def _compter_une_reprise(self, dossier: str) -> None:
+        with Session(self._engine) as session, session.begin():
+            session.get_one(DossierEnBase, dossier).reprises += 1
 
-def _message(dossier: str, offre: _Offre, jour: date) -> str:
-    """Le contenu variable de la requête : la Candidature et son Offre, après le préfixe."""
+    def _echouer(self, dossier: str, erreur: BaseException) -> DossierLu:
+        with Session(self._engine) as session, session.begin():
+            ligne = session.get_one(DossierEnBase, dossier)
+            ligne.statut = "echec"
+            ligne.erreur = f"{type(erreur).__name__} : {erreur}"[:2000]
+        return self._lire(dossier)
+
+
+def premier_jet(brouillons: Brouillons) -> PremierJet:
+    """`\\motivation`, `\\cvaccroche` et `\\jobtitle` tels que l'agent les a écrits en dernier
+    avant « prêt à relire » : la référence de la distance d'édition (#14)."""
+    macros = {
+        m.nom: m.valeur
+        for brouillon in (brouillons.lettre, brouillons.cv)
+        if brouillon is not None
+        for m in analyser_source(brouillon.tex).macros
+    }
+    return PremierJet(
+        motivation=macros.get("motivation"),
+        cvaccroche=macros.get("cvaccroche"),
+        jobtitle=macros.get("jobtitle"),
+    )
+
+
+def _trace(resultat) -> str | None:
+    """L'identifiant de la trace du run (Langfuse), lu dans son `traceparent` W3C
+    (`00-<trace>-<span>-<drapeaux>`) ; `None` quand aucune trace n'est exportée. Passe par
+    l'accès privé `_traceparent` de PydanticAI : la seule source de cet identifiant."""
+    traceparent = resultat._traceparent(required=False)
+    if not traceparent:
+        return None
+    trace = traceparent.split("-")[1]
+    return None if set(trace) == {"0"} else trace
+
+
+def _variables(contexte: ContexteRedaction, offre: OffreVisee) -> dict[str, str]:
+    contenus = [c for c in contexte.contenus_cv if c.langue == offre.langue]
+    return {
+        "claude_md": contexte.claude_md.strip(),
+        "fiches_projet": "\n\n".join(
+            f"### Fiche projet `{fiche.id}` : {fiche.titre}\n\n{fiche.texte.strip()}"
+            for fiche in contexte.fiches_projet
+        ),
+        "contenus_cv": "\n\n".join(
+            f"### `{contenu.nom}`\n\n```latex\n{contenu.tex.strip()}\n```" for contenu in contenus
+        ),
+        "exemples": _exemples(contexte),
+    }
+
+
+def exemples_de_style(contexte: ContexteRedaction) -> list[LettreValidee]:
+    """Les lettres validées les plus récentes, sans celle de l'Offre (leave-one-out).
+
+    Une lettre est exclue quand elle porte encore l'en-tête de brouillon de cette Candidature
+    (le seul lien exact entre une lettre et son Offre), ou quand elle est pour la même
+    entreprise : une approximation, faute de lien entre les lettres commitées et les dossiers
+    de `Candidatures/`, qui écarte aussi une autre Offre chez la même entreprise. Les lettres
+    d'exemple du template ne sont pas des lettres validées : le Dépôt les écarte déjà.
+    """
+    return [
+        lettre
+        for lettre in contexte.lettres_validees
+        if lettre.candidature != contexte.candidature and lettre.entreprise != contexte.entreprise
+    ][:NOMBRE_D_EXEMPLES]
+
+
+def _exemples(contexte: ContexteRedaction) -> str:
+    retenues = exemples_de_style(contexte)
+    if not retenues:
+        return "(Aucune lettre validée.)"
+    return "\n\n".join(
+        f"### `{lettre.chemin}`\n\n```latex\n{lettre.tex.strip()}\n```" for lettre in retenues
+    )
+
+
+def _message(offre: OffreVisee, jour: date) -> str:
+    """Le contenu variable de la requête : l'Offre, après le préfixe."""
+    assert offre.langue is not None
     date_envoi = f"{jour.day} {_MOIS[offre.langue][jour.month - 1]} {jour.year}"
     lignes = [
-        f"Candidature : {dossier}",
         f"Intitulé : {offre.intitule}",
         f"Entreprise : {offre.entreprise}",
         f"Lieu : {offre.ville or 'inconnu'}",
@@ -283,46 +409,11 @@ def _message(dossier: str, offre: _Offre, jour: date) -> str:
     return "\n".join(lignes)
 
 
-def _fiches_projet(fiches: Sequence[FicheProjet]) -> str:
-    return "\n\n".join(
-        f"### Fiche projet `{fiche.id}` : {fiche.titre}\n\n{fiche.texte.strip()}"
-        for fiche in fiches
-    )
-
-
-def _contenus_cv(contenus: Sequence[ContenuCv]) -> str:
-    return "\n\n".join(
-        f"### `{contenu.nom}`\n\n```latex\n{contenu.tex.strip()}\n```" for contenu in contenus
-    )
-
-
-def _exemples(lettres: Sequence[LettreValidee], entreprise: str) -> str:
-    """Les lettres validées les plus récentes, sauf celles pour l'entreprise de l'Offre
-    (leave-one-out : une Offre déjà rédigée ne sert pas d'exemple à elle-même)."""
-    cible = normaliser_entreprise(entreprise)
-    retenues = [
-        lettre for lettre in lettres if normaliser_entreprise(_entreprise_de(lettre)) != cible
-    ][:NOMBRE_D_EXEMPLES]
-    if not retenues:
-        return "(Aucune lettre validée.)"
-    return "\n\n".join(
-        f"### `{lettre.chemin}`\n\n```latex\n{lettre.tex.strip()}\n```" for lettre in retenues
-    )
-
-
-def _entreprise_de(lettre: LettreValidee) -> str:
-    """L'entreprise d'une lettre : sa macro `\\entreprise`, sinon son nom de fichier."""
-    macros = {m.nom: m.valeur for m in analyser_source(lettre.tex).macros}
-    if "entreprise" in macros:
-        return texte_brut(macros["entreprise"])
-    return Path(lettre.chemin).stem.removeprefix("lettre_").replace("_", " ")
-
-
 def _modification(
-    dossier: str, proposee: ModificationProposee, contenus: Sequence[ContenuCv], moment
+    dossier: str, proposee: ModificationProposee, contenus: Sequence[ContenuCv], moment: datetime
 ) -> ModificationDeContenu:
-    contenu = next((c for c in contenus if c.nom == proposee.fichier.removesuffix(".tex")), None)
-    fichier = f"cv/{proposee.fichier.removesuffix('.tex')}.tex"
+    nom = proposee.fichier.removesuffix(".tex")
+    contenu = next((c for c in contenus if c.nom == nom), None)
     diff = None
     if contenu is not None and proposee.avant and proposee.avant in contenu.tex:
         nouveau = contenu.tex.replace(proposee.avant, proposee.apres, 1)
@@ -330,13 +421,13 @@ def _modification(
             difflib.unified_diff(
                 contenu.tex.splitlines(keepends=True),
                 nouveau.splitlines(keepends=True),
-                fromfile=f"a/{fichier}",
-                tofile=f"b/{fichier}",
+                fromfile=f"a/{contenu.chemin}",
+                tofile=f"b/{contenu.chemin}",
             )
         )
     return ModificationDeContenu(
         dossier=dossier,
-        fichier=fichier,
+        fichier=contenu.chemin if contenu else proposee.fichier,
         avant=proposee.avant,
         apres=proposee.apres,
         diff=diff,
