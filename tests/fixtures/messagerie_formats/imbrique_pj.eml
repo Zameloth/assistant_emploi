@@ -1,0 +1,27 @@
+From: rh@brumeval.example.org
+To: candidat@example.com
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+Subject: imbrique
+Message-ID: <f06@example.org>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary=M
+
+--M
+Content-Type: multipart/alternative; boundary=A
+
+--A
+Content-Type: text/plain; charset=utf-8
+
+texte brut
+--A
+Content-Type: text/html; charset=utf-8
+
+<p>html</p>
+--A--
+--M
+Content-Type: application/pdf; name=cv.pdf
+Content-Disposition: attachment; filename=cv.pdf
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQK
+--M--

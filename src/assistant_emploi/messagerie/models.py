@@ -1,0 +1,51 @@
+"""Les messages relevés et le curseur de la Relève, par dossier."""
+
+from datetime import datetime
+from typing import Literal
+
+from sqlalchemy import JSON, DateTime, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from assistant_emploi.db import Base
+
+StatutMessage = Literal["a_traiter", "en_attente_de_lecture", "envoye", "ecarte"]
+"""`a_traiter` : reçu en boîte de réception, pour la détection des transitions ;
+`en_attente_de_lecture` : email d'alerte, lu Source par Source par l'autre backlog (#29) ;
+`envoye` : dossier Envoyés ; `ecarte` : écarté par le filtre, sans corps conservé."""
+
+
+class MessageReleve(Base):
+    __tablename__ = "message_releve"
+    __table_args__ = (
+        UniqueConstraint("dossier", "uidvalidity", "uid", name="uq_message_releve_uid"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    dossier: Mapped[str] = mapped_column(String)
+    uidvalidity: Mapped[int] = mapped_column(Integer)
+    uid: Mapped[int] = mapped_column(Integer)
+    message_id: Mapped[str | None] = mapped_column(String)
+    empreinte: Mapped[str] = mapped_column(String(64), index=True)
+    """Identité stable du message d'une UIDVALIDITY à l'autre (voir `MessageBrut`)."""
+    expediteur: Mapped[str] = mapped_column(String)
+    destinataires: Mapped[list[str]] = mapped_column(JSON)
+    objet: Mapped[str] = mapped_column(Text)
+    recu_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    corps: Mapped[str | None] = mapped_column(Text)
+    corps_html: Mapped[str | None] = mapped_column(Text)
+    """Le HTML, pour les liens que le texte omet (lecture des alertes, #29)."""
+    anomalie: Mapped[str | None] = mapped_column(String)
+    """Ce qui n'a pas pu être lu correctement ; le message est stocké quand même."""
+    statut: Mapped[StatutMessage] = mapped_column(String)
+    motif_ecart: Mapped[str | None] = mapped_column(String)
+    releve_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class CurseurReleve(Base):
+    """Le dernier UID relevé d'un dossier, valable pour l'UIDVALIDITY notée."""
+
+    __tablename__ = "curseur_releve"
+
+    dossier: Mapped[str] = mapped_column(String, primary_key=True)
+    uidvalidity: Mapped[int] = mapped_column(Integer)
+    dernier_uid: Mapped[int] = mapped_column(Integer)

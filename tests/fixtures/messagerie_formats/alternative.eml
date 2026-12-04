@@ -1,0 +1,17 @@
+From: alertes@jobs.example.net
+To: candidat@example.com
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+Subject: alt
+Message-ID: <f05@example.org>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary=A
+
+--A
+Content-Type: text/plain; charset=utf-8
+
+texte brut
+--A
+Content-Type: text/html; charset=utf-8
+
+<p>html avec <a href="https://offres.example.net/2">lien</a></p>
+--A--

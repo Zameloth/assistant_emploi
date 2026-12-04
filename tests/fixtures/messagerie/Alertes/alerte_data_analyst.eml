@@ -1,0 +1,19 @@
+From: Alertes Emploi <alertes@jobs.example.net>
+To: Candidat Synthetique <candidat@example.com>
+Subject: 3 nouvelles offres Data Analyst à Paris
+Date: Tue, 01 Dec 2026 07:00:00 +0100
+Message-ID: <alerte-003@jobs.example.net>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="frontiere"
+
+--frontiere
+Content-Type: text/plain; charset=utf-8
+
+Offre 1 : Data Analyst chez Brumeval, Paris.
+Offre 2 : Data Analyst chez Cendrelune, Paris.
+
+--frontiere
+Content-Type: text/html; charset=utf-8
+
+<html><body><p>Offre 1 : Data Analyst chez Brumeval, Paris.</p><p>Offre 2 : Data Analyst chez Cendrelune, Paris.</p></body></html>
+--frontiere--

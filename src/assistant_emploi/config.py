@@ -1,10 +1,10 @@
 import datetime as dt
 import logging
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import AliasChoices, Field, SecretStr, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +81,17 @@ class Settings(BaseSettings):
     depot_api_url: str = "http://depot:8000"
     depot_timeout_api: float = Field(default=30.0, gt=0)
 
+    # Relève IMAP via Proton Bridge. Les identifiants sont ceux que `info` affiche dans Bridge
+    # (après `docker compose run --rm bridge init`), pas ceux du compte Proton. Vides, la Relève
+    # échoue proprement et son heartbeat vieillit.
+    bridge_hote: str = "bridge"
+    bridge_port_imap: int = Field(default=143, gt=0)
+    bridge_utilisateur: str | None = None
+    bridge_mot_de_passe: SecretStr | None = None
+    # Expéditeurs connus sans intérêt, écartés avant tout LLM (adresse, domaine ou `*.domaine`,
+    # séparés par des virgules), en plus des pubs Proton.
+    messagerie_expediteurs_ecartes: Annotated[list[str], NoDecode] = []
+
     # Traces OTel vers Langfuse : exportées seulement si les trois sont renseignés.
     # `LANGFUSE_BASE_URL` est le nom actuel des SDK Langfuse ; `LANGFUSE_HOST`, l'ancien.
     langfuse_host: str | None = Field(
@@ -124,6 +135,18 @@ class Settings(BaseSettings):
     @classmethod
     def _fournisseurs_vides(cls, valeur: object) -> object:
         return None if valeur in ("", []) else valeur
+
+    @field_validator("bridge_utilisateur", "bridge_mot_de_passe", mode="before")
+    @classmethod
+    def _identifiants_vides(cls, valeur: object) -> object:
+        return None if valeur == "" else valeur
+
+    @field_validator("messagerie_expediteurs_ecartes", mode="before")
+    @classmethod
+    def _expediteurs_en_liste(cls, valeur: object) -> object:
+        if isinstance(valeur, str):
+            return [e.strip() for e in valeur.split(",") if e.strip()]
+        return valeur
 
     @field_validator("llm_cassettes", mode="before")
     @classmethod

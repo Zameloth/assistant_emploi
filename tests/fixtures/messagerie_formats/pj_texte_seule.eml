@@ -1,0 +1,14 @@
+From: rh@brumeval.example.org
+To: candidat@example.com
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+Subject: pj
+Message-ID: <f07@example.org>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary=M
+
+--M
+Content-Type: text/plain; name=notes.txt
+Content-Disposition: attachment; filename=notes.txt
+
+contenu de la pièce jointe
+--M--
