@@ -14,7 +14,7 @@ from pydantic_ai.settings import ModelSettings
 from assistant_emploi.collecte.vocabulaire import Contrat, Teletravail
 from assistant_emploi.llm import Etage, Prompt, SocleLLM
 
-PROMPT = Path(__file__).parent / "prompts" / "extraction_offre.v1.md"
+PROMPT = Path(__file__).parent / "prompts" / "extraction_offre.v2.md"
 TEXTE_MAX = 30_000
 """Caractères du texte transmis au modèle : une page très longue est tronquée."""
 
@@ -32,6 +32,13 @@ class OffreExtraite(BaseModel):
 
 REGLAGES_EXTRACTION = ModelSettings(temperature=0)
 """Température nulle : le même texte donne les mêmes champs."""
+
+
+class _SortieDuModele(OffreExtraite):
+    """Le schéma que voit le modèle : `texte` est obligatoire, sinon un modèle économe l'omet.
+    Une chaîne vide dit qu'il n'y a pas d'Offre dans le texte."""
+
+    texte: str = Field(description="Le texte de l'Offre elle-même ; vide s'il n'y a pas d'Offre.")
 
 
 class ExtractionEchouee(Exception):
@@ -63,11 +70,12 @@ class ExtracteurLLM:
         agent = self._socle.agent(
             self._prompt,
             etage=Etage.TRIAGE,
-            output_type=OffreExtraite,
+            output_type=_SortieDuModele,
             model_settings=REGLAGES_EXTRACTION,
         )
         try:
-            return (await agent.run(texte[:TEXTE_MAX])).output
+            sortie = (await agent.run(texte[:TEXTE_MAX])).output
+            return OffreExtraite(**{**sortie.model_dump(), "texte": sortie.texte or None})
         except UnexpectedModelBehavior as erreur:
             raise ExtractionEchouee(f"sortie inutilisable : {erreur}") from erreur
         except ModelAPIError as erreur:

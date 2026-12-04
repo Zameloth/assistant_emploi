@@ -8,7 +8,7 @@ import asyncio
 
 import pytest
 from pydantic_ai.exceptions import ModelHTTPError
-from pydantic_ai.messages import ModelResponse, TextPart
+from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
 from assistant_emploi.collecte.extraction import (
@@ -108,3 +108,12 @@ def test_un_fournisseur_injoignable_rend_l_extraction_indisponible(engine):
 
     with pytest.raises(ExtractionIndisponible):
         asyncio.run(_extracteur(engine, injoignable).extraire(TEXTE_OFFRE))
+
+
+def test_une_sortie_sans_texte_d_offre_est_refusee(engine):
+    def sans_texte(messages, info):
+        champs = {"entreprise": "Atelier Fictif", "titre": "Ingénieur data"}
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, champs)])
+
+    with pytest.raises(ExtractionEchouee):
+        asyncio.run(_extracteur(engine, sans_texte).extraire(TEXTE_OFFRE))
