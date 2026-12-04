@@ -38,9 +38,13 @@ Profil : 2 ans d'expérience.
 Mentions légales | Cookies | Plan du site | Contact
 """
 
-TEXTE_OFFRE_SEUL = """Atelier Fictif recrute un Ingénieur data en CDI à Lyon, en télétravail partiel.
-Missions : maintenir les pipelines de données (Python, SQL).
-Profil : 2 ans d'expérience."""
+TEXTE_OFFRE_SEUL = "\n".join(
+    [
+        "Atelier Fictif recrute un Ingénieur data en CDI à Lyon, en télétravail partiel.",
+        "Missions : maintenir les pipelines de données (Python, SQL).",
+        "Profil : 2 ans d'expérience.",
+    ]
+)
 
 
 class SourceEnPanne:
