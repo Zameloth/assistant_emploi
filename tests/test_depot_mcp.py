@@ -1,17 +1,25 @@
 import asyncio
+import datetime as dt
 
 import pytest
 from fastapi.testclient import TestClient
 from mcp import Client
 
 from assistant_emploi.depot.api import create_app
-from assistant_emploi.depot.facade_mcp import CHEMIN_MCP, creer_facade_mcp
+from assistant_emploi.depot.facade_mcp import CHEMIN_MCP, OUTILS_DE_REDACTION, creer_facade_mcp
 from assistant_emploi.depot.factice import depot_factice
+from assistant_emploi.depot.fichiers import OffreSuivie
+from assistant_emploi.depot.port import NouvelleCandidature
 
 
 @pytest.fixture
-def facade(persona, tmp_path):
-    return creer_facade_mcp(depot_factice(persona, tmp_path))
+def service(persona, tmp_path):
+    return depot_factice(persona, tmp_path)
+
+
+@pytest.fixture
+def facade(service):
+    return creer_facade_mcp(service)
 
 
 def _avec_client(facade, action):
@@ -22,7 +30,7 @@ def _avec_client(facade, action):
     return asyncio.run(executer())
 
 
-def test_la_facade_n_expose_que_des_outils_de_lecture(facade):
+def test_la_facade_n_expose_que_des_lectures_et_l_ecriture_des_brouillons(facade):
     async def noms(client):
         return {outil.name for outil in (await client.list_tools()).tools}
 
@@ -36,8 +44,11 @@ def test_la_facade_n_expose_que_des_outils_de_lecture(facade):
         "lire_attentes",
         "lire_claude_md",
         "lire_suivi_candidature",
+        "ecrire_variante_cv",
+        "ecrire_lettre",
+        "compiler_brouillons",
     }
-    for nom in exposes:
+    for nom in exposes - OUTILS_DE_REDACTION:
         assert nom.startswith(("lire_", "lister_")), nom
 
 
@@ -128,3 +139,65 @@ def test_la_facade_accepte_le_host_du_service_sur_le_reseau_du_projet(persona, t
         reponse = client.post(CHEMIN_MCP, json=corps, headers=entetes)
 
     assert reponse.status_code == 200, reponse.text
+
+
+def _en_preparation(service, entreprise="Pixelia"):
+    return service.creer_candidature(
+        NouvelleCandidature(
+            offre=OffreSuivie(intitule="Ingénieur ML", entreprise=entreprise, source="LinkedIn"),
+            date=dt.date(2026, 12, 4),
+        )
+    )
+
+
+def test_l_agent_ecrit_la_variante_cv_et_la_lettre_en_brouillon_par_la_facade(facade, service):
+    dossier = _en_preparation(service)
+
+    cv = _appeler(
+        facade,
+        "ecrire_variante_cv",
+        {
+            "candidature": dossier,
+            "contenu": "fr_content",
+            "jobtitle": "Ingénieure ML",
+            "cvaccroche": "J'évalue des modèles.",
+        },
+    )
+    lettre = _appeler(
+        facade,
+        "ecrire_lettre",
+        {"candidature": dossier, "macros": {"entreprise": "Pixelia", "motivation": "Motivation."}},
+    )
+
+    assert not cv.is_error and not lettre.is_error
+    assert _texte(cv) == "cv/cv_fr_pixelia.tex"
+    assert _texte(lettre) == "lettre_motivation/lettre_pixelia.tex"
+    brouillons = service.brouillons(dossier)
+    assert "\\def\\cvaccroche{J'évalue des modèles.}" in brouillons.cv.tex
+    assert "\\def\\motivation{Motivation.}" in brouillons.lettre.tex
+
+
+def test_une_ecriture_refusee_est_une_erreur_d_outil_que_l_agent_peut_corriger(facade, service):
+    dossier = _en_preparation(service)
+
+    inconnue = _appeler(
+        facade,
+        "ecrire_lettre",
+        {"candidature": "Inexistante_2026-12-04", "macros": {"motivation": "M."}},
+    )
+    desequilibree = _appeler(
+        facade, "ecrire_lettre", {"candidature": dossier, "macros": {"motivation": "M. }"}}
+    )
+
+    assert inconnue.is_error and "Candidature inconnue" in _texte(inconnue)
+    assert desequilibree.is_error and "accolades" in _texte(desequilibree)
+    assert service.brouillons(dossier).lettre is None
+
+
+def test_compiler_les_brouillons_par_la_facade_rend_un_resultat_par_document(facade, service):
+    dossier = _en_preparation(service)
+
+    resultats = _appeler(facade, "compiler_brouillons", {"candidature": dossier})
+
+    assert [r["document"] for r in resultats.structured_content["result"]] == ["lettre", "cv"]
+    assert not any(r["reussie"] for r in resultats.structured_content["result"])

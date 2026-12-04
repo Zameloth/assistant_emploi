@@ -12,6 +12,7 @@ from assistant_emploi.depot.compilation import ResultatCompilation
 from assistant_emploi.depot.fichiers import (
     Attentes,
     Brouillons,
+    ContenuCv,
     Coordonnees,
     DepotFileError,
     EntrepriseCible,
@@ -51,6 +52,14 @@ class ClientDepot:
 
     def fiches_projet(self) -> list[FicheProjet]:
         return self._lire(list[FicheProjet], "/fiches-projet")
+
+    def claude_md(self) -> str:
+        reponse = self._http.get("/claude-md")
+        self._verifier(reponse)
+        return reponse.text
+
+    def contenus_cv(self) -> list[ContenuCv]:
+        return self._lire(list[ContenuCv], "/contenus-cv")
 
     def compiler(self, lettre_tex: str, cv_tex: str) -> list[ResultatCompilation]:
         sources = SourcesACompiler(lettre_tex=lettre_tex, cv_tex=cv_tex)

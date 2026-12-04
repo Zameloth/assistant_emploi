@@ -24,6 +24,7 @@ from assistant_emploi.depot.compilation import (
 from assistant_emploi.depot.fichiers import (
     Attentes,
     Brouillons,
+    ContenuCv,
     Coordonnees,
     DepotFileError,
     EntrepriseCible,
@@ -287,6 +288,20 @@ class ServiceDepot:
         fichier = {"fr": "fr_content.tex", "en": "eng_content.tex"}[langue]
         with self._lecture():
             return load_profil(self._racine / "cv" / fichier)
+
+    def contenus_cv(self) -> list[ContenuCv]:
+        """Les fichiers de contenu du CV (`cv/fr_content*.tex`, `cv/eng_content*.tex`)."""
+        with self._lecture():
+            return [
+                ContenuCv(
+                    nom=fichier.stem,
+                    langue=fichiers_brouillons.LANGUE_DU_FICHIER[langue],
+                    tex=load_profil(fichier),
+                )
+                for langue, prefixe in fichiers_brouillons.PREFIXE_CONTENU.items()
+                for fichier in sorted((self._racine / "cv").glob(f"{prefixe}*.tex"))
+                if fichier.stem == prefixe or fichier.stem.startswith(f"{prefixe}_")
+            ]
 
     def fiche_projet(self, id: str) -> FicheProjet | None:
         return next((fiche for fiche in self.fiches_projet() if fiche.id == id), None)

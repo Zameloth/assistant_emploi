@@ -1,10 +1,13 @@
-"""Façade MCP du service Dépôt : les outils de lecture offerts aux agents (ADR 0001).
+"""Façade MCP du service Dépôt : les outils offerts aux agents (ADR 0001).
 
-Elle s'appuie sur le même cœur (`ServiceDepot`) que l'API interne. Elle n'offre aucun outil de
-transition, de Label ni de commit : les écritures de brouillons et la compilation arrivent avec
-la génération du Dossier de candidature.
+Elle s'appuie sur le même cœur (`ServiceDepot`) que l'API interne. Elle offre la lecture du
+Profil, des Fiches projet et des Attentes, et l'écriture des brouillons du Dossier de
+candidature, sans commit, avec leur compilation. Elle n'offre aucun outil de transition, de
+Label ni de commit.
 """
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Literal
 
 from mcp.server.mcpserver import MCPServer
@@ -12,8 +15,9 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel
 
+from assistant_emploi.depot.compilation import ResultatCompilation
 from assistant_emploi.depot.fichiers import Attentes, Coordonnees, SuiviCandidature
-from assistant_emploi.depot.port import CandidatureInconnue
+from assistant_emploi.depot.port import CandidatureInconnue, EcritureRefusee
 from assistant_emploi.depot.service import ServiceDepot
 
 CHEMIN_MCP = "/mcp"
@@ -21,6 +25,10 @@ CHEMIN_MCP = "/mcp"
 
 HOTES_AUTORISES = ["depot:*", "localhost:*", "127.0.0.1:*", "[::1]:*"]
 """Les `Host` acceptés : le service `depot` du compose et la boucle locale (tests, healthcheck)."""
+
+
+OUTILS_DE_REDACTION = frozenset({"ecrire_variante_cv", "ecrire_lettre", "compiler_brouillons"})
+"""Les outils d'écriture des brouillons ; tous les autres ne font que lire."""
 
 
 class ResumeFicheProjet(BaseModel):
@@ -72,7 +80,45 @@ def creer_facade_mcp(service: ServiceDepot) -> MCPServer:
         except CandidatureInconnue as erreur:
             raise ToolError(f"Candidature inconnue : {candidature}") from erreur
 
+    @facade.tool()
+    def ecrire_variante_cv(candidature: str, contenu: str, jobtitle: str, cvaccroche: str) -> str:
+        """Écrit en brouillon, sans commit, la Variante CV de la Candidature (son dossier,
+        `<Entreprise>_<date>`) : `contenu` est le fichier de contenu de base, dans la langue de
+        l'Offre (`fr_content…` ou `eng_content…`, sans `.tex`) ; `jobtitle` et `cvaccroche` sont
+        les valeurs des macros, en LaTeX. Réécrire remplace le brouillon. Renvoie son chemin."""
+        with _erreurs_d_ecriture(candidature):
+            return service.ecrire_variante_cv(
+                candidature, contenu=contenu, jobtitle=jobtitle, cvaccroche=cvaccroche
+            )
+
+    @facade.tool()
+    def ecrire_lettre(candidature: str, macros: dict[str, str]) -> str:
+        """Écrit en brouillon, sans commit, la lettre de la Candidature (son dossier,
+        `<Entreprise>_<date>`) : chaque macro (`motivation`, `entreprise`, `poste`…, nom sans
+        antislash) reçoit sa valeur en LaTeX, puis le template de lettre du Dépôt est chargé.
+        Réécrire remplace le brouillon. Renvoie son chemin."""
+        with _erreurs_d_ecriture(candidature):
+            return service.ecrire_lettre(candidature, macros=macros)
+
+    @facade.tool()
+    def compiler_brouillons(candidature: str) -> list[ResultatCompilation]:
+        """Compile en PDF la lettre et la Variante CV en brouillon de la Candidature : un
+        résultat par document, réussi ou non, avec son nombre de pages ou l'erreur LaTeX."""
+        with _erreurs_d_ecriture(candidature):
+            return service.compiler_brouillons(candidature)
+
     return facade
+
+
+@contextmanager
+def _erreurs_d_ecriture(candidature: str) -> Iterator[None]:
+    """Une écriture refusée devient une erreur d'outil, que l'agent peut lire et corriger."""
+    try:
+        yield
+    except CandidatureInconnue as erreur:
+        raise ToolError(f"Candidature inconnue : {candidature}") from erreur
+    except EcritureRefusee as erreur:
+        raise ToolError(f"Écriture refusée : {erreur}") from erreur
 
 
 def application_mcp(service: ServiceDepot):

@@ -9,6 +9,7 @@ from assistant_emploi.depot.compilation import ResultatCompilation
 from assistant_emploi.depot.fichiers import (
     Attentes,
     Brouillons,
+    ContenuCv,
     Coordonnees,
     EntrepriseCible,
     Envoi,
@@ -118,6 +119,14 @@ class Depot(Protocol):
     def coordonnees(self) -> Coordonnees: ...
 
     def fiches_projet(self) -> list[FicheProjet]: ...
+
+    def claude_md(self) -> str:
+        """Le `CLAUDE.md` : règles de style, liste « pas d'expérience », interdits."""
+        ...
+
+    def contenus_cv(self) -> list[ContenuCv]:
+        """Les fichiers de contenu du CV, en français et en anglais."""
+        ...
 
     def compiler(self, lettre_tex: str, cv_tex: str) -> list[ResultatCompilation]:
         """Compile la lettre et la Variante CV avec les templates du Dépôt (ADR 0001).

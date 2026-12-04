@@ -13,6 +13,7 @@ from assistant_emploi.depot.facade_mcp import application_mcp
 from assistant_emploi.depot.fichiers import (
     Attentes,
     Brouillons,
+    ContenuCv,
     Coordonnees,
     DepotFileError,
     EntrepriseCible,
@@ -105,6 +106,14 @@ def create_app(service: ServiceDepot) -> FastAPI:
     @app.get("/fiches-projet")
     def fiches_projet() -> list[FicheProjet]:
         return service.fiches_projet()
+
+    @app.get("/claude-md", response_class=PlainTextResponse)
+    def claude_md() -> str:
+        return service.claude_md()
+
+    @app.get("/contenus-cv")
+    def contenus_cv() -> list[ContenuCv]:
+        return service.contenus_cv()
 
     @app.get("/lettres-validees")
     def lettres_validees() -> list[LettreValidee]:

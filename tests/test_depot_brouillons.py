@@ -151,3 +151,13 @@ def test_compiler_sans_brouillon_donne_un_echec_explicite(depot):
 
     assert not resultats["cv"].reussie and not resultats["lettre"].reussie
     assert "brouillon" in resultats["cv"].erreur
+
+
+def test_les_fichiers_de_contenu_du_cv_et_le_claude_md_se_lisent_par_le_port(depot):
+    contenus = {contenu.nom: contenu for contenu in depot.contenus_cv()}
+
+    assert sorted(contenus) == ["eng_content", "fr_content"]
+    assert contenus["eng_content"].langue == "en"
+    assert contenus["fr_content"].langue == "fr"
+    assert contenus["fr_content"].tex == (PERSONA / "cv" / "fr_content.tex").read_text()
+    assert depot.claude_md() == (PERSONA / "CLAUDE.md").read_text()

@@ -30,6 +30,7 @@ from assistant_emploi.suivi.etats import (
     IssueAvantEnvoi,
     valeurs,
 )
+from assistant_emploi.texte import Langue
 
 
 class DepotFileError(Exception):
@@ -316,6 +317,16 @@ class Brouillons(_Schema):
 
     cv: Brouillon | None = None
     lettre: Brouillon | None = None
+
+
+class ContenuCv(_Schema):
+    """Un fichier de contenu du CV (`cv/fr_content.tex`, `cv/eng_content_ml.tex`…), sur lequel
+    s'appuie une Variante CV."""
+
+    nom: str
+    """Le nom sans extension, tel que `\\contentfile` le désigne."""
+    langue: Langue
+    tex: str
 
 
 class LettreValidee(_Schema):

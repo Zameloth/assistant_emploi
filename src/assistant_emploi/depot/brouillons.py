@@ -20,6 +20,9 @@ from assistant_emploi.depot.port import EcritureRefusee
 PREFIXE_CONTENU = {"fr": "fr_content", "eng": "eng_content"}
 """La langue d'une Variante CV (`cv_<langue>_…`) selon son fichier de contenu de base."""
 
+LANGUE_DU_FICHIER = {"fr": "fr", "eng": "en"}
+"""La langue (celle de l'Offre) d'après le préfixe des fichiers du CV."""
+
 TEMPLATES_LETTRE = ("template_v2", "template")
 """Le template de lettre retenu : le premier présent dans `lettre_motivation/`."""
 
