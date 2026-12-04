@@ -27,22 +27,25 @@ Missions : construire et maintenir nos pipelines de données (Python, SQL, Airfl
 Profil : 2 ans d'expérience, goût pour la qualité de la donnée.
 """
 
-TEXTE_AVEC_NAVIGATION = """Accueil | Rechercher une offre | Mon espace | Aide
+TEXTE_AVEC_NAVIGATION = """Accueil | Rechercher une Offre | Mon espace | Aide
 Filtres : Lieu, Contrat, Salaire, Date de publication
 
 Ingénieur data (H/F) - Lyon
 Atelier Fictif recrute un Ingénieur data en CDI à Lyon, en télétravail partiel.
-Missions : maintenir les pipelines de données (Python, SQL).
-Profil : 2 ans d'expérience.
+Missions : maintenir les pipelines de données (Python, SQL) et former les équipes.
+Profil : 2 ans d'expérience, rigueur et goût du travail en équipe.
+Conditions : 35 heures, rémunération selon profil.
 
 Mentions légales | Cookies | Plan du site | Contact
 """
-
+# Les lignes non vides : 1 navigation, 2 filtres, 3 à 7 l'Offre, 8 mentions légales.
 TEXTE_OFFRE_SEUL = "\n".join(
     [
+        "Ingénieur data (H/F) - Lyon",
         "Atelier Fictif recrute un Ingénieur data en CDI à Lyon, en télétravail partiel.",
-        "Missions : maintenir les pipelines de données (Python, SQL).",
-        "Profil : 2 ans d'expérience.",
+        "Missions : maintenir les pipelines de données (Python, SQL) et former les équipes.",
+        "Profil : 2 ans d'expérience, rigueur et goût du travail en équipe.",
+        "Conditions : 35 heures, rémunération selon profil.",
     ]
 )
 
@@ -80,10 +83,9 @@ _BAS_DE_PAGE = "\n".join(
 CORPS_PORTAIL = "\n".join(
     [
         "Technicien de données (H/F)",
-        "Coopérative Fictive du Verger - 44 - NANTES",
-        "CDI - Temps plein",
+        "44 - NANTES",
         "Description du poste",
-        "La Coopérative Fictive du Verger recherche",
+        "Une coopérative recherche",
         "un technicien de données pour son site de Nantes.",
         "Vous fiabilisez les tableaux de bord des producteurs.",
         "Vous automatisez les imports en Python et SQL.",
@@ -94,7 +96,23 @@ CORPS_PORTAIL = "\n".join(
         "Conditions : 35 heures, télétravail partiel possible.",
     ]
 )
-TEXTE_PORTAIL = "\n".join([_NAVIGATION] * 4 + [CORPS_PORTAIL] + [_BAS_DE_PAGE] * 4)
+BLOC_EMPLOYEUR = "\n".join(
+    [
+        "Entreprise",
+        "Coopérative Fictive du Verger",
+        "Coopérative agricole de 120 salariés.",
+    ]
+)
+LIGNE_CONTRAT = "\n".join(["Caractéristiques", "Contrat à durée indéterminée", "Temps plein"])
+# Le corps de l'Offre court de l'intitulé (ligne suivante) au bloc employeur : les caractéristiques
+# et l'employeur sont séparés du corps, mais décrivent l'Offre.
+TEXTE_PORTAIL = "\n".join(
+    [_NAVIGATION] * 4 + [CORPS_PORTAIL, LIGNE_CONTRAT, BLOC_EMPLOYEUR] + [_BAS_DE_PAGE] * 4
+)
+LIGNES_PORTAIL = [ligne for ligne in TEXTE_PORTAIL.splitlines() if ligne.strip()]
+DEBUT_PORTAIL = LIGNES_PORTAIL.index("Technicien de données (H/F)") + 1
+FIN_PORTAIL = LIGNES_PORTAIL.index("Coopérative agricole de 120 salariés.") + 1
+TRANCHE_PORTAIL = "\n".join(LIGNES_PORTAIL[DEBUT_PORTAIL - 1 : FIN_PORTAIL])
 
 
 class SourceEnPanne:
@@ -124,7 +142,9 @@ def test_un_texte_colle_donne_entreprise_intitule_ville_contrat_et_teletravail(
     assert "pipelines de données" in offre.texte
 
 
-def test_le_texte_de_l_offre_est_la_tranche_entre_les_reperes_du_modele(socle_sur_cassettes):
+def test_le_texte_de_l_offre_est_la_tranche_des_lignes_choisies_par_le_modele(
+    socle_sur_cassettes,
+):
     offre = asyncio.run(ExtracteurLLM(socle_sur_cassettes).extraire(TEXTE_AVEC_NAVIGATION))
 
     assert offre.titre == "Ingénieur data"
@@ -136,13 +156,15 @@ def test_le_corps_d_une_offre_noye_dans_la_navigation_d_un_portail_est_delimite(
 ):
     offre = asyncio.run(ExtracteurLLM(socle_sur_cassettes).extraire(TEXTE_PORTAIL))
 
+    assert offre.entreprise == "Coopérative Fictive du Verger"
     assert offre.titre == "Technicien de données"
     assert offre.ville == "Nantes"
-    assert offre.texte is not None, "repli : les repères n'ont pas délimité le corps"
+    assert offre.contrat == "cdi"
+    assert offre.texte is not None, "repli : les lignes n'ont pas délimité le corps"
     assert "Vous automatisez les imports en Python et SQL." in offre.texte
     assert "Conseiller informatique" not in offre.texte
     assert "Mon espace personnel" not in offre.texte
-    assert len(offre.texte) > 0.5 * len(CORPS_PORTAIL)
+    assert "Mentions légales" not in offre.texte
 
 
 def test_un_texte_sans_offre_ne_donne_aucun_champ(socle_sur_cassettes):
@@ -182,81 +204,64 @@ def test_un_fournisseur_injoignable_rend_l_extraction_indisponible(engine):
 
 def _repondre(**champs):
     def fonction(messages, info):
-        sortie = {"debut_texte": "", "fin_texte": "", **champs}
+        sortie = {"ligne_debut": 0, "ligne_fin": 0, **champs}
         return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, sortie)])
 
     return fonction
 
 
-def test_les_reperes_tolerent_la_casse_et_les_espaces(engine):
-    extracteur = _extracteur(
-        engine,
-        _repondre(
-            entreprise="Atelier Fictif",
-            titre="Ingénieur data",
-            debut_texte="atelier   fictif RECRUTE un ingénieur data",
-            fin_texte="Profil :  2 ans d'EXPÉRIENCE.",
-        ),
-    )
+def test_le_modele_recoit_le_texte_en_lignes_non_vides_numerotees(engine):
+    vu = []
+
+    def fonction(messages, info):
+        vu.append(str(messages[0].parts[-1].content))
+        return _repondre()(messages, info)
+
+    asyncio.run(_extracteur(engine, fonction).extraire("Accueil\n\n  Menu  \nOffre"))
+
+    assert vu == ["[1] Accueil\n[2] Menu\n[3] Offre"]
+
+
+def test_le_texte_est_les_lignes_de_debut_a_fin_du_texte_non_numerote(engine):
+    extracteur = _extracteur(engine, _repondre(titre="Ingénieur data", ligne_debut=3, ligne_fin=7))
 
     offre = asyncio.run(extracteur.extraire(TEXTE_AVEC_NAVIGATION))
 
-    assert offre.texte.startswith("Atelier Fictif recrute")
-    assert offre.texte.endswith("Profil : 2 ans d'expérience.")
-    assert "Mentions légales" not in offre.texte
+    assert offre.texte == TEXTE_OFFRE_SEUL
 
 
-def test_des_reperes_introuvables_laissent_le_texte_vide_et_sont_journalises(engine, caplog):
+@pytest.mark.parametrize(
+    ("debut", "fin", "raison"),
+    [(3, 99, "hors plage"), (0, 7, "hors plage"), (7, 3, "inversées"), (3, 4, "trop courte")],
+)
+def test_des_bornes_inutilisables_laissent_le_texte_vide_et_sont_journalisees(
+    engine, caplog, debut, fin, raison
+):
     extracteur = _extracteur(
-        engine,
-        _repondre(titre="Ingénieur data", debut_texte="mots inventés", fin_texte="par le modèle"),
+        engine, _repondre(titre="Ingénieur data", ligne_debut=debut, ligne_fin=fin)
     )
 
     offre = asyncio.run(extracteur.extraire(TEXTE_AVEC_NAVIGATION))
 
     assert offre.texte is None
     journal = " ".join(caplog.messages)
-    assert "introuvables" in journal
-    assert "mots inventés" not in journal and "par le modèle" not in journal
+    assert raison in journal
+    assert "Atelier Fictif" not in journal  # les mots de l'Offre ne vont pas au journal
 
 
-def test_des_reperes_vides_sont_journalises_sans_texte(engine, caplog):
-    offre = asyncio.run(_extracteur(engine, _repondre(titre="Ingénieur data")).extraire("Menu"))
+def test_sans_offre_les_bornes_sont_nulles_et_rien_n_est_journalise_comme_erreur(engine):
+    offre = asyncio.run(_extracteur(engine, _repondre()).extraire("Menu"))
 
     assert offre.texte is None
-    assert any("vides" in message for message in caplog.messages)
 
 
-def test_des_reperes_inverses_laissent_le_texte_vide(engine):
-    extracteur = _extracteur(
-        engine,
-        _repondre(
-            titre="Ingénieur data",
-            debut_texte="Profil : 2 ans d'expérience.",
-            fin_texte="Atelier Fictif recrute",
-        ),
-    )
-
-    assert asyncio.run(extracteur.extraire(TEXTE_AVEC_NAVIGATION)).texte is None
-
-
-def test_une_tranche_trop_courte_pour_la_page_laisse_le_texte_vide(engine):
-    page = TEXTE_AVEC_NAVIGATION + "Autres offres. " * 400
-    extracteur = _extracteur(
-        engine,
-        _repondre(titre="Ingénieur data", debut_texte="Atelier Fictif recrute", fin_texte="en CDI"),
-    )
-
-    assert asyncio.run(extracteur.extraire(page)).texte is None
-
-
-def test_une_sortie_sans_reperes_est_refusee(engine):
-    def sans_reperes(messages, info):
+def test_une_sortie_sans_bornes_est_refusee(engine):
+    def sans_bornes(messages, info):
         champs = {"entreprise": "Atelier Fictif", "titre": "Ingénieur data"}
         return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, champs)])
 
     with pytest.raises(ExtractionEchouee):
-        asyncio.run(_extracteur(engine, sans_reperes).extraire(TEXTE_OFFRE))
+        asyncio.run(_extracteur(engine, sans_bornes).extraire(TEXTE_OFFRE))
 
 
 def _sequence(*sorties):
@@ -265,25 +270,25 @@ def _sequence(*sorties):
 
     def fonction(messages, info):
         appels.append(messages)
-        sortie = {"debut_texte": "", "fin_texte": "", **sorties[min(len(appels), len(sorties)) - 1]}
+        sortie = {"ligne_debut": 0, "ligne_fin": 0, **sorties[min(len(appels), len(sorties)) - 1]}
         return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, sortie)])
 
     return fonction, appels
 
 
-REPERES_OK = {"debut_texte": "Atelier Fictif recrute", "fin_texte": "2 ans d'expérience."}
+BONNES_LIGNES = {"ligne_debut": 3, "ligne_fin": 7}
 
 
-def test_des_champs_remplis_sans_reperes_font_reessayer_le_modele_une_fois(engine):
+def test_des_champs_remplis_sans_lignes_font_reessayer_le_modele_une_fois(engine):
     fonction, appels = _sequence(
-        {"titre": "Ingénieur data"}, {"titre": "Ingénieur data", **REPERES_OK}
+        {"titre": "Ingénieur data"}, {"titre": "Ingénieur data", **BONNES_LIGNES}
     )
 
     offre = asyncio.run(_extracteur(engine, fonction).extraire(TEXTE_AVEC_NAVIGATION))
 
     assert len(appels) == 2
-    assert offre.texte.startswith("Atelier Fictif recrute")
-    assert "repères" in str(appels[1][-1].parts[-1].content)
+    assert offre.texte == TEXTE_OFFRE_SEUL
+    assert "ligne" in str(appels[1][-1].parts[-1].content)
 
 
 def test_un_second_echec_laisse_le_texte_vide_sans_erreur(engine):

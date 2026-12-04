@@ -5,7 +5,6 @@ contrat et du télétravail est celui, fermé, de `vocabulaire`.
 """
 
 import logging
-import re
 from pathlib import Path
 from typing import Protocol
 
@@ -41,57 +40,46 @@ REGLAGES_EXTRACTION = ModelSettings(temperature=0)
 
 class _SortieDuModele(BaseModel):
     """Le schéma que voit le modèle. Il ne recopie pas le texte de l'Offre (long, coûteux, et il
-    le résume) : il donne les mots qui le délimitent, et `decouper` le découpe dans le texte."""
+    le résume) : il donne les numéros de ligne qui le délimitent, et le code reprend ces lignes."""
 
     entreprise: str | None = Field(default=None, description="L'entreprise qui recrute.")
     titre: str | None = Field(default=None, description="L'intitulé du poste.")
     ville: str | None = Field(default=None, description="La ville du poste.")
     contrat: Contrat | None = None
     teletravail: Teletravail | None = None
-    debut_texte: str = Field(
-        description="Les 8 à 15 premiers mots du corps de l'Offre, recopiés à l'identique ; "
-        "vide s'il n'y a pas d'Offre."
+    ligne_debut: int = Field(
+        description="Le numéro de la première ligne de l'Offre ; 0 s'il n'y a pas d'Offre."
     )
-    fin_texte: str = Field(
-        description="Les 8 à 15 derniers mots du corps de l'Offre, recopiés à l'identique ; "
-        "vide s'il n'y a pas d'Offre."
+    ligne_fin: int = Field(
+        description="Le numéro de la dernière ligne de l'Offre ; 0 s'il n'y a pas d'Offre."
     )
 
 
-TAILLE_MIN_TEXTE = 100
-FRACTION_MIN_TEXTE = 0.1
-"""En dessous, la tranche entre les repères est trop courte pour être le corps de l'Offre."""
+TAILLE_MIN_TEXTE = 200
+"""En dessous, la tranche entre les lignes est trop courte pour être le corps de l'Offre."""
 
 
-def _motif(repere: str) -> re.Pattern[str] | None:
-    mots = repere.split()
-    if not mots:
-        return None
-    return re.compile(r"\s+".join(re.escape(mot) for mot in mots), re.IGNORECASE)
+def _lignes(texte: str) -> list[str]:
+    """Les lignes non vides du texte, sans espaces autour."""
+    return [ligne.strip() for ligne in texte.splitlines() if ligne.strip()]
 
 
-def _decouper(source: str, debut: str, fin: str) -> tuple[str | None, str]:
-    """La tranche et, à défaut, la raison de son absence."""
-    motif_debut, motif_fin = _motif(debut), _motif(fin)
-    if motif_debut is None or motif_fin is None:
-        return None, "repères vides"
-    premier = motif_debut.search(source)
-    derniers = list(motif_fin.finditer(source))
-    if premier is None or not derniers:
-        return None, "repères introuvables"
-    if derniers[-1].end() <= premier.start():
-        return None, "repères inversés"
-    tranche = source[premier.start() : derniers[-1].end()]
-    if len(tranche) < max(TAILLE_MIN_TEXTE, FRACTION_MIN_TEXTE * len(source)):
-        return None, "tranche trop courte"
+def _numeroter(lignes: list[str]) -> str:
+    return "\n".join(f"[{numero}] {ligne}" for numero, ligne in enumerate(lignes, start=1))
+
+
+def _decouper(lignes: list[str], debut: int, fin: int) -> tuple[str | None, str]:
+    """Les lignes `debut` à `fin` (numérotées depuis 1) et, à défaut, la raison de leur absence."""
+    if debut == 0 and fin == 0:
+        return None, "lignes absentes"
+    if not 1 <= debut <= len(lignes) or not 1 <= fin <= len(lignes):
+        return None, f"lignes hors plage (1 à {len(lignes)})"
+    if fin < debut:
+        return None, "lignes inversées"
+    tranche = "\n".join(lignes[debut - 1 : fin])
+    if len(tranche) < TAILLE_MIN_TEXTE:
+        return None, f"tranche trop courte (moins de {TAILLE_MIN_TEXTE} caractères)"
     return tranche, ""
-
-
-def decouper(source: str, debut: str, fin: str) -> str | None:
-    """Le corps de l'Offre : de `debut` à `fin` dans `source`, repères tolérants à la casse et aux
-    espaces. `None` si un repère est vide ou introuvable, s'ils sont inversés ou si la tranche est
-    trop courte (moins de `TAILLE_MIN_TEXTE` caractères ou de `FRACTION_MIN_TEXTE` de la source)."""
-    return _decouper(source, debut, fin)[0]
 
 
 class ExtractionEchouee(Exception):
@@ -120,7 +108,7 @@ class ExtracteurLLM:
         self._prompt = prompt or Prompt.charger(PROMPT)
 
     async def extraire(self, texte: str) -> OffreExtraite:
-        source = texte[:TEXTE_MAX]
+        lignes = _lignes(texte[:TEXTE_MAX])
         agent = self._socle.agent(
             self._prompt,
             etage=Etage.TRIAGE,
@@ -130,34 +118,34 @@ class ExtracteurLLM:
         )
 
         @agent.output_validator
-        def exiger_les_reperes(ctx: RunContext[None], sortie: _SortieDuModele) -> _SortieDuModele:
+        def exiger_les_lignes(ctx: RunContext[None], sortie: _SortieDuModele) -> _SortieDuModele:
             """Des champs remplis sans corps délimité sont contradictoires : une seule relance."""
             champs = (sortie.entreprise, sortie.titre, sortie.ville)
             if ctx.retry >= 1 or not any(champs):
                 return sortie
-            corps, raison = _decouper(source, sortie.debut_texte, sortie.fin_texte)
+            corps, raison = _decouper(lignes, sortie.ligne_debut, sortie.ligne_fin)
             if corps is None:
                 raise ModelRetry(
-                    f"Tu as reconnu une Offre, mais ses repères sont inutilisables ({raison}). "
-                    "Rends `debut_texte` et `fin_texte` : mots recopiés à l'identique depuis une "
-                    "seule ligne du texte (sans enjamber un saut de ligne), début et fin du corps "
-                    "entier de l'Offre : de l'intitulé du poste à la dernière ligne de profil ou "
-                    "de conditions."
+                    f"Tu as reconnu une Offre, mais ses lignes sont inutilisables ({raison}). "
+                    "Rends `ligne_debut` et `ligne_fin` : les numéros de la première et de la "
+                    "dernière ligne de l'Offre entière, de son intitulé à son profil, ses "
+                    "conditions et ses caractéristiques (employeur, contrat)."
                 )
             return sortie
 
         try:
-            sortie = (await agent.run(source)).output
+            sortie = (await agent.run(_numeroter(lignes))).output
         except UnexpectedModelBehavior as erreur:
             raise ExtractionEchouee(f"sortie inutilisable : {erreur}") from erreur
         except ModelAPIError as erreur:
             raise ExtractionIndisponible(f"modèle injoignable : {erreur}") from erreur
-        corps, raison = _decouper(source, sortie.debut_texte, sortie.fin_texte)
-        if corps is None:  # les repères sont des mots de l'Offre : ni eux ni le texte au journal
+        corps, raison = _decouper(lignes, sortie.ligne_debut, sortie.ligne_fin)
+        if corps is None:  # jamais le texte de l'Offre au journal
             logger.warning(
-                "Corps de l'Offre non délimité : %s (%d et %d mots)",
+                "Corps de l'Offre non délimité : %s (lignes %d à %d sur %d)",
                 raison,
-                len(sortie.debut_texte.split()),
-                len(sortie.fin_texte.split()),
+                sortie.ligne_debut,
+                sortie.ligne_fin,
+                len(lignes),
             )
-        return OffreExtraite(**sortie.model_dump(exclude={"debut_texte", "fin_texte"}), texte=corps)
+        return OffreExtraite(**sortie.model_dump(exclude={"ligne_debut", "ligne_fin"}), texte=corps)
