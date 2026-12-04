@@ -67,7 +67,7 @@ export function NouvelleCandidature({ onFerme }: { onFerme: () => void }) {
       const { error, response } = await api.POST("/api/candidatures", { body });
       if (!response.ok) {
         const refus = refusDe(error, response.status);
-        if (response.status === 422 || response.status === 502) setChampsManquants(refus.champs);
+        if ([422, 502, 503].includes(response.status)) setChampsManquants(refus.champs);
         throw new Error(refus.message);
       }
     },

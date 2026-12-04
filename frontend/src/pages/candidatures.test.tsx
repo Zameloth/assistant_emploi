@@ -240,6 +240,28 @@ describe("onglet Candidatures", () => {
     expect(screen.getByLabelText("Ville")).toBeInTheDocument();
   });
 
+  it("traite un 503 (modèle indisponible) comme un 422 : message et champs à saisir", async () => {
+    faux.creation = {
+      statut: 503,
+      corps: {
+        detail: {
+          message: "Le modèle est indisponible.",
+          champs_manquants: ["entreprise", "titre", "ville"],
+        },
+      },
+    };
+    await afficher("/candidatures");
+    await userEvent.click(await screen.findByRole("button", { name: "Nouvelle Candidature" }));
+    await userEvent.type(screen.getByLabelText("URL de l'Offre"), "https://example.com/x");
+
+    await userEvent.click(screen.getByRole("button", { name: "Créer" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Le modèle est indisponible.");
+    expect(screen.getByLabelText("Entreprise")).toBeInTheDocument();
+    expect(screen.getByLabelText("Titre")).toBeInTheDocument();
+    expect(screen.getByLabelText("Ville")).toBeInTheDocument();
+  });
+
   it("garde un repli quand le detail d'un 422 est une chaîne", async () => {
     faux.creation = {
       statut: 422,
