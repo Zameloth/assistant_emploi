@@ -1,6 +1,6 @@
 """Les ports d'extraction simulés des tests d'API qui enregistrent une Offre."""
 
-from assistant_emploi.collecte.extraction import OffreExtraite
+from assistant_emploi.collecte.extraction import IndicesPage, OffreExtraite
 from assistant_emploi.collecte.page import Page
 
 
@@ -10,9 +10,11 @@ class ExtracteurSimule:
     def __init__(self, offre: OffreExtraite | Exception | None = None):
         self._offre = offre or OffreExtraite()
         self.textes: list[str] = []
+        self.indices: list[IndicesPage | None] = []
 
-    async def extraire(self, texte: str) -> OffreExtraite:
+    async def extraire(self, texte: str, indices: IndicesPage | None = None) -> OffreExtraite:
         self.textes.append(texte)
+        self.indices.append(indices)
         if isinstance(self._offre, Exception):
             raise self._offre
         return self._offre

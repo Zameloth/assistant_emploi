@@ -5,6 +5,8 @@ contrat et du télétravail est celui, fermé, de `vocabulaire`.
 """
 
 import logging
+import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
@@ -15,12 +17,37 @@ from pydantic_ai.settings import ModelSettings
 
 from assistant_emploi.collecte.vocabulaire import Contrat, Teletravail
 from assistant_emploi.llm import Etage, Prompt, SocleLLM
+from assistant_emploi.texte import sans_accents_minuscules
 
 logger = logging.getLogger(__name__)
 
 PROMPT = Path(__file__).parent / "prompts" / "extraction_offre.v2.md"
 TEXTE_MAX = 30_000
 """Caractères du texte transmis au modèle : une page très longue est tronquée."""
+
+
+@dataclass(frozen=True)
+class IndicesPage:
+    """Ce que la page dit de l'Offre visée, hors de son texte : titre, `<h1>` (quand il est
+    unique) et méta. Les cartes d'autres Offres d'un portail ne sont pas l'Offre visée."""
+
+    titre_page: str | None = None
+    h1: str | None = None
+    description: str | None = None
+    og_title: str | None = None
+
+    def entete(self) -> str:
+        lignes = [
+            f"{nom} : {valeur}"
+            for nom, valeur in (
+                ("Titre de la page", self.titre_page),
+                ("Titre principal (h1)", self.h1),
+                ("Description", self.description),
+                ("og:title", self.og_title),
+            )
+            if valeur
+        ]
+        return "\n".join(lignes)
 
 
 class OffreExtraite(BaseModel):
@@ -68,6 +95,33 @@ def _numeroter(lignes: list[str]) -> str:
     return "\n".join(f"[{numero}] {ligne}" for numero, ligne in enumerate(lignes, start=1))
 
 
+def _message(lignes: list[str], indices: IndicesPage | None) -> str:
+    """Les indices de la page, hors numérotation, puis le texte en lignes numérotées."""
+    entete = indices.entete() if indices else ""
+    if not entete:
+        return _numeroter(lignes)
+    return (
+        f"Indices de la page (ils désignent l'Offre visée) :\n{entete}\n\n"
+        f"Texte numéroté :\n{_numeroter(lignes)}"
+    )
+
+
+_MOTS_VIDES = {"les", "des", "aux", "pour", "chez", "the", "and", "for", "with", "une", "dans"}
+
+
+def _mots(texte: str | None) -> set[str]:
+    mots = re.findall(r"[a-z0-9]+", sans_accents_minuscules(texte or ""))
+    return {mot for mot in mots if len(mot) >= 3 and mot not in _MOTS_VIDES}
+
+
+def _titre_plausible(titre: str | None, indices: IndicesPage) -> bool:
+    """Le titre extrait partage un mot significatif avec le `<h1>` ou le titre de la page.
+    Sans `<h1>` (zéro ou plusieurs), rien ne désigne l'Offre : pas de contrôle."""
+    if not indices.h1 or not titre:
+        return True
+    return bool(_mots(titre) & (_mots(indices.h1) | _mots(indices.titre_page)))
+
+
 def _decouper(lignes: list[str], debut: int, fin: int) -> tuple[str | None, str]:
     """Les lignes `debut` à `fin` (numérotées depuis 1) et, à défaut, la raison de leur absence."""
     if debut == 0 and fin == 0:
@@ -93,7 +147,7 @@ class ExtractionIndisponible(Exception):
 class Extracteur(Protocol):
     """Port : extrait une Offre d'un texte."""
 
-    async def extraire(self, texte: str) -> OffreExtraite: ...
+    async def extraire(self, texte: str, indices: IndicesPage | None = None) -> OffreExtraite: ...
 
 
 class ExtracteurLLM:
@@ -107,7 +161,7 @@ class ExtracteurLLM:
         self._socle = socle
         self._prompt = prompt or Prompt.charger(PROMPT)
 
-    async def extraire(self, texte: str) -> OffreExtraite:
+    async def extraire(self, texte: str, indices: IndicesPage | None = None) -> OffreExtraite:
         lignes = _lignes(texte[:TEXTE_MAX])
         agent = self._socle.agent(
             self._prompt,
@@ -120,6 +174,13 @@ class ExtracteurLLM:
         @agent.output_validator
         def exiger_les_lignes(ctx: RunContext[None], sortie: _SortieDuModele) -> _SortieDuModele:
             """Des champs remplis sans corps délimité sont contradictoires : une seule relance."""
+            if indices is not None and not _titre_plausible(sortie.titre, indices):
+                raise ModelRetry(
+                    f"Le titre « {sortie.titre} » ne correspond pas à l'Offre de cette page, dont "
+                    f"le titre principal est « {indices.h1} ». Ce sont les cartes d'autres Offres "
+                    "(résultats, Offres similaires) qu'il faut ignorer : extrais l'Offre du titre "
+                    "principal."
+                )
             champs = (sortie.entreprise, sortie.titre, sortie.ville)
             if ctx.retry >= 1 or not any(champs):
                 return sortie
@@ -134,7 +195,7 @@ class ExtracteurLLM:
             return sortie
 
         try:
-            sortie = (await agent.run(_numeroter(lignes))).output
+            sortie = (await agent.run(_message(lignes, indices))).output
         except UnexpectedModelBehavior as erreur:
             raise ExtractionEchouee(f"sortie inutilisable : {erreur}") from erreur
         except ModelAPIError as erreur:

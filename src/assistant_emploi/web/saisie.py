@@ -9,6 +9,7 @@ from assistant_emploi.collecte.extraction import (
     Extracteur,
     ExtracteurLLM,
     ExtractionIndisponible,
+    IndicesPage,
     OffreExtraite,
 )
 from assistant_emploi.collecte.saisie import Extraction, ExtractionImpossible
@@ -27,14 +28,14 @@ class ExtracteurDesReglages:
         self._settings = settings
         self._extracteur: Extracteur | None = None
 
-    async def extraire(self, texte: str) -> OffreExtraite:
+    async def extraire(self, texte: str, indices: IndicesPage | None = None) -> OffreExtraite:
         if self._extracteur is None:
             try:
                 socle = SocleLLM.depuis_reglages(self._settings, get_engine())
             except ValueError as erreur:  # LLM_MODE sans clé ni cassettes
                 raise ExtractionIndisponible(f"LLM non configuré : {erreur}") from erreur
             self._extracteur = ExtracteurLLM(socle)
-        return await self._extracteur.extraire(texte)
+        return await self._extracteur.extraire(texte, indices)
 
 
 def get_extraction(request: Request) -> Extraction:

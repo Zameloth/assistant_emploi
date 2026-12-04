@@ -21,7 +21,7 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 
 from assistant_emploi.collecte.ats.texte import extraire_ville
-from assistant_emploi.collecte.extraction import OffreExtraite
+from assistant_emploi.collecte.extraction import IndicesPage, OffreExtraite
 
 _IGNORES = {"script", "style", "noscript", "svg", "template", "head"}
 _BLOCS = {
@@ -42,10 +42,27 @@ class _LecteurHtml(HTMLParser):
         self._json_ld = False
         self.titre = ""
         self.blocs_json_ld: list[str] = []
+        self.description = ""
+        self.og_title = ""
+        self._h1 = 0
+        self._dans_h1 = False
+        self._debut_h1 = 0
+        self.texte_h1 = ""
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag == "title":
             self._titre = True
+        if tag == "meta":
+            meta = dict(attrs)
+            if (meta.get("name") or "").lower() == "description":
+                self.description = meta.get("content") or ""
+            if (meta.get("property") or "").lower() == "og:title":
+                self.og_title = meta.get("content") or ""
+        if tag == "h1" and not self._ignore:
+            self._h1 += 1
+            self._dans_h1 = True
+            if self._h1 == 1:
+                self._debut_h1 = len(self._morceaux)
         if tag == "body":
             self._ignore = 0  # un <head> jamais fermé ne doit pas masquer toute la page
         if tag == "script" and "ld+json" in (dict(attrs).get("type") or "").lower():
@@ -59,6 +76,8 @@ class _LecteurHtml(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if tag == "title":
             self._titre = False
+        if tag == "h1":
+            self._dans_h1 = False
         if tag == "script":
             self._json_ld = False
         if tag in _IGNORES | _BRUIT and self._ignore:
@@ -73,9 +92,18 @@ class _LecteurHtml(HTMLParser):
             self.titre += data
         elif not self._ignore:
             self._morceaux.append(data)
+            if self._dans_h1 and self._h1 == 1:
+                self.texte_h1 += data
+
+    @property
+    def ancre(self) -> bool:
+        """Exactement un `<h1>` : le texte de l'Offre commence là, après les cartes d'autres
+        Offres (résultats, similaires) que les portails mettent avant."""
+        return self._h1 == 1
 
     def texte(self) -> str:
-        lignes = (" ".join(ligne.split()) for ligne in "".join(self._morceaux).splitlines())
+        morceaux = self._morceaux[self._debut_h1 :] if self.ancre else self._morceaux
+        lignes = (" ".join(ligne.split()) for ligne in "".join(morceaux).splitlines())
         return "\n".join(ligne for ligne in lignes if ligne)
 
 
@@ -89,6 +117,8 @@ def _lire(html: str) -> _LecteurHtml:
 def _texte(lecteur: _LecteurHtml) -> str:
     corps = lecteur.texte()
     titre = " ".join(lecteur.titre.split())
+    if lecteur.ancre:  # le titre de la page est un indice à part (`IndicesPage`)
+        return corps
     return f"{titre}\n{corps}" if titre and titre not in corps else corps
 
 
@@ -167,6 +197,27 @@ class Page:
     texte: str
     offre: OffreExtraite | None = None
     """Les champs du bloc JSON-LD `JobPosting` de la page, quand elle en porte un."""
+    indices: IndicesPage = IndicesPage()
+    """Titre, `<h1>` et méta de la page : ils désignent l'Offre visée."""
+
+
+def _propre(texte: str) -> str | None:
+    return " ".join(texte.split()) or None
+
+
+def lire_page(html: str) -> Page:
+    """Le texte, les champs JSON-LD et les indices d'une page HTML."""
+    lecteur = _lire(html)
+    return Page(
+        texte=_texte(lecteur),
+        offre=_offre_json_ld(lecteur.blocs_json_ld),
+        indices=IndicesPage(
+            titre_page=_propre(lecteur.titre),
+            h1=_propre(lecteur.texte_h1) if lecteur.ancre else None,
+            description=_propre(lecteur.description),
+            og_title=_propre(lecteur.og_title),
+        ),
+    )
 
 
 class PageInaccessible(Exception):
@@ -263,6 +314,4 @@ class PagesHttpx:
         html = re.sub(
             r"\x00", "", bytes(octets[:TAILLE_MAX]).decode(reponse.encoding or "utf-8", "replace")
         )
-        lecteur = _lire(html)
-        offre = _offre_json_ld(lecteur.blocs_json_ld)
-        return Page(texte=_texte(lecteur), offre=offre)
+        return lire_page(html)

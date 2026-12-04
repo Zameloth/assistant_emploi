@@ -15,7 +15,9 @@ from assistant_emploi.collecte.extraction import (
     ExtracteurLLM,
     ExtractionEchouee,
     ExtractionIndisponible,
+    IndicesPage,
 )
+from assistant_emploi.collecte.page import lire_page
 from assistant_emploi.llm import JournalCouts, SocleLLM
 
 TEXTE_OFFRE = """Brasserie Numérique — Ingénieur data (H/F)
@@ -104,15 +106,39 @@ BLOC_EMPLOYEUR = "\n".join(
     ]
 )
 LIGNE_CONTRAT = "\n".join(["Caractéristiques", "Contrat à durée indéterminée", "Temps plein"])
-# Le corps de l'Offre court de l'intitulé (ligne suivante) au bloc employeur : les caractéristiques
-# et l'employeur sont séparés du corps, mais décrivent l'Offre.
-TEXTE_PORTAIL = "\n".join(
-    [_NAVIGATION] * 4 + [CORPS_PORTAIL, LIGNE_CONTRAT, BLOC_EMPLOYEUR] + [_BAS_DE_PAGE] * 4
+CARTES_AUTRES_OFFRES = [
+    ("Conseiller informatique (H/F)", "29 - BREST", "Atelier Vélo Fictif"),
+    ("Chargé de projet (H/F)", "35 - RENNES", "Maison Fictive du Cidre"),
+    ("Analyste financier (H/F)", "31 - TOULOUSE", "Mutuelle Fictive du Sud"),
+]
+
+
+def _divs(texte: str) -> str:
+    return "".join(f"<div>{ligne}</div>" for ligne in texte.splitlines())
+
+
+PORTAIL_HTML = (
+    "<html><head><title>Technicien de données - Portail public de l'emploi</title>"
+    '<meta name="description" content="Offre de technicien de données à Nantes"></head><body>'
+    + _divs(_NAVIGATION)
+    + "".join(
+        f"<article><h2>{titre}</h2><p>{lieu}</p><p>{entreprise}</p><p>CDD</p></article>"
+        for titre, lieu, entreprise in CARTES_AUTRES_OFFRES * 3
+    )
+    + "<h1>Technicien de données (H/F)</h1>"
+    + _divs("\n".join(CORPS_PORTAIL.splitlines()[1:]))
+    + _divs(LIGNE_CONTRAT)
+    + _divs(BLOC_EMPLOYEUR)
+    + _divs(_BAS_DE_PAGE)
+    + "</body></html>"
 )
-LIGNES_PORTAIL = [ligne for ligne in TEXTE_PORTAIL.splitlines() if ligne.strip()]
-DEBUT_PORTAIL = LIGNES_PORTAIL.index("Technicien de données (H/F)") + 1
-FIN_PORTAIL = LIGNES_PORTAIL.index("Coopérative agricole de 120 salariés.") + 1
-TRANCHE_PORTAIL = "\n".join(LIGNES_PORTAIL[DEBUT_PORTAIL - 1 : FIN_PORTAIL])
+# Les cartes d'autres Offres précèdent le h1 : la page est ancrée dessus, elles n'atteignent pas
+# le modèle.
+PAGE_PORTAIL = lire_page(PORTAIL_HTML)
+LIGNES_PORTAIL = PAGE_PORTAIL.texte.splitlines()
+TRANCHE_PORTAIL = "\n".join(
+    LIGNES_PORTAIL[: LIGNES_PORTAIL.index("Coopérative agricole de 120 salariés.") + 1]
+)
 
 
 class SourceEnPanne:
@@ -151,20 +177,21 @@ def test_le_texte_de_l_offre_est_la_tranche_des_lignes_choisies_par_le_modele(
     assert offre.texte == TEXTE_OFFRE_SEUL
 
 
-def test_le_corps_d_une_offre_noye_dans_la_navigation_d_un_portail_est_delimite(
+def test_la_page_d_un_portail_donne_l_offre_du_h1_et_non_une_carte_d_autres_offres(
     socle_sur_cassettes,
 ):
-    offre = asyncio.run(ExtracteurLLM(socle_sur_cassettes).extraire(TEXTE_PORTAIL))
+    assert "Conseiller informatique (H/F)" not in PAGE_PORTAIL.texte
+    assert PAGE_PORTAIL.indices.h1 == "Technicien de données (H/F)"
 
-    assert offre.entreprise == "Coopérative Fictive du Verger"
+    offre = asyncio.run(
+        ExtracteurLLM(socle_sur_cassettes).extraire(PAGE_PORTAIL.texte, PAGE_PORTAIL.indices)
+    )
+
     assert offre.titre == "Technicien de données"
     assert offre.ville == "Nantes"
+    assert offre.entreprise == "Coopérative Fictive du Verger"
     assert offre.contrat == "cdi"
-    assert offre.texte is not None, "repli : les lignes n'ont pas délimité le corps"
-    assert "Vous automatisez les imports en Python et SQL." in offre.texte
-    assert "Conseiller informatique" not in offre.texte
-    assert "Mon espace personnel" not in offre.texte
-    assert "Mentions légales" not in offre.texte
+    assert offre.texte == TRANCHE_PORTAIL, "repli ou tranche différente : les lignes sont fausses"
 
 
 def test_un_texte_sans_offre_ne_donne_aucun_champ(socle_sur_cassettes):
@@ -306,3 +333,56 @@ def test_sans_aucun_champ_rempli_le_modele_n_est_pas_relance(engine):
     asyncio.run(_extracteur(engine, fonction).extraire("Bonjour"))
 
     assert len(appels) == 1
+
+
+INDICES = IndicesPage(
+    titre_page="Ingénieur data - Atelier Fictif | Portail",
+    h1="Ingénieur data (H/F) - Lyon",
+    description="Atelier Fictif recrute",
+)
+
+
+def test_les_indices_de_la_page_precedent_le_texte_numerote_hors_numerotation(engine):
+    vu = []
+
+    def fonction(messages, info):
+        vu.append(str(messages[0].parts[-1].content))
+        return _repondre()(messages, info)
+
+    asyncio.run(_extracteur(engine, fonction).extraire("Accueil\nOffre", INDICES))
+
+    assert vu[0].startswith("Indices de la page")
+    assert "Titre principal (h1) : Ingénieur data (H/F) - Lyon" in vu[0]
+    assert vu[0].endswith("[1] Accueil\n[2] Offre")
+    assert vu[0].index("Description : Atelier Fictif recrute") < vu[0].index("[1] Accueil")
+
+
+def test_un_titre_sans_rapport_avec_le_h1_fait_reessayer_puis_est_accepte_corrige(engine):
+    fonction, appels = _sequence(
+        {"titre": "Conseiller informatique", **BONNES_LIGNES},
+        {"titre": "INGENIEUR Data", **BONNES_LIGNES},
+    )
+
+    offre = asyncio.run(_extracteur(engine, fonction).extraire(TEXTE_AVEC_NAVIGATION, INDICES))
+
+    assert len(appels) == 2
+    assert offre.titre == "INGENIEUR Data"
+    assert "Ingénieur data (H/F) - Lyon" in str(appels[1][-1].parts[-1].content)
+
+
+def test_un_titre_sans_rapport_apres_le_reessai_fait_echouer_l_extraction(engine):
+    fonction, appels = _sequence({"titre": "Conseiller informatique", **BONNES_LIGNES})
+
+    with pytest.raises(ExtractionEchouee):
+        asyncio.run(_extracteur(engine, fonction).extraire(TEXTE_AVEC_NAVIGATION, INDICES))
+
+    assert len(appels) == 2
+
+
+def test_sans_h1_le_titre_n_est_pas_controle(engine):
+    fonction, appels = _sequence({"titre": "Conseiller informatique", **BONNES_LIGNES})
+    indices = IndicesPage(titre_page="Portail de l'emploi")
+
+    offre = asyncio.run(_extracteur(engine, fonction).extraire(TEXTE_AVEC_NAVIGATION, indices))
+
+    assert len(appels) == 1 and offre.titre == "Conseiller informatique"
