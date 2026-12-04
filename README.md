@@ -20,6 +20,18 @@ curl -i http://127.0.0.1:8000/healthz   # ou le WEB_PORT de .env
 
 Les migrations ne tournent jamais au démarrage de `web` : le service `migrate` est derrière le profil `migrate` et se lance à la main après chaque nouvelle migration.
 
+### Messagerie (Proton Bridge)
+
+Le container `bridge` est un Proton Mail Bridge headless dont rien ne dépend : `up --wait` réussit sans compte connecté, et la relève IMAP échoue alors sans bruit (son heartbeat vieillit). Premier login, à faire une fois à la main :
+
+```sh
+docker compose stop bridge          # un seul Bridge à la fois sur le compte
+docker compose run --rm bridge init
+# à l'invite de Bridge : `login` (identifiants Proton, 2FA), puis `info`, puis `exit`
+```
+
+`info` affiche le nom d'utilisateur et le mot de passe propres à Bridge (pas ceux du compte Proton) : les copier dans `BRIDGE_UTILISATEUR` et `BRIDGE_MOT_DE_PASSE` du `.env`, puis `docker compose up -d bridge worker` (le worker relit alors son environnement). Le compte reste dans le volume `bridge-data`. L'image est construite depuis les sources de Proton (`docker/bridge/`, compilation de quelques minutes au premier build) : Proton n'en publie pas, et l'image communautaire `shenxn/protonmail-bridge` n'est plus publiée sur Docker Hub depuis avril 2025. `BRIDGE_VERSION` choisit la version de Bridge.
+
 Tests et lint, sans Docker :
 
 ```sh
