@@ -63,3 +63,5 @@ class Adequation(Base):
 
     alerte_immediate: Mapped[bool] = mapped_column(Boolean)
     """Verdict « postuler » et score au moins égal au seuil de `attentes.yaml`."""
+    alerte_envoyee_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """Quand l'Alerte immédiate est partie ; vide tant qu'aucun appareil ne l'a reçue."""

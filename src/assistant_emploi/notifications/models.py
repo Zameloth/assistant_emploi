@@ -1,6 +1,6 @@
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import DateTime, Integer, String, Text
+from sqlalchemy import Date, DateTime, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from assistant_emploi.db import Base
@@ -19,3 +19,17 @@ class AbonnementPush(Base):
     """Nom de l'appareil, pour le reconnaître (« iPhone »)."""
     cree_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     dernier_succes_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DigestEnvoye(Base):
+    """Un Digest envoyé : un par jour au plus ; leur nombre alimente le SLO « Digest à l'heure »."""
+
+    __tablename__ = "digest_envoye"
+
+    jour: Mapped[date] = mapped_column(Date, primary_key=True)
+    """Le jour (heure de Paris) que le Digest couvre."""
+    envoye_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    nb_offres: Mapped[int] = mapped_column(Integer)
+    """Les Offres à regarder, citées ou non dans le corps."""
+    nb_appareils: Mapped[int] = mapped_column(Integer)
+    """Les appareils atteints."""

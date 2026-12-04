@@ -8,12 +8,16 @@ from functools import lru_cache
 
 from croniter import croniter
 from procrastinate import App
+from sqlalchemy.orm import Session
 
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_engine
 from assistant_emploi.depot.client import client_depot
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import PARIS, Horloge, HorlogeReelle
+from assistant_emploi.notifications.digest import envoyer_digest
+from assistant_emploi.notifications.port import Push
+from assistant_emploi.notifications.reglages import depuis_reglages as push_depuis_reglages
 from assistant_emploi.suivi.cache import mettre_a_jour_cache
 from assistant_emploi.suivi.suggestions import actualiser_suggestions
 from assistant_emploi.suivi.tri import actualiser_offres_ignorees
@@ -82,6 +86,33 @@ async def _offres_ignorees(app: App) -> None:
     await asyncio.to_thread(actualiser_offres_ignorees, _depot(), get_engine(), _horloge())
 
 
+class PushNonConfigure(RuntimeError):
+    """Le Digest ne peut pas partir : VAPID_PRIVATE_KEY ou VAPID_SUJET manque au worker."""
+
+
+@lru_cache
+def _push() -> Push:
+    push = push_depuis_reglages(Settings())
+    if push is None:
+        raise PushNonConfigure("Web Push non configuré (VAPID_PRIVATE_KEY, VAPID_SUJET)")
+    return push
+
+
+def _envoyer_le_digest() -> None:
+    with Session(get_engine()) as session, session.begin():
+        envoyer_digest(session, _push(), horloge=_horloge())
+
+
+async def _digest(app: App) -> None:
+    """Envoie le Digest du jour ; sans push configuré, la tâche échoue : pas de heartbeat."""
+    await asyncio.to_thread(_envoyer_le_digest)
+
+
+def tache_digest(heure: time) -> TachePlanifiee:
+    """Le Digest quotidien à `heure` (Paris) ; refusée dans la fenêtre de sauvegarde."""
+    return TachePlanifiee("digest", f"{heure.minute} {heure.hour} * * *", _digest)
+
+
 TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (
     TachePlanifiee(nom="demo", cron="0,30 8-20 * * *", executer=_demo),
     # Reprise toutes les 5 minutes, sauf de 3 h 43 à 4 h 16 : les trois crons se complètent
@@ -101,4 +132,6 @@ TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (
     TachePlanifiee("suggestions", "25 7-20 * * *", _suggestions),
     # Un délai en jours : une passe par jour, avant le réveil de Théo.
     TachePlanifiee("offres_ignorees", "10 6 * * *", _offres_ignorees),
+    # Une notification par jour, à l'heure de DIGEST_HEURE (hors sauvegarde, vérifié ici).
+    tache_digest(Settings().digest_heure),
 )

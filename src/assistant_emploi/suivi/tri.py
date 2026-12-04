@@ -1,9 +1,8 @@
 """Le Tri : la pile des Offres évaluées à trier, les gestes de Théo et la tâche « ignorée ».
 
-Le Digest (#51) n'existe pas encore : la pile est faite des Offres dont une Adéquation est
-terminée et sur lesquelles Théo n'a rien décidé. `selection_du_tri` est la couture que le
-Digest restreindra à ses Offres ; il comptera aussi le délai « ignorée » depuis sa date, au
-lieu de celle de la première Adéquation terminée.
+La pile est faite des Offres dont une Adéquation est terminée et sur lesquelles Théo n'a rien
+décidé. Le Digest (`notifications.digest`) annonce cette pile telle quelle, sans la restreindre
+ni changer la date d'où court le délai « ignorée » : celle de la première Adéquation terminée.
 
 Les Labels du live set sont écrits par `evaluation.live_set`.
 """
@@ -81,8 +80,7 @@ def selection_du_tri() -> Select[tuple[OffreCanonique, datetime]]:
     """Les Offres candidates au Tri, avec la date où elles y sont entrées : celle de leur
     première Adéquation terminée.
 
-    La couture du Digest (#51) : il restreindra cette sélection aux Offres qu'il a présentées,
-    et donnera sa date à la place.
+    La couture du Tri : les autres modules la restreignent ou la complètent à partir d'ici.
     """
     evaluees = offres_evaluees().subquery()
     return (

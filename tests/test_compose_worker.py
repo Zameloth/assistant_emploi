@@ -1,4 +1,5 @@
 import re
+from datetime import time
 from pathlib import Path
 
 import yaml
@@ -77,3 +78,14 @@ def test_le_worker_recoit_les_cles_vapid_pour_annoncer_les_dossiers_prets():
 
     for nom in ("VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUJET"):
         assert services["worker"]["environment"][nom] == services["web"]["environment"][nom], nom
+
+
+def test_le_worker_recoit_l_heure_du_digest_et_la_lit_comme_une_heure():
+    brute = str(_services()["worker"]["environment"]["DIGEST_HEURE"])
+
+    reglages = Settings(_env_file=None, digest_heure=_resoudre(brute, {}))
+
+    assert reglages.digest_heure == time(8, 0)
+    assert Settings(
+        _env_file=None, digest_heure=_resoudre(brute, {"DIGEST_HEURE": "07:30"})
+    ).digest_heure == time(7, 30)
