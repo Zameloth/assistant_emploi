@@ -139,8 +139,19 @@ async def demarrer_worker(app: App, **options: Unpack[WorkerOptions]) -> None:
     await app.run_worker_async(**options)
 
 
+def signaler_le_push(reglages: Settings) -> None:
+    """Dit au démarrage que le push est désactivé : sans cela, son absence ne laisse aucune
+    trace et les Dossiers prêts à relire ne sont jamais annoncés."""
+    if push_depuis_reglages(reglages) is None:
+        logger.info(
+            "Web Push : push désactivé, VAPID_PRIVATE_KEY ou VAPID_SUJET manquant ; "
+            "les Dossiers prêts à relire ne seront pas annoncés."
+        )
+
+
 async def lancer() -> None:
     app = construire_app_depuis_l_environnement()
+    signaler_le_push(Settings())
     with traces_du_processus(Settings()):
         async with app.open_async():
             await demarrer_worker(app)

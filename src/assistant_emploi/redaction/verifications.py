@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from assistant_emploi.adequation.citations import citations_introuvables
 from assistant_emploi.depot.brouillons import MACROS_CV, MACROS_LETTRE, MACROS_LETTRE_JUSTIFIEES
 from assistant_emploi.depot.compilation import ResultatCompilation
+from assistant_emploi.depot.fichiers import TemplateLettre
 from assistant_emploi.redaction.coherence import entreprise_coherente, similarite
 from assistant_emploi.redaction.config import ConfigVerification
 from assistant_emploi.redaction.latex import SourceAnalysee, analyser_source, texte_brut
@@ -24,7 +25,7 @@ from assistant_emploi.redaction.rapport import (
     RapportVerification,
 )
 from assistant_emploi.redaction.termes import termes_presents
-from assistant_emploi.texte import Langue, detecter_langue
+from assistant_emploi.texte import NOMS_DE_LANGUE, Langue, detecter_langue
 
 OBLIGATOIRES_LETTRE = frozenset({"motivation", "entreprise", "poste"})
 OBLIGATOIRES_CV = frozenset({"jobtitle", "cvaccroche"})
@@ -35,7 +36,6 @@ _TIRET = re.compile(r"—|-{3,}|–|--")
 _ENVIRONNEMENT_LISTE = re.compile(r"\\begin\{(itemize|enumerate)\}")
 _PUCE = re.compile(r"^\s*(?:-(?!-)|•|\*)", re.MULTILINE)
 """Une puce ; `--` et `---` ouvrant une ligne sont des tirets, signalés par `tirets`."""
-_NOMS_LANGUES = {"fr": "français", "en": "anglais"}
 
 
 @dataclass(frozen=True)
@@ -187,8 +187,25 @@ def _hors_cdi(entree: EntreeVerification) -> bool:
     return entree.offre.contrat not in (None, "cdi")
 
 
+def _ecart_de_langue(entree: EntreeVerification) -> tuple[TemplateLettre, Langue] | None:
+    """Le template retenu et la langue de l'Offre, quand ils diffèrent."""
+    template = entree.template_lettre
+    attendue = _langue_attendue(entree)
+    if template is None or attendue is None or template.langue == attendue:
+        return None
+    return template, attendue
+
+
 def _justifiee(entree: EntreeVerification, macro: str) -> bool:
+    """Une surcharge est justifiée par l'agent, ou d'office par la situation.
+
+    Hors CDI, `\\conclusion` doit être adaptée. Quand la lettre n'est pas dans la langue du
+    template, ses textes par défaut (`\\accroche`, `\\valeur`, `\\conclusion`) doivent être
+    réécrits dans celle de l'Offre.
+    """
     if macro == "conclusion" and _hors_cdi(entree):
+        return True
+    if _ecart_de_langue(entree) is not None:
         return True
     return bool(entree.justifications.get(macro, "").strip())
 
@@ -326,8 +343,8 @@ def _langue(entree: EntreeVerification, textes: list[TexteAgent]) -> Check:
             details.append(
                 Detail(
                     code="langue_differente",
-                    message=f"Le texte est en {_NOMS_LANGUES[trouvee]}, l'Offre est en "
-                    f"{_NOMS_LANGUES[attendue]}.",
+                    message=f"Le texte est en {NOMS_DE_LANGUE[trouvee]}, l'Offre est en "
+                    f"{NOMS_DE_LANGUE[attendue]}.",
                     **texte.localisation(),
                 )
             )
@@ -440,15 +457,15 @@ def _conclusion(entree: EntreeVerification, analyses: dict[Document, SourceAnaly
 
 
 def _avertissements(entree: EntreeVerification) -> list[Detail]:
-    template = entree.template_lettre
-    attendue = _langue_attendue(entree)
-    if template is None or attendue is None or template.langue == attendue:
+    ecart = _ecart_de_langue(entree)
+    if ecart is None:
         return []
+    template, attendue = ecart
     return [
         Detail(
             code="template_d_une_autre_langue",
-            message=f"La lettre est en {_NOMS_LANGUES[attendue]}, mais le template "
-            f"{template.nom} est en {_NOMS_LANGUES[template.langue]} : ses textes fixes "
+            message=f"La lettre est en {NOMS_DE_LANGUE[attendue]}, mais le template "
+            f"{template.nom} est en {NOMS_DE_LANGUE[template.langue]} : ses textes fixes "
             "(objet, formule de politesse) restent dans cette langue.",
             document="lettre",
         )

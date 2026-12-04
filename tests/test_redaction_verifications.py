@@ -824,3 +824,21 @@ def test_une_lettre_anglaise_dans_le_template_francais_est_signalee_sans_bloquer
     assert "français" in rapport.avertissements[0].message
     assert francais.avertissements == []
     assert CheckId.CONCLUSION in {c.id for c in rapport.checks}
+
+
+@pytest.mark.parametrize("macro", ["accroche", "valeur", "conclusion"])
+def test_une_lettre_d_une_autre_langue_que_le_template_justifie_d_office_ses_textes(macro):
+    lettre = _avec_surcharge(macro)
+    anglaise = OFFRE.model_copy(update={"langue": "en"})
+
+    autre_langue = check(
+        verifier(lettre=lettre, offre=anglaise, template_lettre=TEMPLATE_FR),
+        CheckId.MACROS_AUTORISEES,
+    )
+    meme_langue = check(
+        verifier(lettre=lettre, template_lettre=TEMPLATE_FR), CheckId.MACROS_AUTORISEES
+    )
+
+    assert autre_langue.status == CheckStatus.OK
+    assert meme_langue.status == CheckStatus.ECHEC
+    assert meme_langue.details[0].code == "justification_manquante"

@@ -89,15 +89,18 @@ def url_service(service, servir_depot):
 
 class AgentJoue:
     """Un faux modèle qui joue l'agent de rédaction : il appelle les outils d'écriture avec les
-    arguments donnés, puis rend `sortie` une fois les outils revenus."""
+    arguments donnés, puis ceux de `puis` dans un second tour (les appels d'un même tour
+    s'exécutent en parallèle), puis rend `sortie` une fois les outils revenus."""
 
     def __init__(
         self,
         appels: list[tuple[str, dict[str, Any]]],
         sortie: dict[str, Any],
         panne: Exception | None = None,
+        puis: list[tuple[str, dict[str, Any]]] | None = None,
     ):
         self.appels = appels
+        self.puis = puis or []
         self.sortie = sortie
         self.panne = panne
         self.runs = 0
@@ -118,6 +121,8 @@ class AgentJoue:
             retours = [p for p in messages[-1].parts if isinstance(p, ToolReturnPart)]
             if not retours:
                 return ModelResponse(parts=[ToolCallPart(nom, args) for nom, args in self.appels])
+            if self.puis and len(messages) == 3:
+                return ModelResponse(parts=[ToolCallPart(nom, args) for nom, args in self.puis])
             self.retours = retours
             return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, self.sortie)])
 
@@ -262,7 +267,7 @@ def test_le_premier_jet_garde_la_derniere_valeur_ecrite_avant_pret_a_relire_et_s
     dossier = _je_postule(engine, service)
     reecrite = MOTIVATION + " Réécrite après compilation."
     agent = AgentJoue(
-        [*_ecritures(dossier), ("ecrire_lettre", {"macros": {"motivation": reecrite}})], SORTIE
+        _ecritures(dossier), SORTIE, puis=[("ecrire_lettre", {"macros": {"motivation": reecrite}})]
     )
     exporteur = InMemorySpanExporter()
 
@@ -328,6 +333,26 @@ def test_une_offre_en_anglais_ne_propose_que_le_contenu_anglais_du_cv(engine, se
     assert "Date d'envoi : 4 December 2026" in agent.message
     assert lu.langue == "en"
     assert lu.variante_cv == "cv/cv_eng_pixelia.tex"
+
+
+def test_une_lettre_dans_un_template_d_une_autre_langue_reecrit_ses_textes_par_defaut(
+    engine, service, generateur
+):
+    anglais = _je_postule(engine, service, texte=TEXTE_EN, langue="en", titre="ML Engineer")
+    francais = _je_postule(engine, service, entreprise="Lumen Analytics")
+    agent_en = AgentJoue(_ecritures(anglais, contenu="eng_content"), SORTIE)
+    agent_fr = AgentJoue(_ecritures(francais), SORTIE)
+
+    asyncio.run(generateur(agent_en).generer(anglais))
+    asyncio.run(generateur(agent_fr).generer(francais))
+
+    consigne = (
+        "Le template de lettre `template` est en français : ses valeurs par défaut "
+        "le sont aussi. Surcharge d'office `accroche`, `valeur` et `conclusion` pour les "
+        "réécrire en anglais."
+    )
+    assert consigne in agent_en.instructions
+    assert "Surcharge d'office `accroche`" not in agent_fr.instructions
 
 
 def test_les_exemples_de_style_excluent_la_lettre_de_l_offre_et_la_lettre_d_exemple(
@@ -434,7 +459,7 @@ def test_le_dossier_pret_a_relire_est_annonce_par_web_push(engine, service, gene
 
     [envoi] = push.envoyees
     assert envoi.notification.titre == "Dossier prêt à relire"
-    assert envoi.notification.url == f"/candidatures/{dossier}"
+    assert envoi.notification.url == f"/candidatures?dossier={dossier}"
     assert "Pixelia" in envoi.notification.corps
 
 
@@ -585,7 +610,9 @@ def test_de_bout_en_bout_une_offre_en_anglais_utilise_le_contenu_anglais(
 
     lu = asyncio.run(_generateur_sur_cassettes(engine, service, url_service).generer(dossier))
 
-    cv = service.brouillons(dossier).cv
+    cv, lettre = service.brouillons(dossier).cv, service.brouillons(dossier).lettre
+    for macro in ("accroche", "valeur", "conclusion"):
+        assert f"\\def\\{macro}{{" in lettre.tex, macro
     assert cv.chemin == "cv/cv_eng_pixelia.tex"
     assert "\\def\\contentfile{eng_content}" in cv.tex
     assert lu.langue == "en"

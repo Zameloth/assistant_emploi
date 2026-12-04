@@ -28,6 +28,9 @@ _COMMENTAIRE_LATEX = re.compile(r"((?:^|[^\\])(?:\\\\)*)%[^\n]*")
 
 Langue = Literal["fr", "en"]
 
+NOMS_DE_LANGUE: dict[Langue, str] = {"fr": "français", "en": "anglais"}
+"""Le nom d'une langue tel qu'il s'écrit dans les messages et les prompts."""
+
 
 _MOTS_FR = {
     "le", "la", "les", "des", "une", "un", "et", "de", "du", "pour", "avec", "vous", "nous",
