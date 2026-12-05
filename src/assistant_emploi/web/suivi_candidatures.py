@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from assistant_emploi.db import get_session
 from assistant_emploi.depot.fichiers import Evenement
 from assistant_emploi.depot.port import CandidatureInconnue, Depot
+from assistant_emploi.redaction.dossier import dossiers_prets_a_relire
 from assistant_emploi.suivi.cache import (
     CandidatureResumee,
     lire_candidature,
@@ -39,6 +40,9 @@ class CandidatureDuPipeline(BaseModel):
     creee_le: date | None
     envoyee_le: date | None
     suggestions_en_attente: list[SuggestionEnAttente]
+    a_relire: bool
+    """Vrai si la Candidature est en préparation et son Dossier prêt à relire : le badge de sa
+    carte, qui ouvre l'écran de Relecture."""
 
 
 class CandidatureDetaillee(CandidatureDuPipeline):
@@ -46,7 +50,9 @@ class CandidatureDetaillee(CandidatureDuPipeline):
     """Les événements datés du `suivi.yaml`, du plus ancien au plus récent."""
 
 
-def _affichee(c: CandidatureResumee, suggestions: list[SuggestionResumee]) -> CandidatureDuPipeline:
+def _affichee(
+    c: CandidatureResumee, suggestions: list[SuggestionResumee], prets_a_relire: set[str]
+) -> CandidatureDuPipeline:
     return CandidatureDuPipeline(
         dossier=c.dossier,
         etat=c.etat,
@@ -56,6 +62,7 @@ def _affichee(c: CandidatureResumee, suggestions: list[SuggestionResumee]) -> Ca
         creee_le=c.creee_le,
         envoyee_le=c.envoyee_le,
         suggestions_en_attente=[SuggestionEnAttente(id=s.id, type=s.type) for s in suggestions],
+        a_relire=c.etat == "en_preparation" and c.dossier in prets_a_relire,
     )
 
 
@@ -64,7 +71,10 @@ def lister(session: Annotated[Session, Depends(get_session)]) -> list[Candidatur
     par_dossier: dict[str, list[SuggestionResumee]] = {}
     for suggestion in lister_suggestions(session):
         par_dossier.setdefault(suggestion.dossier, []).append(suggestion)
-    return [_affichee(c, par_dossier.get(c.dossier, [])) for c in lister_candidatures(session)]
+    prets = dossiers_prets_a_relire(session)
+    return [
+        _affichee(c, par_dossier.get(c.dossier, []), prets) for c in lister_candidatures(session)
+    ]
 
 
 @router.get("/candidatures/{dossier}")
@@ -80,5 +90,7 @@ def ouvrir(
         suivi = depot.suivi(dossier)
     except CandidatureInconnue as erreur:
         raise HTTPException(404, str(erreur)) from erreur
-    affichee = _affichee(candidature, lister_suggestions(session, dossier))
+    affichee = _affichee(
+        candidature, lister_suggestions(session, dossier), dossiers_prets_a_relire(session)
+    )
     return CandidatureDetaillee(**dict(affichee), journal=suivi.evenements)

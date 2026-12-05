@@ -14,11 +14,11 @@ from assistant_emploi.db import get_engine
 from assistant_emploi.depot.client import client_depot
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import PARIS, Horloge, HorlogeReelle
-from assistant_emploi.notifications.digest import envoyer_digest
 from assistant_emploi.messagerie.filtre import Filtre
 from assistant_emploi.messagerie.imap import messagerie_depuis_reglages
 from assistant_emploi.messagerie.port import Messagerie
 from assistant_emploi.messagerie.releve import relever
+from assistant_emploi.notifications.digest import envoyer_digest
 from assistant_emploi.suivi.cache import mettre_a_jour_cache
 from assistant_emploi.suivi.suggestions import actualiser_suggestions
 from assistant_emploi.suivi.tri import actualiser_offres_ignorees
@@ -119,7 +119,9 @@ async def _releve_imap(app: App) -> None:
     """Relève la boîte de réception, `Folders/Alertes` et les Envoyés. Bridge injoignable : la
     tâche échoue, donc le heartbeat vieillit."""
     filtre = Filtre(tuple(Settings().messagerie_expediteurs_ecartes))
-    await asyncio.to_thread(relever, _messagerie(), get_engine(), processus.horloge_du_processus(), filtre)
+    await asyncio.to_thread(
+        relever, _messagerie(), get_engine(), processus.horloge_du_processus(), filtre
+    )
 
 
 TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (

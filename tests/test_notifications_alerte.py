@@ -66,9 +66,7 @@ def test_un_contrat_inconnu_est_dit_inconnu(evaluer, session, push):
     assert push.envoyees[0].notification.corps.startswith("Paris · contrat inconnu · ")
 
 
-def test_le_contrat_stocke_sur_l_offre_l_emporte_sur_celui_de_l_adequation(
-    evaluer, session, push
-):
+def test_le_contrat_stocke_sur_l_offre_l_emporte_sur_celui_de_l_adequation(evaluer, session, push):
     offre = evaluer("Pixelia", score=91.0, alerte=True)
     _avec_contrat(session, offre, "cdd")
     session.get_one(OffreCanonique, offre).contrat = "cdi"

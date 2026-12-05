@@ -5,6 +5,7 @@ import { api } from "@/api/client";
 import { type Candidature, LIBELLES_ETAT } from "@/components/candidatures/libelles";
 import { NouvelleCandidature } from "@/components/candidatures/nouvelle";
 import { Panneau } from "@/components/candidatures/panneau";
+import { Relecture } from "@/components/candidatures/relecture";
 import { QUERY_PC } from "@/components/onglets";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { LIBELLES_SUGGESTION } from "@/lib/libelles-suivi";
@@ -43,13 +44,25 @@ function Carte({ candidature }: { candidature: Candidature }) {
     <li>
       <Link
         to="/candidatures"
-        search={{ dossier: candidature.dossier }}
+        search={{
+          dossier: candidature.dossier,
+          ...(candidature.a_relire ? { vue: "relecture" as const } : {}),
+        }}
         className="block rounded-lg border border-border bg-background p-3 hover:bg-muted"
       >
         <span className="font-medium">{candidature.entreprise}</span>
         <span className="block text-sm text-muted-foreground">{candidature.intitule}</span>
         {estUneIssue && (
           <span className="mt-1 block text-xs font-medium">{LIBELLES_ETAT[candidature.etat]}</span>
+        )}
+        {candidature.a_relire && (
+          <span
+            role="note"
+            aria-label="Dossier prêt à relire"
+            className="mt-2 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900"
+          >
+            À relire
+          </span>
         )}
         {candidature.suggestions_en_attente.length > 0 && (
           <span className="mt-2 flex flex-wrap gap-1">
@@ -78,7 +91,7 @@ export function PageCandidatures() {
     queryKey: ["candidatures"],
     queryFn: async () => (await api.GET("/api/candidatures")).data ?? [],
   });
-  const { dossier } = useSearch({ from: "/candidatures" });
+  const { dossier, vue } = useSearch({ from: "/candidatures" });
   const surPc = useMediaQuery(QUERY_PC);
   const [nouvelle, setNouvelle] = useState(false);
   return (
@@ -118,7 +131,12 @@ export function PageCandidatures() {
           ))}
         </div>
       </section>
-      {dossier && <Panneau dossier={dossier} surPc={surPc} />}
+      {dossier &&
+        (vue === "relecture" ? (
+          <Relecture dossier={dossier} surPc={surPc} />
+        ) : (
+          <Panneau dossier={dossier} surPc={surPc} />
+        ))}
     </div>
   );
 }

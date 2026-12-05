@@ -120,12 +120,24 @@ _Avoid_: question type, champ libre
 Le texte rédigé pour une Question de formulaire ; elle fait partie du Dossier de candidature et passe par la Passe de vérification.
 _Avoid_: réponse type
 
+**Relecture**:
+L'examen du Dossier de candidature par Théo avant « prête » : PDF compilés, rapport de vérification, diff de l'accroche par rapport à la Variante CV de base, propositions de l'agent à accepter ou refuser. « Marquer prête » exige un geste sur chaque Signalement et la réussite des vérifications déterministes.
+_Avoid_: validation, revue
+
+**Signalement**:
+Une affirmation que la Passe de vérification juge non étayée ou interdite ; en Relecture, Théo lui donne un geste : À corriger, Faux signalement ou Fait nouveau, enregistré pour l'évaluation de la passe.
+_Avoid_: alerte, warning
+
 **Tour de relecture**:
 Un retour libre de Théo sur le Dossier de candidature, suivi d'une régénération ; le nombre de tours mesure la qualité de la rédaction.
 _Avoid_: itération, round
 
 **Variante CV**:
 Une déclinaison du CV LaTeX (fichier `cv_*.tex`) orientée vers un type de poste ou une Offre.
+
+**Variante CV de base**:
+La Variante CV commitée, orientée vers un type de poste et non vers une Offre, à laquelle l'accroche d'un Dossier de candidature se compare en Relecture ; fixée à la génération, c'est celle qui s'appuie sur le même fichier de contenu et dont l'accroche est la plus proche.
+_Avoid_: CV de référence, modèle de CV
 
 **Envoi**:
 Le moment où le Dossier de candidature est soumis au recruteur, par Théo lui-même ou par l'assistant sur son geste explicite ; l'assistant ne soumet jamais de son propre chef.

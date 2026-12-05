@@ -9,16 +9,25 @@ lisent pas ici : `assistant_emploi.redaction.dossier` les rend typés.
 from datetime import datetime
 from typing import Any, Literal
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from assistant_emploi.db import Base
+from assistant_emploi.redaction.rapport import StatutAffirmation
 
 StatutGeneration = Literal["en_attente", "pret_a_relire", "echec"]
 """`en_attente` : « Je postule » est enregistré, la génération reste à faire ; `echec` : elle a
 échoué après l'appel au LLM, sa cause est dans `erreur`."""
 
-StatutModification = Literal["proposee", "acceptee", "refusee"]
+DecisionSurProposition = Literal["acceptee", "refusee"]
+"""La décision de Théo sur une proposition de l'agent (modification de contenu, surcharge)."""
+
+StatutModification = Literal["proposee"] | DecisionSurProposition
+
+Geste = Literal["a_corriger", "faux_signalement", "fait_nouveau"]
+"""Le geste de Théo sur un signalement de la Passe de vérification, en Relecture (#17) :
+`a_corriger` (signalement confirmé, la métrique live), `faux_signalement` (la précision),
+`fait_nouveau` (le fait est vrai mais manque à la Fiche projet)."""
 
 
 class DossierEnBase(Base):
@@ -59,6 +68,12 @@ class DossierEnBase(Base):
     citations: Mapped[list[dict[str, str]] | None] = mapped_column(JSON)
     version_prompt: Mapped[str | None] = mapped_column(String(32))
     modele: Mapped[str | None] = mapped_column(String(256))
+    variante_cv_de_base: Mapped[str | None] = mapped_column(String)
+    """La Variante CV de base de l'accroche (son chemin), fixée à la génération ; absente pour
+    un Dossier généré avant, ou sans Variante CV commitée."""
+    decisions_surcharges: Mapped[dict[str, DecisionSurProposition] | None] = mapped_column(JSON)
+    """La décision de Théo sur chaque surcharge justifiée (`accroche`, `valeur`,
+    `conclusion`), par macro ; une surcharge refusée est retirée de la lettre."""
 
 
 class ModificationDeContenu(Base):
@@ -79,3 +94,33 @@ class ModificationDeContenu(Base):
     justification: Mapped[str] = mapped_column(Text)
     statut: Mapped[StatutModification] = mapped_column(String(16), default="proposee")
     proposee_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class GesteSurSignalement(Base):
+    """Le geste de Théo sur un signalement de la Passe de vérification : une donnée
+    d'évaluation de la passe (#14), avec l'affirmation signalée telle qu'elle était.
+
+    Un signalement est désigné par l'`id` de son affirmation dans le rapport de la passe : une
+    nouvelle passe donne d'autres identifiants, et ses signalements attendent leurs gestes ; ceux
+    des passes précédentes restent ici.
+    """
+
+    __tablename__ = "geste_sur_signalement"
+    __table_args__ = (UniqueConstraint("dossier", "affirmation_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    dossier: Mapped[str] = mapped_column(ForeignKey("dossier_candidature.dossier"))
+    affirmation_id: Mapped[str] = mapped_column(String(64))
+    geste: Mapped[Geste] = mapped_column(String(16))
+    affirmation: Mapped[str] = mapped_column(Text)
+    statut: Mapped[StatutAffirmation] = mapped_column(String(16))
+    """Le statut de l'affirmation signalée : `non_etayee` ou `interdite`."""
+    code: Mapped[str | None] = mapped_column(String(32))
+    fiche_id: Mapped[str | None] = mapped_column(String)
+    document: Mapped[str | None] = mapped_column(String(16))
+    macro: Mapped[str | None] = mapped_column(String(32))
+    version_prompt: Mapped[str] = mapped_column(String(32))
+    modele: Mapped[str] = mapped_column(String(256))
+    trace: Mapped[str | None] = mapped_column(String(32))
+    """La trace Langfuse de la passe qui a fait le signalement."""
+    fait_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))

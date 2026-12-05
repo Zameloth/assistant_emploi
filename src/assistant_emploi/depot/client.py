@@ -1,5 +1,6 @@
 """Client HTTP de l'API interne du service Dépôt : l'adaptateur réel du port `Depot`."""
 
+import datetime as dt
 from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import quote
@@ -8,7 +9,7 @@ import httpx
 from pydantic import TypeAdapter
 
 from assistant_emploi.config import Settings
-from assistant_emploi.depot.compilation import ResultatCompilation
+from assistant_emploi.depot.compilation import DocumentCompile, ResultatCompilation
 from assistant_emploi.depot.fichiers import (
     Attentes,
     Brouillons,
@@ -25,8 +26,10 @@ from assistant_emploi.depot.port import (
     CommitInconnu,
     EcritureRefusee,
     EcrituresBloquees,
+    ModificationAcceptee,
     Modifications,
     NouvelleCandidature,
+    Prete,
     SourcesACompiler,
     Transition,
     VarianteCv,
@@ -81,6 +84,11 @@ class ClientDepot:
         chemin = f"{_candidature(dossier)}/transitions"
         self._verifier(self._http.post(chemin, json=transition.model_dump(mode="json")))
 
+    def marquer_prete(self, dossier: str, jour: dt.date) -> None:
+        prete = Prete(jour=jour)
+        chemin = f"{_candidature(dossier)}/prete"
+        self._verifier(self._http.post(chemin, json=prete.model_dump(mode="json")))
+
     def ecrire_variante_cv(
         self, dossier: str, *, langue: Langue, contenu: str, jobtitle: str, cvaccroche: str
     ) -> str:
@@ -98,6 +106,20 @@ class ClientDepot:
 
     def brouillons(self, dossier: str) -> Brouillons:
         return self._valider(Brouillons, self._http.get(f"{_candidature(dossier)}/brouillons"))
+
+    def appliquer_modification_de_contenu(
+        self, dossier: str, *, fichier: str, avant: str, apres: str
+    ) -> None:
+        modification = ModificationAcceptee(fichier=fichier, avant=avant, apres=apres)
+        chemin = f"{_candidature(dossier)}/modifications-de-contenu"
+        self._verifier(self._http.post(chemin, json=modification.model_dump()))
+
+    def pdf_brouillon(self, dossier: str, document: DocumentCompile) -> bytes | None:
+        reponse = self._http.get(f"{_candidature(dossier)}/brouillons/{document}/pdf")
+        if reponse.status_code == 404 and _erreur(reponse) == "pdf_absent":
+            return None
+        self._verifier(reponse)
+        return reponse.content
 
     def compiler_brouillons(self, dossier: str) -> list[ResultatCompilation]:
         reponse = self._http.post(f"{_candidature(dossier)}/brouillons/compilation", timeout=None)
@@ -133,6 +155,14 @@ class ClientDepot:
             case 503, "ecritures_bloquees":
                 raise EcrituresBloquees(corps["branche_conflit"])
         reponse.raise_for_status()
+
+
+def _erreur(reponse: httpx.Response) -> str | None:
+    """Le code d'erreur d'une réponse JSON du service Dépôt, s'il y en a un."""
+    if not reponse.headers.get("content-type", "").startswith("application/json"):
+        return None
+    corps = reponse.json()
+    return corps.get("erreur") if isinstance(corps, dict) else None
 
 
 def _candidature(dossier: str) -> str:

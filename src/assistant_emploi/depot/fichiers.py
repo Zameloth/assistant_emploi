@@ -318,6 +318,10 @@ class Brouillons(_Schema):
     cv: Brouillon | None = None
     lettre: Brouillon | None = None
 
+    def du(self, document: Literal["lettre", "cv"]) -> Brouillon | None:
+        """Le brouillon d'un document (`cv` ou `lettre`)."""
+        return self.cv if document == "cv" else self.lettre
+
 
 class ContenuCv(_Schema):
     """Un fichier de contenu du CV (`cv/fr_content.tex`, `cv/eng_content_ml.tex`…), sur lequel
@@ -343,6 +347,17 @@ class LettreValidee(_Schema):
     `lumen_analytics`) : une identité de nom de fichier, pas le nom affiché."""
     candidature: str | None = None
     """La Candidature dont elle fut le brouillon, si elle en porte encore l'en-tête."""
+
+
+class VarianteCvCommitee(_Schema):
+    """Une Variante CV commitée dans `cv/` (`cv_fr_ml.tex`…) : la base dont l'accroche d'un
+    brouillon se compare en Relecture."""
+
+    chemin: str
+    tex: str
+    candidature: str | None = None
+    """La Candidature dont elle fut le brouillon, si elle en porte encore l'en-tête : une
+    Variante CV d'Offre, pas une Variante CV de base."""
 
 
 class TemplateLettre(_Schema):
@@ -376,6 +391,8 @@ class ContexteRedaction(_Schema):
     lettres_validees: list[LettreValidee]
     """Les lettres commitées, la plus récente en tête, sans les lettres d'exemple du template."""
     template_lettre: TemplateLettre
+    variantes_cv: list[VarianteCvCommitee] = []
+    """Les Variantes CV commitées, sans les brouillons."""
 
 
 _TITRE_MARKDOWN = re.compile(r"^# (?P<titre>.+)$", re.MULTILINE)

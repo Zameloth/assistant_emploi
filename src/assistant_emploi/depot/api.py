@@ -6,9 +6,9 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
-from assistant_emploi.depot.compilation import ResultatCompilation
+from assistant_emploi.depot.compilation import DocumentCompile, ResultatCompilation
 from assistant_emploi.depot.facade_mcp import application_mcp
 from assistant_emploi.depot.fichiers import (
     Attentes,
@@ -26,8 +26,10 @@ from assistant_emploi.depot.port import (
     CommitInconnu,
     EcritureRefusee,
     EcrituresBloquees,
+    ModificationAcceptee,
     Modifications,
     NouvelleCandidature,
+    Prete,
     SourcesACompiler,
     Transition,
     VarianteCv,
@@ -142,6 +144,14 @@ def create_app(service: ServiceDepot) -> FastAPI:
     def appliquer_transition(dossier: str, transition: Transition) -> None:
         service.appliquer_transition(dossier, transition)
 
+    @app.post("/candidatures/{dossier}/prete", status_code=204)
+    def marquer_prete(dossier: str, prete: Prete) -> None:
+        service.marquer_prete(dossier, prete.jour)
+
+    @app.post("/candidatures/{dossier}/modifications-de-contenu", status_code=204)
+    def appliquer_modification_de_contenu(dossier: str, modification: ModificationAcceptee) -> None:
+        service.appliquer_modification_de_contenu(dossier, **modification.model_dump())
+
     @app.post("/candidatures/{dossier}/brouillons/cv")
     def ecrire_variante_cv(dossier: str, variante: VarianteCv) -> dict[str, str]:
         return {"chemin": service.ecrire_variante_cv(dossier, **variante.model_dump())}
@@ -157,6 +167,13 @@ def create_app(service: ServiceDepot) -> FastAPI:
     @app.post("/candidatures/{dossier}/brouillons/compilation")
     def compiler_brouillons(dossier: str) -> list[ResultatCompilation]:
         return service.compiler_brouillons(dossier)
+
+    @app.get("/candidatures/{dossier}/brouillons/{document}/pdf")
+    def pdf_brouillon(dossier: str, document: DocumentCompile) -> Response:
+        pdf = service.pdf_brouillon(dossier, document)
+        if pdf is None:
+            return JSONResponse({"erreur": "pdf_absent"}, status_code=404)
+        return Response(pdf, media_type="application/pdf")
 
     @app.get("/candidatures/{dossier}/contexte-redaction")
     def contexte_redaction(dossier: str) -> ContexteRedaction:

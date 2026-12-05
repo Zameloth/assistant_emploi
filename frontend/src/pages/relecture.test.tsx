@@ -1,0 +1,194 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { vi } from "vitest";
+import type { components } from "@/api/schema";
+import { afficher } from "@/test-utils";
+
+type Candidature = components["schemas"]["CandidatureDuPipeline"];
+type Relecture = components["schemas"]["Relecture"];
+
+const DOSSIER = "Pixelia_2026-12-03";
+
+// Un « backend » en mémoire : le fetch du client d'API y est branché. Il recalcule, comme l'API,
+// les motifs qui refusent « prête » à partir des gestes.
+const faux = vi.hoisted(() => ({
+  relecture: null as null | Relecture,
+  appels: [] as { methode: string; chemin: string; corps: unknown }[],
+}));
+
+vi.mock("@/api/client", async (original) => {
+  const { creerClient } = await original<typeof import("@/api/client")>();
+  const fetchFaux = async (requete: Request) => {
+    const chemin = decodeURIComponent(new URL(requete.url).pathname);
+    const corps = ["POST", "PUT"].includes(requete.method)
+      ? await requete.json().catch(() => null)
+      : null;
+    faux.appels.push({ methode: requete.method, chemin, corps });
+    const relecture = faux.relecture!;
+    if (chemin === "/api/candidatures") return Response.json([carte()]);
+    if (chemin === `/api/candidatures/${DOSSIER}`) return Response.json({ ...carte(), journal: [] });
+    if (chemin === `/api/candidatures/${DOSSIER}/relecture`) return Response.json(relecture);
+    const geste = /\/signalements\/([^/]+)$/.exec(chemin);
+    if (geste) {
+      const signalements = relecture.signalements.map((s) =>
+        s.id === geste[1] ? { ...s, geste: (corps as { geste: never }).geste } : s,
+      );
+      const sansGeste = signalements.filter((s) => !s.geste).length;
+      faux.relecture = {
+        ...relecture,
+        signalements,
+        motifs_de_refus: sansGeste ? [`${sansGeste} signalement(s) sans geste`] : [],
+        prete_possible: sansGeste === 0,
+      };
+      return new Response(null, { status: 204 });
+    }
+    if (chemin.endsWith("/prete")) return new Response(null, { status: 204 });
+    return Response.json({ detail: "inconnu" }, { status: 404 });
+  };
+  return { api: creerClient(fetchFaux) };
+});
+
+function carte(): Candidature {
+  return {
+    dossier: DOSSIER,
+    etat: "en_preparation",
+    entreprise: "Pixelia",
+    intitule: "Ingénieur ML",
+    url: null,
+    creee_le: "2026-12-03",
+    envoyee_le: null,
+    suggestions_en_attente: [],
+    a_relire: true,
+  };
+}
+
+function signalement(id: string, affirmation: string): Relecture["signalements"][number] {
+  return {
+    id,
+    affirmation,
+    statut: "non_etayee",
+    motif: "Aucune Fiche projet ne le dit.",
+    fiche_id: null,
+    passage: null,
+    code: null,
+    document: "lettre",
+    macro: "motivation",
+    texte_libre: null,
+    geste: null,
+  };
+}
+
+function relecture(): Relecture {
+  return {
+    dossier: DOSSIER,
+    etat: "en_preparation",
+    statut: "pret_a_relire",
+    erreur: null,
+    pdf: { cv: true, lettre: true },
+    signalements: [
+      signalement("a1", "j'ai déployé un modèle en production"),
+      signalement("a2", "une expérience de Kubernetes"),
+    ],
+    affirmations_etayees: [],
+    rapport: { checks: [{ id: "compilation", status: "ok", details: [] }], avertissements: [], reussi: true },
+    passe_a_jour: true,
+    erreur_passe: null,
+    accroche: {
+      base: "cv/cv_fr_ml.tex",
+      segments: [
+        { type: "egal", texte: "je les livre" },
+        { type: "retrait", texte: "sous forme de services testés." },
+        { type: "ajout", texte: "en production." },
+      ],
+    },
+    modifications_de_contenu: [],
+    surcharges: [],
+    motifs_de_refus: ["2 signalement(s) sans geste"],
+    prete_possible: false,
+  };
+}
+
+beforeEach(() => {
+  faux.relecture = relecture();
+  faux.appels = [];
+});
+
+describe("écran de Relecture", () => {
+  it("la carte « en préparation » porte un badge qui ouvre la Relecture", async () => {
+    const { router } = await afficher("/candidatures", 1280);
+
+    const carteDuDossier = await screen.findByRole("link", { name: /Pixelia/ });
+    within(carteDuDossier).getByRole("note", { name: "Dossier prêt à relire" });
+    await userEvent.click(carteDuDossier);
+
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ dossier: DOSSIER, vue: "relecture" }),
+    );
+    await screen.findByRole("region", { name: "Rapport de vérification" });
+  });
+
+  it("« Marquer prête » attend un geste sur chaque signalement", async () => {
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+
+    const rapport = await screen.findByRole("region", { name: "Rapport de vérification" });
+    const prete = screen.getByRole("button", { name: "Marquer prête" });
+    expect(prete).toBeDisabled();
+    expect(screen.getByText("2 signalement(s) sans geste")).toBeInTheDocument();
+
+    const premier = within(rapport).getByRole("group", { name: /déployé un modèle/ });
+    await userEvent.click(within(premier).getByRole("button", { name: "À corriger" }));
+    const second = within(rapport).getByRole("group", { name: /Kubernetes/ });
+    await userEvent.click(within(second).getByRole("button", { name: "Faux signalement" }));
+
+    await waitFor(() => expect(prete).toBeEnabled());
+    expect(within(premier).getByRole("button", { name: "À corriger" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await userEvent.click(prete);
+
+    await waitFor(() =>
+      expect(faux.appels).toContainEqual({
+        methode: "POST",
+        chemin: `/api/candidatures/${DOSSIER}/prete`,
+        corps: null,
+      }),
+    );
+    expect(faux.appels).toContainEqual({
+      methode: "PUT",
+      chemin: `/api/candidatures/${DOSSIER}/signalements/a2`,
+      corps: { geste: "faux_signalement" },
+    });
+  });
+
+  it("montre les PDF compilés et le diff de l'accroche", async () => {
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+
+    const pdf = await screen.findByTitle("PDF du CV");
+    expect(pdf).toHaveAttribute("src", `/api/candidatures/${DOSSIER}/pdf/cv`);
+    await userEvent.click(screen.getByRole("tab", { name: "Lettre" }));
+    expect(screen.getByTitle("PDF de la lettre")).toHaveAttribute(
+      "src",
+      `/api/candidatures/${DOSSIER}/pdf/lettre`,
+    );
+    const accroche = screen.getByRole("region", { name: "Accroche du CV" });
+    expect(within(accroche).getByText("sous forme de services testés.").tagName).toBe("DEL");
+    expect(within(accroche).getByText("en production.").tagName).toBe("INS");
+  });
+
+  it("sur téléphone, le même contenu s'empile ; sur PC, PDF et rapport côte à côte", async () => {
+    const { unmount } = await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 390);
+    const telephone = await screen.findByRole("complementary", { name: /Relecture du Dossier/ });
+    await screen.findByRole("region", { name: "Rapport de vérification" });
+    expect(telephone.querySelector("[data-disposition]")).toHaveAttribute(
+      "data-disposition",
+      "empilee",
+    );
+    unmount();
+
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+    const pc = await screen.findByRole("complementary", { name: /Relecture du Dossier/ });
+    await screen.findByRole("region", { name: "Rapport de vérification" });
+    expect(pc.querySelector("[data-disposition]")).toHaveAttribute("data-disposition", "cote");
+  });
+});

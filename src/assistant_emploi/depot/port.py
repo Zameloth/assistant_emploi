@@ -5,7 +5,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict
 
-from assistant_emploi.depot.compilation import ResultatCompilation
+from assistant_emploi.depot.compilation import DocumentCompile, ResultatCompilation
 from assistant_emploi.depot.fichiers import (
     Attentes,
     Brouillons,
@@ -96,6 +96,24 @@ class VarianteCv(BaseModel):
     cvaccroche: str
 
 
+class ModificationAcceptee(BaseModel):
+    """Une modification d'un fichier de contenu du CV à écrire : `avant` devient `apres`."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    fichier: str
+    avant: str
+    apres: str
+
+
+class Prete(BaseModel):
+    """Le jour du passage à « prête »."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    jour: dt.date
+
+
 class SourcesACompiler(BaseModel):
     """La lettre et la Variante CV à compiler, telles que l'agent les a écrites."""
 
@@ -158,24 +176,48 @@ class Depot(Protocol):
         """
         ...
 
+    def marquer_prete(self, dossier: str, jour: dt.date) -> None:
+        """Passe la Candidature à « prête » en un commit « Candidature <Entreprise> » : les PDF
+        des brouillons copiés dans son dossier sous les noms actuels, et les brouillons
+        commités. Lève `EcritureRefusee` si un brouillon ou son PDF manque, ou hors de « en
+        préparation »."""
+        ...
+
     def ecrire_variante_cv(
         self, dossier: str, *, langue: Langue, contenu: str, jobtitle: str, cvaccroche: str
     ) -> str:
         """Écrit la Variante CV de la Candidature en brouillon, sans commit ; renvoie son chemin.
 
-        Lève `CandidatureInconnue`, ou `EcritureRefusee` : contenu absent ou pas dans la
-        `langue` de l'Offre, valeur qui lit ou écrit un fichier, accolades non équilibrées.
+        Lève `CandidatureInconnue`, ou `EcritureRefusee` : Candidature plus en préparation,
+        contenu absent ou pas dans la `langue` de l'Offre, valeur qui lit ou écrit un fichier,
+        accolades non équilibrées.
         """
         ...
 
     def ecrire_lettre(self, dossier: str, *, macros: Mapping[str, str]) -> str:
         """Écrit la lettre de la Candidature en brouillon (ses macros, puis le template du
-        Dépôt), sans commit ; renvoie son chemin. Lève `EcritureRefusee` pour une macro hors de
-        la liste blanche ou une valeur qui lit ou écrit un fichier."""
+        Dépôt), sans commit ; renvoie son chemin. Lève `EcritureRefusee` hors de « en
+        préparation », pour une macro hors de la liste blanche ou une valeur qui lit ou écrit
+        un fichier."""
         ...
 
     def brouillons(self, dossier: str) -> Brouillons:
         """Les brouillons de la Candidature (Variante CV, lettre), non commités."""
+        ...
+
+    def appliquer_modification_de_contenu(
+        self, dossier: str, *, fichier: str, avant: str, apres: str
+    ) -> None:
+        """Remplace `avant` par `apres` dans un fichier de contenu du CV, en un commit : la
+        proposition de l'agent pour la Candidature, acceptée par Théo. Idempotente : déjà
+        appliquée (`apres` présent, `avant` absent), elle ne change rien. Lève `EcritureRefusee`
+        hors d'un fichier de contenu ou de « en préparation », ou si ni `avant` ni `apres` n'y
+        figurent mot pour mot."""
+        ...
+
+    def pdf_brouillon(self, dossier: str, document: DocumentCompile) -> bytes | None:
+        """Le PDF compilé du brouillon de la Variante CV (`cv`) ou de la lettre, ou `None` tant
+        que ce brouillon n'est pas écrit ou compilé."""
         ...
 
     def compiler_brouillons(self, dossier: str) -> list[ResultatCompilation]:

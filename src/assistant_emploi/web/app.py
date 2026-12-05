@@ -21,6 +21,7 @@ from assistant_emploi.web import travaux
 from assistant_emploi.web.candidatures import router as candidatures_router
 from assistant_emploi.web.notifications import router as notifications_router
 from assistant_emploi.web.offres import router as offres_router
+from assistant_emploi.web.relecture import router as relecture_router
 from assistant_emploi.web.saisie import ExtracteurDesReglages
 from assistant_emploi.web.securite import installer_securite
 from assistant_emploi.web.spa import installer_spa
@@ -87,6 +88,7 @@ def create_app(
     app.include_router(suggestions_router, prefix="/api")
     app.include_router(suivi_candidatures_router, prefix="/api")
     app.include_router(tri_router, prefix="/api")
+    app.include_router(relecture_router, prefix="/api")
     installer_spa(app, settings.frontend_dist)  # en dernier : les routes d'API passent avant
 
     return app
