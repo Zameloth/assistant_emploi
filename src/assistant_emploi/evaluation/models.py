@@ -34,3 +34,26 @@ class Label(Base):
     adequation_id: Mapped[int | None] = mapped_column(ForeignKey("adequation.id"))
     """L'Adéquation que Théo avait sous les yeux : à comparer au Label pour voir une dérive."""
     donne_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class OffreGolden(Base):
+    """Une Offre à labelliser à l'aveugle pour le golden set, avec son identifiant dans
+    `evaluation/golden_set/` du Dépôt emploi, où son Label est écrit. Tant que ce fichier
+    n'existe pas, l'Offre est dans la pile de l'onglet Labels."""
+
+    __tablename__ = "offre_golden"
+
+    offre_id: Mapped[int] = mapped_column(ForeignKey("offre_canonique.id"), primary_key=True)
+    id_golden: Mapped[str] = mapped_column(String(128), unique=True)
+    ajoutee_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class LabelCoherence(Base):
+    """Le Label donné une seconde fois, à l'aveugle, à une Offre du golden set : il ne remplace
+    pas le Label du golden set, il sert à mesurer l'accord de Théo avec lui-même."""
+
+    __tablename__ = "label_coherence"
+
+    id_golden: Mapped[str] = mapped_column(String(128), primary_key=True)
+    valeur: Mapped[ValeurLabel] = mapped_column(String(8))
+    donne_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))

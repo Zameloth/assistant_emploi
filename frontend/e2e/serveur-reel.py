@@ -1,8 +1,10 @@
 """Sert l'app web contre le vrai backend, pour l'e2e « réel » : le Dépôt emploi est le persona
 dans un dépôt git temporaire, la base un SQLite monté par les migrations, la SPA le build de
 `frontend/dist`. Une Candidature envoyée et sa suggestion « sans réponse » sont déjà là, une
-Candidature en préparation au Dossier prêt à relire, ainsi que trois Offres évaluées
-(entreprises fictives) dans la pile de Tri.
+Candidature en préparation au Dossier prêt à relire, trois Offres évaluées (entreprises
+fictives) dans la pile de Tri, deux Offres à labelliser (les `annonce.md` des Candidatures du
+persona) dans l'onglet Labels, et deux autres, labellisées il y a trois semaines, pour son mode
+cohérence.
 
 Usage : `python serveur-reel.py <dossier de travail> <port>` ; le Dépôt est lu par le test dans
 `<dossier de travail>/depot/clone`.
@@ -31,11 +33,17 @@ os.environ["DATABASE_URL"] = url
 os.environ["AUTH_MODE"] = "dev"
 
 from assistant_emploi.adequation.factice import evaluer_offre_fictive  # noqa: E402  (après l'env.)
+from assistant_emploi.collecte.service import enregistrer_offre  # noqa: E402
 from assistant_emploi.config import Settings  # noqa: E402
 from assistant_emploi.depot.factice import depot_factice  # noqa: E402
 from assistant_emploi.depot.fichiers import Envoi, Evenement, OffreSuivie  # noqa: E402
 from assistant_emploi.depot.port import NouvelleCandidature, Transition  # noqa: E402
-from assistant_emploi.horloge import HorlogeReelle  # noqa: E402
+from assistant_emploi.evaluation.golden_set import (  # noqa: E402
+    ajouter_a_labelliser,
+    importer_annonces,
+    labelliser,
+)
+from assistant_emploi.horloge import HorlogeReelle, HorlogeReglable  # noqa: E402
 from assistant_emploi.redaction.dossier import empreinte_des_brouillons  # noqa: E402
 from assistant_emploi.redaction.models import DossierEnBase  # noqa: E402
 from assistant_emploi.redaction.rapport import (  # noqa: E402
@@ -224,6 +232,27 @@ with Session(engine) as session, session.begin():
         condition="que le poste soit en CDI",
     )
     evaluer_offre_fictive(session, "Ondalis", score=64.0)
+
+with Session(engine) as session, session.begin():
+    importer_annonces(session, depot, horloge)
+    # Deux Offres du golden set labellisées il y a trois semaines : le mode cohérence les
+    # re-présente.
+    il_y_a_trois_semaines = HorlogeReglable(horloge.maintenant() - dt.timedelta(days=21))
+    for entreprise, valeur in (("Quasarion", "go"), ("Tramontane", "no_go")):
+        offre = enregistrer_offre(
+            session,
+            vue_le=il_y_a_trois_semaines.maintenant(),
+            source="Welcome to the Jungle",
+            entreprise=entreprise,
+            titre="Ingénieur data",
+            ville="Paris",
+            texte=f"Offre de {entreprise} : Python, SQL.",
+        ).offre
+        ajouter_a_labelliser(
+            session, offre.id, f"{entreprise.lower()}_ingenieur_data", il_y_a_trois_semaines
+        )
+        session.flush()
+        labelliser(session, depot, offre.id, valeur, il_y_a_trois_semaines)
 
 app = create_app(
     job_queue=App(connector=InMemoryConnector()),

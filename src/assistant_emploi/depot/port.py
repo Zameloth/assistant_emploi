@@ -16,6 +16,7 @@ from assistant_emploi.depot.fichiers import (
     EtatCandidature,
     Evenement,
     FicheProjet,
+    OffreLabellisee,
     OffreSuivie,
     SuiviCandidature,
 )
@@ -151,6 +152,19 @@ class Depot(Protocol):
         Un échec (TeX absent, répertoire manquant, délai, `\\input` final refusé) est un résultat
         en échec, jamais une exception.
         """
+        ...
+
+    def golden_set(self) -> list[OffreLabellisee]:
+        """Les Offres labellisées de `evaluation/golden_set/` ; vide si le dossier n'existe pas."""
+        ...
+
+    def ecrire_offre_labellisee(self, offre: OffreLabellisee) -> None:
+        """Écrit l'Offre labellisée dans `evaluation/golden_set/`, en un commit ; le dernier
+        Label l'emporte. Lève `EcritureRefusee` si son identifiant n'est pas un nom de fichier."""
+        ...
+
+    def annonces(self) -> dict[str, str]:
+        """Le texte de l'`annonce.md` de chaque Candidature qui en a une, par nom de dossier."""
         ...
 
     def suivis(self) -> dict[str, SuiviCandidature]:

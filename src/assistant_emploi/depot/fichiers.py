@@ -415,6 +415,9 @@ class Label(_Schema):
     valeur: Literal["go", "no-go"]
     motif: NomCritereEliminatoire | Literal["autre"] | None = None
     note: str | None = None
+    donne_le: dt.date | None = None
+    """Le jour où Théo a donné ce Label (absent des fichiers écrits à la main) : le mode
+    cohérence ne re-présente que les Labels assez anciens."""
 
     @model_validator(mode="after")
     def _motif_reserve_au_no_go(self) -> "Label":
@@ -571,6 +574,17 @@ def _load_fiche_projet(chemin: Path) -> FicheProjet:
     if titre is None:
         raise DepotFileError(chemin, "titre « # … » attendu")
     return FicheProjet(id=chemin.stem, titre=titre["titre"].strip(), texte=texte)
+
+
+def dump_offre_labellisee(offre: OffreLabellisee) -> str:
+    """Le texte du fichier `evaluation/golden_set/<id>.md` d'une Offre labellisée : son front
+    matter YAML, puis le texte de l'Offre. `load_golden_set` le relit à l'identique."""
+    metadonnees = _types_yaml(
+        offre.model_dump(mode="python", exclude={"id", "texte"}, exclude_none=True)
+    )
+    if not offre.pieges:
+        del metadonnees["pieges"]
+    return f"---\n{_texte_yaml(metadonnees)}---\n{offre.texte}"
 
 
 def load_golden_set(dossier: Path) -> list[OffreLabellisee]:

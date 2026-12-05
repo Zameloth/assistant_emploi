@@ -19,6 +19,7 @@ from assistant_emploi.depot.fichiers import (
     EntrepriseCible,
     Evenement,
     FicheProjet,
+    OffreLabellisee,
     SuiviCandidature,
 )
 from assistant_emploi.depot.port import (
@@ -107,6 +108,18 @@ def create_app(service: ServiceDepot) -> FastAPI:
     @app.get("/fiches-projet")
     def fiches_projet() -> list[FicheProjet]:
         return service.fiches_projet()
+
+    @app.get("/golden-set")
+    def golden_set() -> list[OffreLabellisee]:
+        return service.golden_set()
+
+    @app.post("/golden-set", status_code=204)
+    def ecrire_offre_labellisee(offre: OffreLabellisee) -> None:
+        service.ecrire_offre_labellisee(offre)
+
+    @app.get("/candidatures/annonces")
+    def annonces() -> dict[str, str]:
+        return service.annonces()
 
     @app.get("/candidatures/suivis")
     def suivis() -> dict[str, SuiviCandidature]:

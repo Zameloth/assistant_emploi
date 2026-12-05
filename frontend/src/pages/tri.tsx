@@ -14,12 +14,14 @@ import {
   BoutonsGestes,
   DialogueMotif,
   demandeUnMotif,
+  ecrireGeste,
   type Geste,
   type GesteEnAttente,
   type Motif,
   ToastAnnuler,
   useGestesDifferes,
 } from "@/components/tri/gestes";
+import { dansUnChamp, Jauge, ListeDePile } from "@/components/tri/pile";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 
@@ -72,65 +74,6 @@ function Carte({
   );
 }
 
-function Jauge({ traitees, total }: { traitees: number; total: number }) {
-  return (
-    <div className="flex items-center gap-3">
-      <div
-      role="progressbar"
-      aria-label="Progression du Tri"
-      aria-valuemin={0}
-      aria-valuemax={total}
-      aria-valuenow={traitees}
-      aria-valuetext={`${traitees} sur ${total}`}
-      className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
-    >
-      <div
-        className="h-full bg-primary transition-all"
-        style={{ width: total ? `${(traitees / total) * 100}%` : "0%" }}
-      />
-      </div>
-      <span aria-hidden className="shrink-0 text-sm tabular-nums text-muted-foreground">
-        {traitees}/{total}
-      </span>
-    </div>
-  );
-}
-
-function ListeDePile({
-  pile,
-  courante,
-  onChoisir,
-}: {
-  pile: Offre[];
-  courante: Offre;
-  onChoisir: (offre: Offre) => void;
-}) {
-  return (
-    <ul aria-label="Pile" className="flex flex-col gap-1">
-      {pile.map((o) => (
-        <li key={o.id}>
-          <button
-            type="button"
-            aria-current={o.id === courante.id ? "true" : undefined}
-            onClick={() => onChoisir(o)}
-            className={cn(
-              "w-full rounded-md px-3 py-2 text-left hover:bg-muted",
-              o.id === courante.id && "bg-muted font-medium",
-            )}
-          >
-            {o.adequation.alerte_immediate && <span aria-hidden>⚡ </span>}
-            {o.entreprise}
-            <span className="block text-xs text-muted-foreground">
-              {o.titre}
-              {o.adequation.score !== null && ` · ${Math.round(o.adequation.score)}`}
-            </span>
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 function PlusTard({ offres }: { offres: Offre[] }) {
   if (offres.length === 0) return null;
   return (
@@ -153,14 +96,6 @@ function PlusTard({ offres }: { offres: Offre[] }) {
         ))}
       </ul>
     </>
-  );
-}
-
-/** Une frappe destinée à un champ de saisie n'est pas un raccourci. */
-function dansUnChamp(cible: EventTarget | null): boolean {
-  return (
-    cible instanceof HTMLElement &&
-    (cible.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(cible.tagName))
   );
 }
 
@@ -193,6 +128,7 @@ export function PageTri() {
   const [motifPour, setMotifPour] = useState<DemandeDeMotif | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const gestes = useGestesDifferes<Offre>({
+    ecrire: ecrireGeste,
     onEchec: (attente, e) => {
       setFaits((f) => f.filter((x) => x !== attente));
       setChoisie(attente.offre.id);
@@ -287,7 +223,18 @@ export function PageTri() {
       {courante ? (
         <div className={cn(surPc && "grid grid-cols-[16rem_1fr] items-start gap-4")}>
           {surPc && (
-            <ListeDePile pile={pile} courante={courante} onChoisir={(o) => setChoisie(o.id)} />
+            <ListeDePile
+              pile={pile}
+              courante={courante}
+              onChoisir={(o) => setChoisie(o.id)}
+              avant={(o) => o.adequation.alerte_immediate && <span aria-hidden>⚡ </span>}
+              detail={(o) => (
+                <>
+                  {o.titre}
+                  {o.adequation.score !== null && ` · ${Math.round(o.adequation.score)}`}
+                </>
+              )}
+            />
           )}
           <div className="flex flex-col gap-3">
             <AnimatePresence mode="popLayout" initial={false}>
