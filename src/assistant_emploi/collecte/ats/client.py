@@ -24,10 +24,18 @@ class Reponse:
     corps: Any = None  # JSON décodé, `None` si le corps n'est pas du JSON
     entetes: Mapping[str, str] = field(default_factory=dict)
 
+    def entete(self, nom: str) -> str | None:
+        """La valeur de l'en-tête `nom`, quelle que soit sa casse."""
+        return next((v for n, v in self.entetes.items() if n.lower() == nom.lower()), None)
+
 
 class Client(Protocol):
-    def get(self, ats: str, url: str) -> Reponse:
-        """GET d'une URL de l'ATS `ats` (le nom sert à espacer les appels par ATS)."""
+    def get(self, ats: str, url: str, *, etag: str | None = None) -> Reponse:
+        """GET d'une URL de l'ATS `ats` (le nom sert à espacer les appels par ATS).
+
+        Avec `etag` (l'ETag d'une réponse précédente), la requête est conditionnelle : l'ATS
+        répond 304, sans corps, si la ressource n'a pas changé.
+        """
         ...
 
 
@@ -38,16 +46,19 @@ class ClientEnregistre:
         self._reponses = dict(reponses)
         self.appels: list[str] = []
 
-    def get(self, ats: str, url: str) -> Reponse:
+    def get(self, ats: str, url: str, *, etag: str | None = None) -> Reponse:
         self.appels.append(url)
         try:
-            return self._reponses[url]
+            reponse = self._reponses[url]
         except KeyError:
             raise LookupError(f"aucune réponse enregistrée pour {url}") from None
+        if etag is not None and reponse.entete("etag") == etag:
+            return Reponse(304, None, {"ETag": etag})
+        return reponse
 
 
 class Transport(Protocol):
-    def get(self, url: str) -> Reponse: ...
+    def get(self, url: str, *, etag: str | None = None) -> Reponse: ...
 
 
 # Workable bloque après une centaine d'appels rapprochés ; les autres ATS tolèrent environ 3/s.
@@ -83,12 +94,12 @@ class ClientRegule:
         self._maintenant_http = maintenant_http
         self._dernier_appel: dict[str, float] = {}
 
-    def get(self, ats: str, url: str) -> Reponse:
+    def get(self, ats: str, url: str, *, etag: str | None = None) -> Reponse:
         """Réponse de l'ATS ; un 429 est repris (délai doublé, `Retry-After` respecté)."""
         delai = self._delai_initial
         for tentative in range(1, self._tentatives + 1):
             self._espacer(ats)
-            reponse = self._transport.get(url)
+            reponse = self._transport.get(url, etag=etag)
             if reponse.statut != 429:
                 return reponse
             if tentative < self._tentatives:
@@ -108,7 +119,7 @@ class ClientRegule:
 
     def _retry_after(self, reponse: Reponse) -> float:
         """Secondes demandées par `Retry-After` (entier ou date HTTP) ; 0 sinon."""
-        valeur = next((v for n, v in reponse.entetes.items() if n.lower() == "retry-after"), None)
+        valeur = reponse.entete("retry-after")
         if valeur is None:
             return 0.0
         try:
@@ -132,9 +143,10 @@ class TransportHttpx:
             timeout=20.0, headers={"User-Agent": "assistant-emploi"}
         )
 
-    def get(self, url: str) -> Reponse:
+    def get(self, url: str, *, etag: str | None = None) -> Reponse:
+        entetes = {"If-None-Match": etag} if etag else None
         try:
-            reponse = self._client.get(url)
+            reponse = self._client.get(url, headers=entetes)
         except httpx.HTTPError as erreur:  # délai dépassé, connexion refusée, TLS…
             raise ErreurAts(f"erreur réseau sur {url} : {erreur}") from erreur
         try:

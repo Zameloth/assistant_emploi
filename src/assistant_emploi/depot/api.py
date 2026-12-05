@@ -100,6 +100,14 @@ def create_app(service: ServiceDepot) -> FastAPI:
     def entreprises_cibles() -> list[EntrepriseCible]:
         return service.entreprises_cibles()
 
+    @app.post("/entreprises-cibles")
+    def ajouter_entreprise_cible(entreprise: EntrepriseCible) -> dict[str, bool]:
+        return {"ajoutee": service.ajouter_entreprise_cible(entreprise)}
+
+    @app.delete("/entreprises-cibles/{ats}/{slug}")
+    def retirer_entreprise_cible(ats: str, slug: str) -> dict[str, bool]:
+        return {"retiree": service.retirer_entreprise_cible(ats, slug)}
+
     @app.get("/coordonnees")
     def coordonnees() -> Coordonnees:
         return service.coordonnees()

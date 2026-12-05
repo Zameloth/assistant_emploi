@@ -1,5 +1,6 @@
-"""Ce que les tâches et travaux du worker partagent du processus : le port `Push`, l'horloge, la
-session de base. Les tests en substituent les fonctions (`monkeypatch.setattr(processus, ...)`)."""
+"""Ce que les tâches et travaux du worker partagent du processus : le port `Push`, l'horloge, le
+service Dépôt, le client des ATS, la session de base. Les tests en substituent les fonctions
+(`monkeypatch.setattr(processus, ...)`)."""
 
 import asyncio
 from collections.abc import Callable
@@ -7,8 +8,11 @@ from functools import cache
 
 from sqlalchemy.orm import Session
 
+from assistant_emploi.collecte.ats.client import Client, ClientRegule, TransportHttpx
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_engine
+from assistant_emploi.depot.client import client_depot
+from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge, HorlogeReelle
 from assistant_emploi.notifications.port import Push
 from assistant_emploi.notifications.reglages import depuis_reglages as push_depuis_reglages
@@ -30,6 +34,18 @@ def push_du_processus() -> Push:
 
 def horloge_du_processus() -> Horloge:
     return HorlogeReelle()
+
+
+@cache
+def depot_du_processus() -> Depot:
+    """Le client du service Dépôt du processus (une connexion réutilisée de passage en passage)."""
+    return client_depot(Settings())
+
+
+@cache
+def client_ats_du_processus() -> Client:
+    """Le client des API publiques des ATS du processus (appels espacés par ATS)."""
+    return ClientRegule(TransportHttpx())
 
 
 async def en_session[T](travail: Callable[[Session], T]) -> T:

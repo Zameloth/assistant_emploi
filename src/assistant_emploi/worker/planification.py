@@ -9,9 +9,10 @@ from functools import lru_cache
 from croniter import croniter
 from procrastinate import App
 
+from assistant_emploi.collecte.ats.client import Client
+from assistant_emploi.collecte.polling import poller_entreprises_cibles
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_engine
-from assistant_emploi.depot.client import client_depot
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import PARIS, Horloge, HorlogeReelle
 from assistant_emploi.messagerie.filtre import Filtre
@@ -22,6 +23,7 @@ from assistant_emploi.notifications.digest import envoyer_digest
 from assistant_emploi.suivi.cache import mettre_a_jour_cache
 from assistant_emploi.suivi.suggestions import actualiser_suggestions
 from assistant_emploi.suivi.tri import actualiser_offres_ignorees
+from assistant_emploi.travaux import mettre_en_file_adequation
 from assistant_emploi.worker import processus
 from assistant_emploi.worker.reprise import reprendre_travaux_abandonnes
 
@@ -63,10 +65,7 @@ async def _demo(app: App) -> None:
     """Tâche de démonstration : prouve la chaîne planification, worker, heartbeat."""
 
 
-@lru_cache
-def _depot() -> Depot:
-    """Le client du service Dépôt du processus (une connexion réutilisée de passage en passage)."""
-    return client_depot(Settings())
+_depot: Callable[[], Depot] = processus.depot_du_processus
 
 
 async def _cache_des_candidatures(app: App) -> None:
@@ -124,6 +123,23 @@ async def _releve_imap(app: App) -> None:
     )
 
 
+_client_ats: Callable[[], Client] = processus.client_ats_du_processus
+
+
+async def _polling_entreprises_cibles(app: App) -> None:
+    """Lit le board de chaque Entreprise cible et met en file l'Adéquation de ses nouvelles
+    Offres."""
+    resultat = await asyncio.to_thread(
+        poller_entreprises_cibles,
+        _depot(),
+        get_engine(),
+        _client_ats(),
+        processus.horloge_du_processus(),
+    )
+    for offre_id in resultat.nouvelles:
+        await mettre_en_file_adequation(app, offre_id)
+
+
 TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (
     TachePlanifiee(nom="demo", cron="0,30 8-20 * * *", executer=_demo),
     # Reprise toutes les 5 minutes, sauf de 3 h 43 à 4 h 16 : les trois crons se complètent
@@ -146,6 +162,14 @@ TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (
     TachePlanifiee("suggestions", "25 7-20 * * *", _suggestions),
     # Un délai en jours : une passe par jour, avant le réveil de Théo.
     TachePlanifiee("offres_ignorees", "10 6 * * *", _offres_ignorees),
+    # Couverture directe : le board des Entreprises cibles toutes les 2 h, de 8 h à 20 h. Un
+    # gros board SmartRecruiters (détail de chaque Offre) peut prendre plusieurs minutes.
+    TachePlanifiee(
+        "polling_entreprises_cibles",
+        "0 8-20/2 * * *",
+        _polling_entreprises_cibles,
+        delai_max=1800.0,
+    ),
     # Une notification par jour, à l'heure de DIGEST_HEURE (hors sauvegarde, vérifié ici).
     tache_digest(Settings().digest_heure),
 )

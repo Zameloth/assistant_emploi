@@ -497,19 +497,23 @@ def load_profil(chemin: Path) -> str:
     return _lire_texte(chemin)
 
 
-def _yaml_aller_retour() -> YAML:
+def _yaml_aller_retour(*, liste_a_la_racine: bool = False) -> YAML:
     """YAML en aller-retour : commentaires et mise en forme de Théo gardés, au format du Dépôt
-    (listes indentées sous leur clé)."""
+    (listes indentées sous leur clé ; une liste à la racine, comme `entreprises_cibles.yaml`,
+    reste en colonne 0)."""
     yaml_ = YAML()
-    yaml_.indent(mapping=2, sequence=4, offset=2)
+    if liste_a_la_racine:
+        yaml_.indent(mapping=2, sequence=2, offset=0)
+    else:
+        yaml_.indent(mapping=2, sequence=4, offset=2)
     yaml_.preserve_quotes = True
     yaml_.width = 4096
     return yaml_
 
 
-def _texte_yaml(donnees: Any) -> str:
+def _texte_yaml(donnees: Any, *, liste_a_la_racine: bool = False) -> str:
     sortie = io.StringIO()
-    _yaml_aller_retour().dump(donnees, sortie)
+    _yaml_aller_retour(liste_a_la_racine=liste_a_la_racine).dump(donnees, sortie)
     return sortie.getvalue()
 
 
@@ -553,6 +557,56 @@ def reecrire_suivi(texte: str, ancien: SuiviCandidature, nouveau: SuiviCandidatu
             precedentes = set(ordre[: ordre.index(cle)])
             document.insert(sum(c in precedentes for c in document), cle, apres[cle])
     return _texte_yaml(document)
+
+
+def _meme_acces_ats(entreprise: Any, ats: str, slug: str) -> bool:
+    acces = entreprise.get("acces") or {}
+    return (
+        acces.get("type", "ats") == "ats"
+        and acces.get("ats") == ats
+        and str(acces.get("slug", "")).lower() == slug.lower()
+    )
+
+
+def ajouter_entreprise_cible(texte: str, entreprise: EntrepriseCible) -> str | None:
+    """Le texte `texte` de `entreprises_cibles.yaml` avec `entreprise` ajoutée à la fin, ou `None`
+    si une entrée a déjà le même ATS et le même slug. Les commentaires de Théo restent."""
+    document = _yaml_aller_retour(liste_a_la_racine=True).load(texte)
+    if document is None:
+        document = []
+    acces = entreprise.acces
+    if isinstance(acces, AccesAts) and any(
+        _meme_acces_ats(e, acces.ats, acces.slug) for e in document
+    ):
+        return None
+    document.append(_types_yaml(entreprise.model_dump(mode="python", exclude_none=True)))
+    return _texte_yaml(document, liste_a_la_racine=True)
+
+
+def retirer_entreprise_cible(texte: str, ats: str, slug: str) -> str | None:
+    """Le texte de `entreprises_cibles.yaml` sans l'entrée de cet ATS et de ce slug ; `None` si
+    aucune entrée ne correspond.
+
+    Le retrait est textuel : les autres lignes restent telles quelles, et les commentaires
+    placés juste au-dessus de l'entrée partent avec elle.
+    """
+    document: Any = _yaml_aller_retour(liste_a_la_racine=True).load(texte) or []
+    index = next((i for i, e in enumerate(document) if _meme_acces_ats(e, ats, slug)), None)
+    if index is None:
+        return None
+    lignes = texte.splitlines(keepends=True)
+
+    def commentaire(ligne: str) -> bool:
+        return ligne.lstrip().startswith("#") or not ligne.strip()
+
+    debut = document.lc.item(index)[0]
+    fin = document.lc.item(index + 1)[0] if index + 1 < len(document) else len(lignes)
+    while fin > debut + 1 and commentaire(lignes[fin - 1]):
+        fin -= 1  # les commentaires qui suivent précèdent l'entrée suivante
+    # Le commentaire au-dessus de la première entrée est l'en-tête du fichier : il reste.
+    while index > 0 and lignes[debut - 1].lstrip().startswith("#"):
+        debut -= 1
+    return "".join(lignes[:debut] + lignes[fin:])
 
 
 def load_coordonnees(chemin: Path) -> Coordonnees:

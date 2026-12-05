@@ -1,4 +1,5 @@
-"""Client des ATS : espacement des appels par ATS, reprise par backoff sur 429."""
+"""Client des ATS : espacement des appels par ATS, reprise par backoff sur 429, requête
+conditionnelle par ETag."""
 
 from datetime import UTC, datetime
 
@@ -7,6 +8,7 @@ import pytest
 
 from assistant_emploi.collecte.ats import (
     BoardInconnu,
+    ClientEnregistre,
     ClientRegule,
     ErreurAts,
     LimiteDeDebit,
@@ -34,9 +36,11 @@ class _Transport:
     def __init__(self, *reponses: Reponse) -> None:
         self._reponses = list(reponses)
         self.appels: list[str] = []
+        self.etags: list[str | None] = []
 
-    def get(self, url: str) -> Reponse:
+    def get(self, url: str, *, etag: str | None = None) -> Reponse:
         self.appels.append(url)
+        self.etags.append(etag)
         return self._reponses.pop(0) if self._reponses else Reponse(200, {})
 
 
@@ -157,3 +161,33 @@ def test_les_erreurs_reseau_sont_converties_en_erreur_ats():
 
 def test_un_board_inconnu_n_est_pas_une_erreur_de_l_ats():
     assert not issubclass(BoardInconnu, ErreurAts)
+
+
+def test_le_transport_httpx_envoie_l_etag_connu_et_rend_le_304_du_board_inchange():
+    def serveur(requete: httpx.Request) -> httpx.Response:
+        if requete.headers.get("If-None-Match") == 'W/"v1"':
+            return httpx.Response(304, headers={"ETag": 'W/"v1"'})
+        return httpx.Response(200, headers={"ETag": 'W/"v1"'}, json={"jobs": []})
+
+    transport = TransportHttpx(httpx.Client(transport=httpx.MockTransport(serveur)))
+
+    premiere = transport.get("https://exemple.test/board")
+    inchange = transport.get("https://exemple.test/board", etag=premiere.entetes["etag"])
+
+    assert (premiere.statut, inchange.statut, inchange.corps) == (200, 304, None)
+
+
+def test_le_client_regule_transmet_l_etag_au_transport():
+    transport = _Transport()
+
+    _client(transport, _Temps()).get("lever", "https://a/1", etag='W/"v1"')
+
+    assert transport.etags == ['W/"v1"']
+
+
+def test_le_client_enregistre_repond_304_a_l_etag_de_sa_reponse_seulement():
+    client = ClientEnregistre({"https://a/1": Reponse(200, {}, {"ETag": 'W/"v2"'})})
+
+    assert client.get("lever", "https://a/1", etag='W/"v2"').statut == 304
+    assert client.get("lever", "https://a/1", etag='W/"v1"').statut == 200
+    assert client.get("lever", "https://a/1").statut == 200

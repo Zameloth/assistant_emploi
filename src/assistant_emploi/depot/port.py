@@ -135,6 +135,16 @@ class Depot(Protocol):
 
     def entreprises_cibles(self) -> list[EntrepriseCible]: ...
 
+    def ajouter_entreprise_cible(self, entreprise: EntrepriseCible) -> bool:
+        """Ajoute l'Entreprise cible à `entreprises_cibles.yaml` en un commit ; Faux (sans
+        commit) si une entrée a déjà le même ATS et le même slug."""
+        ...
+
+    def retirer_entreprise_cible(self, ats: str, slug: str) -> bool:
+        """Retire l'Entreprise cible de cet ATS et de ce slug de `entreprises_cibles.yaml` en un
+        commit ; Faux (sans commit) si elle n'y est pas. Seul un geste de Théo l'appelle."""
+        ...
+
     def coordonnees(self) -> Coordonnees: ...
 
     def fiches_projet(self) -> list[FicheProjet]: ...

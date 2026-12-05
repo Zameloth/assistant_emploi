@@ -1,0 +1,39 @@
+"""Polling des Entreprises cibles : l'état technique de chaque Entreprise cible à accès ATS.
+
+Revision ID: 0016
+Revises: 0015
+Create Date: 2026-12-05
+"""
+
+from collections.abc import Sequence
+
+import sqlalchemy as sa
+from alembic import op
+
+revision: str = "0016"
+down_revision: str | None = "0015"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
+
+
+def upgrade() -> None:
+    op.create_table(
+        "etat_entreprise_cible",
+        sa.Column("cle", sa.String(), nullable=False),
+        sa.Column("nom", sa.String(), nullable=False),
+        sa.Column("ats", sa.String(length=32), nullable=False),
+        sa.Column("slug", sa.String(), nullable=False),
+        sa.Column("suivie_depuis", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("dernier_polling_le", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("erreur", sa.Text(), nullable=True),
+        sa.Column("cassee", sa.Boolean(), nullable=False),
+        sa.Column("etag", sa.String(), nullable=True),
+        sa.Column("board_vide_depuis", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("ajoutee_le", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("retiree_le", sa.DateTime(timezone=True), nullable=True),
+        sa.PrimaryKeyConstraint("cle", name="pk_etat_entreprise_cible"),
+    )
+
+
+def downgrade() -> None:
+    op.drop_table("etat_entreprise_cible")

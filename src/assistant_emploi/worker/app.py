@@ -14,6 +14,7 @@ from sqlalchemy import create_engine
 
 from assistant_emploi.adequation.contexte import ContexteIndisponible
 from assistant_emploi.adequation.pipeline import PipelineAdequation
+from assistant_emploi.collecte.entreprises_cibles import ajouter_entreprise_de_l_offre
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_engine
 from assistant_emploi.depot.client import client_depot
@@ -102,6 +103,23 @@ def _pipeline_adequation() -> PipelineAdequation:
     return PipelineAdequation.depuis_reglages(Settings(), get_engine())
 
 
+async def _ajouter_l_entreprise_cible(offre_id: int) -> None:
+    """L'ajout automatique de l'entreprise de l'Offre aux Entreprises cibles. Un échec (service
+    Dépôt, ATS) est journalisé sans faire échouer l'Adéquation : la prochaine Offre de cette
+    entreprise qui passe le Pré-tri le retentera."""
+    try:
+        await asyncio.to_thread(
+            ajouter_entreprise_de_l_offre,
+            processus.depot_du_processus(),
+            get_engine(),
+            processus.client_ats_du_processus(),
+            offre_id,
+            processus.horloge_du_processus(),
+        )
+    except Exception:
+        logger.exception("Offre %s : ajout automatique de son Entreprise cible en échec", offre_id)
+
+
 def construire_app(
     connector: BaseConnector,
     heartbeats: Heartbeats,
@@ -125,6 +143,7 @@ def construire_app(
         adequation = await pipeline_adequation().evaluer(offre_id)
         if adequation is not None and adequation.alerte_immediate:
             await mettre_en_file_alerte_immediate(app, offre_id)
+        await _ajouter_l_entreprise_cible(offre_id)
 
     @app.task(name=NOM_TRAVAIL_ALERTE_IMMEDIATE, retry=REPRISE_ALERTE_IMMEDIATE)
     async def alerter(offre_id: int) -> None:
