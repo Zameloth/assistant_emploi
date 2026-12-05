@@ -19,6 +19,7 @@ from assistant_emploi.depot.fichiers import (
     EntrepriseCible,
     Evenement,
     FicheProjet,
+    GoldenSet,
     OffreLabellisee,
     SuiviCandidature,
 )
@@ -66,8 +67,8 @@ class ClientDepot:
         reponse = self._http.post("/compilation", json=sources.model_dump(), timeout=None)
         return self._valider(list[ResultatCompilation], reponse)
 
-    def golden_set(self) -> list[OffreLabellisee]:
-        return self._lire(list[OffreLabellisee], "/golden-set")
+    def golden_set(self) -> GoldenSet:
+        return self._lire(GoldenSet, "/golden-set")
 
     def ecrire_offre_labellisee(self, offre: OffreLabellisee) -> None:
         self._verifier(self._http.post("/golden-set", json=offre.model_dump(mode="json")))

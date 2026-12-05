@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { AnimatePresence, motion, type PanInfo } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { AnimatePresence } from "motion/react";
+import { useState } from "react";
 import { api } from "@/api/client";
 import { QUERY_PC } from "@/components/onglets";
 import {
@@ -21,12 +21,10 @@ import {
   ToastAnnuler,
   useGestesDifferes,
 } from "@/components/tri/gestes";
-import { dansUnChamp, Jauge, ListeDePile } from "@/components/tri/pile";
+import { CarteGlissante } from "@/components/tri/carte";
+import { Jauge, ListeDePile, useClavierDePile } from "@/components/tri/pile";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
-
-/** Au-delà de ce déplacement horizontal (px), un swipe vaut geste. */
-const SEUIL_SWIPE = 120;
 
 /** Les raccourcis clavier des gestes (J et K servent à se déplacer). */
 const RACCOURCIS: Record<string, Geste> = { x: "ecarter", l: "plus_tard", p: "postuler" };
@@ -40,25 +38,11 @@ function Carte({
   avecTexte: boolean;
   onSwipe?: (geste: Geste) => void;
 }) {
-  const finDuGlisser = (_: unknown, info: PanInfo) => {
-    if (info.offset.x > SEUIL_SWIPE) onSwipe?.("postuler");
-    else if (info.offset.x < -SEUIL_SWIPE) onSwipe?.("ecarter");
-  };
   return (
-    <motion.article
-      aria-label={`${offre.entreprise} · ${offre.titre}`}
-      drag={onSwipe ? "x" : false}
-      dragSnapToOrigin
-      dragElastic={0.6}
-      onDragEnd={finDuGlisser}
-      initial={{ opacity: 0, scale: 0.97 }}
-      animate={{ opacity: 1, scale: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.15 }}
-      className={cn(
-        "rounded-xl border border-border bg-background p-4 shadow-sm",
-        onSwipe && "touch-pan-y cursor-grab active:cursor-grabbing",
-      )}
+    <CarteGlissante
+      nom={`${offre.entreprise} · ${offre.titre}`}
+      onDroite={onSwipe && (() => onSwipe("postuler"))}
+      onGauche={onSwipe && (() => onSwipe("ecarter"))}
     >
       <EnTeteOffre offre={offre} alerte={offre.adequation.alerte_immediate} />
       <AdequationDepliee adequation={offre.adequation} />
@@ -70,7 +54,7 @@ function Carte({
       >
         Fiche de l'Offre
       </Link>
-    </motion.article>
+    </CarteGlissante>
   );
 }
 
@@ -178,26 +162,15 @@ export function PageTri() {
     setMotifPour(null);
   };
 
-  // L'écouteur est posé une fois ; il lit l'état du dernier rendu.
-  const clavier = useRef<(e: KeyboardEvent) => void>(() => {});
-  clavier.current = (e: KeyboardEvent) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || motifPour || dansUnChamp(e.target)) return;
-    const touche = e.key.toLowerCase();
-    if (touche === "j" || touche === "k") {
-      const voisine = pile[index + (touche === "j" ? 1 : -1)];
-      if (voisine) setChoisie(voisine.id);
-    } else if (courante && RACCOURCIS[touche]) {
-      demander(courante, RACCOURCIS[touche]);
-    } else {
-      return;
-    }
-    e.preventDefault();
-  };
-  useEffect(() => {
-    const ecouter = (e: KeyboardEvent) => clavier.current(e);
-    window.addEventListener("keydown", ecouter);
-    return () => window.removeEventListener("keydown", ecouter);
-  }, []);
+  useClavierDePile({
+    bloque: motifPour !== null,
+    pile,
+    index,
+    courante,
+    onChoisir: (o) => setChoisie(o.id),
+    raccourcis: RACCOURCIS,
+    onGeste: demander,
+  });
 
   const dernierGeste = (id: number) =>
     faits.filter((f) => f.offre.id === id).at(-1)?.geste;

@@ -19,6 +19,7 @@ from assistant_emploi.depot.fichiers import (
     EntrepriseCible,
     Evenement,
     FicheProjet,
+    GoldenSet,
     OffreLabellisee,
     SuiviCandidature,
 )
@@ -110,7 +111,7 @@ def create_app(service: ServiceDepot) -> FastAPI:
         return service.fiches_projet()
 
     @app.get("/golden-set")
-    def golden_set() -> list[OffreLabellisee]:
+    def golden_set() -> GoldenSet:
         return service.golden_set()
 
     @app.post("/golden-set", status_code=204)

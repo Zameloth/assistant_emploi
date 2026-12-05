@@ -12,9 +12,14 @@ from datetime import UTC, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from assistant_emploi.depot.port import Depot
-from assistant_emploi.evaluation.golden_set import OffreALabelliser, offres_du_golden_set
-from assistant_emploi.evaluation.models import LabelCoherence, ValeurLabel
+from assistant_emploi.depot.fichiers import GoldenSet
+from assistant_emploi.evaluation.golden_set import (
+    LabelDejaDonne,
+    OffreALabelliser,
+    offres_du_golden_set,
+    valeur_du_fichier,
+)
+from assistant_emploi.evaluation.models import LabelCoherence, OffreGolden, ValeurLabel
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.suivi.candidatures import OffreInconnue
 
@@ -41,7 +46,9 @@ def _ordre(offre: OffreALabelliser) -> str:
     return hashlib.sha256(offre.id_golden.encode()).hexdigest()
 
 
-def offres_de_coherence(session: Session, depot: Depot, horloge: Horloge) -> list[OffreALabelliser]:
+def offres_de_coherence(
+    session: Session, golden: GoldenSet, horloge: Horloge
+) -> list[OffreALabelliser]:
     """Les Offres à re-labelliser : parmi celles labellisées depuis au moins `DELAI`, pas encore
     re-labellisées, de quoi compléter à `NB_OFFRES` re-labellisations en tout. Sans leur Label."""
     deja = set(session.scalars(select(LabelCoherence.id_golden)))
@@ -49,7 +56,7 @@ def offres_de_coherence(session: Session, depot: Depot, horloge: Horloge) -> lis
     limite = horloge.aujourd_hui() - DELAI
     anciennes = {
         o.id: o
-        for o in depot.golden_set()
+        for o in golden.offres
         if o.label.donne_le is not None and o.label.donne_le <= limite
     }
     candidates = [
@@ -61,12 +68,16 @@ def offres_de_coherence(session: Session, depot: Depot, horloge: Horloge) -> lis
 
 
 def relabelliser(
-    session: Session, depot: Depot, offre_id: int, valeur: ValeurLabel, horloge: Horloge
+    session: Session, golden: GoldenSet, offre_id: int, valeur: ValeurLabel, horloge: Horloge
 ) -> None:
     """Note le Label de cohérence d'une Offre présentée par `offres_de_coherence` ; lève
-    `OffreInconnue` pour toute autre. L'appelant valide la session."""
+    `LabelDejaDonne` si elle est déjà re-labellisée, `OffreInconnue` pour toute autre. L'appelant
+    valide la session."""
+    golden_offre = session.get(OffreGolden, offre_id)
+    if golden_offre and session.get(LabelCoherence, golden_offre.id_golden):
+        raise LabelDejaDonne(golden_offre.id_golden)
     offre = next(
-        (o for o in offres_de_coherence(session, depot, horloge) if o.offre_id == offre_id), None
+        (o for o in offres_de_coherence(session, golden, horloge) if o.offre_id == offre_id), None
     )
     if offre is None:
         raise OffreInconnue(offre_id)
@@ -77,11 +88,9 @@ def relabelliser(
     )
 
 
-def accord_de_coherence(session: Session, depot: Depot) -> Accord:
+def accord_de_coherence(session: Session, golden: GoldenSet) -> Accord:
     """L'accord de Théo avec lui-même sur les Offres déjà re-labellisées."""
-    golden = {o.id: o.label.valeur for o in depot.golden_set()}
+    avant = {o.id: o.label.valeur for o in golden.offres}
     relabellisees = session.scalars(select(LabelCoherence)).all()
-    identiques = sum(
-        golden.get(r.id_golden) == ("go" if r.valeur == "go" else "no-go") for r in relabellisees
-    )
+    identiques = sum(avant.get(r.id_golden) == valeur_du_fichier(r.valeur) for r in relabellisees)
     return Accord(total=len(relabellisees), identiques=identiques)

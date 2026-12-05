@@ -13,6 +13,7 @@ const PC = 1280;
 const faux = vi.hoisted(() => ({
   pile: [] as Offre[],
   coherence: [] as Offre[],
+  illisibles: [] as string[],
   accord: { total: 0, identiques: 0, taux: null as number | null },
   stratification: {
     go: 6,
@@ -39,6 +40,10 @@ vi.mock("@/api/client", async (original) => {
       if (faux.refuser) {
         return Response.json({ detail: faux.refuser.detail }, { status: faux.refuser.statut });
       }
+      if (/^\/api\/labels\/\d+$/.test(chemin)) {
+        const id = Number(chemin.split("/").at(-1));
+        faux.pile = faux.pile.filter((o) => o.id !== id);
+      }
       if (chemin.startsWith("/api/labels/coherence/")) {
         const id = Number(chemin.split("/").at(-1));
         faux.coherence = faux.coherence.filter((o) => o.id !== id);
@@ -49,7 +54,11 @@ vi.mock("@/api/client", async (original) => {
     if (chemin === "/api/labels/coherence") {
       return Response.json({ offres: faux.coherence, accord: faux.accord });
     }
-    return Response.json({ pile: faux.pile, stratification: faux.stratification });
+    return Response.json({
+      pile: faux.pile,
+      stratification: faux.stratification,
+      illisibles: faux.illisibles,
+    });
   };
   return { api: creerClient(fetchFaux) };
 });
@@ -80,6 +89,7 @@ afterEach(() => {
 beforeEach(() => {
   faux.pile = [];
   faux.coherence = [];
+  faux.illisibles = [];
   faux.accord = { total: 0, identiques: 0, taux: null };
   faux.appels = [];
   faux.refuser = null;
@@ -230,6 +240,22 @@ describe("mode cohérence", () => {
     expect(await screen.findByText(/Accord avec toi-même : 1 sur 1 \(100 %\)/)).toBeInTheDocument();
   });
 
+  it("G et N labellisent aussi en mode cohérence sur PC", async () => {
+    const user = userEvent.setup();
+    faux.coherence = [offre(7, "Brumeval")];
+    await afficher("/labels", PC);
+
+    await user.click(await screen.findByRole("button", { name: "Cohérence" }));
+    await screen.findByRole("article", { name: /Brumeval/ });
+    await user.keyboard("n");
+
+    await waitFor(() =>
+      expect(ecrits()).toEqual([
+        { methode: "POST", chemin: "/api/labels/coherence/7", corps: { valeur: "no_go" } },
+      ]),
+    );
+  });
+
   it("sans Offre assez ancienne, il l'explique", async () => {
     const user = userEvent.setup();
     await afficher("/labels");
@@ -237,5 +263,54 @@ describe("mode cohérence", () => {
     await user.click(await screen.findByRole("button", { name: "Cohérence" }));
 
     expect(await screen.findByText(/Aucune Offre à re-labelliser/)).toBeInTheDocument();
+  });
+});
+
+
+describe("séance de labellisation", () => {
+  it("ne réaffiche pas les Offres labellisées après un détour par le mode Cohérence", async () => {
+    const user = horlogeFactice();
+    faux.pile = [offre(1, "Pixelia"), offre(2, "Cobaltix"), offre(3, "Ondalis")];
+    await afficher("/labels");
+    await screen.findByRole("article", { name: /Pixelia/ });
+
+    for (const nom of ["Go", "No-go", "Go"]) {
+      await user.click(screen.getByRole("button", { name: nom }));
+      await act(() => vi.advanceTimersByTimeAsync(6000));
+    }
+    await waitFor(() => expect(ecrits()).toHaveLength(3));
+    await user.click(screen.getByRole("button", { name: "Cohérence" }));
+    await user.click(screen.getByRole("button", { name: "Labellisation" }));
+
+    expect(await screen.findByText("Aucune Offre à labelliser.")).toBeInTheDocument();
+    expect(screen.queryByRole("article")).not.toBeInTheDocument();
+  });
+
+  it("ne lit la pile qu'une fois au chargement", async () => {
+    faux.pile = [offre(1, "Pixelia")];
+    await afficher("/labels");
+    await screen.findByRole("article", { name: /Pixelia/ });
+
+    const lectures = faux.appels.filter((a) => a.methode === "GET" && a.chemin === "/api/labels");
+    expect(lectures).toHaveLength(1);
+  });
+
+  it("signale les fichiers du golden set illisibles", async () => {
+    faux.illisibles = ["99_cassee"];
+    await afficher("/labels");
+
+    expect(await screen.findByText(/99_cassee/)).toBeInTheDocument();
+  });
+
+  it("un Label déjà donné (409) remet l'Offre en tête avec le message du serveur", async () => {
+    const user = horlogeFactice();
+    faux.pile = [offre(1, "Pixelia"), offre(2, "Cobaltix")];
+    faux.refuser = { statut: 409, detail: "Cette Offre a déjà son Label" };
+    await afficher("/labels");
+
+    await user.click(await screen.findByRole("button", { name: "Go" }));
+    await act(() => vi.advanceTimersByTimeAsync(6000));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Cette Offre a déjà son Label");
   });
 });

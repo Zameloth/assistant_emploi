@@ -1030,6 +1030,8 @@ export interface components {
         };
         /** PileDeLabels */
         PileDeLabels: {
+            /** Illisibles */
+            illisibles: string[];
             /** Pile */
             pile: components["schemas"]["OffreSansAvis"][];
             stratification: components["schemas"]["StratificationAffichee"];

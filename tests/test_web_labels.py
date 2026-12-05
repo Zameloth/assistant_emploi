@@ -4,6 +4,7 @@ import datetime as dt
 from pathlib import Path
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.db import get_session
@@ -77,7 +78,7 @@ def test_un_label_go_ecrit_le_golden_set_et_retire_l_offre_de_la_pile(client, de
     reponse = client.post(f"/api/labels/{lumen['id']}", json={"valeur": "go"})
 
     assert reponse.status_code == 204
-    ecrite = next(o for o in depot.golden_set() if o.id == "lumen_analytics_2026_10_14")
+    ecrite = next(o for o in depot.golden_set().offres if o.id == "lumen_analytics_2026_10_14")
     assert ecrite.label.valeur == "go"
     donnees = client.get("/api/labels").json()
     assert "Lumen Analytics" not in {o["entreprise"] for o in donnees["pile"]}
@@ -92,7 +93,7 @@ def test_un_no_go_porte_un_motif_facultatif(client, depot):
         json={"valeur": "no_go", "motif": "autre", "note": "Trop de déplacements"},
     )
 
-    ecrite = next(o for o in depot.golden_set() if o.id == "atelier_quantique_2026_11_03")
+    ecrite = next(o for o in depot.golden_set().offres if o.id == "atelier_quantique_2026_11_03")
     assert (ecrite.label.valeur, ecrite.label.motif, ecrite.label.note) == (
         "no-go",
         "autre",
@@ -115,7 +116,7 @@ def test_un_label_incoherent_est_refuse_sans_rien_ecrire(client, depot, corps):
     reponse = client.post(f"/api/labels/{lumen['id']}", json=corps)
 
     assert reponse.status_code == 422
-    assert all(o.id != "lumen_analytics_2026_10_14" for o in depot.golden_set())
+    assert all(o.id != "lumen_analytics_2026_10_14" for o in depot.golden_set().offres)
 
 
 def test_une_offre_inconnue_repond_404(client):
@@ -164,3 +165,52 @@ def test_une_offre_hors_de_la_selection_de_coherence_repond_404(client):
     reponse = client.post(f"/api/labels/coherence/{lumen['id']}", json={"valeur": "go"})
 
     assert reponse.status_code == 404
+
+
+def test_un_second_label_sur_la_meme_offre_repond_409_sans_rien_reecrire(client, depot):
+    lumen = _par_entreprise(client)["Lumen Analytics"]
+    client.post(f"/api/labels/{lumen['id']}", json={"valeur": "go"})
+    avant = next(o for o in depot.golden_set().offres if o.id == "lumen_analytics_2026_10_14")
+
+    reponse = client.post(f"/api/labels/{lumen['id']}", json={"valeur": "no_go"})
+
+    assert reponse.status_code == 409
+    apres = next(o for o in depot.golden_set().offres if o.id == "lumen_analytics_2026_10_14")
+    assert apres == avant
+
+
+def test_un_fichier_golden_mal_edite_ne_casse_pas_la_pile_et_est_signale(client, tmp_path):
+    (tmp_path / "depot" / "clone" / "evaluation" / "golden_set" / "99_cassee.md").write_text(
+        "cassé\n"
+    )
+
+    reponse = client.get("/api/labels")
+
+    assert reponse.status_code == 200
+    assert reponse.json()["illisibles"] == ["99_cassee"]
+    assert reponse.json()["stratification"]["go"] == 6
+
+
+def test_une_url_refusee_repond_422_lisible(client, engine):
+    from assistant_emploi.collecte.models import Apparition
+
+    lumen = _par_entreprise(client)["Lumen Analytics"]
+    with Session(engine) as session, session.begin():
+        session.scalar(
+            select(Apparition).where(Apparition.offre_id == lumen["id"])
+        ).url = "pas une url"
+
+    reponse = client.post(f"/api/labels/{lumen['id']}", json={"valeur": "go"})
+
+    assert reponse.status_code == 422
+    assert "URL" in reponse.json()["detail"]
+
+
+def test_un_second_label_de_coherence_repond_409(client, horloge):
+    _vieillir(client, horloge, 15)
+    [premiere, *_] = client.get("/api/labels/coherence").json()["offres"]
+    client.post(f"/api/labels/coherence/{premiere['id']}", json={"valeur": "go"})
+
+    reponse = client.post(f"/api/labels/coherence/{premiere['id']}", json={"valeur": "no_go"})
+
+    assert reponse.status_code == 409

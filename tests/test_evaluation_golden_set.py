@@ -14,12 +14,12 @@ from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.depot.factice import depot_factice
 from assistant_emploi.depot.fichiers import Label, OffreLabellisee, load_golden_set
 from assistant_emploi.evaluation.golden_set import (
+    LabelDejaDonne,
     importer_annonces,
     labelliser,
     offres_a_labelliser,
     stratification,
 )
-from assistant_emploi.evaluation.importer import main
 from assistant_emploi.horloge import PARIS, HorlogeReglable
 from assistant_emploi.suivi.candidatures import OffreInconnue
 
@@ -38,9 +38,9 @@ def test_l_import_cree_une_offre_a_labelliser_par_annonce_des_candidatures(engin
         importees = importer_annonces(session, depot, HORLOGE)
 
     with Session(engine) as session:
-        a_labelliser = offres_a_labelliser(session, depot)
+        a_labelliser = offres_a_labelliser(session, depot.golden_set())
         lumen = next(o for o in a_labelliser if o.entreprise == "Lumen Analytics")
-        assert importees == 2
+        assert len(importees.ajoutees) == 2
         assert sorted(o.id_golden for o in a_labelliser) == [
             "atelier_quantique_2026_11_03",
             "lumen_analytics_2026_10_14",
@@ -56,10 +56,10 @@ def test_reimporter_n_ajoute_rien(engine, depot):
     with Session(engine) as session, session.begin():
         importer_annonces(session, depot, HORLOGE)
     with Session(engine) as session, session.begin():
-        assert importer_annonces(session, depot, HORLOGE) == 0
+        assert importer_annonces(session, depot, HORLOGE).ajoutees == []
 
     with Session(engine) as session:
-        assert len(offres_a_labelliser(session, depot)) == 2
+        assert len(offres_a_labelliser(session, depot.golden_set())) == 2
 
 
 @pytest.fixture
@@ -67,7 +67,7 @@ def importees(engine, depot):
     with Session(engine) as session, session.begin():
         importer_annonces(session, depot, HORLOGE)
     with Session(engine) as session:
-        return {o.entreprise: o for o in offres_a_labelliser(session, depot)}
+        return {o.entreprise: o for o in offres_a_labelliser(session, depot.golden_set())}
 
 
 def _labelliser(engine, depot, offre_id, valeur, **options):
@@ -82,7 +82,7 @@ def test_un_label_go_ecrit_l_offre_dans_le_golden_set_et_la_sort_de_la_pile(
 
     _labelliser(engine, depot, lumen.offre_id, "go")
 
-    [ecrite] = [o for o in depot.golden_set() if o.id == lumen.id_golden]
+    [ecrite] = [o for o in depot.golden_set().offres if o.id == lumen.id_golden]
     assert (ecrite.intitule, ecrite.entreprise, ecrite.lieu, ecrite.source) == (
         "Data Scientist junior",
         "Lumen Analytics",
@@ -97,7 +97,9 @@ def test_un_label_go_ecrit_l_offre_dans_le_golden_set_et_la_sort_de_la_pile(
     assert ecrite.texte == lumen.texte
     assert ecrite in load_golden_set(tmp_path / "depot" / "clone" / "evaluation" / "golden_set")
     with Session(engine) as session:
-        assert [o.entreprise for o in offres_a_labelliser(session, depot)] == ["Atelier Quantique"]
+        assert [o.entreprise for o in offres_a_labelliser(session, depot.golden_set())] == [
+            "Atelier Quantique"
+        ]
 
 
 def test_un_no_go_garde_son_critere_eliminatoire_et_sa_note(engine, depot, importees):
@@ -105,7 +107,7 @@ def test_un_no_go_garde_son_critere_eliminatoire_et_sa_note(engine, depot, impor
 
     _labelliser(engine, depot, atelier.offre_id, "no_go", motif="lieu", note="Trop loin")
 
-    [ecrite] = [o for o in depot.golden_set() if o.id == atelier.id_golden]
+    [ecrite] = [o for o in depot.golden_set().offres if o.id == atelier.id_golden]
     assert (ecrite.label.valeur, ecrite.label.motif, ecrite.label.note) == (
         "no-go",
         "lieu",
@@ -119,7 +121,7 @@ def test_une_note_sans_motif_vaut_motif_autre(engine, depot, importees):
 
     _labelliser(engine, depot, atelier.offre_id, "no_go", note="Projet peu ambitieux")
 
-    [ecrite] = [o for o in depot.golden_set() if o.id == atelier.id_golden]
+    [ecrite] = [o for o in depot.golden_set().offres if o.id == atelier.id_golden]
     assert (ecrite.label.motif, ecrite.label.note) == ("autre", "Projet peu ambitieux")
     assert not ecrite.label.eliminee
 
@@ -133,7 +135,7 @@ def test_un_go_ne_porte_ni_motif_ni_note(engine, depot, importees, options):
     with pytest.raises(ValueError, match="no-go"):
         _labelliser(engine, depot, importees["Lumen Analytics"].offre_id, "go", **options)
 
-    assert depot.golden_set() == load_golden_set(PERSONA / "evaluation" / "golden_set")
+    assert depot.golden_set().offres == load_golden_set(PERSONA / "evaluation" / "golden_set")
 
 
 def test_le_motif_autre_exige_une_note(engine, depot, importees):
@@ -141,17 +143,37 @@ def test_le_motif_autre_exige_une_note(engine, depot, importees):
         _labelliser(engine, depot, importees["Lumen Analytics"].offre_id, "no_go", motif="autre")
 
 
-def test_le_dernier_label_l_emporte_et_garde_les_pieges_du_fichier(engine, depot, importees):
+def test_un_label_deja_donne_n_est_jamais_reecrit_ni_les_corrections_a_la_main(
+    engine, depot, importees
+):
     lumen = importees["Lumen Analytics"]
     _labelliser(engine, depot, lumen.offre_id, "go")
-    ecrit = next(o for o in depot.golden_set() if o.id == lumen.id_golden)
-    depot.ecrire_offre_labellisee(ecrit.model_copy(update={"pieges": ["senior_sans_chiffre"]}))
+    ecrit = next(o for o in depot.golden_set().offres if o.id == lumen.id_golden)
+    corrige = ecrit.model_copy(update={"pieges": ["senior_sans_chiffre"]})
+    depot.ecrire_offre_labellisee(corrige)
 
-    _labelliser(engine, depot, lumen.offre_id, "no_go", motif="contrat")
+    with pytest.raises(LabelDejaDonne):
+        _labelliser(engine, depot, lumen.offre_id, "no_go", motif="contrat")
 
-    [relue] = [o for o in depot.golden_set() if o.id == lumen.id_golden]
-    assert (relue.label.valeur, relue.label.motif) == ("no-go", "contrat")
-    assert relue.pieges == ["senior_sans_chiffre"]
+    assert corrige in depot.golden_set().offres
+
+
+def test_un_fichier_illisible_compte_comme_un_label_deja_donne(engine, depot, importees, tmp_path):
+    lumen = importees["Lumen Analytics"]
+    clone = tmp_path / "depot" / "clone"
+    (clone / "evaluation" / "golden_set" / f"{lumen.id_golden}.md").write_text("cassé\n")
+
+    with pytest.raises(LabelDejaDonne):
+        _labelliser(engine, depot, lumen.offre_id, "go")
+
+
+def test_une_url_refusee_donne_une_erreur_lisible(engine, depot, importees):
+    atelier = importees["Atelier Quantique"]
+    with Session(engine) as session, session.begin():
+        session.get(OffreCanonique, atelier.offre_id).apparitions[0].url = "pas une url"
+
+    with pytest.raises(ValueError, match="URL"):
+        _labelliser(engine, depot, atelier.offre_id, "go")
 
 
 def test_une_offre_hors_du_golden_set_ne_se_labellise_pas(engine, depot):
@@ -160,7 +182,7 @@ def test_une_offre_hors_du_golden_set_ne_se_labellise_pas(engine, depot):
 
 
 def test_le_rapport_compte_go_no_go_eliminees_et_pieges_du_persona_face_aux_cibles(depot):
-    rapport = stratification(depot.golden_set())
+    rapport = stratification(depot.golden_set().offres)
 
     assert (rapport.go, rapport.no_go, rapport.eliminees, rapport.avec_pieges) == (6, 5, 5, 4)
     assert rapport.pieges_manquants == []
@@ -201,11 +223,3 @@ def test_le_rapport_est_atteint_quand_chaque_cible_l_est_et_nomme_les_pieges_man
         "full_remote_hors_idf",
         "senior_sans_chiffre",
     ]
-
-
-def test_la_commande_d_import_rend_compte_des_offres_ajoutees(engine, depot, capsys):
-    assert main(engine=engine, depot=depot, horloge=HORLOGE) == 0
-    assert "2 Offres ajoutées" in capsys.readouterr().out
-
-    assert main(engine=engine, depot=depot, horloge=HORLOGE) == 0
-    assert "0 Offre ajoutée" in capsys.readouterr().out

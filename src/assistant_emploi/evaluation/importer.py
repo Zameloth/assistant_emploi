@@ -3,7 +3,9 @@
     python -m assistant_emploi.evaluation.importer
 
 Lit le Dépôt emploi par le service Dépôt (`DEPOT_API_URL`) et écrit dans la base de
-l'environnement (`DATABASE_URL`) ; idempotente. Les Labels, eux, se donnent dans l'onglet Labels.
+l'environnement (`DATABASE_URL`) ; idempotente. Sort en erreur (code 1) si des dossiers n'ont pu
+être importés (ni `suivi.yaml`, ni `annonce.md`, ou une appréciation à nettoyer à la main). Les
+Labels, eux, se donnent dans l'onglet Labels.
 """
 
 from sqlalchemy import Engine
@@ -21,11 +23,22 @@ def main(
     *, engine: Engine | None = None, depot: Depot | None = None, horloge: Horloge | None = None
 ) -> int:
     with Session(engine or get_engine()) as session, session.begin():
-        ajoutees = importer_annonces(
+        rapport = importer_annonces(
             session, depot or client_depot(Settings()), horloge or HorlogeReelle()
         )
-    print(f"{ajoutees} {'Offres ajoutées' if ajoutees > 1 else 'Offre ajoutée'} à labelliser.")
-    return 0
+    nb = len(rapport.ajoutees)
+    print(f"{nb} {'Offres ajoutées' if nb > 1 else 'Offre ajoutée'} à labelliser.")
+    if rapport.deja_connues:
+        print(
+            f"{len(rapport.deja_connues)} déjà connues, sautées : {', '.join(rapport.deja_connues)}"
+        )
+    if rapport.sans_lieu:
+        print(f"{len(rapport.sans_lieu)} sans lieu : {', '.join(rapport.sans_lieu)}")
+    if rapport.ignorees:
+        print(f"{len(rapport.ignorees)} dossiers ignorés, à régler :")
+        for dossier, raison in rapport.ignorees.items():
+            print(f"  {dossier} : {raison}")
+    return 0 if rapport.reussi else 1
 
 
 if __name__ == "__main__":

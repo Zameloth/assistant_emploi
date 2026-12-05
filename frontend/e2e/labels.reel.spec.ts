@@ -64,11 +64,20 @@ test("l'onglet Labels n'affiche ni score ni Verdict, et écrit le Label dans le 
 test("le mode cohérence re-présente les Offres sans leur Label et donne l'accord", async ({
   page,
 }) => {
+  const reponses: string[] = [];
+  page.on("response", async (reponse) => {
+    if (new URL(reponse.url()).pathname === "/api/labels/coherence") {
+      reponses.push(await reponse.text());
+    }
+  });
+
   await page.goto("/labels");
   await page.getByRole("button", { name: "Cohérence" }).click();
 
   await expect(page.getByRole("article", { name: /Quasarion|Tramontane/ })).toBeVisible();
   await expect(page.getByText(/verdict|score|postuler|passer/i)).toHaveCount(0);
+  expect(reponses.length).toBeGreaterThan(0);
+  for (const corps of reponses) expect(corps).not.toMatch(/score|verdict|adequation|alerte/i);
   for (let i = 0; i < 2; i++) {
     // Les deux Offres, dans l'ordre que l'app choisit : la première en go, la seconde en no-go.
     await page.getByRole("button", { name: i === 0 ? "Go" : "No-go", exact: true }).click();

@@ -7,7 +7,7 @@ mesurer (GLOSSARY.md). Le golden set, lui, vit dans le Dépôt emploi.
 from datetime import datetime
 from typing import Literal
 
-from sqlalchemy import DateTime, ForeignKey, String, Text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from assistant_emploi.db import Base
@@ -54,6 +54,8 @@ class LabelCoherence(Base):
 
     __tablename__ = "label_coherence"
 
-    id_golden: Mapped[str] = mapped_column(String(128), primary_key=True)
+    __table_args__ = (CheckConstraint("valeur IN ('go', 'no_go')", name="valeur"),)
+
+    id_golden: Mapped[str] = mapped_column(ForeignKey("offre_golden.id_golden"), primary_key=True)
     valeur: Mapped[ValeurLabel] = mapped_column(String(8))
     donne_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))

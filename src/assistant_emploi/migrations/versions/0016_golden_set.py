@@ -33,6 +33,12 @@ def upgrade() -> None:
         sa.Column("id_golden", sa.String(length=128), nullable=False),
         sa.Column("valeur", sa.String(length=8), nullable=False),
         sa.Column("donne_le", sa.DateTime(timezone=True), nullable=False),
+        sa.CheckConstraint("valeur IN ('go', 'no_go')", name=op.f("ck_label_coherence_valeur")),
+        sa.ForeignKeyConstraint(
+            ["id_golden"],
+            ["offre_golden.id_golden"],
+            name="fk_label_coherence_id_golden_offre_golden",
+        ),
         sa.PrimaryKeyConstraint("id_golden", name="pk_label_coherence"),
     )
 

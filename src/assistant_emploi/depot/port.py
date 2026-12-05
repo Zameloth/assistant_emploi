@@ -16,6 +16,7 @@ from assistant_emploi.depot.fichiers import (
     EtatCandidature,
     Evenement,
     FicheProjet,
+    GoldenSet,
     OffreLabellisee,
     OffreSuivie,
     SuiviCandidature,
@@ -154,8 +155,9 @@ class Depot(Protocol):
         """
         ...
 
-    def golden_set(self) -> list[OffreLabellisee]:
-        """Les Offres labellisées de `evaluation/golden_set/` ; vide si le dossier n'existe pas."""
+    def golden_set(self) -> GoldenSet:
+        """Les Offres labellisées de `evaluation/golden_set/` (vide si le dossier n'existe pas),
+        et l'identifiant des fichiers illisibles, ignorés."""
         ...
 
     def ecrire_offre_labellisee(self, offre: OffreLabellisee) -> None:

@@ -1,18 +1,20 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AnimatePresence, motion, type PanInfo } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { AnimatePresence } from "motion/react";
+import { type Dispatch, type SetStateAction, useState } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { QUERY_PC } from "@/components/onglets";
 import { EnTeteOffre, TexteDeLOffre } from "@/components/tri/adequation";
+import { CarteGlissante } from "@/components/tri/carte";
 import {
   DialogueMotif,
+  detail,
   type GesteEnAttente,
   type Motif,
   ToastAnnuler,
   useGestesDifferes,
 } from "@/components/tri/gestes";
-import { dansUnChamp, Jauge, ListeDePile } from "@/components/tri/pile";
+import { Jauge, ListeDePile, useClavierDePile } from "@/components/tri/pile";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 
@@ -27,20 +29,12 @@ const LIBELLES: Record<GesteLabel, string> = { go: "Go", no_go: "No-go" };
 const TOUCHES: Record<GesteLabel, string> = { go: "G", no_go: "N" };
 const RACCOURCIS: Record<string, GesteLabel> = { g: "go", n: "no_go" };
 
-/** Au-delà de ce déplacement horizontal (px), un swipe vaut geste : droite go, gauche no-go. */
-const SEUIL_SWIPE = 120;
-
 const PIEGES: Record<string, string> = {
   esn_client_final: "ESN avec client final nommé",
   fourchette_experience: "Fourchette d'expérience",
   full_remote_hors_idf: "Full remote hors Île-de-France",
   senior_sans_chiffre: "Séniorité sans chiffre",
 };
-
-function detail(error: unknown, statut: number): string {
-  const d = (error as { detail?: unknown } | undefined)?.detail;
-  return typeof d === "string" ? d : `Échec (${statut})`;
-}
 
 /** Écrit le Label dans le golden set du Dépôt emploi, par le service Dépôt. */
 async function ecrireLabel({ offre, geste, motif }: GesteEnAttente<Offre, GesteLabel>) {
@@ -53,29 +47,15 @@ async function ecrireLabel({ offre, geste, motif }: GesteEnAttente<Offre, GesteL
 
 /** L'Offre à juger : son texte entier, et rien de ce que l'assistant en pense. */
 function Carte({ offre, onSwipe }: { offre: Offre; onSwipe?: (geste: GesteLabel) => void }) {
-  const finDuGlisser = (_: unknown, info: PanInfo) => {
-    if (info.offset.x > SEUIL_SWIPE) onSwipe?.("go");
-    else if (info.offset.x < -SEUIL_SWIPE) onSwipe?.("no_go");
-  };
   return (
-    <motion.article
-      aria-label={`${offre.entreprise} · ${offre.titre}`}
-      drag={onSwipe ? "x" : false}
-      dragSnapToOrigin
-      dragElastic={0.6}
-      onDragEnd={finDuGlisser}
-      initial={{ opacity: 0, scale: 0.97 }}
-      animate={{ opacity: 1, scale: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.15 }}
-      className={cn(
-        "rounded-xl border border-border bg-background p-4 shadow-sm",
-        onSwipe && "touch-pan-y cursor-grab active:cursor-grabbing",
-      )}
+    <CarteGlissante
+      nom={`${offre.entreprise} · ${offre.titre}`}
+      onDroite={onSwipe && (() => onSwipe("go"))}
+      onGauche={onSwipe && (() => onSwipe("no_go"))}
     >
       <EnTeteOffre offre={offre} alerte={false} />
       <TexteDeLOffre offre={offre} />
-    </motion.article>
+    </CarteGlissante>
   );
 }
 
@@ -140,10 +120,20 @@ function pileDeLaSeance(initiale: Offre[], faits: GesteEnAttente<Offre, GesteLab
   return initiale.filter((o) => !faits.some((f) => f.offre.id === o.id));
 }
 
-function Labellisation({ pile: pileInitiale }: { pile: Offre[] }) {
+type Faits = GesteEnAttente<Offre, GesteLabel>[];
+
+function Labellisation({
+  pile: pileInitiale,
+  faits,
+  setFaits,
+}: {
+  pile: Offre[];
+  /** Les Labels de la séance, gardés par la page : un détour par la Cohérence les conserve. */
+  faits: Faits;
+  setFaits: Dispatch<SetStateAction<Faits>>;
+}) {
   const surPc = useMediaQuery(QUERY_PC);
   const queryClient = useQueryClient();
-  const [faits, setFaits] = useState<GesteEnAttente<Offre, GesteLabel>[]>([]);
   const [choisie, setChoisie] = useState<number | null>(null);
   const [motifPour, setMotifPour] = useState<{
     suspendu: GesteEnAttente<Offre, GesteLabel>;
@@ -151,7 +141,7 @@ function Labellisation({ pile: pileInitiale }: { pile: Offre[] }) {
   const [erreur, setErreur] = useState<string | null>(null);
   const gestes = useGestesDifferes<Offre, GesteLabel>({
     ecrire: ecrireLabel,
-    onEcrit: () => void queryClient.invalidateQueries({ queryKey: ["labels", "stratification"] }),
+    onEcrit: () => void queryClient.invalidateQueries({ queryKey: ["labels"] }),
     onEchec: (attente, e) => {
       setFaits((f) => f.filter((x) => x !== attente));
       setChoisie(attente.offre.id);
@@ -196,27 +186,16 @@ function Labellisation({ pile: pileInitiale }: { pile: Offre[] }) {
     setMotifPour(null);
   };
 
-  // L'écouteur est posé une fois ; il lit l'état du dernier rendu.
-  const clavier = useRef<(e: KeyboardEvent) => void>(() => {});
-  clavier.current = (e: KeyboardEvent) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || motifPour || dansUnChamp(e.target)) return;
-    const touche = e.key.toLowerCase();
-    if (touche === "j" || touche === "k") {
-      const voisine = pile[index + (touche === "j" ? 1 : -1)];
-      if (voisine) setChoisie(voisine.id);
-    } else if (courante && RACCOURCIS[touche]) {
-      faire(courante, RACCOURCIS[touche]);
-    } else {
-      return;
-    }
-    e.preventDefault();
-  };
-  useEffect(() => {
-    if (!surPc) return;
-    const ecouter = (e: KeyboardEvent) => clavier.current(e);
-    window.addEventListener("keydown", ecouter);
-    return () => window.removeEventListener("keydown", ecouter);
-  }, [surPc]);
+  useClavierDePile({
+    actif: surPc,
+    bloque: motifPour !== null,
+    pile,
+    index,
+    courante,
+    onChoisir: (o) => setChoisie(o.id),
+    raccourcis: RACCOURCIS,
+    onGeste: faire,
+  });
 
   return (
     <>
@@ -295,6 +274,7 @@ function Coherence() {
   const courante: Offre | undefined = offres[0];
 
   const labelliser = async (offre: Offre, valeur: GesteLabel) => {
+    if (enCours) return;
     setErreur(null);
     setEnCours(true);
     const { error, response } = await api.POST("/api/labels/coherence/{offre_id}", {
@@ -305,6 +285,16 @@ function Coherence() {
     if (!response.ok) return setErreur(`${offre.entreprise} : ${detail(error, response.status)}`);
     await queryClient.invalidateQueries({ queryKey: ["labels", "coherence"] });
   };
+
+  useClavierDePile({
+    actif: surPc && !enCours,
+    pile: offres,
+    index: 0,
+    courante,
+    onChoisir: () => {},
+    raccourcis: RACCOURCIS,
+    onGeste: labelliser,
+  });
 
   return (
     <>
@@ -349,20 +339,21 @@ function AccordAffichage({ accord }: { accord: Accord }) {
 
 type Mode = "labellisation" | "coherence";
 
+/** Le chargement de la page : une seule lecture, dont la pile est figée pour la séance. */
 export function PageLabels() {
   const [mode, setMode] = useState<Mode>("labellisation");
+  const [faits, setFaits] = useState<Faits>([]);
+  // Sans cache : revenir sur la page relit le golden set, donc la pile à jour.
   const labels = useQuery({
-    queryKey: ["labels", "pile"],
+    queryKey: ["labels"],
     queryFn: async () => (await api.GET("/api/labels")).data ?? null,
-    // La pile reste celle du chargement : les gestes de la séance s'y appliquent localement.
-    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 0,
     refetchOnWindowFocus: false,
   });
-  // Le rapport se rafraîchit à chaque Label écrit ; la pile, elle, reste celle du chargement.
-  const stratification = useQuery({
-    queryKey: ["labels", "stratification"],
-    queryFn: async () => (await api.GET("/api/labels")).data?.stratification ?? null,
-  });
+  // La pile reste celle du premier chargement : les Labels de la séance s'y appliquent
+  // localement (`faits`) ; le rapport, lui, suit chaque relecture.
+  const [pile, setPile] = useState<Offre[] | null>(null);
+  if (pile === null && labels.data) setPile(labels.data.pile);
 
   return (
     <section className="flex flex-col gap-4 p-4">
@@ -390,8 +381,13 @@ export function PageLabels() {
       </div>
       {mode === "labellisation" ? (
         <>
-          {stratification.data && <RapportDeStratification rapport={stratification.data} />}
-          {labels.data && <Labellisation pile={labels.data.pile} />}
+          {labels.data && <RapportDeStratification rapport={labels.data.stratification} />}
+          {labels.data && labels.data.illisibles.length > 0 && (
+            <p className="text-sm text-destructive">
+              Fichiers du golden set illisibles, ignorés : {labels.data.illisibles.join(", ")}
+            </p>
+          )}
+          {pile && <Labellisation pile={pile} faits={faits} setFaits={setFaits} />}
         </>
       ) : (
         <Coherence />

@@ -5,6 +5,7 @@ Chaque loader lit un fichier, le valide et renvoie un modèle Pydantic immuable.
 
 import datetime as dt
 import io
+import logging
 import re
 from collections.abc import Iterator
 from pathlib import Path
@@ -31,6 +32,8 @@ from assistant_emploi.suivi.etats import (
     valeurs,
 )
 from assistant_emploi.texte import Langue
+
+logger = logging.getLogger(__name__)
 
 
 class DepotFileError(Exception):
@@ -574,6 +577,28 @@ def _load_fiche_projet(chemin: Path) -> FicheProjet:
     if titre is None:
         raise DepotFileError(chemin, "titre « # … » attendu")
     return FicheProjet(id=chemin.stem, titre=titre["titre"].strip(), texte=texte)
+
+
+class GoldenSet(_Schema):
+    """Le golden set lu : les Offres labellisées, et les fichiers qu'une édition à la main a
+    rendus illisibles (leur identifiant), ignorés plutôt que de tout bloquer."""
+
+    offres: list[OffreLabellisee]
+    illisibles: list[str] = []
+
+
+def lire_golden_set(dossier: Path) -> GoldenSet:
+    """Le golden set de `dossier` (vide s'il n'existe pas) ; un fichier invalide est signalé
+    dans `illisibles` et journalisé."""
+    offres: list[OffreLabellisee] = []
+    illisibles: list[str] = []
+    for chemin in sorted(dossier.glob("*.md")) if dossier.is_dir() else []:
+        try:
+            offres.append(_load_offre_labellisee(chemin))
+        except DepotFileError as erreur:
+            logger.error("golden set : %s", erreur)
+            illisibles.append(chemin.stem)
+    return GoldenSet(offres=offres, illisibles=illisibles)
 
 
 def dump_offre_labellisee(offre: OffreLabellisee) -> str:

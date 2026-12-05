@@ -7,6 +7,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from assistant_emploi.db import get_session
@@ -17,6 +18,7 @@ from assistant_emploi.evaluation.coherence import (
     relabelliser,
 )
 from assistant_emploi.evaluation.golden_set import (
+    LabelDejaDonne,
     OffreALabelliser,
     labelliser,
     offres_a_labelliser,
@@ -57,6 +59,9 @@ class StratificationAffichee(BaseModel):
 class PileDeLabels(BaseModel):
     pile: list[OffreSansAvis]
     stratification: StratificationAffichee
+    illisibles: list[str]
+    """Les fichiers du golden set qu'une édition à la main a rendus illisibles : ignorés, à
+    corriger dans le Dépôt emploi."""
 
 
 class AccordAffiche(BaseModel):
@@ -99,9 +104,10 @@ def pile_de_labels(
     session: Annotated[Session, Depends(get_session)],
     depot: Annotated[Depot, Depends(get_depot)],
 ) -> PileDeLabels:
-    rapport = stratification(depot.golden_set())
+    golden = depot.golden_set()  # une seule lecture du Dépôt par requête
+    rapport = stratification(golden.offres)
     return PileDeLabels(
-        pile=[_sans_avis(o) for o in offres_a_labelliser(session, depot)],
+        pile=[_sans_avis(o) for o in offres_a_labelliser(session, golden)],
         stratification=StratificationAffichee(
             go=rapport.go,
             no_go=rapport.no_go,
@@ -113,6 +119,7 @@ def pile_de_labels(
             cible_eliminees=rapport.cible_eliminees,
             atteinte=rapport.atteinte,
         ),
+        illisibles=golden.illisibles,
     )
 
 
@@ -130,6 +137,8 @@ def donner_un_label(
         )
     except OffreInconnue as erreur:
         raise HTTPException(404, "Offre inconnue") from erreur
+    except LabelDejaDonne as erreur:
+        raise HTTPException(409, "Cette Offre a déjà son Label") from erreur
     except ValueError as erreur:
         raise HTTPException(422, str(erreur)) from erreur
     return Response(status_code=204)
@@ -141,9 +150,10 @@ def coherence(
     depot: Annotated[Depot, Depends(get_depot)],
     horloge: Annotated[Horloge, Depends(get_horloge)],
 ) -> Coherence:
-    accord = accord_de_coherence(session, depot)
+    golden = depot.golden_set()
+    accord = accord_de_coherence(session, golden)
     return Coherence(
-        offres=[_sans_avis(o) for o in offres_de_coherence(session, depot, horloge)],
+        offres=[_sans_avis(o) for o in offres_de_coherence(session, golden, horloge)],
         accord=AccordAffiche(total=accord.total, identiques=accord.identiques, taux=accord.taux),
     )
 
@@ -157,9 +167,12 @@ def donner_un_label_de_coherence(
     horloge: Annotated[Horloge, Depends(get_horloge)],
 ) -> Response:
     try:
-        relabelliser(session, depot, offre_id, label.valeur, horloge)
+        relabelliser(session, depot.golden_set(), offre_id, label.valeur, horloge)
+        session.commit()
     except OffreInconnue as erreur:
         session.rollback()
         raise HTTPException(404, "Offre inconnue") from erreur
-    session.commit()
+    except (LabelDejaDonne, IntegrityError) as erreur:
+        session.rollback()
+        raise HTTPException(409, "Cette Offre a déjà son Label de cohérence") from erreur
     return Response(status_code=204)

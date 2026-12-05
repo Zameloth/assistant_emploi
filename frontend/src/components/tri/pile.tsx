@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 
 /** La progression d'une pile : Offres traitées sur le total. */
@@ -80,4 +80,51 @@ export function dansUnChamp(cible: EventTarget | null): boolean {
     cible instanceof HTMLElement &&
     (cible.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(cible.tagName))
   );
+}
+
+/**
+ * Les raccourcis clavier d'une pile : J et K déplacent la sélection, chaque touche de
+ * `raccourcis` fait son geste sur l'Offre courante. Inactifs en saisie, avec Ctrl, Alt ou Méta,
+ * ou tant que `bloque` (un dialogue est ouvert).
+ */
+export function useClavierDePile<O extends { id: number }, G extends string>({
+  actif = true,
+  bloque = false,
+  pile,
+  index,
+  courante,
+  onChoisir,
+  raccourcis,
+  onGeste,
+}: {
+  actif?: boolean;
+  bloque?: boolean;
+  pile: O[];
+  index: number;
+  courante: O | undefined;
+  onChoisir: (offre: O) => void;
+  raccourcis: Record<string, G>;
+  onGeste: (offre: O, geste: G) => void;
+}) {
+  // L'écouteur est posé une fois ; il lit l'état du dernier rendu.
+  const clavier = useRef<(e: KeyboardEvent) => void>(() => {});
+  clavier.current = (e: KeyboardEvent) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || bloque || dansUnChamp(e.target)) return;
+    const touche = e.key.toLowerCase();
+    if (touche === "j" || touche === "k") {
+      const voisine = pile[index + (touche === "j" ? 1 : -1)];
+      if (voisine) onChoisir(voisine);
+    } else if (courante && raccourcis[touche]) {
+      onGeste(courante, raccourcis[touche]);
+    } else {
+      return;
+    }
+    e.preventDefault();
+  };
+  useEffect(() => {
+    if (!actif) return;
+    const ecouter = (e: KeyboardEvent) => clavier.current(e);
+    window.addEventListener("keydown", ecouter);
+    return () => window.removeEventListener("keydown", ecouter);
+  }, [actif]);
 }

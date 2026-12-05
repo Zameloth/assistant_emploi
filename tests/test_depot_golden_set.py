@@ -3,6 +3,7 @@ poussé), et les `annonce.md` des Candidatures. En direct (adaptateur factice) c
 l'API HTTP interne (client HTTP réel)."""
 
 import datetime as dt
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -69,7 +70,7 @@ def _offre(identifiant: str = "99_nouvelle", **label) -> OffreLabellisee:
 def test_le_golden_set_du_persona_est_lu_par_le_port(monter):
     depot, _ = monter()
 
-    identifiants = [offre.id for offre in depot.golden_set()]
+    identifiants = [offre.id for offre in depot.golden_set().offres]
 
     assert identifiants == [o.id for o in load_golden_set(PERSONA / "evaluation" / "golden_set")]
 
@@ -80,7 +81,7 @@ def test_une_offre_labellisee_ecrite_est_relue_avec_le_schema_du_persona(monter)
 
     depot.ecrire_offre_labellisee(offre)
 
-    assert offre in depot.golden_set()
+    assert offre in depot.golden_set().offres
     assert offre in load_golden_set(clone / "evaluation" / "golden_set")
 
 
@@ -90,7 +91,7 @@ def test_une_offre_relabellisee_remplace_son_fichier(monter):
 
     depot.ecrire_offre_labellisee(_offre(valeur="no-go", motif="lieu"))
 
-    [relue] = [o for o in depot.golden_set() if o.id == "99_nouvelle"]
+    [relue] = [o for o in depot.golden_set().offres if o.id == "99_nouvelle"]
     assert (relue.label.valeur, relue.label.motif) == ("no-go", "lieu")
 
 
@@ -114,7 +115,8 @@ def test_un_golden_set_absent_est_vide(monter, tmp_path):
     (vide / "attentes.yaml").write_text("", encoding="utf-8")
     depot, _ = monter(vide)
 
-    assert depot.golden_set() == []
+    assert depot.golden_set().offres == []
+    assert depot.golden_set().illisibles == []
 
 
 @pytest.mark.parametrize("identifiant", ["../evasion", "a/b", "", ".", "avec espace"])
@@ -134,3 +136,19 @@ def test_le_port_sert_l_annonce_de_chaque_candidature_par_son_dossier(monter):
     assert annonces["Lumen-Analytics_2026-10-14"] == (
         PERSONA / "Candidatures" / "Lumen-Analytics_2026-10-14" / "annonce.md"
     ).read_text(encoding="utf-8")
+
+
+def test_un_fichier_mal_edite_est_ignore_et_signale_sans_cacher_les_autres(monter, tmp_path):
+    source = tmp_path / "source"
+    shutil.copytree(PERSONA, source)
+    (source / "evaluation" / "golden_set" / "99_cassee.md").write_text(
+        "---\nintitule: Sans label\n---\nTexte.\n", encoding="utf-8"
+    )
+    depot, _ = monter(source)
+
+    golden = depot.golden_set()
+
+    assert golden.illisibles == ["99_cassee"]
+    assert [o.id for o in golden.offres] == [
+        o.id for o in load_golden_set(PERSONA / "evaluation" / "golden_set")
+    ]

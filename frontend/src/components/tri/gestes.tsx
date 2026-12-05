@@ -39,7 +39,8 @@ export type GesteEnAttente<O extends OffreDuGeste = OffreDuGeste, G extends stri
   motif?: Motif;
 };
 
-function detail(error: unknown, statut: number): string {
+/** Le message d'erreur d'une réponse de l'API, ou « Échec (statut) ». */
+export function detail(error: unknown, statut: number): string {
   const d = (error as { detail?: unknown } | undefined)?.detail;
   return typeof d === "string" ? d : `Échec (${statut})`;
 }

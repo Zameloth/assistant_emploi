@@ -33,18 +33,19 @@ from assistant_emploi.depot.fichiers import (
     EntrepriseCible,
     Evenement,
     FicheProjet,
+    GoldenSet,
     LettreValidee,
     OffreLabellisee,
     SuiviCandidature,
     VarianteCvCommitee,
     dump_offre_labellisee,
     dump_suivi,
+    lire_golden_set,
     load_attentes,
     load_claude_md,
     load_coordonnees,
     load_entreprises_cibles,
     load_fiches_projet,
-    load_golden_set,
     load_profil,
     load_suivi,
     reecrire_suivi,
@@ -309,12 +310,11 @@ class ServiceDepot:
         with self._lecture():
             return load_fiches_projet(self._racine / "projets")
 
-    def golden_set(self) -> list[OffreLabellisee]:
-        """Les Offres labellisées de `evaluation/golden_set/` ; vide tant que le dossier n'existe
-        pas."""
-        dossier = self._racine / GOLDEN_SET
+    def golden_set(self) -> GoldenSet:
+        """Les Offres labellisées de `evaluation/golden_set/` (vide tant que le dossier
+        n'existe pas), et les fichiers illisibles, ignorés."""
         with self._lecture():
-            return load_golden_set(dossier) if dossier.is_dir() else []
+            return lire_golden_set(self._racine / GOLDEN_SET)
 
     def ecrire_offre_labellisee(self, offre: OffreLabellisee) -> None:
         """Écrit `evaluation/golden_set/<id>.md` (le dernier Label de l'Offre l'emporte) en un
