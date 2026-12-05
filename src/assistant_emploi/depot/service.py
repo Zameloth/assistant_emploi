@@ -33,14 +33,18 @@ from assistant_emploi.depot.fichiers import (
     EntrepriseCible,
     Evenement,
     FicheProjet,
+    GoldenSet,
     LettreDeCandidature,
     LettreValidee,
+    OffreLabellisee,
     ReponseEnregistree,
     ReponseValidee,
     SuiviCandidature,
     VarianteCvCommitee,
+    dump_offre_labellisee,
     dump_reponses,
     dump_suivi,
+    lire_golden_set,
     load_attentes,
     load_claude_md,
     load_coordonnees,
@@ -74,6 +78,9 @@ logger = logging.getLogger(__name__)
 
 _TEMPLATE_CHARGE = re.compile(r"\\input\s*\{\s*([A-Za-z0-9_-]+?)(?:\.tex)?\s*\}")
 """Le template qu'une lettre charge : `\\input{template_v2}`."""
+
+GOLDEN_SET = "evaluation/golden_set"
+_IDENTIFIANT_GOLDEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 
 DOCUMENTS: tuple[DocumentCompile, ...] = ("cv", "lettre")
 
@@ -315,6 +322,35 @@ class ServiceDepot:
     def fiches_projet(self) -> list[FicheProjet]:
         with self._lecture():
             return load_fiches_projet(self._racine / "projets")
+
+    def golden_set(self) -> GoldenSet:
+        """Les Offres labellisées de `evaluation/golden_set/` (vide tant que le dossier
+        n'existe pas), et les fichiers illisibles, ignorés."""
+        with self._lecture():
+            return lire_golden_set(self._racine / GOLDEN_SET)
+
+    def ecrire_offre_labellisee(self, offre: OffreLabellisee) -> None:
+        """Écrit `evaluation/golden_set/<id>.md` (le dernier Label de l'Offre l'emporte) en un
+        commit « Golden set : <id> ». Lève `EcritureRefusee` pour un identifiant qui n'est pas un
+        simple nom de fichier."""
+        if not _IDENTIFIANT_GOLDEN.fullmatch(offre.id):
+            raise EcritureRefusee(f"identifiant de golden set invalide : {offre.id!r}")
+
+        def ecrire(racine: Path) -> list[str]:
+            chemin = racine / GOLDEN_SET / f"{offre.id}.md"
+            chemin.parent.mkdir(parents=True, exist_ok=True)
+            chemin.write_text(dump_offre_labellisee(offre), encoding="utf-8")
+            return [chemin.relative_to(racine).as_posix()]
+
+        self.ecrire(f"Golden set : {offre.id}", ecrire)
+
+    def annonces(self) -> dict[str, str]:
+        """Le texte de l'`annonce.md` de chaque Candidature qui en a une, par nom de dossier."""
+        with self._lecture():
+            return {
+                annonce.parent.name: annonce.read_text(encoding="utf-8")
+                for annonce in sorted((self._racine / CANDIDATURES).glob("*/annonce.md"))
+            }
 
     def suivis(self) -> dict[str, SuiviCandidature]:
         """Le `suivi.yaml` de chaque Candidature, par nom de dossier (`<Entreprise>_<date>`)."""

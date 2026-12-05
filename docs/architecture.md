@@ -66,7 +66,7 @@ Les modules sont des frontières de code dans `src/assistant_emploi/`, pas des s
 | `entretien` | Fiche d'entretien, recherche web citée, Débrief | [#27](https://github.com/Zameloth/assistant_emploi/issues/27) |
 | `notifications` | Digest (tâche `digest`, `DIGEST_HEURE`, lignes complémentaires des autres modules par `SECTIONS_DIGEST`), Alerte immédiate (travail `notifications.alerte_immediate`, mis en file par le travail d'Adéquation, réessayé tant qu'aucun appareil ne l'a reçue), Présentation des Offres (le Digest n'annonce que les nouvelles), autres pushs, abonnements Web Push | [#12](https://github.com/Zameloth/assistant_emploi/issues/12) |
 | `navigateur` | commandes du `pilote` : ouvrir un onglet, lire les Questions de formulaire du DOM, pré-remplir | [#3](https://github.com/Zameloth/assistant_emploi/issues/3), [#18](https://github.com/Zameloth/assistant_emploi/issues/18) |
-| `evaluation` | golden set, Labels du live set (écrits par le Tri via `evaluation.live_set`), campagnes `make eval` et `make eval-redaction`, Lettres piégées, Comparaison à l'aveugle | [#9](https://github.com/Zameloth/assistant_emploi/issues/9), [#14](https://github.com/Zameloth/assistant_emploi/issues/14) |
+| `evaluation` | golden set (Offres à labelliser à l'aveugle dans l'onglet Labels, Labels écrits dans `evaluation/golden_set/` par le service Dépôt, rapport de stratification, mode cohérence, import des `annonce.md` par `python -m assistant_emploi.evaluation.importer`), Labels du live set (écrits par le Tri via `evaluation.live_set`), campagnes `make eval` et `make eval-redaction`, Lettres piégées, Comparaison à l'aveugle | [#9](https://github.com/Zameloth/assistant_emploi/issues/9), [#14](https://github.com/Zameloth/assistant_emploi/issues/14) |
 | `worker` | application `procrastinate`, tâches planifiées (cron Europe/Paris, hors fenêtre de sauvegarde 3 h 45 à 4 h 15), reprise des travaux abandonnés ; chaque tâche planifiée réussie met à jour son heartbeat | [#10](https://github.com/Zameloth/assistant_emploi/issues/10) |
 | `exploitation` | heartbeats, métriques `/metrics`, rapport mensuel | [#21](https://github.com/Zameloth/assistant_emploi/issues/21) |
 | `anti_fuite` | outillage de dev : hook pre-commit à liste interdite et scan des fixtures | [#32](https://github.com/Zameloth/assistant_emploi/issues/32) |
@@ -119,7 +119,7 @@ Lu et écrit seulement par le service Dépôt. Le Dépôt l'emporte toujours sur
 
 ### Postgres du Projet (sauvegardé)
 
-Offres, Apparitions, Adéquations (critères, citations, score, Verdict, version du prompt et modèle), Labels du live set, état technique des Entreprises cibles (dernier polling, erreurs, ETag, état « cassée »), messages relevés et leur rattachement, Suggestions « À confirmer », cache des Candidatures, abonnements Web Push, heartbeats des tâches, coûts LLM, file `procrastinate`.
+Offres, Apparitions, Adéquations (critères, citations, score, Verdict, version du prompt et modèle), Labels du live set, Offres à labelliser du golden set et Labels de cohérence, état technique des Entreprises cibles (dernier polling, erreurs, ETag, état « cassée »), messages relevés et leur rattachement, Suggestions « À confirmer », cache des Candidatures, abonnements Web Push, heartbeats des tâches, coûts LLM, file `procrastinate`.
 
 ## Flux principaux
 
@@ -139,6 +139,7 @@ Offres, Apparitions, Adéquations (critères, citations, score, Verdict, version
 ## Évaluation
 
 - **Matching** ([#9](https://github.com/Zameloth/assistant_emploi/issues/9)) : golden set d'environ 60 Offres labellisées à l'aveugle, `make eval` vers une expérience Langfuse. Métriques : fausses éliminations du Pré-tri, rappel sur go, précision de l'Alerte immédiate, AUC du score, hygiène.
+- **Stratification du golden set** : trois cibles disjointes, soit au moins 40 Offres en tout. ≥ 15 go ; ≥ 15 no-go, c'est-à-dire des Offres qui pourraient passer (aucun Critère éliminatoire) mais que Théo ne veut pas ; ≥ 10 éliminées, c'est-à-dire des no-go dont le motif est un Critère éliminatoire. Une éliminée ne compte donc pas dans les no-go. Le rapport de l'onglet Labels affiche aussi le total des no-go, éliminées comprises, à titre d'information, sans cible.
 - **Rédaction** ([#14](https://github.com/Zameloth/assistant_emploi/issues/14)) : Lettres piégées pour la Passe de vérification, signal de relecture et Comparaison à l'aveugle pour la qualité, vérifications déterministes en CI.
 - **Entretien** ([#27](https://github.com/Zameloth/assistant_emploi/issues/27)) : rappel des Questions probables d'après les Débriefs.
 - La CI publique ne lance que des tests déterministes sur le jeu synthétique. Les campagnes avec LLM se lancent à la main.

@@ -406,6 +406,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Pile De Labels */
+        get: operations["pile_de_labels_api_labels_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/labels/coherence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Coherence */
+        get: operations["coherence_api_labels_coherence_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/labels/coherence/{offre_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Donner Un Label De Coherence */
+        post: operations["donner_un_label_de_coherence_api_labels_coherence__offre_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/labels/{offre_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Donner Un Label */
+        post: operations["donner_un_label_api_labels__offre_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/offres": {
         parameters: {
             query?: never;
@@ -665,6 +733,15 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccordAffiche */
+        AccordAffiche: {
+            /** Identiques */
+            identiques: number;
+            /** Taux */
+            taux: number | null;
+            /** Total */
+            total: number;
+        };
         /**
          * AdequationAffichee
          * @description L'Adéquation dépliée : vide (score, Verdict…) pour une Offre éliminée.
@@ -841,6 +918,12 @@ export interface components {
             auth: string;
             /** P256Dh */
             p256dh: string;
+        };
+        /** Coherence */
+        Coherence: {
+            accord: components["schemas"]["AccordAffiche"];
+            /** Offres */
+            offres: components["schemas"]["OffreSansAvis"][];
         };
         /**
          * Confirmation
@@ -1071,6 +1154,30 @@ export interface components {
              */
             valeur: "go" | "no_go";
         };
+        /** LabelDeCoherence */
+        LabelDeCoherence: {
+            /**
+             * Valeur
+             * @enum {string}
+             */
+            valeur: "go" | "no_go";
+        };
+        /**
+         * LabelDonne
+         * @description Un go, ou un no-go avec son motif facultatif : un Critère éliminatoire, ou « autre »
+         *     avec une note (une note seule vaut « autre »).
+         */
+        LabelDonne: {
+            /** Motif */
+            motif?: ("contrat" | "lieu" | "experience" | "titre") | "autre" | null;
+            /** Note */
+            note?: string | null;
+            /**
+             * Valeur
+             * @enum {string}
+             */
+            valeur: "go" | "no_go";
+        };
         /** LettreLongueDemandee */
         LettreLongueDemandee: {
             /** Limite */
@@ -1171,12 +1278,39 @@ export interface components {
              */
             ville: string;
         };
+        /**
+         * OffreSansAvis
+         * @description Une Offre à labelliser : ce que Théo lit pour se faire son avis, et rien de l'avis de
+         *     l'assistant.
+         */
+        OffreSansAvis: {
+            /** Entreprise */
+            entreprise: string;
+            /** Id */
+            id: number;
+            /** Texte */
+            texte: string | null;
+            /** Titre */
+            titre: string;
+            /** Url */
+            url: string | null;
+            /** Ville */
+            ville: string;
+        };
         /** PdfCompiles */
         PdfCompiles: {
             /** Cv */
             cv: boolean;
             /** Lettre */
             lettre: boolean;
+        };
+        /** PileDeLabels */
+        PileDeLabels: {
+            /** Illisibles */
+            illisibles: string[];
+            /** Pile */
+            pile: components["schemas"]["OffreSansAvis"][];
+            stratification: components["schemas"]["StratificationAffichee"];
         };
         /** PileDeTri */
         PileDeTri: {
@@ -1388,6 +1522,29 @@ export interface components {
          * @enum {string}
          */
         StatutAffirmation: "etayee" | "non_etayee" | "interdite";
+        /** StratificationAffichee */
+        StratificationAffichee: {
+            /** Atteinte */
+            atteinte: boolean;
+            /** Avec Pieges */
+            avec_pieges: number;
+            /** Cible Eliminees */
+            cible_eliminees: number;
+            /** Cible Go */
+            cible_go: number;
+            /** Cible No Go */
+            cible_no_go: number;
+            /** Eliminees */
+            eliminees: number;
+            /** Go */
+            go: number;
+            /** No Go */
+            no_go: number;
+            /** No Go Total */
+            no_go_total: number;
+            /** Pieges Manquants */
+            pieges_manquants: string[];
+        };
         /** SuggestionAffichee */
         SuggestionAffichee: {
             /**
@@ -2133,6 +2290,112 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pile_de_labels_api_labels_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PileDeLabels"];
+                };
+            };
+        };
+    };
+    coherence_api_labels_coherence_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Coherence"];
+                };
+            };
+        };
+    };
+    donner_un_label_de_coherence_api_labels_coherence__offre_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                offre_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabelDeCoherence"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    donner_un_label_api_labels__offre_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                offre_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabelDonne"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

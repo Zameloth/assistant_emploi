@@ -1,0 +1,180 @@
+"""API de l'onglet Labels : la labellisation à l'aveugle du golden set et le mode cohérence.
+
+Rien ici ne lit ni n'expose une Adéquation : ni score, ni Verdict, ni citations.
+"""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from assistant_emploi.db import get_session
+from assistant_emploi.depot.port import Depot
+from assistant_emploi.evaluation.coherence import (
+    accord_de_coherence,
+    offres_de_coherence,
+    relabelliser,
+)
+from assistant_emploi.evaluation.golden_set import (
+    LabelDejaDonne,
+    OffreALabelliser,
+    labelliser,
+    offres_a_labelliser,
+    stratification,
+)
+from assistant_emploi.evaluation.models import MotifNoGo, ValeurLabel
+from assistant_emploi.horloge import Horloge
+from assistant_emploi.suivi.candidatures import OffreInconnue
+from assistant_emploi.web.candidatures import get_depot, get_horloge
+
+router = APIRouter()
+
+
+class OffreSansAvis(BaseModel):
+    """Une Offre à labelliser : ce que Théo lit pour se faire son avis, et rien de l'avis de
+    l'assistant."""
+
+    id: int
+    entreprise: str
+    titre: str
+    ville: str
+    url: str | None
+    texte: str | None
+
+
+class StratificationAffichee(BaseModel):
+    go: int
+    no_go: int
+    eliminees: int
+    no_go_total: int
+    avec_pieges: int
+    pieges_manquants: list[str]
+    cible_go: int
+    cible_no_go: int
+    cible_eliminees: int
+    atteinte: bool
+
+
+class PileDeLabels(BaseModel):
+    pile: list[OffreSansAvis]
+    stratification: StratificationAffichee
+    illisibles: list[str]
+    """Les fichiers du golden set qu'une édition à la main a rendus illisibles : ignorés, à
+    corriger dans le Dépôt emploi."""
+
+
+class AccordAffiche(BaseModel):
+    total: int
+    identiques: int
+    taux: float | None
+
+
+class Coherence(BaseModel):
+    offres: list[OffreSansAvis]
+    accord: AccordAffiche
+
+
+class LabelDonne(BaseModel):
+    """Un go, ou un no-go avec son motif facultatif : un Critère éliminatoire, ou « autre »
+    avec une note (une note seule vaut « autre »)."""
+
+    valeur: ValeurLabel
+    motif: MotifNoGo | None = None
+    note: str | None = None
+
+
+class LabelDeCoherence(BaseModel):
+    valeur: ValeurLabel
+
+
+def _sans_avis(offre: OffreALabelliser) -> OffreSansAvis:
+    return OffreSansAvis(
+        id=offre.offre_id,
+        entreprise=offre.entreprise,
+        titre=offre.titre,
+        ville=offre.ville,
+        url=offre.url,
+        texte=offre.texte,
+    )
+
+
+@router.get("/labels")
+def pile_de_labels(
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+) -> PileDeLabels:
+    golden = depot.golden_set()  # une seule lecture du Dépôt par requête
+    rapport = stratification(golden.offres)
+    return PileDeLabels(
+        pile=[_sans_avis(o) for o in offres_a_labelliser(session, golden)],
+        stratification=StratificationAffichee(
+            go=rapport.go,
+            no_go=rapport.no_go,
+            eliminees=rapport.eliminees,
+            no_go_total=rapport.no_go_total,
+            avec_pieges=rapport.avec_pieges,
+            pieges_manquants=list(rapport.pieges_manquants),
+            cible_go=rapport.cible_go,
+            cible_no_go=rapport.cible_no_go,
+            cible_eliminees=rapport.cible_eliminees,
+            atteinte=rapport.atteinte,
+        ),
+        illisibles=golden.illisibles,
+    )
+
+
+@router.post("/labels/{offre_id}", status_code=204)
+def donner_un_label(
+    offre_id: int,
+    label: LabelDonne,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+    horloge: Annotated[Horloge, Depends(get_horloge)],
+) -> Response:
+    try:
+        labelliser(
+            session, depot, offre_id, label.valeur, horloge, motif=label.motif, note=label.note
+        )
+    except OffreInconnue as erreur:
+        raise HTTPException(404, "Offre inconnue") from erreur
+    except LabelDejaDonne as erreur:
+        raise HTTPException(409, "Cette Offre a déjà son Label") from erreur
+    except ValueError as erreur:
+        raise HTTPException(422, str(erreur)) from erreur
+    return Response(status_code=204)
+
+
+@router.get("/labels/coherence")
+def coherence(
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+    horloge: Annotated[Horloge, Depends(get_horloge)],
+) -> Coherence:
+    golden = depot.golden_set()
+    accord = accord_de_coherence(session, golden)
+    return Coherence(
+        offres=[_sans_avis(o) for o in offres_de_coherence(session, golden, horloge)],
+        accord=AccordAffiche(total=accord.total, identiques=accord.identiques, taux=accord.taux),
+    )
+
+
+@router.post("/labels/coherence/{offre_id}", status_code=204)
+def donner_un_label_de_coherence(
+    offre_id: int,
+    label: LabelDeCoherence,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+    horloge: Annotated[Horloge, Depends(get_horloge)],
+) -> Response:
+    try:
+        relabelliser(session, depot.golden_set(), offre_id, label.valeur, horloge)
+        session.commit()
+    except OffreInconnue as erreur:
+        session.rollback()
+        raise HTTPException(404, "Offre inconnue") from erreur
+    except (LabelDejaDonne, IntegrityError) as erreur:
+        session.rollback()
+        raise HTTPException(409, "Cette Offre a déjà son Label de cohérence") from erreur
+    return Response(status_code=204)

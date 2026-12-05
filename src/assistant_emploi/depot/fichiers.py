@@ -5,6 +5,7 @@ Chaque loader lit un fichier, le valide et renvoie un modèle Pydantic immuable.
 
 import datetime as dt
 import io
+import logging
 import re
 from collections.abc import Iterator
 from pathlib import Path
@@ -32,6 +33,8 @@ from assistant_emploi.suivi.etats import (
     valeurs,
 )
 from assistant_emploi.texte import Langue
+
+logger = logging.getLogger(__name__)
 
 
 class DepotFileError(Exception):
@@ -498,6 +501,9 @@ class Label(_Schema):
     valeur: Literal["go", "no-go"]
     motif: NomCritereEliminatoire | Literal["autre"] | None = None
     note: str | None = None
+    donne_le: dt.date | None = None
+    """Le jour où Théo a donné ce Label (absent des fichiers écrits à la main) : le mode
+    cohérence ne re-présente que les Labels assez anciens."""
 
     @model_validator(mode="after")
     def _motif_reserve_au_no_go(self) -> "Label":
@@ -654,6 +660,39 @@ def _load_fiche_projet(chemin: Path) -> FicheProjet:
     if titre is None:
         raise DepotFileError(chemin, "titre « # … » attendu")
     return FicheProjet(id=chemin.stem, titre=titre["titre"].strip(), texte=texte)
+
+
+class GoldenSet(_Schema):
+    """Le golden set lu : les Offres labellisées, et les fichiers qu'une édition à la main a
+    rendus illisibles (leur identifiant), ignorés plutôt que de tout bloquer."""
+
+    offres: list[OffreLabellisee]
+    illisibles: list[str] = []
+
+
+def lire_golden_set(dossier: Path) -> GoldenSet:
+    """Le golden set de `dossier` (vide s'il n'existe pas) ; un fichier invalide est signalé
+    dans `illisibles` et journalisé."""
+    offres: list[OffreLabellisee] = []
+    illisibles: list[str] = []
+    for chemin in sorted(dossier.glob("*.md")) if dossier.is_dir() else []:
+        try:
+            offres.append(_load_offre_labellisee(chemin))
+        except DepotFileError as erreur:
+            logger.error("golden set : %s", erreur)
+            illisibles.append(chemin.stem)
+    return GoldenSet(offres=offres, illisibles=illisibles)
+
+
+def dump_offre_labellisee(offre: OffreLabellisee) -> str:
+    """Le texte du fichier `evaluation/golden_set/<id>.md` d'une Offre labellisée : son front
+    matter YAML, puis le texte de l'Offre. `load_golden_set` le relit à l'identique."""
+    metadonnees = _types_yaml(
+        offre.model_dump(mode="python", exclude={"id", "texte"}, exclude_none=True)
+    )
+    if not offre.pieges:
+        del metadonnees["pieges"]
+    return f"---\n{_texte_yaml(metadonnees)}---\n{offre.texte}"
 
 
 def load_golden_set(dossier: Path) -> list[OffreLabellisee]:

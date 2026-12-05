@@ -33,13 +33,14 @@ const CRITERES_ELIMINATOIRES = ["contrat", "lieu", "experience", "titre"] as con
 /** Le toast « Annuler » retient l'écriture pendant ce délai. */
 export const DELAI_ANNULATION_MS = 5000;
 
-export type GesteEnAttente<O extends OffreDuGeste = OffreDuGeste> = {
+export type GesteEnAttente<O extends OffreDuGeste = OffreDuGeste, G extends string = Geste> = {
   offre: O;
-  geste: Geste;
+  geste: G;
   motif?: Motif;
 };
 
-function detail(error: unknown, statut: number): string {
+/** Le message d'erreur d'une réponse de l'API, ou « Échec (statut) ». */
+export function detail(error: unknown, statut: number): string {
   const d = (error as { detail?: unknown } | undefined)?.detail;
   return typeof d === "string" ? d : `Échec (${statut})`;
 }
@@ -65,20 +66,23 @@ export async function ecrireGeste({ offre, geste, motif }: GesteEnAttente): Prom
  * aussitôt le précédent, et quitter la page aussi. `suspendre` retire le geste sans l'écrire,
  * le temps de saisir un motif : `lancer` le reprend.
  */
-export function useGestesDifferes<O extends OffreDuGeste>({
+export function useGestesDifferes<O extends OffreDuGeste, G extends string = Geste>({
+  ecrire: ecritureDuGeste,
   onEcrit,
   onEchec,
 }: {
-  onEcrit?: (attente: GesteEnAttente<O>) => void;
-  onEchec?: (attente: GesteEnAttente<O>, erreur: Error) => void;
+  /** Écrit le geste : `ecrireGeste` pour le Tri, l'écriture du Label pour l'onglet Labels. */
+  ecrire: (attente: GesteEnAttente<O, G>) => Promise<void>;
+  onEcrit?: (attente: GesteEnAttente<O, G>) => void;
+  onEchec?: (attente: GesteEnAttente<O, G>, erreur: Error) => void;
 }) {
-  const [enAttente, setEnAttente] = useState<GesteEnAttente<O> | null>(null);
+  const [enAttente, setEnAttente] = useState<GesteEnAttente<O, G> | null>(null);
   const courant = useRef<{
-    attente: GesteEnAttente<O>;
+    attente: GesteEnAttente<O, G>;
     minuteur: ReturnType<typeof setTimeout>;
   } | null>(null);
-  const rappels = useRef({ onEcrit, onEchec });
-  rappels.current = { onEcrit, onEchec };
+  const rappels = useRef({ ecritureDuGeste, onEcrit, onEchec });
+  rappels.current = { ecritureDuGeste, onEcrit, onEchec };
 
   const retirer = useCallback(() => {
     const c = courant.current;
@@ -92,14 +96,14 @@ export function useGestesDifferes<O extends OffreDuGeste>({
   const ecrire = useCallback(() => {
     const attente = retirer();
     if (!attente) return;
-    ecrireGeste(attente).then(
+    rappels.current.ecritureDuGeste(attente).then(
       () => rappels.current.onEcrit?.(attente),
       (erreur: Error) => rappels.current.onEchec?.(attente, erreur),
     );
   }, [retirer]);
 
   const lancer = useCallback(
-    (attente: GesteEnAttente<O>) => {
+    (attente: GesteEnAttente<O, G>) => {
       ecrire();
       courant.current = { attente, minuteur: setTimeout(ecrire, DELAI_ANNULATION_MS) };
       setEnAttente(attente);
@@ -116,20 +120,26 @@ export function ToastAnnuler({
   attente,
   onAnnuler,
   onAjouterMotif,
+  libelles = LIBELLES_GESTES,
+  gesteSansMotif = "ecarter",
 }: {
-  attente: GesteEnAttente | null;
+  attente: GesteEnAttente<OffreDuGeste, string> | null;
   onAnnuler: () => void;
   onAjouterMotif: () => void;
+  /** Le libellé de chaque geste ; ceux du Tri par défaut. */
+  libelles?: Record<string, string>;
+  /** Le geste auquel on peut encore ajouter un motif (« écarter » au Tri, « no_go » aux Labels). */
+  gesteSansMotif?: string;
 }) {
   if (!attente) return null;
-  const sansMotif = attente.geste === "ecarter" && !attente.motif;
+  const sansMotif = attente.geste === gesteSansMotif && !attente.motif;
   return (
     <div
       role="status"
       className="fixed inset-x-4 bottom-24 z-10 mx-auto flex max-w-md items-center justify-between gap-3 rounded-lg bg-foreground px-4 py-3 text-sm text-background shadow-lg"
     >
       <span>
-        {LIBELLES_GESTES[attente.geste]} · {attente.offre.entreprise}
+        {libelles[attente.geste]} · {attente.offre.entreprise}
       </span>
       <span className="flex gap-3">
         {sansMotif && (
@@ -190,12 +200,16 @@ export function DialogueMotif({
   conseillee,
   onEcarter,
   onRetour,
+  titre = `Un motif pour écarter ${offre.entreprise} ?`,
+  validation = "Écarter",
 }: {
   offre: OffreDuGeste;
   /** L'assistant conseillait de postuler. */
   conseillee: boolean;
   onEcarter: (motif: Motif | undefined) => void;
   onRetour: () => void;
+  titre?: string;
+  validation?: string;
 }) {
   const [critere, setCritere] = useState<MotifNoGo | null>(null);
   const [note, setNote] = useState("");
@@ -218,7 +232,7 @@ export function DialogueMotif({
         }}
       >
         <h2 id="titre-motif" className="font-semibold">
-          Un motif pour écarter {offre.entreprise} ?
+          {titre}
         </h2>
         {conseillee && (
           <p className="text-sm text-muted-foreground">L'assistant conseillait de postuler.</p>
@@ -261,7 +275,7 @@ export function DialogueMotif({
             Retour
           </button>
           <button type="submit" className={`${BOUTON_DIALOGUE} bg-primary text-primary-foreground`}>
-            Écarter
+            {validation}
           </button>
         </div>
       </form>

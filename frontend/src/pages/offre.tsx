@@ -14,6 +14,7 @@ import {
   type Motif,
   ToastAnnuler,
   useGestesDifferes,
+  ecrireGeste,
 } from "@/components/tri/gestes";
 
 type Fiche = components["schemas"]["FicheAffichee"];
@@ -58,6 +59,7 @@ export function PageOffre({ id }: { id: string }) {
   const [erreur, setErreur] = useState<string | null>(null);
   const [enCours, setEnCours] = useState(false);
   const gestes = useGestesDifferes({
+    ecrire: ecrireGeste,
     onEcrit: () => {
       setEnCours(false);
       void queryClient.invalidateQueries({ queryKey: ["offre", id] });

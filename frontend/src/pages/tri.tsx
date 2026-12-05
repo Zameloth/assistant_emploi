@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { AnimatePresence, motion, type PanInfo } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { AnimatePresence } from "motion/react";
+import { useState } from "react";
 import { api } from "@/api/client";
 import { QUERY_PC } from "@/components/onglets";
 import {
@@ -14,17 +14,17 @@ import {
   BoutonsGestes,
   DialogueMotif,
   demandeUnMotif,
+  ecrireGeste,
   type Geste,
   type GesteEnAttente,
   type Motif,
   ToastAnnuler,
   useGestesDifferes,
 } from "@/components/tri/gestes";
+import { CarteGlissante } from "@/components/tri/carte";
+import { Jauge, ListeDePile, useClavierDePile } from "@/components/tri/pile";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
-
-/** Au-delà de ce déplacement horizontal (px), un swipe vaut geste. */
-const SEUIL_SWIPE = 120;
 
 /** Les raccourcis clavier des gestes (J et K servent à se déplacer). */
 const RACCOURCIS: Record<string, Geste> = { x: "ecarter", l: "plus_tard", p: "postuler" };
@@ -38,25 +38,11 @@ function Carte({
   avecTexte: boolean;
   onSwipe?: (geste: Geste) => void;
 }) {
-  const finDuGlisser = (_: unknown, info: PanInfo) => {
-    if (info.offset.x > SEUIL_SWIPE) onSwipe?.("postuler");
-    else if (info.offset.x < -SEUIL_SWIPE) onSwipe?.("ecarter");
-  };
   return (
-    <motion.article
-      aria-label={`${offre.entreprise} · ${offre.titre}`}
-      drag={onSwipe ? "x" : false}
-      dragSnapToOrigin
-      dragElastic={0.6}
-      onDragEnd={finDuGlisser}
-      initial={{ opacity: 0, scale: 0.97 }}
-      animate={{ opacity: 1, scale: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.15 }}
-      className={cn(
-        "rounded-xl border border-border bg-background p-4 shadow-sm",
-        onSwipe && "touch-pan-y cursor-grab active:cursor-grabbing",
-      )}
+    <CarteGlissante
+      nom={`${offre.entreprise} · ${offre.titre}`}
+      onDroite={onSwipe && (() => onSwipe("postuler"))}
+      onGauche={onSwipe && (() => onSwipe("ecarter"))}
     >
       <EnTeteOffre offre={offre} alerte={offre.adequation.alerte_immediate} />
       <AdequationDepliee adequation={offre.adequation} />
@@ -68,66 +54,7 @@ function Carte({
       >
         Fiche de l'Offre
       </Link>
-    </motion.article>
-  );
-}
-
-function Jauge({ traitees, total }: { traitees: number; total: number }) {
-  return (
-    <div className="flex items-center gap-3">
-      <div
-      role="progressbar"
-      aria-label="Progression du Tri"
-      aria-valuemin={0}
-      aria-valuemax={total}
-      aria-valuenow={traitees}
-      aria-valuetext={`${traitees} sur ${total}`}
-      className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
-    >
-      <div
-        className="h-full bg-primary transition-all"
-        style={{ width: total ? `${(traitees / total) * 100}%` : "0%" }}
-      />
-      </div>
-      <span aria-hidden className="shrink-0 text-sm tabular-nums text-muted-foreground">
-        {traitees}/{total}
-      </span>
-    </div>
-  );
-}
-
-function ListeDePile({
-  pile,
-  courante,
-  onChoisir,
-}: {
-  pile: Offre[];
-  courante: Offre;
-  onChoisir: (offre: Offre) => void;
-}) {
-  return (
-    <ul aria-label="Pile" className="flex flex-col gap-1">
-      {pile.map((o) => (
-        <li key={o.id}>
-          <button
-            type="button"
-            aria-current={o.id === courante.id ? "true" : undefined}
-            onClick={() => onChoisir(o)}
-            className={cn(
-              "w-full rounded-md px-3 py-2 text-left hover:bg-muted",
-              o.id === courante.id && "bg-muted font-medium",
-            )}
-          >
-            {o.adequation.alerte_immediate && <span aria-hidden>⚡ </span>}
-            {o.entreprise}
-            <span className="block text-xs text-muted-foreground">
-              {o.titre}
-              {o.adequation.score !== null && ` · ${Math.round(o.adequation.score)}`}
-            </span>
-          </button>
-        </li>
-      ))}
-    </ul>
+    </CarteGlissante>
   );
 }
 
@@ -153,14 +80,6 @@ function PlusTard({ offres }: { offres: Offre[] }) {
         ))}
       </ul>
     </>
-  );
-}
-
-/** Une frappe destinée à un champ de saisie n'est pas un raccourci. */
-function dansUnChamp(cible: EventTarget | null): boolean {
-  return (
-    cible instanceof HTMLElement &&
-    (cible.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(cible.tagName))
   );
 }
 
@@ -193,6 +112,7 @@ export function PageTri() {
   const [motifPour, setMotifPour] = useState<DemandeDeMotif | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const gestes = useGestesDifferes<Offre>({
+    ecrire: ecrireGeste,
     onEchec: (attente, e) => {
       setFaits((f) => f.filter((x) => x !== attente));
       setChoisie(attente.offre.id);
@@ -242,26 +162,15 @@ export function PageTri() {
     setMotifPour(null);
   };
 
-  // L'écouteur est posé une fois ; il lit l'état du dernier rendu.
-  const clavier = useRef<(e: KeyboardEvent) => void>(() => {});
-  clavier.current = (e: KeyboardEvent) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || motifPour || dansUnChamp(e.target)) return;
-    const touche = e.key.toLowerCase();
-    if (touche === "j" || touche === "k") {
-      const voisine = pile[index + (touche === "j" ? 1 : -1)];
-      if (voisine) setChoisie(voisine.id);
-    } else if (courante && RACCOURCIS[touche]) {
-      demander(courante, RACCOURCIS[touche]);
-    } else {
-      return;
-    }
-    e.preventDefault();
-  };
-  useEffect(() => {
-    const ecouter = (e: KeyboardEvent) => clavier.current(e);
-    window.addEventListener("keydown", ecouter);
-    return () => window.removeEventListener("keydown", ecouter);
-  }, []);
+  useClavierDePile({
+    bloque: motifPour !== null,
+    pile,
+    index,
+    courante,
+    onChoisir: (o) => setChoisie(o.id),
+    raccourcis: RACCOURCIS,
+    onGeste: demander,
+  });
 
   const dernierGeste = (id: number) =>
     faits.filter((f) => f.offre.id === id).at(-1)?.geste;
@@ -287,7 +196,18 @@ export function PageTri() {
       {courante ? (
         <div className={cn(surPc && "grid grid-cols-[16rem_1fr] items-start gap-4")}>
           {surPc && (
-            <ListeDePile pile={pile} courante={courante} onChoisir={(o) => setChoisie(o.id)} />
+            <ListeDePile
+              pile={pile}
+              courante={courante}
+              onChoisir={(o) => setChoisie(o.id)}
+              avant={(o) => o.adequation.alerte_immediate && <span aria-hidden>⚡ </span>}
+              detail={(o) => (
+                <>
+                  {o.titre}
+                  {o.adequation.score !== null && ` · ${Math.round(o.adequation.score)}`}
+                </>
+              )}
+            />
           )}
           <div className="flex flex-col gap-3">
             <AnimatePresence mode="popLayout" initial={false}>
