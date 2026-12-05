@@ -60,10 +60,16 @@ const tri = createRoute({ getParentRoute: () => racine, path: "/tri", component:
 const candidatures = createRoute({
   getParentRoute: () => racine,
   path: "/candidatures",
-  // `vue=relecture` : le panneau de la Candidature s'élargit en écran de Relecture du Dossier.
-  validateSearch: (search: Record<string, unknown>): { dossier?: string; vue?: "relecture" } =>
+  // `vue=relecture` : le panneau de la Candidature s'élargit en écran de Relecture du Dossier ;
+  // `vue=formulaire` : ce qu'il faut pour remplir le formulaire de l'Offre (#62).
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { dossier?: string; vue?: "relecture" | "formulaire" } =>
     typeof search.dossier === "string"
-      ? { dossier: search.dossier, ...(search.vue === "relecture" ? { vue: "relecture" } : {}) }
+      ? {
+          dossier: search.dossier,
+          ...(search.vue === "relecture" || search.vue === "formulaire" ? { vue: search.vue } : {}),
+        }
       : {},
   component: PageCandidatures,
 });

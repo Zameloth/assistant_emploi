@@ -3,6 +3,7 @@ import { Link, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 import { api } from "@/api/client";
 import { type Candidature, LIBELLES_ETAT } from "@/components/candidatures/libelles";
+import { Formulaire } from "@/components/candidatures/formulaire";
 import { NouvelleCandidature } from "@/components/candidatures/nouvelle";
 import { Panneau } from "@/components/candidatures/panneau";
 import { Relecture } from "@/components/candidatures/relecture";
@@ -134,6 +135,8 @@ export function PageCandidatures() {
       {dossier &&
         (vue === "relecture" ? (
           <Relecture dossier={dossier} surPc={surPc} />
+        ) : vue === "formulaire" ? (
+          <Formulaire dossier={dossier} surPc={surPc} />
         ) : (
           <Panneau dossier={dossier} surPc={surPc} />
         ))}

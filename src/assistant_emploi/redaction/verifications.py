@@ -16,7 +16,7 @@ from assistant_emploi.depot.fichiers import TemplateLettre
 from assistant_emploi.redaction.coherence import entreprise_coherente, similarite
 from assistant_emploi.redaction.config import ConfigVerification
 from assistant_emploi.redaction.latex import SourceAnalysee, analyser_source, texte_brut
-from assistant_emploi.redaction.modeles import EntreeVerification, TexteLibre
+from assistant_emploi.redaction.modeles import EntreeVerification, OffreVisee, TexteLibre
 from assistant_emploi.redaction.rapport import (
     Check,
     CheckId,
@@ -86,6 +86,53 @@ def verifier_redaction(
             _tirets(textes),
             _listes(textes),
             _conclusion(entree, analyses),
+        ],
+    )
+
+
+def verifier_texte_libre(
+    texte: TexteLibre,
+    *,
+    offre: OffreVisee,
+    termes_interdits: Sequence[str],
+    limite: int | None = None,
+) -> RapportVerification:
+    """Les vérifications d'un texte libre seul (une Réponse, la lettre longue), sans LaTeX ni
+    compilation : la liste « pas d'expérience », la langue de l'Offre, les interdits
+    stylistiques (tirets, listes) et la limite de caractères du champ."""
+    entree = EntreeVerification(
+        offre=offre,
+        lettre_tex="",
+        cv_tex="",
+        textes_libres=[texte],
+        termes_interdits=list(termes_interdits),
+    )
+    textes = textes_agent({}, [texte])
+    return RapportVerification(
+        checks=[
+            _termes_interdits(entree, textes),
+            _langue(entree, textes),
+            _tirets(textes),
+            _listes(textes),
+            _longueur_reponse(texte, limite),
+        ]
+    )
+
+
+def _longueur_reponse(texte: TexteLibre, limite: int | None) -> Check:
+    caracteres = len(texte.texte)
+    if limite is None or caracteres <= limite:
+        return _check(CheckId.LONGUEUR_REPONSE, [])
+    return _check(
+        CheckId.LONGUEUR_REPONSE,
+        [
+            Detail(
+                code="limite_depassee",
+                message=f"La Réponse fait {caracteres} caractères : la limite du champ est de "
+                f"{limite}.",
+                document="texte_libre",
+                texte_libre=texte.nom,
+            )
         ],
     )
 

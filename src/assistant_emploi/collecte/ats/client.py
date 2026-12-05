@@ -23,6 +23,8 @@ class Reponse:
     statut: int
     corps: Any = None  # JSON décodé, `None` si le corps n'est pas du JSON
     entetes: Mapping[str, str] = field(default_factory=dict)
+    texte: str = ""
+    """Le corps brut, pour une page HTML (le formulaire public d'une Offre Lever)."""
 
 
 class Client(Protocol):
@@ -141,4 +143,4 @@ class TransportHttpx:
             corps = reponse.json()
         except ValueError:
             corps = None
-        return Reponse(reponse.status_code, corps, dict(reponse.headers))
+        return Reponse(reponse.status_code, corps, dict(reponse.headers), reponse.text)

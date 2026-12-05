@@ -19,7 +19,10 @@ from assistant_emploi.horloge import Horloge
 from assistant_emploi.redaction.dossier import inscrire_je_postule
 from assistant_emploi.suivi import tri
 from assistant_emploi.suivi.candidatures import CandidatureExistante, OffreInconnue
-from assistant_emploi.travaux import mettre_en_file_generation_dossier
+from assistant_emploi.travaux import (
+    mettre_en_file_generation_dossier,
+    mettre_en_file_prechargement_questions,
+)
 from assistant_emploi.web.erreurs_depot import ERREURS_DU_DEPOT, STATUTS_DU_DEPOT
 from assistant_emploi.web.offres import (
     get_job_queue,
@@ -114,11 +117,16 @@ async def postuler(
 
 async def _mettre_en_file_generation_sans_echec(job_queue: App, dossier: str) -> None:
     """La Candidature est déjà commitée : un échec de la file est journalisé, il ne doit pas
-    faire refaire la création. Le Dossier reste « en attente » en base."""
+    faire refaire la création. Le Dossier reste « en attente » en base. Les Questions de
+    formulaire publiées par l'ATS de l'Offre sont pré-chargées dès « en préparation » (#62)."""
     try:
         await mettre_en_file_generation_dossier(job_queue, dossier)
     except Exception:
         logger.exception("Génération du Dossier %s non mise en file", dossier)
+    try:
+        await mettre_en_file_prechargement_questions(job_queue, dossier)
+    except Exception:
+        logger.exception("Pré-chargement des Questions de %s non mis en file", dossier)
 
 
 def _postuler(

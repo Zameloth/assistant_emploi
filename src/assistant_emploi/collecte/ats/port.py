@@ -1,7 +1,7 @@
 """Sortie normalisée des ATS, port `Ats` et erreurs."""
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Contrat, Teletravail
 from assistant_emploi.texte import Langue
@@ -36,6 +36,28 @@ class OffreAts:
     @property
     def champs(self) -> ChampsCollectes:
         return ChampsCollectes(self.contrat, self.teletravail)
+
+
+@dataclass(frozen=True)
+class QuestionAts:
+    """Une Question de formulaire telle que l'ATS la publie pour une Offre (#62)."""
+
+    cle: str
+    """`<ats>:<identifiant du champ>` : la reconnaître quand elle est pré-chargée de nouveau."""
+    question: str
+    obligatoire: bool
+
+
+@runtime_checkable
+class SourceQuestions(Protocol):
+    """Un ATS qui publie les Questions de formulaire de ses Offres (Greenhouse, Lever)."""
+
+    nom: str
+
+    def questions(self, slug: str, id_offre: str) -> list[QuestionAts] | None:
+        """Les questions libres du formulaire de l'Offre, au-delà des champs usuels (identité,
+        liens, CV, lettre, choix fermés) ; `None` si l'Offre n'existe plus."""
+        ...
 
 
 class Ats(Protocol):

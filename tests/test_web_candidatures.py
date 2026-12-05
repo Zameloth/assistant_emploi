@@ -25,7 +25,11 @@ from assistant_emploi.horloge import PARIS, HorlogeReglable
 from assistant_emploi.redaction.dossier import lire_dossier
 from assistant_emploi.suivi.cache import lire_candidature, mettre_a_jour_cache, reconstruire_cache
 from assistant_emploi.suivi.models import CandidatureEnCache
-from assistant_emploi.travaux import NOM_TRAVAIL_ADEQUATION, NOM_TRAVAIL_GENERATION_DOSSIER
+from assistant_emploi.travaux import (
+    NOM_TRAVAIL_ADEQUATION,
+    NOM_TRAVAIL_GENERATION_DOSSIER,
+    NOM_TRAVAIL_PRECHARGEMENT_QUESTIONS,
+)
 
 RACINE = Path(__file__).resolve().parents[1]
 PERSONA = RACINE / "tests" / "fixtures" / "persona"
@@ -275,7 +279,7 @@ def test_une_erreur_du_depot_est_traduite_en_statut_http(client, offre_id, compt
     assert compter(CandidatureEnCache) == 0
 
 
-def test_je_postule_met_en_file_l_adequation_puis_la_generation_du_dossier(
+def test_je_postule_met_en_file_l_adequation_la_generation_du_dossier_et_ses_questions(
     client, connecteur, offre_id
 ):
     client.post("/api/candidatures", json={"offre_id": offre_id})
@@ -283,6 +287,7 @@ def test_je_postule_met_en_file_l_adequation_puis_la_generation_du_dossier(
     assert [(j["task_name"], j["args"]) for j in connecteur.jobs.values()] == [
         (NOM_TRAVAIL_ADEQUATION, {"offre_id": offre_id}),
         (NOM_TRAVAIL_GENERATION_DOSSIER, {"dossier": "Pixelia_2026-12-03"}),
+        (NOM_TRAVAIL_PRECHARGEMENT_QUESTIONS, {"dossier": "Pixelia_2026-12-03"}),
     ]
 
 

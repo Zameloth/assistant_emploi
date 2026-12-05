@@ -648,6 +648,11 @@ class AdequationDejaFaite:
         return None
 
 
+class SansQuestionsAPrecharger:
+    async def precharger(self, dossier: str) -> list[int]:
+        return []
+
+
 def test_je_postule_lance_la_generation_du_dossier_dans_le_worker(
     engine, service, generateur, client_web
 ):
@@ -670,13 +675,14 @@ def test_je_postule_lance_la_generation_du_dossier_dans_le_worker(
         (),
         pipeline_adequation=AdequationDejaFaite,
         generateur_dossier=lambda: generateur(agent),
+        prechargeur_questions=SansQuestionsAPrecharger,
     )
 
     reponse = client.post("/api/candidatures", json={"offre_id": offre_id})
     asyncio.run(worker.run_worker_async(wait=False, install_signal_handlers=False))
 
     assert reponse.json()["dossier"] == "Pixelia_2026-12-04"
-    assert [j["status"] for j in connector.jobs.values()] == ["succeeded", "succeeded"]
+    assert [j["status"] for j in connector.jobs.values()] == ["succeeded"] * 3
     with Session(engine) as session:
         lu = lire_dossier(session, "Pixelia_2026-12-04")
     assert (lu.statut, lu.je_postule_le, lu.pret_a_relire_le) == ("pret_a_relire", JE_POSTULE, PRET)

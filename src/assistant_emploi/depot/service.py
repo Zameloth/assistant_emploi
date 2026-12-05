@@ -34,8 +34,11 @@ from assistant_emploi.depot.fichiers import (
     Evenement,
     FicheProjet,
     LettreValidee,
+    ReponseEnregistree,
+    ReponseValidee,
     SuiviCandidature,
     VarianteCvCommitee,
+    dump_reponses,
     dump_suivi,
     load_attentes,
     load_claude_md,
@@ -43,6 +46,7 @@ from assistant_emploi.depot.fichiers import (
     load_entreprises_cibles,
     load_fiches_projet,
     load_profil,
+    load_reponses,
     load_suivi,
     reecrire_suivi,
 )
@@ -510,6 +514,38 @@ class ServiceDepot:
             raise EcritureRefusee(f"le passage à remplacer ne figure plus dans {fichier}")
 
         self.ecrire(f"Candidature {entreprise} : proposition acceptée sur {fichier}", modifier)
+
+    def ecrire_reponse(self, dossier: str, reponse: ReponseEnregistree) -> None:
+        """Remplace ou ajoute la Réponse dans `reponses.md` de la Candidature, en un commit.
+        Lève `EcritureRefusee` une fois l'Issue atteinte."""
+
+        def ecrire(racine: Path) -> list[str]:
+            suivi = self.suivi(dossier)
+            if suivi.issue is not None:
+                raise EcritureRefusee(
+                    f"la Candidature {dossier} a atteint son Issue ({suivi.etat}) : ses "
+                    "Questions de formulaire sont closes"
+                )
+            chemin = racine / CANDIDATURES / dossier / "reponses.md"
+            with self._lecture():
+                reponses = load_reponses(chemin) if chemin.is_file() else []
+            if any(r.question == reponse.question for r in reponses):
+                reponses = [reponse if r.question == reponse.question else r for r in reponses]
+            else:
+                reponses.append(reponse)
+            chemin.write_text(dump_reponses(reponses), encoding="utf-8")
+            return [chemin.relative_to(racine).as_posix()]
+
+        self._chemin_suivi(dossier)
+        self.ecrire(f"Candidature {dossier} : réponse", ecrire)
+
+    def reponses_validees(self) -> list[ReponseValidee]:
+        with self._lecture():
+            return [
+                ReponseValidee(dossier=chemin.parent.name, **dict(reponse))
+                for chemin in sorted((self._racine / CANDIDATURES).glob("*/reponses.md"))
+                for reponse in load_reponses(chemin)
+            ]
 
     def _verifier_en_preparation(self, dossier: str) -> None:
         """Sous le verrou : lève `EcritureRefusee` si la Candidature n'est plus « en

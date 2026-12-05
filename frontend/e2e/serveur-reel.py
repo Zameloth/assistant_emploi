@@ -1,8 +1,8 @@
 """Sert l'app web contre le vrai backend, pour l'e2e « réel » : le Dépôt emploi est le persona
 dans un dépôt git temporaire, la base un SQLite monté par les migrations, la SPA le build de
 `frontend/dist`. Une Candidature envoyée et sa suggestion « sans réponse » sont déjà là, une
-Candidature en préparation au Dossier prêt à relire, ainsi que trois Offres évaluées
-(entreprises fictives) dans la pile de Tri.
+Candidature en préparation au Dossier prêt à relire, avec une Réponse générée à une Question de
+son formulaire, ainsi que trois Offres évaluées (entreprises fictives) dans la pile de Tri.
 
 Usage : `python serveur-reel.py <dossier de travail> <port>` ; le Dépôt est lu par le test dans
 `<dossier de travail>/depot/clone`.
@@ -37,7 +37,7 @@ from assistant_emploi.depot.fichiers import Envoi, Evenement, OffreSuivie  # noq
 from assistant_emploi.depot.port import NouvelleCandidature, Transition  # noqa: E402
 from assistant_emploi.horloge import HorlogeReelle  # noqa: E402
 from assistant_emploi.redaction.dossier import empreinte_des_brouillons  # noqa: E402
-from assistant_emploi.redaction.models import DossierEnBase  # noqa: E402
+from assistant_emploi.redaction.models import DossierEnBase, QuestionEnBase  # noqa: E402
 from assistant_emploi.redaction.rapport import (  # noqa: E402
     Affirmation,
     Check,
@@ -210,6 +210,23 @@ with Session(engine) as session, session.begin():
     session.add(
         SuggestionEnBase(
             dossier=dossier, type="sans_reponse", statut="en_attente", creee_le=horloge.maintenant()
+        )
+    )
+
+# Une Question de son formulaire, sa Réponse générée comme par le worker (#62).
+with Session(engine) as session, session.begin():
+    session.add(
+        QuestionEnBase(
+            dossier=orvanne,
+            nature="question",
+            question="Pourquoi souhaitez-vous rejoindre Orvanne ?",
+            limite=200,
+            origine="saisie",
+            obligatoire=False,
+            ajoutee_le=horloge.maintenant(),
+            statut="generee",
+            reponse="Vos modèles servent des usines : je veux apprendre à les évaluer en "
+            "conditions réelles, comme je l'ai fait pour un assistant documentaire.",
         )
     )
 

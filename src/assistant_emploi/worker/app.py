@@ -14,6 +14,7 @@ from sqlalchemy import create_engine
 
 from assistant_emploi.adequation.contexte import ContexteIndisponible
 from assistant_emploi.adequation.pipeline import PipelineAdequation
+from assistant_emploi.collecte.ats import ClientRegule, ErreurAts, TransportHttpx, registre_ats
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_engine
 from assistant_emploi.depot.client import client_depot
@@ -23,6 +24,7 @@ from assistant_emploi.llm import SocleLLM
 from assistant_emploi.llm.traces import traces_du_processus
 from assistant_emploi.notifications.alerte import envoyer_alerte_immediate
 from assistant_emploi.notifications.reglages import depuis_reglages as push_depuis_reglages
+from assistant_emploi.redaction.formulaire import PrechargeurQuestions
 from assistant_emploi.redaction.generation import (
     AdequationEnAttente,
     GenerateurDossier,
@@ -30,14 +32,18 @@ from assistant_emploi.redaction.generation import (
     RedactionAReprendre,
 )
 from assistant_emploi.redaction.outils import toolset_redaction
+from assistant_emploi.redaction.reponses import GenerateurReponse
 from assistant_emploi.travaux import (
     NOM_TRAVAIL_ADEQUATION,
     NOM_TRAVAIL_ALERTE_IMMEDIATE,
     NOM_TRAVAIL_DEMO,
     NOM_TRAVAIL_GENERATION_DOSSIER,
+    NOM_TRAVAIL_PRECHARGEMENT_QUESTIONS,
+    NOM_TRAVAIL_REPONSE,
     NOM_TRAVAIL_VERIFICATION_DOSSIER,
     connector_depuis_url,
     mettre_en_file_alerte_immediate,
+    mettre_en_file_reponse,
     mettre_en_file_verification_dossier,
 )
 from assistant_emploi.worker import processus
@@ -73,6 +79,19 @@ REPRISE_VERIFICATION_DOSSIER = RetryStrategy(
 17 min puis 2 h 47 environ ; un autre échec est noté sur le Dossier (`erreur_passe`)."""
 
 
+REPRISE_REPONSE = RetryStrategy(
+    max_attempts=4, exponential_wait=10, retry_exceptions={ModelAPIError, httpx.HTTPError}
+)
+"""Une Réponse interrompue par le fournisseur ou le réseau est reprise après 10 s, 100 s puis
+17 min environ ; tout autre échec est noté sur la Question (statut `echec`)."""
+
+
+REPRISE_PRECHARGEMENT = RetryStrategy(
+    max_attempts=4, exponential_wait=10, retry_exceptions={ErreurAts, httpx.HTTPError}
+)
+"""Un ATS indisponible est réessayé après 10 s, 100 s puis 17 min environ."""
+
+
 class AlerteNonRecue(RuntimeError):
     """Aucun appareil n'a reçu l'Alerte immédiate de cette Offre."""
 
@@ -97,6 +116,28 @@ def _generateur_dossier() -> GenerateurDossier:
 
 
 @cache
+def _generateur_reponse() -> GenerateurReponse:
+    """Le générateur des Réponses du processus, assemblé au premier travail."""
+    reglages = Settings()
+    return GenerateurReponse(
+        engine=get_engine(),
+        socle=SocleLLM.depuis_reglages(reglages, get_engine()),
+        depot=client_depot(reglages),
+        horloge=HorlogeReelle(),
+    )
+
+
+@cache
+def _prechargeur_questions() -> PrechargeurQuestions:
+    """Le pré-chargement des Questions par les API publiques des ATS."""
+    return PrechargeurQuestions(
+        engine=get_engine(),
+        registre=registre_ats(ClientRegule(TransportHttpx())),
+        horloge=HorlogeReelle(),
+    )
+
+
+@cache
 def _pipeline_adequation() -> PipelineAdequation:
     """Le pipeline du processus, assemblé au premier travail d'Adéquation."""
     return PipelineAdequation.depuis_reglages(Settings(), get_engine())
@@ -108,10 +149,12 @@ def construire_app(
     taches: tuple[TachePlanifiee, ...] = TACHES_PLANIFIEES,
     pipeline_adequation: Callable[[], PipelineAdequation] = _pipeline_adequation,
     generateur_dossier: Callable[[], GenerateurDossier] = _generateur_dossier,
+    generateur_reponse: Callable[[], GenerateurReponse] = _generateur_reponse,
+    prechargeur_questions: Callable[[], PrechargeurQuestions] = _prechargeur_questions,
 ) -> App:
-    """`pipeline_adequation` et `generateur_dossier` fournissent le pipeline des travaux
-    d'Adéquation et le générateur des Dossiers de candidature ; par défaut, ceux des réglages de
-    l'environnement, assemblés au premier travail."""
+    """`pipeline_adequation`, `generateur_dossier`, `generateur_reponse` et
+    `prechargeur_questions` fournissent ce que les travaux utilisent ; par défaut, ceux des
+    réglages de l'environnement, assemblés au premier travail."""
     app = App(connector=connector)
 
     @app.task(name=NOM_TRAVAIL_DEMO)
@@ -151,6 +194,18 @@ def construire_app(
     async def verifier_dossier(dossier: str) -> None:
         """Relance les vérifications et la Passe de vérification après une édition directe."""
         await generateur_dossier().reverifier(dossier)
+
+    @app.task(name=NOM_TRAVAIL_REPONSE, retry=REPRISE_REPONSE)
+    async def repondre(question_id: int) -> None:
+        """Rédige et vérifie la Réponse à une Question de formulaire."""
+        await generateur_reponse().repondre(question_id)
+
+    @app.task(name=NOM_TRAVAIL_PRECHARGEMENT_QUESTIONS, retry=REPRISE_PRECHARGEMENT)
+    async def precharger_questions(dossier: str) -> None:
+        """Pré-charge les Questions publiées par l'ATS de l'Offre, dès « en préparation », et
+        met en file la Réponse de chacune des nouvelles."""
+        for question_id in await prechargeur_questions().precharger(dossier):
+            await mettre_en_file_reponse(app, question_id)
 
     for tache in taches:
         _enregistrer_planifiee(app, heartbeats, tache)

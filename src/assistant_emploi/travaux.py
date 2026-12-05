@@ -14,6 +14,10 @@ NOM_TRAVAIL_GENERATION_DOSSIER = "redaction.generer_dossier"
 NOM_TRAVAIL_VERIFICATION_DOSSIER = "redaction.verifier_dossier"
 """Relance les vérifications et la Passe de vérification d'un Dossier édité ; argument :
 `dossier`."""
+NOM_TRAVAIL_REPONSE = "redaction.repondre"
+"""Génère et vérifie la Réponse à une Question de formulaire ; argument : `question_id`."""
+NOM_TRAVAIL_PRECHARGEMENT_QUESTIONS = "redaction.precharger_questions"
+"""Pré-charge les Questions de formulaire publiées par l'ATS de l'Offre ; argument : `dossier`."""
 
 
 def connector_depuis_url(database_url: str) -> PsycopgConnector:
@@ -76,6 +80,30 @@ async def mettre_en_file_verification_dossier(job_queue: App, dossier: str) -> i
         name=NOM_TRAVAIL_VERIFICATION_DOSSIER,
         queueing_lock=f"verification:{dossier}",
         lock=f"dossier:{dossier}",
+    )
+    try:
+        return await tache.defer_async(dossier=dossier)
+    except AlreadyEnqueued:
+        return None
+
+
+async def mettre_en_file_reponse(job_queue: App, question_id: int) -> int | None:
+    """Met en file la génération de la Réponse à une Question ; `None` si elle y attend déjà.
+    Une seule génération à la fois par Question : la Réponse n'est pas payée deux fois."""
+    verrou = f"reponse:{question_id}"
+    tache = job_queue.configure_task(name=NOM_TRAVAIL_REPONSE, queueing_lock=verrou, lock=verrou)
+    try:
+        return await tache.defer_async(question_id=question_id)
+    except AlreadyEnqueued:
+        return None
+
+
+async def mettre_en_file_prechargement_questions(job_queue: App, dossier: str) -> int | None:
+    """Met en file le pré-chargement des Questions de formulaire de la Candidature depuis
+    l'ATS de son Offre (Greenhouse, Lever) ; `None` s'il y attend déjà."""
+    verrou = f"questions:{dossier}"
+    tache = job_queue.configure_task(
+        name=NOM_TRAVAIL_PRECHARGEMENT_QUESTIONS, queueing_lock=verrou, lock=verrou
     )
     try:
         return await tache.defer_async(dossier=dossier)

@@ -66,6 +66,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/candidatures/{dossier}/formulaire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Formulaire
+         * @description Ce qu'il faut pour remplir le formulaire de l'Offre : champs usuels, prétentions
+         *     proposées (ou retenues par Théo), lettre en texte, Questions et Réponses.
+         */
+        get: operations["formulaire_api_candidatures__dossier__formulaire_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidatures/{dossier}/lettre-longue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lettre Longue
+         * @description Demande la lettre longue, générée comme une Réponse, avec la limite du champ s'il y en
+         *     a une.
+         */
+        post: operations["lettre_longue_api_candidatures__dossier__lettre_longue_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/candidatures/{dossier}/modifications/{modification_id}": {
         parameters: {
             query?: never;
@@ -122,6 +164,108 @@ export interface paths {
          *     qu'une vérification déterministe échoue ou que la Passe de vérification n'est pas à jour.
          */
         post: operations["prete_api_candidatures__dossier__prete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidatures/{dossier}/pretentions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Retenir Des Pretentions
+         * @description Retient les prétentions de Théo à la place de la proposition ; `null` y revient.
+         */
+        put: operations["retenir_des_pretentions_api_candidatures__dossier__pretentions_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidatures/{dossier}/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ajouter
+         * @description Ajoute une Question de formulaire collée par Théo, avec la limite de caractères du
+         *     champ, et met la génération de sa Réponse en file. Refusé (409) après l'Issue.
+         */
+        post: operations["ajouter_api_candidatures__dossier__questions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidatures/{dossier}/questions/{question_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Retirer
+         * @description Retire la Question du formulaire ; une Réponse validée reste dans `reponses.md`.
+         */
+        delete: operations["retirer_api_candidatures__dossier__questions__question_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidatures/{dossier}/questions/{question_id}/generation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Regenerer La Reponse
+         * @description Remet en file la génération de la Réponse (après un échec, ou pour une autre).
+         */
+        post: operations["regenerer_la_reponse_api_candidatures__dossier__questions__question_id__generation_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidatures/{dossier}/questions/{question_id}/validation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Valider
+         * @description Valide la Réponse, retouchée ou non : elle est commitée dans `reponses.md` de la
+         *     Candidature. Refusé (409) au-delà de la limite de caractères ou après l'Issue.
+         */
+        post: operations["valider_api_candidatures__dossier__questions__question_id__validation_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -576,6 +720,27 @@ export interface components {
             /** Url */
             url: string | null;
         };
+        /** ChampsUsuels */
+        ChampsUsuels: {
+            /** Disponibilite */
+            disponibilite: string;
+            /** Email */
+            email: string | null;
+            /** Github */
+            github: string | null;
+            /** Linkedin */
+            linkedin: string | null;
+            /** Nom */
+            nom: string | null;
+            /** Nom Complet */
+            nom_complet: string | null;
+            /** Prenom */
+            prenom: string | null;
+            /** Telephone */
+            telephone: string | null;
+            /** Ville */
+            ville: string | null;
+        };
         /** Check */
         Check: {
             /**
@@ -591,7 +756,7 @@ export interface components {
          * @description Identifiants stables des vérifications : l'API et l'écran de Relecture s'y réfèrent.
          * @enum {string}
          */
-        CheckId: "compilation" | "une_page" | "macros_autorisees" | "fiches_citees" | "termes_interdits" | "entreprise_poste" | "langue" | "longueur_motivation" | "tirets" | "listes" | "conclusion";
+        CheckId: "compilation" | "une_page" | "macros_autorisees" | "fiches_citees" | "termes_interdits" | "entreprise_poste" | "langue" | "longueur_motivation" | "tirets" | "listes" | "conclusion" | "longueur_reponse";
         /**
          * CheckStatus
          * @enum {string}
@@ -790,6 +955,34 @@ export interface components {
             /** Ville */
             ville: string;
         };
+        /**
+         * Formulaire
+         * @description Ce que la vue du formulaire présente d'une Candidature.
+         */
+        Formulaire: {
+            champs_usuels: components["schemas"]["ChampsUsuels"];
+            /** Dossier */
+            dossier: string;
+            /** Etat */
+            etat: ("en_preparation" | "prete") | ("envoyee" | "en_entretien" | "offre_recue") | "abandonnee" | ("acceptee" | "refusee" | "declinee" | "sans_reponse");
+            /** Lettre En Texte */
+            lettre_en_texte: string | null;
+            /** Ouvert */
+            ouvert: boolean;
+            pretentions: components["schemas"]["PretentionsDuFormulaire"];
+            /** Questions */
+            questions: components["schemas"]["QuestionLue"][];
+        };
+        /**
+         * Fourchette
+         * @description La fourchette de salaire annuel brut annoncée par l'Offre, en euros.
+         */
+        Fourchette: {
+            /** Bas */
+            bas: number;
+            /** Haut */
+            haut: number;
+        };
         /** GesteDemande */
         GesteDemande: {
             /**
@@ -814,6 +1007,11 @@ export interface components {
              * @enum {string}
              */
             valeur: "go" | "no_go";
+        };
+        /** LettreLongueDemandee */
+        LettreLongueDemandee: {
+            /** Limite */
+            limite?: number | null;
         };
         /** ModificationLue */
         ModificationLue: {
@@ -847,6 +1045,16 @@ export interface components {
             motif?: ("contrat" | "lieu" | "experience" | "titre") | "autre" | null;
             /** Note */
             note?: string | null;
+        };
+        /**
+         * NouvelleQuestion
+         * @description Une Question collée par Théo, avec la limite de caractères du champ s'il y en a une.
+         */
+        NouvelleQuestion: {
+            /** Limite */
+            limite?: number | null;
+            /** Question */
+            question: string;
         };
         /** OffreDuTri */
         OffreDuTri: {
@@ -913,6 +1121,75 @@ export interface components {
             /** Plus Tard */
             plus_tard: components["schemas"]["OffreDuTri"][];
         };
+        /** PretentionsDuFormulaire */
+        PretentionsDuFormulaire: {
+            /** Modifiees */
+            modifiees: number | null;
+            /** Plancher */
+            plancher: number;
+            proposition: components["schemas"]["PropositionPretentions"];
+            /** Retenues */
+            retenues: number;
+        };
+        /** PretentionsModifiees */
+        PretentionsModifiees: {
+            /** Montant */
+            montant: number | null;
+        };
+        /** PropositionPretentions */
+        PropositionPretentions: {
+            fourchette: components["schemas"]["Fourchette"] | null;
+            /** Justification */
+            justification: string;
+            /** Montant */
+            montant: number;
+        };
+        /** QuestionLue */
+        QuestionLue: {
+            /**
+             * Ajoutee Le
+             * Format: date-time
+             */
+            ajoutee_le: string;
+            /** Caracteres */
+            caracteres: number | null;
+            /** Dossier */
+            dossier: string;
+            /** Erreur */
+            erreur: string | null;
+            /** Erreur Passe */
+            erreur_passe: string | null;
+            /** Id */
+            id: number;
+            /** Limite */
+            limite: number | null;
+            /**
+             * Nature
+             * @enum {string}
+             */
+            nature: "question" | "lettre_longue";
+            /** Obligatoire */
+            obligatoire: boolean;
+            /**
+             * Origine
+             * @enum {string}
+             */
+            origine: "saisie" | "greenhouse" | "lever";
+            /** Question */
+            question: string;
+            rapport: components["schemas"]["RapportVerification"] | null;
+            /** Reponse */
+            reponse: string | null;
+            /** Signalements */
+            signalements: components["schemas"]["Affirmation"][];
+            /**
+             * Statut
+             * @enum {string}
+             */
+            statut: "a_generer" | "generee" | "echec" | "validee";
+            /** Validee Le */
+            validee_le: string | null;
+        };
         /** RapportVerification */
         RapportVerification: {
             /**
@@ -963,6 +1240,11 @@ export interface components {
             statut: "en_attente" | "pret_a_relire" | "echec";
             /** Surcharges */
             surcharges: components["schemas"]["Surcharge"][];
+        };
+        /** ReponseAValider */
+        ReponseAValider: {
+            /** Reponse */
+            reponse?: string | null;
         };
         /** ResultatEnvoi */
         ResultatEnvoi: {
@@ -1218,6 +1500,72 @@ export interface operations {
             };
         };
     };
+    formulaire_api_candidatures__dossier__formulaire_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Formulaire"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lettre_longue_api_candidatures__dossier__lettre_longue_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LettreLongueDemandee"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionLue"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     decider_d_une_modification_api_candidatures__dossier__modifications__modification_id__post: {
         parameters: {
             query?: never;
@@ -1301,6 +1649,172 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retenir_des_pretentions_api_candidatures__dossier__pretentions_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PretentionsModifiees"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ajouter_api_candidatures__dossier__questions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NouvelleQuestion"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionLue"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retirer_api_candidatures__dossier__questions__question_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+                question_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    regenerer_la_reponse_api_candidatures__dossier__questions__question_id__generation_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+                question_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    valider_api_candidatures__dossier__questions__question_id__validation_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+                question_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReponseAValider"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionLue"];
+                };
             };
             /** @description Validation Error */
             422: {

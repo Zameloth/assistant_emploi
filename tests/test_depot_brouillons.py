@@ -196,7 +196,8 @@ def test_le_contexte_de_redaction_rassemble_en_une_lecture_ce_que_redige_l_agent
         "lumen_analytics",
         None,
     )
-    assert contexte.template_lettre.model_dump() == {
+    assert "\\begin{document}" in contexte.template_lettre.tex  # sa source, pour la lettre en texte
+    assert contexte.template_lettre.model_dump(exclude={"tex"}) == {
         "nom": "template",
         "langue": "fr",
         "lit_conclusion": True,
@@ -268,7 +269,8 @@ def test_le_contexte_relie_une_lettre_commitee_a_sa_candidature_et_lit_le_templa
 
     contexte = depot.contexte_redaction(dossier)
 
-    assert contexte.template_lettre.model_dump() == {
+    assert contexte.template_lettre.tex.startswith("\\documentclass")  # sa source
+    assert contexte.template_lettre.model_dump(exclude={"tex"}) == {
         "nom": "template_v2",
         "langue": "fr",
         "lit_conclusion": False,

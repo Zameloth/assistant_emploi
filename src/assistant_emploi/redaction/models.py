@@ -9,7 +9,17 @@ lisent pas ici : `assistant_emploi.redaction.dossier` les rend typés.
 from datetime import datetime
 from typing import Any, Literal
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from assistant_emploi.db import Base
@@ -74,6 +84,9 @@ class DossierEnBase(Base):
     decisions_surcharges: Mapped[dict[str, DecisionSurProposition] | None] = mapped_column(JSON)
     """La décision de Théo sur chaque surcharge justifiée (`accroche`, `valeur`,
     `conclusion`), par macro ; une surcharge refusée est retirée de la lettre."""
+    pretentions: Mapped[int | None] = mapped_column(Integer)
+    """Les prétentions que Théo a retenues à la place de la proposition (#62), en euros bruts
+    annuels ; vide, la proposition vaut."""
 
 
 class ModificationDeContenu(Base):
@@ -124,3 +137,49 @@ class GesteSurSignalement(Base):
     trace: Mapped[str | None] = mapped_column(String(32))
     """La trace Langfuse de la passe qui a fait le signalement."""
     fait_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+NatureQuestion = Literal["question", "lettre_longue"]
+"""Une Question de formulaire, ou la lettre longue demandée comme une Réponse (#62)."""
+
+OrigineQuestion = Literal["saisie", "greenhouse", "lever"]
+"""Collée par Théo (téléphone ou PC), ou pré-chargée depuis l'ATS de l'Offre."""
+
+StatutReponse = Literal["a_generer", "generee", "echec", "validee"]
+"""`a_generer` : la Réponse attend le worker ; `echec` : sa cause est dans `erreur` ;
+`validee` : Théo l'a validée, elle est dans `reponses.md`."""
+
+
+class QuestionEnBase(Base):
+    """Une Question de formulaire d'une Candidature et sa Réponse (#62)."""
+
+    __tablename__ = "question_formulaire"
+    __table_args__ = (
+        Index("ix_question_formulaire_dossier", "dossier"),
+        UniqueConstraint("dossier", "cle_ats"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    dossier: Mapped[str] = mapped_column(ForeignKey("dossier_candidature.dossier"))
+    nature: Mapped[NatureQuestion] = mapped_column(String(16))
+    question: Mapped[str] = mapped_column(Text)
+    limite: Mapped[int | None] = mapped_column(Integer)
+    """La limite de caractères du champ, si le formulaire en a une."""
+    origine: Mapped[OrigineQuestion] = mapped_column(String(16))
+    cle_ats: Mapped[str | None] = mapped_column(String)
+    """L'identifiant du champ chez l'ATS, pour ne pas pré-charger deux fois la même question."""
+    obligatoire: Mapped[bool] = mapped_column(Boolean, default=False)
+    ajoutee_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    statut: Mapped[StatutReponse] = mapped_column(String(16))
+    reponse: Mapped[str | None] = mapped_column(Text)
+    erreur: Mapped[str | None] = mapped_column(Text)
+    rapport: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    """Le `RapportVerification` des vérifications déterministes de la Réponse."""
+    passe: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    """Le `RapportPasse` de la Passe de vérification de la Réponse."""
+    erreur_passe: Mapped[str | None] = mapped_column(Text)
+    version_prompt: Mapped[str | None] = mapped_column(String(32))
+    modele: Mapped[str | None] = mapped_column(String(256))
+    trace: Mapped[str | None] = mapped_column(String(32))
+    generee_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    validee_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

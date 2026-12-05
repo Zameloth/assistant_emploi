@@ -4,10 +4,19 @@ Chaque adaptateur connaît l'URL et la forme des réponses d'un ATS, et les ram�
 Ils parlent à un `Client` : en test, `ClientEnregistre` rejoue des réponses enregistrées.
 """
 
+import html
+import json
 import re
 
 from assistant_emploi.collecte.ats.client import Client, Reponse
-from assistant_emploi.collecte.ats.port import Ats, BoardInconnu, ErreurAts, OffreAts, Teletravail
+from assistant_emploi.collecte.ats.port import (
+    Ats,
+    BoardInconnu,
+    ErreurAts,
+    OffreAts,
+    QuestionAts,
+    Teletravail,
+)
 from assistant_emploi.collecte.ats.texte import (
     deduire_teletravail,
     html_echappe_en_texte,
@@ -79,9 +88,48 @@ class _Adaptateur:
         return next((o for o in offres if o.cle_ats == cle), None)
 
 
+_CHAMPS_USUELS = re.compile(
+    r"\b(?:name|nom|pr[ée]nom|e-?mail|phone|t[ée]l[ée]phone|linkedin|github|website|site web|"
+    r"portfolio|salary|salaire|pr[ée]tentions|r[ée]mun[ée]ration|notice period|pr[ée]avis|"
+    r"disponibilit[ée]|start date|address|adresse)\b",
+    re.IGNORECASE,
+)
+"""Ce qu'une question d'identité, de liens ou de prétentions demande : un champ usuel, rempli
+depuis le profil et les Attentes, pas une Question de formulaire."""
+
+
+def _question_libre(question: str) -> bool:
+    return bool(question.strip()) and not _CHAMPS_USUELS.search(question)
+
+
 class Greenhouse(_Adaptateur):
     nom = "greenhouse"
     _BASE = "https://boards-api.greenhouse.io/v1/boards"
+    _LIBRES = frozenset({"input_text", "textarea"})
+    """Les champs à réponse rédigée ; les choix (`multi_value_*`) et fichiers ne le sont pas."""
+
+    def questions(self, slug: str, id_offre: str) -> list[QuestionAts] | None:
+        """Les questions propres à l'Offre (champs `question_*`) à réponse libre."""
+        reponse = self._get(f"{self._BASE}/{slug}/jobs/{id_offre}?questions=true")
+        if reponse is None:
+            return None
+        questions = []
+        for brute in reponse.corps.get("questions") or []:
+            champs = [
+                c
+                for c in brute.get("fields") or []
+                if c["name"].startswith("question_") and c["type"] in self._LIBRES
+            ]
+            libelle = (brute.get("label") or "").strip()
+            if len(champs) == 1 and _question_libre(libelle):
+                questions.append(
+                    QuestionAts(
+                        cle=f"{self.nom}:{champs[0]['name']}",
+                        question=libelle,
+                        obligatoire=bool(brute.get("required")),
+                    )
+                )
+        return questions
 
     def lister(self, slug: str, *, entreprise: str | None = None) -> list[OffreAts]:
         reponse = self._get_board(f"{self._BASE}/{slug}/jobs?content=true", slug)
@@ -125,6 +173,37 @@ class Lever(_Adaptateur):
 
     nom = "lever"
     _HOTES = {"us": "api.lever.co", "eu": "api.eu.lever.co"}
+    _FORMULAIRES = {"us": "jobs.lever.co", "eu": "jobs.eu.lever.co"}
+    _CARTE = re.compile(
+        r'<input[^>]*?value="(?P<modele>[^"]*)"[^>]*?name="cards\[[^\]]+\]\[baseTemplate\]"'
+    )
+    _LIBRES = frozenset({"text", "textarea"})
+
+    def questions(self, slug: str, id_offre: str) -> list[QuestionAts] | None:
+        """Les questions libres des cartes du formulaire public de l'Offre : l'API des
+        postings ne les publie pas, la page du formulaire porte le modèle JSON de chaque
+        carte (`cards[<id>][baseTemplate]`)."""
+        for region in self._regions:
+            reponse = self._get(f"https://{self._FORMULAIRES[region]}/{slug}/{id_offre}/apply")
+            if reponse is not None:
+                return self._questions_du_formulaire(reponse.texte)
+        return None
+
+    def _questions_du_formulaire(self, page: str) -> list[QuestionAts]:
+        questions = []
+        for carte in self._CARTE.finditer(page):
+            modele = json.loads(html.unescape(carte["modele"]))
+            for rang, champ in enumerate(modele.get("fields") or []):
+                libelle = (champ.get("text") or "").strip()
+                if champ.get("type") in self._LIBRES and _question_libre(libelle):
+                    questions.append(
+                        QuestionAts(
+                            cle=f"{self.nom}:{modele['id']}:{champ.get('id') or rang}",
+                            question=libelle,
+                            obligatoire=bool(champ.get("required")),
+                        )
+                    )
+        return questions
 
     def __init__(self, client: Client, regions: tuple[str, ...] = ("us", "eu")) -> None:
         super().__init__(client)

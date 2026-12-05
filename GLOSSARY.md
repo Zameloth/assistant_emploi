@@ -117,8 +117,24 @@ Une question posée par le formulaire de candidature d'une Offre, au-delà des c
 _Avoid_: question type, champ libre
 
 **Réponse**:
-Le texte rédigé pour une Question de formulaire ; elle fait partie du Dossier de candidature et passe par la Passe de vérification.
+Le texte rédigé pour une Question de formulaire, dans sa limite de caractères ; elle fait partie du Dossier de candidature et passe par la Passe de vérification. Validée par Théo, retouchée ou non, elle entre dans le `reponses.md` de la Candidature et sert d'exemple aux questions proches.
 _Avoid_: réponse type
+
+**Champs usuels**:
+Les champs d'un formulaire de candidature communs à toutes les Offres : identité, coordonnées et liens tirés de `profil.tex`, disponibilité tirée des Attentes, et les Prétentions.
+_Avoid_: champs standard, infos perso
+
+**Prétentions**:
+Le salaire annuel brut demandé pour une Offre : proposé par l'assistant, calé sur la fourchette que l'Offre annonce et jamais sous le plancher des Attentes, avec sa justification ; Théo peut le modifier.
+_Avoid_: salaire souhaité, package
+
+**Lettre en texte**:
+La lettre du Dossier de candidature telle que le recruteur la lit, de la formule d'appel à la signature, dérivée de la lettre LaTeX sans LLM pour un champ de formulaire.
+_Avoid_: lettre brute, version texte
+
+**Lettre longue**:
+Une version développée de la lettre, demandée par Théo quand un formulaire l'attend, et générée comme une Réponse.
+_Avoid_: lettre étendue
 
 **Relecture**:
 L'examen du Dossier de candidature par Théo avant « prête » : PDF compilés, rapport de vérification, diff de l'accroche par rapport à la Variante CV de base, propositions de l'agent à accepter ou refuser. « Marquer prête » exige un geste sur chaque Signalement et la réussite des vérifications déterministes.

@@ -19,6 +19,8 @@ from assistant_emploi.depot.fichiers import (
     EntrepriseCible,
     Evenement,
     FicheProjet,
+    ReponseEnregistree,
+    ReponseValidee,
     SuiviCandidature,
 )
 from assistant_emploi.depot.port import (
@@ -182,6 +184,14 @@ def create_app(service: ServiceDepot) -> FastAPI:
     @app.get("/candidatures/{dossier}/brouillons")
     def brouillons(dossier: str) -> Brouillons:
         return service.brouillons(dossier)
+
+    @app.post("/candidatures/{dossier}/reponses", status_code=204)
+    def ecrire_reponse(dossier: str, reponse: ReponseEnregistree) -> None:
+        service.ecrire_reponse(dossier, reponse)
+
+    @app.get("/reponses")
+    def reponses_validees() -> list[ReponseValidee]:
+        return service.reponses_validees()
 
     @app.get("/modifications")
     def modifications(depuis: str | None = None) -> Modifications:

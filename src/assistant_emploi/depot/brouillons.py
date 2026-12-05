@@ -136,11 +136,13 @@ def template_lettre(racine: Path) -> TemplateLettre:
     for nom in TEMPLATES_LETTRE:
         fichier = repertoire / f"{nom}.tex"
         if fichier.is_file():
-            source = retirer_commentaires_latex(fichier.read_text(encoding="utf-8"))
+            tex = fichier.read_text(encoding="utf-8")
+            source = retirer_commentaires_latex(tex)
             return TemplateLettre(
                 nom=nom,
                 langue="en" if f"_{INFIXE_DE_LANGUE['en']}" in nom else "fr",
                 lit_conclusion=re.search(r"\\conclusion(?![A-Za-z])", source) is not None,
+                tex=tex,
             )
     raise EcritureRefusee(f"aucun template de lettre dans {REPERTOIRES['lettre']}/")
 

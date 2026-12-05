@@ -21,6 +21,8 @@ class CheckId(StrEnum):
     TIRETS = "tirets"
     LISTES = "listes"
     CONCLUSION = "conclusion"
+    LONGUEUR_REPONSE = "longueur_reponse"
+    """La Réponse à une Question de formulaire tient dans la limite de caractères du champ."""
 
 
 class CheckStatus(StrEnum):

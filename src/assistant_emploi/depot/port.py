@@ -17,6 +17,8 @@ from assistant_emploi.depot.fichiers import (
     Evenement,
     FicheProjet,
     OffreSuivie,
+    ReponseEnregistree,
+    ReponseValidee,
     SuiviCandidature,
 )
 from assistant_emploi.texte import Langue
@@ -223,6 +225,16 @@ class Depot(Protocol):
     def compiler_brouillons(self, dossier: str) -> list[ResultatCompilation]:
         """Compile les brouillons de la Candidature et laisse chaque PDF à côté de son
         brouillon, sans commit ; un échec est un résultat, jamais une exception."""
+        ...
+
+    def ecrire_reponse(self, dossier: str, reponse: ReponseEnregistree) -> None:
+        """Enregistre une Réponse validée dans `reponses.md` de la Candidature, en un commit ;
+        une Réponse à la même question remplace la précédente. Lève `EcritureRefusee` une fois
+        l'Issue atteinte : la liste des Questions reste ouverte jusque-là."""
+        ...
+
+    def reponses_validees(self) -> list[ReponseValidee]:
+        """Les Réponses validées de toutes les Candidatures, dossier par dossier."""
         ...
 
     def modifications_depuis(self, commit: str | None) -> Modifications:

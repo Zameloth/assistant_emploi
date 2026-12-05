@@ -91,7 +91,8 @@ class DossierLu(BaseModel):
 
 def empreinte_des_brouillons(brouillons: Brouillons) -> str:
     """L'empreinte du texte que la Passe de vérification lit : la lettre et la Variante CV.
-    Les Réponses (#62) devront y entrer quand elles seront vérifiées."""
+    Les Réponses n'y entrent pas : leur liste reste ouverte après « prête », jusqu'à l'Issue,
+    et chacune porte sa propre passe (#62)."""
     sources = (
         brouillons.lettre.tex if brouillons.lettre else "",
         brouillons.cv.tex if brouillons.cv else "",

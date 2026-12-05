@@ -1,0 +1,140 @@
+{
+  "appel": {
+    "tache": "reponse_formulaire",
+    "version_prompt": "v1",
+    "etage": "redaction",
+    "modele": "anthropic/claude-sonnet-5.5"
+  },
+  "requete": {
+    "modele": "anthropic/claude-sonnet-5.5",
+    "reglages": {
+      "temperature": 0
+    },
+    "messages": [
+      {
+        "role": "requete",
+        "instructions": "Tu rédiges, pour un candidat, la Réponse à une Question du formulaire de candidature d'une Offre d'emploi, ou la version longue de sa lettre de motivation. Le texte sera collé tel quel dans un champ du formulaire : du texte brut, sans Markdown ni LaTeX.\n\n## Ce que tu rends\n\n`reponse` : le texte de la Réponse, à la première personne, dans la langue de la Question. Si une limite de caractères est donnée, la Réponse la respecte, espaces comprises : vise un peu en dessous, une Réponse plus longue est refusée. `citations` : pour chaque affirmation factuelle de la Réponse, le passage de Fiche projet qui la soutient, recopié mot pour mot, avec l'identifiant de la Fiche projet.\n\nRéponds à la Question posée, précisément, en reliant un fait du Profil à un besoin de l'Offre. Pour la lettre longue, développe la lettre du Dossier donnée avec la Question sans la contredire : mêmes faits, plus de détails tirés des Fiches projet, en paragraphes.\n\n## Faits\n\nLes seules sources de faits sont les Fiches projet et le `CLAUDE.md` ci-dessous. N'invente aucun chiffre, aucun outil, aucune expérience. Respecte les mises en garde des Fiches projet (« ce qu'il ne faut pas survendre »). Ne nomme jamais un sujet de la liste « pas d'expérience » du `CLAUDE.md`, pas même pour dire que tu ne le maîtrises pas.\n\n## Style\n\nSuis les règles de style et les interdits stylistiques du `CLAUDE.md`. Pas de tiret d'incise (ni `—`, ni `--`), pas de liste à puces : de la prose. Les Réponses validées données avec la Question sont des exemples du style attendu, à des questions proches : inspire-toi de leur ton et de leur longueur, ne recopie pas leur contenu quand il concerne une autre entreprise.\n\n## CLAUDE.md du Dépôt emploi\n\n# Dépôt emploi de Camille Martin (persona inventé)\n\nCe dépôt est un Dépôt emploi factice : il sert aux tests, à la CI et à la démo de\nl'assistant. Camille Martin n'existe pas.\n\n## Profil en bref\n\nData scientist junior, diplômée d'un master en science des données en 2026. Deux projets\nde référence, décrits dans `projets/` : la détection d'anomalies sur des capteurs\nindustriels (stage) et un assistant de recherche documentaire (projet personnel).\n\n## Règles de style\n\n- Phrases courtes, une idée par phrase.\n- Chaque affirmation sur un projet renvoie à une Fiche projet de `projets/`.\n- Donner des chiffres seulement s'ils figurent dans une Fiche projet.\n- Vouvoyer le recruteur ; formule d'appel neutre si le nom du recruteur est inconnu.\n- Une lettre tient sur une page : accroche, valeur, conclusion.\n\n## Stack technique\n\n- **Python** : langage principal, pandas, scikit-learn, PyTorch pour les modèles.\n- **Outils** : Docker, FastAPI, pytest, cron pour les tâches planifiées.\n- **Pas d'expérience (projets et stage compris)** : Kubernetes, entraînement distribué\n  multi-GPU, Spark, management d'équipe. Camille n'a jamais pratiqué ces sujets en contexte\n  professionnel ou de projet : ne pas les présenter comme acquis (lecture de documentation\n  seulement).\n\n## Interdits stylistiques\n\n- « passionnée », « dynamique », « rigoureuse » sans exemple à l'appui\n- « n'hésitez pas à me contacter »\n- « je me permets de »\n- les superlatifs sur l'entreprise (« leader incontesté », « acteur incontournable »)\n- les tirets cadratins en cascade et les listes à puces dans le corps de la lettre\n\n## Fiches projet\n\n### Fiche projet `assistant_recherche_documentaire` : Assistant de recherche documentaire (RAG)\n\n# Assistant de recherche documentaire (RAG)\n\n**Cadre** : projet personnel, environ 3 mois (septembre à novembre 2026).\n**Rôle** : conception et réalisation, seule.\n\n## Ce qui a été fait\n\n- Indexation de la documentation publique de trois bibliothèques Python open source.\n- Pipeline RAG : découpage par section, embeddings, base vectorielle locale, génération\n  par un modèle de langage via une API.\n- Jeu d'évaluation de 60 questions écrites à la main, avec la section attendue.\n- Le passage au découpage par section fait passer le taux de bonne section retrouvée\n  de 0,58 à 0,74 sur ce jeu.\n- Interface en ligne de commande et API FastAPI minimale.\n\n## Ce qu'il ne faut pas survendre\n\n- Projet personnel, sans utilisateurs réels.\n- Pas de mise en production ni de suivi de coûts.\n- L'évaluation porte sur la recherche de la section, pas sur la qualité des réponses.\n\n## Stack\n\nPython, FastAPI, sentence-transformers, base vectorielle locale, pytest.\n\n### Fiche projet `detection_anomalies_capteurs` : Détection d'anomalies sur des capteurs industriels\n\n# Détection d'anomalies sur des capteurs industriels\n\n**Cadre** : stage de fin d'études, 6 mois (mars à août 2026), dans une PME fictive de\nmaintenance industrielle, « Atelier Fictif SAS ».\n**Rôle** : seule data scientist du projet, encadrée par le responsable technique.\n\n## Ce qui a été fait\n\n- Nettoyage de 18 mois de mesures de vibration et de température (40 capteurs).\n- Comparaison d'une forêt d'isolation et d'un autoencodeur LSTM sur des pannes étiquetées\n  a posteriori par l'équipe de maintenance.\n- L'autoencodeur retient : rappel de 0,82 sur les pannes étiquetées, contre 0,61 pour la\n  forêt d'isolation, à taux de fausses alertes comparable.\n- Mise en service d'un script quotidien (cron, Docker) qui envoie un rapport par email.\n\n## Ce qu'il ne faut pas survendre\n\n- Le modèle n'a tourné que sur une seule ligne de production.\n- Le déploiement est un script planifié, pas une plateforme MLOps.\n- Les étiquettes de panne sont peu nombreuses (23 événements).\n\n## Stack\n\nPython, pandas, scikit-learn, PyTorch, Docker.",
+        "parties": [
+          {
+            "type": "utilisateur",
+            "contenu": "## Question\n\nPourquoi souhaitez-vous rejoindre Pixelia ?\n\nLimite de caractères : 600 caractères\nLangue de la Réponse : français\n\n## Offre\n\nIntitulé : Ingénieur data\nEntreprise : Pixelia\nLieu : Paris\n\nNous entraînons des modèles de vision pour l'industrie.\n\n## Lettre du Dossier\n\nMadame, Monsieur,\n\nC'est avec intérêt que je vous adresse ma candidature au poste de [Poste] chez Pixelia.\n\nMes projets, décrits dans mon CV, m'ont appris à évaluer un modèle avant de le livrer.\n\nJ'ai construit un jeu de 60 questions pour évaluer un assistant documentaire.\n\nJe serais heureuse d'échanger avec vous sur ce poste.\n\nJe vous prie d'agréer l'expression de mes salutations distinguées.\n\nCamille Martin\n\n## Réponses validées à des questions proches (exemples de style)\n\n### Pourquoi souhaitez-vous rejoindre Lumen Analytics ?\n\nVos prévisions de la demande servent des magasins chaque jour : une erreur de prévision s'y mesure, et c'est ce que je veux apprendre à réduire.\n\nDans un projet personnel, j'ai construit un jeu de 60 questions pour évaluer un assistant de recherche documentaire ; juger un modèle sur des cas écrits à la main est ce que je voudrais faire sur vos prévisions.\n\n### Décrivez un projet dont vous êtes fière.\n\nPendant mon stage, j'ai comparé une forêt d'isolation et un autoencodeur LSTM pour détecter des pannes sur 40 capteurs. L'autoencodeur a porté le rappel de 0,61 à 0,82, et je l'ai mis en service sous forme de rapport quotidien.\n"
+          }
+        ]
+      }
+    ],
+    "outils": [
+      {
+        "nom": "final_result",
+        "description": "The final response which ends this conversation",
+        "parametres": {
+          "$defs": {
+            "Citation": {
+              "description": "Un passage de Fiche projet cité par la rédaction.",
+              "properties": {
+                "fiche_id": {
+                  "type": "string"
+                },
+                "passage": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fiche_id",
+                "passage"
+              ],
+              "title": "Citation",
+              "type": "object"
+            }
+          },
+          "properties": {
+            "reponse": {
+              "description": "Le texte de la Réponse, brut, prêt à coller.",
+              "type": "string"
+            },
+            "citations": {
+              "description": "Les passages de Fiches projet, recopiés mot pour mot, qui soutiennent chaque affirmation factuelle de la Réponse.",
+              "items": {
+                "$ref": "#/$defs/Citation"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "reponse"
+          ],
+          "title": "SortieReponse",
+          "type": "object"
+        }
+      }
+    ]
+  },
+  "reponse": {
+    "parts": [
+      {
+        "content": "I need to keep the reply under 600 characters, in French, with no dashes and no bullets. I'll connect Pixelia's work on vision models for industry with Camille's experience on industrial sensors and evaluation. I shouldn't claim any vision experience for her, so I'll state plainly that her anomaly detection work was on sensor data, within an industrial setting.\n\nI'm checking the draft against the 600-character limit and the no-dashes, no-bullets rule. The facts hold: the internship covered anomaly detection on 40 vibration and temperature sensors, comparing an isolation forest with an LSTM autoencoder, and the 60-question evaluation set came from a document assistant. I'll keep the sentence about Pixelia's industrial vision work and make clear Camille's experience was on sensors rather than images.\n\n",
+        "id": null,
+        "signature": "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.eyJlbmRwb2ludF9zbHVnIjoiYW50aHJvcGljL2NsYXVkZS1zb25uZXQtNS41LTIwMjYwOTI4fGFudGhyb3BpYyJ9",
+        "provider_name": "openrouter",
+        "provider_details": {
+          "format": "anthropic-claude-v1",
+          "index": 0,
+          "type": "reasoning.text"
+        },
+        "part_kind": "thinking"
+      },
+      {
+        "content": "{\"reponse\":\"Pixelia entraîne des modèles de vision pour l'industrie, un contexte que j'ai connu pendant mon stage. J'y ai comparé une forêt d'isolation et un autoencodeur LSTM sur 40 capteurs de vibration et de température, puis mis en service un rapport quotidien. J'ai aussi construit un jeu de 60 questions écrites à la main pour évaluer un assistant documentaire. Je veux mettre cette habitude d'évaluer un modèle avant de le livrer au service de vos modèles industriels.\",\"citations\":[{\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Nettoyage de 18 mois de mesures de vibration et de température (40 capteurs).\"},{\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Comparaison d'une forêt d'isolation et d'un autoencodeur LSTM sur des pannes étiquetées\"},{\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Mise en service d'un script quotidien (cron, Docker) qui envoie un rapport par email.\"},{\"fiche_id\":\"assistant_recherche_documentaire\",\"passage\":\"Jeu d'évaluation de 60 questions écrites à la main, avec la section attendue.\"}]}",
+        "id": null,
+        "provider_name": null,
+        "provider_details": null,
+        "citations": null,
+        "part_kind": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3446,
+      "cache_write_tokens": 0,
+      "cache_write_1h_tokens": 0,
+      "cache_read_tokens": 0,
+      "output_tokens": 916,
+      "output_reasoning_tokens": 469,
+      "input_audio_tokens": 0,
+      "cache_audio_read_tokens": 0,
+      "output_audio_tokens": 0,
+      "audio_seconds": 0.0,
+      "details": {
+        "audio_tokens": 0,
+        "reasoning_tokens": 469,
+        "image_tokens": 0
+      },
+      "cost": null
+    },
+    "model_name": "anthropic/claude-sonnet-5.5",
+    "model_id": null,
+    "timestamp": "2026-12-05T12:58:29.112564Z",
+    "kind": "response",
+    "provider_name": "openrouter",
+    "provider_url": "https://openrouter.ai/api/v1",
+    "canonical_system": null,
+    "provider_details": {
+      "finish_reason": "end_turn",
+      "downstream_provider": "Anthropic",
+      "cost": 0.016052,
+      "upstream_inference_cost": 0.016052,
+      "upstream_inference_prompt_cost": 0.006892,
+      "upstream_inference_completions_cost": 0.00916,
+      "is_byok": false,
+      "service_tier": "default",
+      "timestamp": "2026-12-05T12:58:21Z"
+    },
+    "provider_response_id": null,
+    "finish_reason": "stop",
+    "run_id": null,
+    "conversation_id": null,
+    "metadata": null,
+    "workspace_ref": null,
+    "history_digest": null,
+    "failed_attempts": null,
+    "state": "complete"
+  }
+}

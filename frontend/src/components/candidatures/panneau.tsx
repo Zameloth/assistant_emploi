@@ -7,6 +7,9 @@ import { LIBELLES_SUGGESTION, TYPES_ENTRETIEN } from "@/lib/libelles-suivi";
 import { type Evenement, LIBELLES_ETAT, LIBELLES_EVENEMENT } from "./libelles";
 
 const FUSEAU = "Europe/Paris";
+
+/** Les Issues : la liste des Questions de formulaire est close (#62). */
+const ISSUES = new Set(["abandonnee", "acceptee", "refusee", "declinee", "sans_reponse"]);
 const JOUR = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeZone: FUSEAU });
 const JOUR_ET_HEURE = new Intl.DateTimeFormat("fr-FR", {
   dateStyle: "medium",
@@ -97,16 +100,27 @@ export function Panneau({ dossier, surPc }: { dossier: string; surPc: boolean })
           {c?.journal.map((e, i) => <LigneDuJournal key={i} evenement={e} />)}
         </ol>
       </section>
-      {c?.etat === "en_preparation" && (
+      {c && !ISSUES.has(c.etat) && (
         <section aria-label="Dossier" className="mt-4">
           <h3 className="text-sm font-semibold">Dossier de candidature</h3>
-          <Link
-            to="/candidatures"
-            search={{ dossier, vue: "relecture" }}
-            className="mt-1 inline-block text-sm text-primary underline"
-          >
-            {c.a_relire ? "Relire le Dossier" : "Voir le Dossier"}
-          </Link>
+          <div className="mt-1 flex flex-col gap-1">
+            {c.etat === "en_preparation" && (
+              <Link
+                to="/candidatures"
+                search={{ dossier, vue: "relecture" }}
+                className="text-sm text-primary underline"
+              >
+                {c.a_relire ? "Relire le Dossier" : "Voir le Dossier"}
+              </Link>
+            )}
+            <Link
+              to="/candidatures"
+              search={{ dossier, vue: "formulaire" }}
+              className="text-sm text-primary underline"
+            >
+              Remplir le formulaire
+            </Link>
+          </div>
         </section>
       )}
     </aside>

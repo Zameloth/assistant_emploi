@@ -7,7 +7,7 @@ from assistant_emploi.texte import retirer_commentaires_latex
 
 _DEFINITION = re.compile(
     r"\\(?:def|let)\s*\\(?P<def>[A-Za-z@]+)"
-    r"|\\(?:re|provide)?newcommand\*?\s*\{?\s*\\(?P<cmd>[A-Za-z@]+)\s*\}?"
+    r"|\\(?:(?:re)?newcommand|providecommand)\*?\s*\{?\s*\\(?P<cmd>[A-Za-z@]+)\s*\}?"
 )
 _ARGUMENTS = re.compile(r"(?:\s*\[[^\]]*\])*")
 

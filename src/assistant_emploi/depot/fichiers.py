@@ -272,6 +272,72 @@ class SuiviCandidature(_Schema):
         return any(e.type == "relance" for e in self.evenements)
 
 
+# --- Candidatures/<Entreprise>_<AAAA-MM-JJ>/reponses.md ---------------------------------------
+
+
+class ReponseEnregistree(_Schema):
+    """Une Réponse validée par Théo à une Question de formulaire, telle que `reponses.md` la
+    garde : la question, la réponse et le jour de sa validation."""
+
+    question: str
+    reponse: str
+    date: dt.date
+
+    @field_validator("question")
+    @classmethod
+    def _question_sur_une_ligne(cls, question: str) -> str:
+        """La question est le titre de sa section : sur une seule ligne, non vide."""
+        question = " ".join(question.split())
+        if not question:
+            raise ValueError("la question est vide")
+        return question
+
+
+class ReponseValidee(ReponseEnregistree):
+    """Une Réponse validée, avec la Candidature (le nom de son dossier) qui l'a reçue."""
+
+    dossier: str
+
+
+_TITRE_REPONSES = "# Réponses aux Questions de formulaire"
+_SECTION_REPONSE = re.compile(r"^## (?P<question>.+)$", re.MULTILINE)
+_DATE_REPONSE = re.compile(r"^\s*_Validée le (?P<date>\d{4}-\d{2}-\d{2})_\s*$", re.MULTILINE)
+
+
+def load_reponses(chemin: Path) -> list[ReponseEnregistree]:
+    """Les Réponses de `reponses.md`, dans l'ordre du fichier : une section `## <question>`,
+    une ligne `_Validée le AAAA-MM-JJ_`, puis la réponse jusqu'à la section suivante."""
+    texte = _lire_texte(chemin)
+    sections = list(_SECTION_REPONSE.finditer(texte))
+    reponses = []
+    for rang, section in enumerate(sections):
+        fin = sections[rang + 1].start() if rang + 1 < len(sections) else len(texte)
+        corps = texte[section.end() : fin]
+        date = _DATE_REPONSE.search(corps)
+        if date is None:
+            raise DepotFileError(chemin, f"date « _Validée le AAAA-MM-JJ_ » absente : {section[0]}")
+        reponses.append(
+            _valider(
+                ReponseEnregistree,
+                chemin,
+                {
+                    "question": section["question"],
+                    "reponse": corps[date.end() :].strip(),
+                    "date": date["date"],
+                },
+            )
+        )
+    return reponses
+
+
+def dump_reponses(reponses: list[ReponseEnregistree]) -> str:
+    sections = [
+        f"## {r.question}\n\n_Validée le {r.date.isoformat()}_\n\n{r.reponse.strip()}\n"
+        for r in reponses
+    ]
+    return "\n".join([f"{_TITRE_REPONSES}\n", *sections])
+
+
 # --- lettre_motivation/profil.tex -------------------------------------------
 
 
@@ -366,6 +432,8 @@ class TemplateLettre(_Schema):
     langue: Langue
     lit_conclusion: bool
     """Faux si le template ignore `\\conclusion` : la surcharger n'aurait aucun effet."""
+    tex: str = ""
+    """Sa source, d'où la lettre en texte est dérivée (#62)."""
 
 
 # --- projets/<id>.md -------------------------------------------------------

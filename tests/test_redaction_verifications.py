@@ -707,7 +707,8 @@ def test_le_rapport_complet_d_une_redaction_conforme_est_reussi_et_serialisable(
     rapport = verifier_redaction(entree)
 
     assert rapport.reussi
-    assert [c.id for c in rapport.checks] == list(CheckId)
+    # `longueur_reponse` ne vaut que pour les Réponses de formulaire (#62).
+    assert [c.id for c in rapport.checks] == [c for c in CheckId if c != CheckId.LONGUEUR_REPONSE]
     assert all(c.status == CheckStatus.OK for c in rapport.checks)
     donnees = rapport.model_dump(mode="json")
     assert donnees["reussi"] is True
