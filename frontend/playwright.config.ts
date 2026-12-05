@@ -30,6 +30,9 @@ export default defineConfig({
     {
       name: "reel",
       testMatch: /\.reel\.spec\.ts$/,
+      // Un seul serveur, un seul Dépôt et une seule base pour tous les `*.reel.spec.ts` : en
+      // parallèle, ils se marchent dessus (même Candidature, même pile).
+      workers: 1,
       use: { browserName: "chromium", baseURL: "http://127.0.0.1:4174" },
     },
   ],
