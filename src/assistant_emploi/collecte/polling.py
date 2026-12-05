@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from assistant_emploi.collecte.ats.adaptateurs import Lever, SmartRecruiters, registre_ats
 from assistant_emploi.collecte.ats.client import Client, Reponse
 from assistant_emploi.collecte.ats.port import Ats, BoardInconnu, ErreurAts, OffreAts
-from assistant_emploi.collecte.ats.texte import extraire_ville
+from assistant_emploi.collecte.ats.texte import extraire_ville, lieu_hors_france
 from assistant_emploi.collecte.dedup import FENETRE_PAR_DEFAUT
 from assistant_emploi.collecte.models import EtatEntrepriseCible, OffreCanonique
 from assistant_emploi.collecte.service import en_utc, enregistrer_offre
@@ -35,7 +35,14 @@ logger = logging.getLogger(__name__)
 @dataclass(frozen=True)
 class ResultatPolling:
     nouvelles: list[int]
-    """Les Offres canoniques créées par ce polling, dont l'Adéquation est à mettre en file."""
+    """Les Offres canoniques créées par ce polling."""
+    en_file: list[int]
+    """Celles dont l'Adéquation est mise en file (les autres sont écartées avant le Pré-tri)."""
+
+
+DELAI_PREMIER_PASSAGE = timedelta(days=7)
+"""Au premier passage d'un board, seules les Offres publiées depuis ce délai partent en
+Adéquation : les plus anciennes sont enregistrées, pour être reconnues ensuite, sans plus."""
 
 
 def poller_entreprises_cibles(
@@ -49,11 +56,14 @@ def poller_entreprises_cibles(
 ) -> ResultatPolling:
     """Lit le board de chaque Entreprise cible à accès ATS et enregistre ses nouvelles Offres.
 
-    `mettre_en_file` reçoit les Offres créées par chaque board, sitôt commitées : une panne
-    plus loin ne les perd pas. Un board en échec (ATS, réponse illisible) est noté en erreur et
-    n'empêche pas de lire les suivants.
+    `mettre_en_file` reçoit, board par board, les Offres créées dont l'Adéquation est à faire,
+    sitôt commitées : une panne plus loin ne les perd pas. Sont enregistrées sans être mises en
+    file, avec leur motif (`ecartee_du_pre_tri`), les Offres clairement hors de France et, au
+    premier passage d'un board, celles publiées il y a plus de 7 jours ou sans date. Un board en
+    échec (ATS, réponse illisible) est noté en erreur et n'empêche pas de lire les suivants.
     """
     nouvelles: list[int] = []
+    en_file: list[int] = []
     entreprises = depot.entreprises_cibles()
     _synchroniser(engine, entreprises, horloge.maintenant())
     for entreprise in entreprises:
@@ -62,17 +72,20 @@ def poller_entreprises_cibles(
             continue  # les endpoints de site carrière ne sont pas encore lus
         maintenant = horloge.maintenant()
         try:
-            creees = _poller_un_board(engine, client, entreprise, acces, maintenant, fenetre)
+            creees, a_evaluer = _poller_un_board(
+                engine, client, entreprise, acces, maintenant, fenetre
+            )
         except Exception as erreur:  # réponse illisible, Offre incomplète… : board suivant
             logger.exception("Polling de %s en échec", entreprise.nom)
             _noter(
                 engine, entreprise, acces, maintenant, erreur=f"{type(erreur).__name__} : {erreur}"
             )
             continue
-        if creees:
-            mettre_en_file(creees)
-            nouvelles += creees
-    return ResultatPolling(nouvelles=nouvelles)
+        if a_evaluer:
+            mettre_en_file(a_evaluer)
+        nouvelles += creees
+        en_file += a_evaluer
+    return ResultatPolling(nouvelles=nouvelles, en_file=en_file)
 
 
 def _poller_un_board(
@@ -82,31 +95,34 @@ def _poller_un_board(
     acces: AccesAts,
     maintenant: datetime,
     fenetre: timedelta,
-) -> list[int]:
+) -> tuple[list[int], list[int]]:
     """Lit un board, enregistre ses nouvelles Offres et note le polling ; renvoie les Offres
-    créées."""
+    créées et, parmi elles, celles à mettre en file."""
+    premier_passage = _premier_passage(engine, acces)
     client_du_board = _ClientDuBoard(client, _etag(engine, acces))
     try:
         offres = _adaptateur(acces, client_du_board).lister(acces.slug, entreprise=entreprise.nom)
     except _BoardInchange:
         _noter(engine, entreprise, acces, maintenant, erreur=None)
-        return []
+        return [], []
     except BoardInconnu as erreur:
         if acces.ats != "smartrecruiters":
             _noter(engine, entreprise, acces, maintenant, erreur=str(erreur), cassee=True)
-            return []
+            return [], []
         # Chez SmartRecruiters, un board vide répond comme un slug inconnu : l'identité a
         # été vérifiée à l'ajout, c'est donc un board vide (suspect s'il le reste 90 jours).
         # Vide en France seulement, il publie ailleurs : le compte vit, il n'est pas suspect.
         offres = []
         if SmartRecruiters(client).publie(acces.slug):
             _noter(engine, entreprise, acces, maintenant, erreur=None, cassee=False, vide=False)
-            return []
+            return [], []
     except ErreurAts as erreur:  # panne passagère : l'entreprise n'est pas cassée pour autant
         logger.warning("Polling de %s : %s", entreprise.nom, erreur)
         _noter(engine, entreprise, acces, maintenant, erreur=str(erreur))
-        return []
-    creees = _enregistrer_nouvelles(engine, acces.ats, offres, maintenant, fenetre)
+        return [], []
+    creees = _enregistrer_nouvelles(
+        engine, acces.ats, offres, maintenant, fenetre, premier_passage=premier_passage
+    )
     _noter(
         engine,
         entreprise,
@@ -117,7 +133,26 @@ def _poller_un_board(
         etag=client_du_board.etag,
         vide=not offres,
     )
-    return creees
+    return [i for i, _ in creees], [i for i, motif in creees if motif is None]
+
+
+def _premier_passage(engine: Engine, acces: AccesAts) -> bool:
+    """Vrai si le board n'a jamais été lu avec succès."""
+    with Session(engine) as session:
+        etat = session.get(EtatEntrepriseCible, cle_entreprise(acces.ats, acces.slug))
+        return etat is None or etat.premiere_lecture_le is None
+
+
+def _motif_d_ecart(offre: OffreAts, vue_le: datetime, *, premier_passage: bool) -> str | None:
+    """Pourquoi l'Offre n'ira pas au Pré-tri, ou `None` si elle y va."""
+    if lieu_hors_france(offre.lieu):
+        return "hors France"
+    if premier_passage:
+        if offre.publiee_le is None:
+            return "sans date au premier passage"
+        if vue_le - offre.publiee_le > DELAI_PREMIER_PASSAGE:
+            return "publiée avant le premier passage"
+    return None
 
 
 DELAI_AJOUT_EN_SUSPENS = timedelta(hours=1)
@@ -226,6 +261,8 @@ def _noter(
         etat.erreur = erreur
         if cassee is not None:
             etat.cassee = cassee
+        if cassee is False and etat.premiere_lecture_le is None:  # le board a été lu
+            etat.premiere_lecture_le = maintenant
         if etag is not None:
             etat.etag = etag
         if vide is not None:
@@ -239,11 +276,18 @@ def _adaptateur(acces: AccesAts, client: Client) -> Ats:
 
 
 def _enregistrer_nouvelles(
-    engine: Engine, ats: str, offres: Sequence[OffreAts], vue_le: datetime, fenetre: timedelta
-) -> list[int]:
+    engine: Engine,
+    ats: str,
+    offres: Sequence[OffreAts],
+    vue_le: datetime,
+    fenetre: timedelta,
+    *,
+    premier_passage: bool,
+) -> list[tuple[int, str | None]]:
     """Enregistre les Offres dont la clé ATS est inconnue ; renvoie les Offres canoniques créées
-    (une Offre déjà vue ailleurs, rattachée par la déduplication, n'est pas nouvelle)."""
-    creees: list[int] = []
+    (une Offre déjà vue ailleurs, rattachée par la déduplication, n'est pas nouvelle), chacune
+    avec son motif d'écart du Pré-tri, ou `None`."""
+    creees: list[tuple[int, str | None]] = []
     with Session(engine) as session, session.begin():
         connues = set(
             session.scalars(
@@ -279,5 +323,7 @@ def _enregistrer_nouvelles(
                 fenetre=fenetre,
             )
             if resultat.creee:
-                creees.append(resultat.offre.id)
+                motif = _motif_d_ecart(offre, vue_le, premier_passage=premier_passage)
+                resultat.offre.ecartee_du_pre_tri = motif
+                creees.append((resultat.offre.id, motif))
     return creees

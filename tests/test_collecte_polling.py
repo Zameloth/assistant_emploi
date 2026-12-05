@@ -325,6 +325,14 @@ def test_un_board_illisible_n_empeche_ni_la_mise_en_file_des_precedents_ni_la_le
     engine, entreprises, horloge
 ):
     depot = entreprises(ROBOTIQUE + ASHBY + CADENCE)
+    deja_lus = ClientEnregistre(  # un premier passage sur des boards vides
+        {
+            GH: Reponse(200, {"jobs": []}),
+            ASHBY_URL: Reponse(200, {"jobs": []}),
+            LEVER_EU: Reponse(200, []),
+        }
+    )
+    poller_entreprises_cibles(depot, engine, deja_lus, horloge)
     client = ClientEnregistre(
         {
             GH: Reponse(200, _json("greenhouse_board.json")),
@@ -338,8 +346,10 @@ def test_un_board_illisible_n_empeche_ni_la_mise_en_file_des_precedents_ni_la_le
         depot, engine, client, horloge, mettre_en_file=en_file.append
     )
 
-    assert [len(lot) for lot in en_file] == [3, 3]  # au fil des boards, sans celui en échec
-    assert sorted(resultat.nouvelles) == sorted(en_file[0] + en_file[1])
+    # au fil des boards, sans celui en échec ; l'Offre aux États-Unis n'y part pas
+    assert [len(lot) for lot in en_file] == [2, 3]
+    assert sorted(resultat.en_file) == sorted(en_file[0] + en_file[1])
+    assert len(resultat.nouvelles) == 6
     etats = _etats(engine, horloge)
     assert etats["Exemple Ashby"].erreur
     assert not etats["Exemple Ashby"].cassee
@@ -403,3 +413,60 @@ def test_un_board_smartrecruiters_sans_offre_en_france_mais_actif_ailleurs_n_est
     poller_entreprises_cibles(depot, engine, client, horloge)
 
     assert not _etats(engine, horloge)["Conseil Exemple"].suspecte
+
+
+def _lever_date(*jours: int | None) -> list:
+    """Le board Lever UE, ses Offres publiées il y a `jours` jours (None : sans date)."""
+    board = _json("lever_eu_board.json")
+    for offre, age in zip(board, jours, strict=True):
+        if age is None:
+            offre.pop("createdAt", None)
+        else:
+            moment = LE_7_DECEMBRE_A_10H - timedelta(days=age)
+            offre["createdAt"] = int(moment.timestamp() * 1000)
+    return board
+
+
+def test_au_premier_passage_seules_les_offres_des_7_derniers_jours_partent_en_file(
+    engine, entreprises, horloge
+):
+    depot = entreprises(CADENCE)
+    client = ClientEnregistre({LEVER_EU: Reponse(200, _lever_date(2, 30, None))})
+    en_file: list[int] = []
+
+    resultat = poller_entreprises_cibles(
+        depot, engine, client, horloge, mettre_en_file=en_file.extend
+    )
+
+    assert len(resultat.nouvelles) == 3  # toutes enregistrées, pour être reconnues ensuite
+    assert en_file == resultat.en_file == [resultat.nouvelles[0]]  # l'ancienne, la sans-date : non
+
+
+def test_apres_le_premier_passage_toute_nouvelle_offre_part_en_file(engine, entreprises, horloge):
+    depot = entreprises(CADENCE)
+    poller_entreprises_cibles(  # premier passage : board vide
+        depot, engine, ClientEnregistre({LEVER_EU: Reponse(200, [])}), horloge
+    )
+    horloge.avancer(timedelta(hours=2))
+    client = ClientEnregistre({LEVER_EU: Reponse(200, _lever_date(2, 30, None))})
+
+    resultat = poller_entreprises_cibles(depot, engine, client, horloge)
+
+    assert sorted(resultat.en_file) == sorted(resultat.nouvelles)
+    assert len(resultat.en_file) == 3
+
+
+def test_une_offre_hors_de_france_est_enregistree_sans_partir_en_file(engine, entreprises, horloge):
+    depot = entreprises(ROBOTIQUE)
+    poller_entreprises_cibles(  # premier passage : board vide
+        depot, engine, ClientEnregistre({GH: Reponse(200, {"jobs": []})}), horloge
+    )
+    client = ClientEnregistre({GH: Reponse(200, _json("greenhouse_board.json"))})
+
+    resultat = poller_entreprises_cibles(depot, engine, client, horloge)
+
+    assert len(resultat.nouvelles) == 3
+    assert _cles_ats(engine, resultat.en_file) == [  # « United States Remote » est écartée
+        "greenhouse:exemple-robotique:2106255280",
+        "greenhouse:exemple-robotique:7217924665",
+    ]

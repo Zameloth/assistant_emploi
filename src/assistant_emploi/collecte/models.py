@@ -22,6 +22,9 @@ class OffreCanonique(Base):
     teletravail: Mapped[Teletravail | None] = mapped_column(String)
     # `ats:slug:id`, quand l'Offre a été vue sur un ATS supporté.
     cle_ats: Mapped[str | None] = mapped_column(String, unique=True)
+    ecartee_du_pre_tri: Mapped[str | None] = mapped_column(String)
+    """Pourquoi le polling ne l'a pas envoyée au Pré-tri (hors France, trop ancienne au premier
+    passage…) ; `None` pour toute autre Offre."""
     creee_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     derniere_vue_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
@@ -110,3 +113,6 @@ class EtatEntrepriseCible(Base):
     les entreprises présentes comptent dans les métriques, et la fiche de l'Offre."""
     annoncee_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     """Quand le Digest a annoncé son ajout automatique."""
+    premiere_lecture_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """La première lecture réussie du board : avant elle, seules les Offres récentes partent en
+    Adéquation."""

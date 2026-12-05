@@ -6,6 +6,7 @@ from assistant_emploi.collecte.ats.texte import (
     deduire_teletravail,
     extraire_ville,
     html_en_texte,
+    lieu_hors_france,
     normaliser_contrat,
     teletravail_depuis_drapeaux,
     teletravail_depuis_libelle,
@@ -145,3 +146,30 @@ def test_les_contrats_normalises_par_les_ats_sont_ceux_des_criteres_eliminatoire
         assert contrat in get_args(Contrat)
         assert ChampsOffre(contrat=contrat).contrat == contrat
     assert normaliser_contrat("Unknown label") in get_args(Contrat)
+
+
+@pytest.mark.parametrize(
+    ("lieu", "hors_france"),
+    [
+        ("Paris, France", False),
+        ("Lyon", False),
+        ("Paris, FR", False),
+        ("Remote - France", False),
+        ("PARIS OFFICE or REMOTE FROM FR", False),
+        ("Remote", False),  # ambigu : le Pré-tri tranchera
+        ("EMEA", False),
+        ("Europe", False),
+        ("", False),
+        ("London or Paris", False),  # un des lieux est en France
+        ("Remote - US", True),  # le télétravail depuis l'étranger reste hors France
+        ("United States Remote", True),
+        ("London", True),
+        ("London, United Kingdom", True),
+        ("Berlin, DE", True),
+        ("Austin, TX", True),
+        ("New York ; San Francisco", True),
+        ("Barcelona, Spain", True),
+    ],
+)
+def test_un_lieu_n_est_hors_de_france_que_sans_ambiguite(lieu, hors_france):
+    assert lieu_hors_france(lieu) is hors_france

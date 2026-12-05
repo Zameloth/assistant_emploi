@@ -123,8 +123,9 @@ def _identite_smartrecruiters(client: Client, urls: Sequence[str], entreprise: s
 
 
 def offres_du_polling_sans_adequation(engine: Engine) -> list[int]:
-    """Les Offres du board d'une Entreprise cible suivie qui n'ont encore aucune Adéquation :
-    un polling interrompu entre le commit et la mise en file les a laissées là."""
+    """Les Offres du board d'une Entreprise cible suivie qui n'ont encore aucune Adéquation et
+    que le polling n'a pas écartées : un polling interrompu entre le commit et la mise en file
+    les a laissées là."""
     with Session(engine) as session:
         cles = list(session.scalars(select(EtatEntrepriseCible.cle)))
         if not cles:
@@ -140,6 +141,7 @@ def offres_du_polling_sans_adequation(engine: Engine) -> list[int]:
                         )
                     ),
                     ~exists().where(Adequation.offre_id == OffreCanonique.id),
+                    OffreCanonique.ecartee_du_pre_tri.is_(None),
                 )
                 .order_by(OffreCanonique.id)
             )

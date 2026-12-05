@@ -64,7 +64,8 @@ def test_le_polling_passe_toutes_les_2_heures_de_8h_a_20h():
 
 @pytest.fixture
 def board(engine, tmp_path, monkeypatch):
-    """Le worker sur un Dépôt factice qui suit Exemple Robotique (Greenhouse), à 10 h."""
+    """Le worker sur un Dépôt factice qui suit Exemple Robotique (Greenhouse), à 10 h ; son
+    board a déjà été lu une fois, vide (le premier passage n'envoie que les Offres récentes)."""
     persona = shutil.copytree(PERSONA, tmp_path / "persona")
     (persona / "entreprises_cibles.yaml").write_text(
         "- nom: Exemple Robotique\n  acces:\n    type: ats\n    ats: greenhouse\n"
@@ -75,6 +76,8 @@ def board(engine, tmp_path, monkeypatch):
     corps = json.loads((FIXTURES / "greenhouse_board.json").read_text(encoding="utf-8"))
     client = ClientEnregistre({GH: Reponse(200, corps)})
     horloge = HorlogeReglable(datetime(2026, 12, 7, 10, 0, tzinfo=PARIS))
+    vide = ClientEnregistre({GH: Reponse(200, {"jobs": []})})
+    poller_entreprises_cibles(depot, engine, vide, horloge)
     monkeypatch.setattr(processus, "depot_du_processus", lambda: depot)
     monkeypatch.setattr(processus, "client_ats_du_processus", lambda: client)
     monkeypatch.setattr(processus, "horloge_du_processus", lambda: horloge)
@@ -108,21 +111,23 @@ def _adequations_en_file(connector) -> list[int]:
 def test_la_tache_met_en_file_l_adequation_des_nouvelles_offres(engine, board):
     heartbeats, connector = _passer_la_tache(engine, board)
 
-    assert len(_adequations_en_file(connector)) == 3
+    assert len(_adequations_en_file(connector)) == 2  # la troisième est aux États-Unis
     assert heartbeats.derniere_reussite("polling_entreprises_cibles") == board.maintenant()
 
 
 def test_les_offres_du_polling_restees_sans_adequation_sont_remises_en_file(engine, board):
     # Un polling interrompu (délai dépassé, worker tué) a commité ces Offres sans les mettre en
-    # file : elles ne sont plus « nouvelles », la tâche suivante les reprend.
-    nouvelles = poller_entreprises_cibles(
+    # file : elles ne sont plus « nouvelles », la tâche suivante les reprend (pas celles que le
+    # polling a écartées du Pré-tri).
+    resultat = poller_entreprises_cibles(
         processus.depot_du_processus(), engine, processus.client_ats_du_processus(), board
-    ).nouvelles
+    )
     board.avancer(timedelta(hours=2))
 
     _, connector = _passer_la_tache(engine, board)
 
-    assert _adequations_en_file(connector) == sorted(nouvelles)
+    assert len(resultat.nouvelles) == 3
+    assert _adequations_en_file(connector) == sorted(resultat.en_file)
 
 
 def test_les_offres_deja_evaluees_ne_sont_pas_remises_en_file(engine, board):
