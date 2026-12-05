@@ -1,5 +1,6 @@
 """API de l'onglet Tri et de la fiche de l'Offre."""
 
+import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -8,7 +9,13 @@ from sqlalchemy.orm import Session
 
 from assistant_emploi.adequation.pipeline import AdequationLue, CritereApprecie
 from assistant_emploi.adequation.score import Verdict
+from assistant_emploi.collecte.entreprises_cibles import (
+    entreprise_cible_de_l_offre,
+    retirer_entreprise_de_l_offre,
+)
+from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.db import get_session
+from assistant_emploi.depot.port import Depot
 from assistant_emploi.evaluation.models import MotifNoGo, ValeurLabel
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.suivi.candidatures import OffreInconnue
@@ -22,7 +29,10 @@ from assistant_emploi.suivi.tri import (
     lire_tri,
     plus_tard,
 )
-from assistant_emploi.web.candidatures import get_horloge
+from assistant_emploi.web.candidatures import get_depot, get_horloge
+from assistant_emploi.web.erreurs_depot import ERREURS_DU_DEPOT, STATUTS_DU_DEPOT, statut_de
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -75,6 +85,9 @@ class FicheAffichee(OffreAffichee):
     """Le Label du live set, absent tant que Théo n'a dit ni « Pas intéressé » ni « Je postule »."""
     dossier: str | None
     """Le dossier de la Candidature de l'Offre, si elle en a une."""
+    entreprise_cible: str | None
+    """L'Entreprise cible que le lien de l'Offre révèle, si son entreprise en est une (d'après
+    le dernier polling)."""
 
 
 class MotifPasInteresse(BaseModel):
@@ -139,7 +152,28 @@ def fiche(offre_id: int, session: Annotated[Session, Depends(get_session)]) -> F
         if label
         else None,
         dossier=lue.dossier,
+        entreprise_cible=entreprise_cible_de_l_offre(session, offre_id),
     )
+
+
+@router.post("/offres/{offre_id}/retirer-des-entreprises-cibles", status_code=204)
+def retirer_des_entreprises_cibles(
+    offre_id: int,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+    horloge: Annotated[Horloge, Depends(get_horloge)],
+) -> Response:
+    """« Retirer des Entreprises cibles » : l'entreprise que le lien de l'Offre révèle quitte
+    `entreprises_cibles.yaml` (un commit) et l'ajout automatique ne la remettra pas."""
+    if session.get(OffreCanonique, offre_id) is None:
+        raise HTTPException(404, "Offre inconnue")
+    try:
+        retiree = retirer_entreprise_de_l_offre(depot, session.get_bind(), offre_id, horloge)
+    except ERREURS_DU_DEPOT as erreur:
+        raise HTTPException(statut_de(erreur, STATUTS_DU_DEPOT), str(erreur)) from erreur
+    if not retiree:
+        raise HTTPException(409, "Le lien de cette Offre ne révèle aucune Entreprise cible")
+    return Response(status_code=204)
 
 
 @router.post("/offres/{offre_id}/ecarter", status_code=204)

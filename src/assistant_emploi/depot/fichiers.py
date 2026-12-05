@@ -23,6 +23,7 @@ from pydantic import (
     model_validator,
 )
 from ruamel.yaml import YAML
+from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
 from assistant_emploi.suivi.etats import (
     ISSUES,
@@ -586,19 +587,23 @@ def load_profil(chemin: Path) -> str:
     return _lire_texte(chemin)
 
 
-def _yaml_aller_retour() -> YAML:
+def _yaml_aller_retour(*, liste_a_la_racine: bool = False) -> YAML:
     """YAML en aller-retour : commentaires et mise en forme de Théo gardés, au format du Dépôt
-    (listes indentées sous leur clé)."""
+    (listes indentées sous leur clé ; une liste à la racine, comme `entreprises_cibles.yaml`,
+    reste en colonne 0)."""
     yaml_ = YAML()
-    yaml_.indent(mapping=2, sequence=4, offset=2)
+    if liste_a_la_racine:
+        yaml_.indent(mapping=2, sequence=2, offset=0)
+    else:
+        yaml_.indent(mapping=2, sequence=4, offset=2)
     yaml_.preserve_quotes = True
     yaml_.width = 4096
     return yaml_
 
 
-def _texte_yaml(donnees: Any) -> str:
+def _texte_yaml(donnees: Any, *, liste_a_la_racine: bool = False) -> str:
     sortie = io.StringIO()
-    _yaml_aller_retour().dump(donnees, sortie)
+    _yaml_aller_retour(liste_a_la_racine=liste_a_la_racine).dump(donnees, sortie)
     return sortie.getvalue()
 
 
@@ -642,6 +647,73 @@ def reecrire_suivi(texte: str, ancien: SuiviCandidature, nouveau: SuiviCandidatu
             precedentes = set(ordre[: ordre.index(cle)])
             document.insert(sum(c in precedentes for c in document), cle, apres[cle])
     return _texte_yaml(document)
+
+
+def _meme_acces_ats(entreprise: Any, ats: str, slug: str) -> bool:
+    acces = entreprise.get("acces") or {}
+    return (
+        acces.get("type", "ats") == "ats"
+        and acces.get("ats") == ats
+        and str(acces.get("slug", "")).lower() == slug.lower()
+    )
+
+
+def ajouter_entreprise_cible(texte: str, entreprise: EntrepriseCible) -> str | None:
+    """Le texte `texte` de `entreprises_cibles.yaml` avec `entreprise` ajoutée après la dernière
+    entrée, ou `None` si une entrée a déjà le même ATS et le même slug.
+
+    L'ajout est textuel : les lignes de Théo restent telles quelles, et un bloc de commentaires
+    en fin de fichier reste en fin de fichier. Le nom et le slug sont entre guillemets doubles,
+    comme dans le fichier de Théo.
+    """
+    document: Any = _yaml_aller_retour(liste_a_la_racine=True).load(texte) or []
+    acces = entreprise.acces
+    if isinstance(acces, AccesAts) and any(
+        _meme_acces_ats(e, acces.ats, acces.slug) for e in document
+    ):
+        return None
+    lignes = texte.splitlines(keepends=True)
+    if lignes and not lignes[-1].endswith("\n"):
+        lignes[-1] += "\n"
+    fin = _fin_d_entree(document, lignes, len(document) - 1) if document else len(lignes)
+    return "".join(lignes[:fin]) + _texte_entree(entreprise) + "".join(lignes[fin:])
+
+
+def _texte_entree(entreprise: EntrepriseCible) -> str:
+    donnees = _types_yaml(entreprise.model_dump(mode="python", exclude_none=True))
+    donnees["nom"] = DoubleQuotedScalarString(donnees["nom"])
+    if "slug" in donnees["acces"]:
+        donnees["acces"]["slug"] = DoubleQuotedScalarString(donnees["acces"]["slug"])
+    return _texte_yaml([donnees], liste_a_la_racine=True)
+
+
+def _fin_d_entree(document: Any, lignes: list[str], index: int) -> int:
+    """La ligne qui suit la dernière ligne propre à l'entrée `index` : les commentaires et les
+    lignes vides qui la suivent appartiennent à l'entrée suivante ou à la fin du fichier."""
+    debut = document.lc.item(index)[0]
+    fin = document.lc.item(index + 1)[0] if index + 1 < len(document) else len(lignes)
+    while fin > debut + 1 and (
+        lignes[fin - 1].lstrip().startswith("#") or not lignes[fin - 1].strip()
+    ):
+        fin -= 1
+    return fin
+
+
+def retirer_entreprise_cible(texte: str, ats: str, slug: str) -> str | None:
+    """Le texte de `entreprises_cibles.yaml` sans l'entrée de cet ATS et de ce slug ; `None` si
+    aucune entrée ne correspond.
+
+    Le retrait est textuel et ne prend que les lignes propres à l'entrée : les commentaires
+    autour d'elle restent, comme toutes les autres lignes.
+    """
+    document: Any = _yaml_aller_retour(liste_a_la_racine=True).load(texte) or []
+    index = next((i for i, e in enumerate(document) if _meme_acces_ats(e, ats, slug)), None)
+    if index is None:
+        return None
+    lignes = texte.splitlines(keepends=True)
+    debut = document.lc.item(index)[0]
+    fin = _fin_d_entree(document, lignes, index)
+    return "".join(lignes[:debut] + lignes[fin:])
 
 
 def load_coordonnees(chemin: Path) -> Coordonnees:

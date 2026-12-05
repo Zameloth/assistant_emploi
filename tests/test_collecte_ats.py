@@ -1,6 +1,7 @@
 """Adaptateurs ATS : réponses enregistrées (anonymisées) dans `tests/fixtures/ats`."""
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -526,3 +527,71 @@ def test_le_registre_couvre_les_ats_que_l_analyseur_d_url_reconnait():
     # Workday n'est pas un ATS à API publique : il passe par le CXS (autre ticket).
     assert set(registre) == {nom for nom, _ in _ATS} - {"workday"}
     assert all(ats.nom == nom for nom, ats in registre.items())
+
+
+# --- Date de publication ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("lister", "attendue"),
+    [
+        (  # Greenhouse : `updated_at`, la date de la dernière mise à jour publiée
+            lambda: Greenhouse(
+                ClientEnregistre(
+                    {f"{_GH}?content=true": Reponse(200, _json("greenhouse_board.json"))}
+                )
+            ).lister("exemple-robotique"),
+            datetime(2026, 11, 10, 17, 5, 32, tzinfo=UTC),
+        ),
+        (  # Lever : `createdAt`, en millisecondes
+            lambda: Lever(
+                ClientEnregistre(
+                    {f"{_LEVER_US}?mode=json": Reponse(200, _json("lever_us_board.json"))}
+                )
+            ).lister("lumen-exemple"),
+            datetime.fromtimestamp(1793632572046 / 1000, UTC),
+        ),
+        (  # Ashby : `publishedAt`
+            lambda: Ashby(
+                ClientEnregistre(
+                    {
+                        "https://api.ashbyhq.com/posting-api/job-board/atelier-exemple": Reponse(
+                            200, _json("ashby_board.json")
+                        )
+                    }
+                )
+            ).lister("atelier-exemple"),
+            datetime(2026, 11, 26, 15, 57, 25, 216000, tzinfo=UTC),
+        ),
+        (  # SmartRecruiters : `releasedDate`
+            lambda: SmartRecruiters(_sr_client()).lister("ConseilExemple"),
+            datetime(2026, 12, 2, 17, 35, 28, 727000, tzinfo=UTC),
+        ),
+        (  # Workable : `published_on`, une date sans heure
+            lambda: Workable(
+                ClientEnregistre(
+                    {
+                        f"{_WORKABLE}/labo-exemple?details=true": Reponse(
+                            200, _json("workable_board.json")
+                        )
+                    }
+                )
+            ).lister("labo-exemple"),
+            datetime(2026, 5, 29, tzinfo=UTC),
+        ),
+        (  # Teamtailor : `date_published`
+            lambda: Teamtailor(
+                ClientEnregistre({_TT: Reponse(200, _json("teamtailor_board.json"))})
+            ).lister("studio-exemple"),
+            datetime(2026, 12, 2, 13, 51, 51, tzinfo=UTC),
+        ),
+        (  # Recruitee : `published_at`, au format « 2026-11-17 15:16:17 UTC »
+            lambda: Recruitee(
+                ClientEnregistre({f"{_RC}/": Reponse(200, _json("recruitee_board.json"))})
+            ).lister("atelier-fictif"),
+            datetime(2026, 11, 17, 15, 16, 17, tzinfo=UTC),
+        ),
+    ],
+)
+def test_chaque_ats_donne_la_date_de_publication_de_ses_offres(lister, attendue):
+    assert lister()[0].publiee_le == attendue

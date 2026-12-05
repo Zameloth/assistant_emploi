@@ -26,6 +26,9 @@ vi.mock("@/api/client", async (original) => {
         };
         return Response.json({ dossier: "Pixelia_2026-12-03", offre_id: 4 }, { status: 201 });
       }
+      if (faux.fiche && chemin === `/api/offres/${faux.fiche.id}/retirer-des-entreprises-cibles`) {
+        faux.fiche = { ...faux.fiche, entreprise_cible: null };
+      }
       return new Response(null, { status: 204 });
     }
     return faux.fiche && chemin === `/api/offres/${faux.fiche.id}`
@@ -56,6 +59,7 @@ function fiche(reste: Partial<Fiche> = {}): Fiche {
     decision: null,
     label: null,
     dossier: null,
+    entreprise_cible: null,
     ...reste,
   };
 }
@@ -133,6 +137,33 @@ describe("fiche de l'Offre", () => {
     expect(await screen.findByText(texte)).toBeInTheDocument();
     expect(screen.getByText(/Nous cherchons un ingénieur data/)).toBeInTheDocument();
     expect(screen.queryByLabelText("Score")).not.toBeInTheDocument();
+  });
+
+  it("une Offre d'une Entreprise cible propose de l'en retirer, d'un geste", async () => {
+    const user = userEvent.setup();
+    faux.fiche = fiche({ entreprise_cible: "Pixelia" });
+    await afficher("/offres/4");
+
+    await user.click(await screen.findByRole("button", { name: "Retirer des Entreprises cibles" }));
+
+    await waitFor(() =>
+      expect(faux.appels).toEqual(["/api/offres/4/retirer-des-entreprises-cibles"]),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Retirer des Entreprises cibles" }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  it("une Offre hors des Entreprises cibles ne propose aucun retrait", async () => {
+    faux.fiche = fiche();
+    await afficher("/offres/4");
+
+    expect(await screen.findByRole("heading", { name: "Pixelia" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Retirer des Entreprises cibles" }),
+    ).not.toBeInTheDocument();
   });
 
   it("une Offre inconnue le dit", async () => {

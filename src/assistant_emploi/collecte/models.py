@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Contrat, Teletravail
@@ -22,6 +22,9 @@ class OffreCanonique(Base):
     teletravail: Mapped[Teletravail | None] = mapped_column(String)
     # `ats:slug:id`, quand l'Offre a été vue sur un ATS supporté.
     cle_ats: Mapped[str | None] = mapped_column(String, unique=True)
+    ecartee_du_pre_tri: Mapped[str | None] = mapped_column(String)
+    """Pourquoi le polling ne l'a pas envoyée au Pré-tri (hors France, trop ancienne au premier
+    passage…) ; `None` pour toute autre Offre."""
     creee_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     derniere_vue_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
@@ -76,3 +79,40 @@ class Apparition(Base):
     vue_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
     offre: Mapped[OffreCanonique] = relationship(back_populates="apparitions")
+
+
+class EtatEntrepriseCible(Base):
+    """L'état technique du polling d'une Entreprise cible à accès ATS. L'Entreprise cible
+    elle-même est dans `entreprises_cibles.yaml` (Dépôt emploi) : cette ligne ne la définit pas."""
+
+    __tablename__ = "etat_entreprise_cible"
+
+    cle: Mapped[str] = mapped_column(String, primary_key=True)
+    """`<ats>:<slug>`, le slug en minuscules."""
+    nom: Mapped[str] = mapped_column(String)
+    ats: Mapped[str] = mapped_column(String(32))
+    slug: Mapped[str] = mapped_column(String)
+    suivie_depuis: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    """Le premier polling de son board (ou son ajout automatique)."""
+    dernier_polling_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    erreur: Mapped[str | None] = mapped_column(Text)
+    """L'erreur du dernier polling ; vide s'il a réussi."""
+    cassee: Mapped[bool] = mapped_column(Boolean, default=False)
+    """Le board répond 404 : le slug n'existe plus chez l'ATS (alimente une métrique d'alerte)."""
+    etag: Mapped[str | None] = mapped_column(String)
+    """L'ETag du board au dernier polling réussi, pour une requête conditionnelle."""
+    board_vide_depuis: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """Depuis quand le board ne publie aucune Offre ; vide s'il en publie."""
+    ajoutee_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """Quand l'assistant l'a ajoutée de lui-même à `entreprises_cibles.yaml` ; le Digest suivant
+    l'annonce."""
+    retiree_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """Quand Théo l'a retirée d'un geste : l'ajout automatique ne la remet plus."""
+    presente: Mapped[bool] = mapped_column(Boolean, default=False)
+    """Dans `entreprises_cibles.yaml` au dernier polling (ou depuis son ajout automatique) ; seules
+    les entreprises présentes comptent dans les métriques, et la fiche de l'Offre."""
+    annoncee_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """Quand le Digest a annoncé son ajout automatique."""
+    premiere_lecture_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """La première lecture réussie du board : avant elle, seules les Offres récentes partent en
+    Adéquation."""

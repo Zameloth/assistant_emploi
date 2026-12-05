@@ -92,6 +92,7 @@ def enregistrer_offre(
     collectes: ChampsCollectes = INCONNUS,
     fenetre: timedelta = FENETRE_PAR_DEFAUT,
     champs_requis: tuple[str, ...] = ("entreprise", "titre"),
+    cle_ats: str | None = None,
 ) -> Result:
     """Rattache une Offre vue à son Offre canonique, qu'elle crée si elle est inconnue.
 
@@ -105,6 +106,9 @@ def enregistrer_offre(
 
     Si un autre worker insère la même Offre entre la lecture et l'écriture (contrainte unique
     sur `cle_ats`), la création est annulée et la déduplication rejouée une seule fois.
+
+    `cle_ats` (`<ats>:<slug>:<id>`) remplace celle que l'URL révèle : le polling la connaît par
+    l'API de l'ATS, quelle que soit la forme de l'URL de candidature.
     """
     if vue_le.tzinfo is None:
         raise ValueError("vue_le doit porter un fuseau horaire")
@@ -114,7 +118,7 @@ def enregistrer_offre(
         titre=titre,
         ville=ville,
         vue_le=vue_le,
-        cle_ats=reference.cle_ats if reference else None,
+        cle_ats=cle_ats or (reference.cle_ats if reference else None),
         cle_source=reference.cle_source if reference else None,
         url=normaliser_url(url) if url else None,
     )

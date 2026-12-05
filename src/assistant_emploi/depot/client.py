@@ -55,6 +55,14 @@ class ClientDepot:
     def entreprises_cibles(self) -> list[EntrepriseCible]:
         return self._lire(list[EntrepriseCible], "/entreprises-cibles")
 
+    def ajouter_entreprise_cible(self, entreprise: EntrepriseCible) -> bool:
+        reponse = self._http.post("/entreprises-cibles", json=entreprise.model_dump(mode="json"))
+        return self._valider(dict[str, bool], reponse)["ajoutee"]
+
+    def retirer_entreprise_cible(self, ats: str, slug: str) -> bool:
+        chemin = f"/entreprises-cibles/{quote(ats, safe='')}/{quote(slug, safe='')}"
+        return self._valider(dict[str, bool], self._http.delete(chemin))["retiree"]
+
     def coordonnees(self) -> Coordonnees:
         return self._lire(Coordonnees, "/coordonnees")
 

@@ -816,3 +816,30 @@ def test_deux_pre_tris_successifs_relisent_le_prefixe_mis_en_cache(engine, url_d
     # bout en bout, enregistrés juste avant) ; le second le relit forcément.
     assert premier.usage.cache_write_tokens + premier.usage.cache_read_tokens > 0
     assert second.usage.cache_read_tokens > 0
+
+
+def test_une_offre_du_polling_dont_l_ats_a_donne_le_texte_n_est_pas_retelechargee(engine, evaluer):
+    with Session(engine) as session:
+        offre_id = enregistrer_offre(  # comme le polling : source et clé de l'ATS, texte complet
+            session,
+            source="greenhouse",
+            vue_le=datetime(2026, 12, 2, tzinfo=UTC),
+            entreprise="Lumen Analytics",
+            titre="ML Engineer junior",
+            ville="Paris 10e",
+            url=URL_GREENHOUSE,
+            texte=TEXTE_LUMEN,
+            cle_ats="greenhouse:lumenanalytics:1000002",
+        ).offre.id
+        session.commit()
+    client = ClientEnregistre({})
+
+    adequation, modeles = evaluer(
+        offre_id,
+        {"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER},
+        registre_ats={"greenhouse": Greenhouse(client)},
+    )
+
+    assert client.appels == []
+    assert adequation.complete.texte_complet is True
+    assert TEXTE_LUMEN in modeles.contenus["adequation_complete"]

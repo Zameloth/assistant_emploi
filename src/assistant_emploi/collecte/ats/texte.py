@@ -6,6 +6,7 @@ from html.parser import HTMLParser
 
 from assistant_emploi.collecte.ats.port import Teletravail
 from assistant_emploi.collecte.vocabulaire import Contrat
+from assistant_emploi.texte import sans_accents_minuscules
 
 _BLOCS = {"p", "div", "br", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "section"}
 _IGNORES = {"script", "style"}
@@ -176,3 +177,52 @@ def extraire_ville(lieu: str) -> str | None:
     if not premier or _PAS_UNE_VILLE.search(premier) or premier.lower() in _PAYS:
         return None
     return premier
+
+
+_FRANCE = re.compile(r"\b(?:france|fr|francia|frankreich)\b")
+_ETRANGER = re.compile(
+    r"\b(?:"
+    # pays, en anglais et en français
+    r"united states|usa|us|u s|etats unis|america|canada|mexico|mexique|brazil|bresil|"
+    r"argentina|chile|colombia|united kingdom|uk|great britain|england|royaume uni|"
+    r"angleterre|scotland|ireland|irlande|germany|deutschland|allemagne|spain|espana|"
+    r"espagne|portugal|italy|italia|italie|netherlands|pays bas|switzerland|suisse|"
+    r"schweiz|austria|autriche|poland|pologne|sweden|suede|norway|norvege|denmark|"
+    r"danemark|finland|finlande|estonia|czech republic|czechia|romania|roumanie|greece|"
+    r"grece|turkey|turquie|israel|india|inde|china|chine|japan|japon|singapore|"
+    r"singapour|australia|australie|new zealand|south africa|nigeria|kenya|egypt|"
+    r"united arab emirates|uae|dubai|morocco|tunisia|vietnam|philippines|indonesia|"
+    r"korea|taiwan|hong kong|"
+    # grandes villes, souvent données seules
+    r"london|londres|manchester|edinburgh|dublin|berlin|munich|munchen|hamburg|frankfurt|"
+    r"cologne|amsterdam|rotterdam|madrid|barcelona|barcelone|lisbon|lisbonne|porto|milan|"
+    r"rome|zurich|geneva|lausanne|vienna|warsaw|varsovie|krakow|prague|"
+    r"stockholm|oslo|copenhagen|helsinki|tallinn|bucharest|athens|tel aviv|bangalore|"
+    r"bengaluru|mumbai|tokyo|sydney|melbourne|toronto|montreal|vancouver|new york|nyc|"
+    r"san francisco|sf bay area|bay area|los angeles|seattle|boston|chicago|austin|denver|"
+    r"atlanta|miami|washington dc|sao paulo|mexico city"
+    r")\b"
+)
+_CODE_PAYS_OU_ETAT = re.compile(r",\s*([A-Z]{2})\s*$")
+"""Un code pays (« Berlin, DE ») ou d'État américain (« Austin, TX ») en fin de lieu."""
+_CODES_NEUTRES = {"FR", "EU"}
+
+
+def lieu_hors_france(lieu: str) -> bool:
+    """Vrai si le lieu est clairement hors de France, télétravail depuis l'étranger compris.
+
+    Un lieu en France, ambigu (« Remote », « EMEA », « Europe ») ou vide n'est pas hors France :
+    le Pré-tri tranchera. Un lieu multiple n'est hors France que si chacun de ses lieux l'est.
+    """
+    parties = [p for p in _SEPARATEURS_DE_LIEUX.split(lieu) if p and p.strip()]
+    return bool(parties) and all(_partie_hors_france(p) for p in parties)
+
+
+def _partie_hors_france(partie: str) -> bool:
+    cle = " ".join(re.sub(r"[^a-z0-9]+", " ", sans_accents_minuscules(partie)).split())
+    if _FRANCE.search(cle):
+        return False
+    code = _CODE_PAYS_OU_ETAT.search(partie.strip())
+    if code and code.group(1) not in _CODES_NEUTRES:
+        return True
+    return bool(_ETRANGER.search(cle))

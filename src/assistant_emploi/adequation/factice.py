@@ -32,9 +32,10 @@ def evaluer_offre_fictive(
     texte: str | None = "Nous cherchons un ingénieur data. Python, SQL.",
     condition: str | None = None,
     evaluee_le: datetime = datetime(2026, 12, 2, 8, tzinfo=UTC),
+    url: str | None = None,
 ) -> int:
-    """Enregistre l'Offre (rattachée par son URL `https://example.com/<entreprise>/1` si elle
-    existe déjà) et lui ajoute une Adéquation ; renvoie l'identifiant de l'Offre.
+    """Enregistre l'Offre (rattachée par son URL, `https://example.com/<entreprise>/1` par
+    défaut, si elle existe déjà) et lui ajoute une Adéquation ; renvoie l'identifiant de l'Offre.
 
     `eliminee` : écartée au Pré-tri. `etape="pre_tri_fait"` : Adéquation complète à faire.
     """
@@ -44,7 +45,7 @@ def evaluer_offre_fictive(
         entreprise=entreprise,
         titre="Ingénieur data",
         ville="Paris",
-        url=f"https://example.com/{entreprise.lower()}/1",
+        url=url or f"https://example.com/{entreprise.lower()}/1",
         texte=texte,
         vue_le=datetime(2026, 12, 1, tzinfo=UTC),
     ).offre

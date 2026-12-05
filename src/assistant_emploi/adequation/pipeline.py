@@ -47,14 +47,15 @@ from assistant_emploi.adequation.score import (
     noter_langue,
 )
 from assistant_emploi.collecte.ats.adaptateurs import registre_ats
-from assistant_emploi.collecte.ats.client import ClientRegule, TransportHttpx
+from assistant_emploi.collecte.ats.client import Client, ClientRegule, TransportHttpx
 from assistant_emploi.collecte.ats.enrichissement import (
     appliquer_enrichissement,
     recuperer_par_lien,
 )
 from assistant_emploi.collecte.ats.port import Ats, ErreurAts
-from assistant_emploi.collecte.models import OffreCanonique
+from assistant_emploi.collecte.models import Apparition, OffreCanonique
 from assistant_emploi.collecte.service import en_utc
+from assistant_emploi.collecte.url import analyser_url
 from assistant_emploi.collecte.vocabulaire import INCONNUS, ChampsCollectes, libelle
 from assistant_emploi.config import Settings
 from assistant_emploi.depot.fichiers import FicheProjet
@@ -204,6 +205,16 @@ class _Jugement:
     alerte_immediate: bool
 
 
+def _texte_de_l_ats(apparition: Apparition) -> bool:
+    """Vrai si l'Apparition vient de l'ATS de son lien et porte son texte."""
+    reference = analyser_url(apparition.url) if apparition.url else None
+    return (
+        reference is not None
+        and reference.source == apparition.source
+        and bool((apparition.texte or "").strip())
+    )
+
+
 class PipelineAdequation:
     """Évalue une Offre canonique en deux passes et enregistre son Adéquation.
 
@@ -231,14 +242,17 @@ class PipelineAdequation:
         self._prompts = prompts or PromptsAdequation.par_defaut()
 
     @classmethod
-    def depuis_reglages(cls, reglages: Settings, engine: Engine) -> "PipelineAdequation":
+    def depuis_reglages(
+        cls, reglages: Settings, engine: Engine, client_ats: Client | None = None
+    ) -> "PipelineAdequation":
         """Le pipeline de production : socle LLM selon `LLM_MODE`, façade MCP du service Dépôt,
-        API publiques des ATS, horloge réelle, étage `LLM_ETAGE_ADEQUATION`."""
+        API publiques des ATS (par `client_ats`, le client partagé du processus, ou un client
+        à lui), horloge réelle, étage `LLM_ETAGE_ADEQUATION`."""
         return cls(
             engine=engine,
             socle=SocleLLM.depuis_reglages(reglages, engine),
             contexte=contexte_mcp(reglages),
-            registre_ats=registre_ats(ClientRegule(TransportHttpx())),
+            registre_ats=registre_ats(client_ats or ClientRegule(TransportHttpx())),
             horloge=HorlogeReelle(),
             etage_complete=Etage(reglages.llm_etage_adequation),
         )
@@ -373,13 +387,16 @@ class PipelineAdequation:
     def _texte_complet(self, offre_id: int) -> str | None:
         """Le plus long texte connu de l'Offre, après l'avoir demandé à l'ATS de ses liens.
 
-        Une panne de l'ATS n'arrête pas l'Adéquation : l'Offre est évaluée sur ce qu'elle a.
+        Une panne de l'ATS n'arrête pas l'Adéquation : l'Offre est évaluée sur ce qu'elle a. Une
+        Offre dont l'ATS a déjà donné le texte (le polling d'une Entreprise cible) n'est pas
+        redemandée : chez Ashby, ce serait relire tout le board.
         """
         with Session(self._engine) as session:
             offre = session.get_one(OffreCanonique, offre_id)
             entreprise = offre.entreprise
             urls = offre.urls
-        for url in urls:
+            deja_fourni = any(_texte_de_l_ats(a) for a in offre.apparitions)
+        for url in [] if deja_fourni else urls:
             try:
                 trouvee = recuperer_par_lien(url, self._registre_ats, entreprise=entreprise)
             except ErreurAts:

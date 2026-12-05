@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { api } from "@/api/client";
@@ -70,6 +70,21 @@ export function PageOffre({ id }: { id: string }) {
       setErreur(e.message);
     },
   });
+  const retirer = useMutation({
+    mutationFn: async () => {
+      const { error, response } = await api.POST(
+        "/api/offres/{offre_id}/retirer-des-entreprises-cibles",
+        { params: { path: { offre_id: Number(id) } } },
+      );
+      if (!response.ok) {
+        const detail = (error as { detail?: unknown } | undefined)?.detail;
+        throw new Error(typeof detail === "string" ? detail : `Échec (${response.status})`);
+      }
+    },
+    onMutate: () => setErreur(null),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["offre", id] }),
+    onError: (e: Error) => setErreur(e.message),
+  });
   const fiche = requete.data;
 
   const titre = <h1 className="text-sm text-muted-foreground">{`Offre ${id}`}</h1>;
@@ -125,6 +140,19 @@ export function PageOffre({ id }: { id: string }) {
             {ETATS_ADEQUATION[fiche.etat_adequation]}
           </p>
         )
+      )}
+      {fiche.entreprise_cible && (
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          {`${fiche.entreprise_cible} est une Entreprise cible.`}
+          <button
+            type="button"
+            className="rounded-md border border-border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50"
+            disabled={retirer.isPending}
+            onClick={() => retirer.mutate()}
+          >
+            Retirer des Entreprises cibles
+          </button>
+        </p>
       )}
       {fiche.url && (
         <a href={fiche.url} target="_blank" rel="noreferrer" className="text-sm text-primary underline">

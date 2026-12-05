@@ -25,6 +25,7 @@ from assistant_emploi.depot.compilation import (
     compiler_documents,
 )
 from assistant_emploi.depot.fichiers import (
+    AccesAts,
     Attentes,
     Brouillons,
     ContexteRedaction,
@@ -41,6 +42,7 @@ from assistant_emploi.depot.fichiers import (
     ReponseValidee,
     SuiviCandidature,
     VarianteCvCommitee,
+    ajouter_entreprise_cible,
     dump_offre_labellisee,
     dump_reponses,
     dump_suivi,
@@ -54,6 +56,7 @@ from assistant_emploi.depot.fichiers import (
     load_reponses,
     load_suivi,
     reecrire_suivi,
+    retirer_entreprise_cible,
 )
 from assistant_emploi.depot.port import (
     CANDIDATURES,
@@ -83,6 +86,8 @@ GOLDEN_SET = "evaluation/golden_set"
 _IDENTIFIANT_GOLDEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 
 DOCUMENTS: tuple[DocumentCompile, ...] = ("cv", "lettre")
+
+ENTREPRISES_CIBLES = "entreprises_cibles.yaml"
 
 IDENTITE_GIT = {
     "GIT_AUTHOR_NAME": "Assistant emploi",
@@ -300,7 +305,63 @@ class ServiceDepot:
 
     def entreprises_cibles(self) -> list[EntrepriseCible]:
         with self._lecture():
-            return load_entreprises_cibles(self._racine / "entreprises_cibles.yaml")
+            return load_entreprises_cibles(self._racine / ENTREPRISES_CIBLES)
+
+    def ajouter_entreprise_cible(self, entreprise: EntrepriseCible) -> bool:
+        """Ajoute l'Entreprise cible à la fin de `entreprises_cibles.yaml`, en un commit ; Faux
+        (sans commit) si une entrée a déjà le même ATS et le même slug."""
+        ajoutee: list[bool] = []
+
+        def ajouter(racine: Path) -> list[str]:
+            chemin = racine / ENTREPRISES_CIBLES
+            texte = chemin.read_text(encoding="utf-8") if chemin.exists() else ""
+            nouveau = ajouter_entreprise_cible(texte, entreprise)
+            ajoutee.append(nouveau is not None)
+            if nouveau is None:
+                return []
+            chemin.write_text(nouveau, encoding="utf-8")
+            return [ENTREPRISES_CIBLES]
+
+        with self._verrou:
+            # Déjà présente dans le clone : ni fetch, ni rebase, ni push pour un commit vide.
+            if isinstance(entreprise.acces, AccesAts) and any(
+                isinstance(e.acces, AccesAts)
+                and e.acces.ats == entreprise.acces.ats
+                and e.acces.slug.lower() == entreprise.acces.slug.lower()
+                for e in self.entreprises_cibles()
+            ):
+                return False
+            self.ecrire(f"Entreprises cibles : ajout de {entreprise.nom}", ajouter)
+        return ajoutee[0]
+
+    def retirer_entreprise_cible(self, ats: str, slug: str) -> bool:
+        """Retire de `entreprises_cibles.yaml` l'entrée de cet ATS et de ce slug, en un commit ;
+        Faux (sans commit) si aucune ne correspond."""
+        retiree: list[bool] = []
+
+        def retirer(racine: Path) -> list[str]:
+            chemin = racine / ENTREPRISES_CIBLES
+            texte = chemin.read_text(encoding="utf-8") if chemin.exists() else ""
+            nouveau = retirer_entreprise_cible(texte, ats, slug)
+            retiree.append(nouveau is not None)
+            if nouveau is None:
+                return []
+            chemin.write_text(nouveau, encoding="utf-8")
+            return [ENTREPRISES_CIBLES]
+
+        with self._verrou:
+            nom = next(
+                (
+                    e.nom
+                    for e in self.entreprises_cibles()
+                    if isinstance(e.acces, AccesAts)
+                    and e.acces.ats == ats
+                    and e.acces.slug.lower() == slug.lower()
+                ),
+                slug,
+            )
+            self.ecrire(f"Entreprises cibles : retrait de {nom}", retirer)
+        return retiree[0]
 
     def coordonnees(self) -> Coordonnees:
         with self._lecture():

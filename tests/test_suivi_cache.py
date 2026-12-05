@@ -27,7 +27,8 @@ from assistant_emploi.suivi.cache import (
     lire_candidature,
     mettre_a_jour_cache,
 )
-from assistant_emploi.worker.planification import TACHES_PLANIFIEES, _depot
+from assistant_emploi.worker import processus
+from assistant_emploi.worker.planification import TACHES_PLANIFIEES
 
 RACINE = Path(__file__).resolve().parents[1]
 PERSONA = RACINE / "tests" / "fixtures" / "persona"
@@ -205,11 +206,11 @@ def test_la_tache_planifiee_remplit_le_cache_par_l_api_du_service_depot(
 ):
     monkeypatch.setenv("DEPOT_API_URL", api_du_depot)  # DATABASE_URL : fixture `engine`
     get_engine.cache_clear()
-    _depot.cache_clear()
+    processus.depot_du_processus.cache_clear()
     tache = next(t for t in TACHES_PLANIFIEES if t.nom == "cache_candidatures")
 
     asyncio.run(tache.executer(None))
 
     assert _lire(engine, LUMEN).etat == "envoyee"
     get_engine.cache_clear()
-    _depot.cache_clear()
+    processus.depot_du_processus.cache_clear()

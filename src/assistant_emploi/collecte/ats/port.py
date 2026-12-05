@@ -1,6 +1,7 @@
 """Sortie normalisée des ATS, port `Ats` et erreurs."""
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Protocol
 
 from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Contrat, Teletravail
@@ -32,6 +33,8 @@ class OffreAts:
     texte: str
     langue: Langue | None
     url_candidature: str
+    publiee_le: datetime | None = None
+    """Publication (ou dernière mise à jour publiée) d'après l'ATS ; `None` s'il ne la donne pas."""
 
     @property
     def champs(self) -> ChampsCollectes:

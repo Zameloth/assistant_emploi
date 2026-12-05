@@ -7,6 +7,7 @@ Ils parlent à un `Client` : en test, `ClientEnregistre` rejoue des réponses en
 import json
 import logging
 import re
+from datetime import UTC, datetime
 from html.parser import HTMLParser
 
 from assistant_emploi.collecte.ats.client import Client, Reponse
@@ -69,6 +70,7 @@ class _Adaptateur:
         teletravail: Teletravail | None,
         texte: str,
         url_candidature: str,
+        publiee_le: object = None,
     ) -> OffreAts:
         """Construit l'`OffreAts` : clé, contrat, langue et repli du télétravail sont communs."""
         return OffreAts(
@@ -84,6 +86,7 @@ class _Adaptateur:
             texte=texte,
             langue=detecter_langue(texte),
             url_candidature=url_candidature,
+            publiee_le=lire_date(publiee_le),
         )
 
     def _recuperer_dans_le_board(
@@ -170,6 +173,7 @@ class Greenhouse(_Adaptateur):
             teletravail=teletravail_depuis_libelle(valeur(r"workplace")),
             texte=html_echappe_en_texte(offre_brute.get("content") or ""),
             url_candidature=offre_brute["absolute_url"],
+            publiee_le=offre_brute.get("updated_at") or offre_brute.get("first_published"),
         )
 
 
@@ -273,6 +277,7 @@ class Lever(_Adaptateur):
             teletravail=teletravail_depuis_libelle(offre_brute.get("workplaceType")),
             texte="\n\n".join(p.strip() for p in parties if p.strip()),
             url_candidature=offre_brute.get("applyUrl") or offre_brute["hostedUrl"],
+            publiee_le=offre_brute.get("createdAt"),
         )
 
 
@@ -311,6 +316,7 @@ class Ashby(_Adaptateur):
             teletravail=teletravail,
             texte=texte,
             url_candidature=offre_brute.get("applyUrl") or offre_brute["jobUrl"],
+            publiee_le=offre_brute.get("publishedAt"),
         )
 
 
@@ -350,6 +356,11 @@ class SmartRecruiters(_Adaptateur):
         offres = (self.recuperer(slug, id_offre, entreprise=entreprise) for id_offre in ids)
         return [offre for offre in offres if offre is not None]
 
+    def publie(self, slug: str) -> bool:
+        """Vrai si le board publie au moins une Offre, tous pays confondus (un seul appel)."""
+        reponse = self._get(f"{self._BASE}/{slug}/postings?limit=1&offset=0")
+        return bool(reponse and reponse.corps.get("totalFound"))
+
     def recuperer(
         self, slug: str, id_offre: str, *, entreprise: str | None = None
     ) -> OffreAts | None:
@@ -375,6 +386,7 @@ class SmartRecruiters(_Adaptateur):
             teletravail=teletravail_depuis_drapeaux(hybrid=bool(localisation.get("hybrid"))),
             texte=texte,
             url_candidature=offre_brute.get("applyUrl") or offre_brute["postingUrl"],
+            publiee_le=offre_brute.get("releasedDate"),
         )
 
 
@@ -410,6 +422,7 @@ class Workable(_Adaptateur):
             teletravail=None,  # `telecommuting` couvre aussi le télétravail partiel
             texte=html_en_texte(offre_brute.get("description") or ""),
             url_candidature=offre_brute.get("application_url") or offre_brute["url"],
+            publiee_le=offre_brute.get("published_on") or offre_brute.get("created_at"),
         )
 
 
@@ -457,6 +470,7 @@ class Teamtailor(_Adaptateur):
             teletravail=None,  # `TELECOMMUTE` couvre aussi le télétravail partiel
             texte=html_en_texte(offre_brute.get("content_html") or ""),
             url_candidature=offre_brute["url"],
+            publiee_le=offre_brute.get("date_published") or schema.get("datePosted"),
         )
 
 
@@ -496,7 +510,25 @@ class Recruitee(_Adaptateur):
             ),
             texte=texte,
             url_candidature=offre_brute.get("careers_apply_url") or offre_brute["careers_url"],
+            publiee_le=offre_brute.get("published_at") or offre_brute.get("updated_at"),
         )
+
+
+def lire_date(valeur: object) -> datetime | None:
+    """Une date d'ATS : ISO 8601 (avec ou sans heure), « 2026-11-17 15:16:17 UTC » (Recruitee)
+    ou millisecondes depuis l'époque (Lever) ; en UTC. `None` si elle est absente ou illisible."""
+    if isinstance(valeur, bool) or valeur is None:
+        return None
+    if isinstance(valeur, int | float):
+        return datetime.fromtimestamp(valeur / 1000, UTC)
+    if not isinstance(valeur, str):
+        return None
+    texte = valeur.strip().removesuffix(" UTC").replace("Z", "+00:00")
+    try:
+        moment = datetime.fromisoformat(texte)
+    except ValueError:
+        return None
+    return moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment.astimezone(UTC)
 
 
 def registre_ats(client: Client) -> dict[str, Ats]:

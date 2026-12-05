@@ -8,9 +8,11 @@ Titre « N Offres à regarder » ; corps : les trois meilleures Offres du Tri (s
 entreprise), puis les lignes complémentaires des autres modules. Un tap ouvre `/tri`.
 
 Un module ajoute ses lignes (Candidatures en attente, Entreprises cibles ajoutées…) en
-enregistrant un fournisseur, `(session, jour) -> lignes`, dans `SECTIONS_DIGEST` :
+enregistrant un fournisseur, `(session, jour) -> lignes`, dans `SECTIONS_DIGEST` ; s'il doit
+savoir quelles lignes sont parties, il donne aussi `une_fois_envoye(session, maintenant)`,
+appelé dans la même transaction quand au moins un appareil a reçu le Digest :
 
-    SECTIONS_DIGEST.ajouter(mes_lignes)
+    SECTIONS_DIGEST.ajouter(mes_lignes, une_fois_envoye=noter_annoncees)
 
 Un fournisseur en panne est journalisé et ignoré : il n'empêche jamais le Digest. Un jour sans
 Offre à regarder, aucune notification ne part, même s'il y a des lignes complémentaires.
@@ -18,7 +20,7 @@ Offre à regarder, aucune notification ne part, même s'il y a des lignes compl�
 
 import logging
 from collections.abc import Callable, Sequence
-from datetime import date
+from datetime import date, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -38,6 +40,7 @@ logger = logging.getLogger(__name__)
 NB_OFFRES_CITEES = 3
 
 FournisseurDeLignes = Callable[[Session, date], Sequence[str]]
+QuandEnvoye = Callable[[Session, datetime], None]
 
 
 class SectionsDigest:
@@ -45,9 +48,19 @@ class SectionsDigest:
 
     def __init__(self) -> None:
         self._fournisseurs: list[FournisseurDeLignes] = []
+        self._quand_envoye: list[QuandEnvoye] = []
 
-    def ajouter(self, fournisseur: FournisseurDeLignes) -> None:
+    def ajouter(
+        self, fournisseur: FournisseurDeLignes, *, une_fois_envoye: QuandEnvoye | None = None
+    ) -> None:
         self._fournisseurs.append(fournisseur)
+        if une_fois_envoye is not None:
+            self._quand_envoye.append(une_fois_envoye)
+
+    def envoyees(self, session: Session, maintenant: datetime) -> None:
+        """Le Digest est parti : chaque section note ce qu'elle a annoncé."""
+        for quand_envoye in self._quand_envoye:
+            quand_envoye(session, maintenant)
 
     def lignes(self, session: Session, jour: date) -> list[str]:
         lignes: list[str] = []
@@ -88,6 +101,7 @@ def envoyer_digest(
         maintenant=horloge.maintenant(),
     )
     if resultat.envoyees:
+        sections.envoyees(session, horloge.maintenant())
         presenter(
             session,
             (o.offre.id for o in nouvelles),

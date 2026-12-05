@@ -6,6 +6,7 @@ qu'il faut exercer contre des réponses enregistrées. Un factice au niveau du p
 ne testerait rien de cette connaissance.
 """
 
+import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -26,10 +27,18 @@ class Reponse:
     texte: str = ""
     """Le corps brut, pour une page HTML (le formulaire public d'une Offre Lever)."""
 
+    def entete(self, nom: str) -> str | None:
+        """La valeur de l'en-tête `nom`, quelle que soit sa casse."""
+        return next((v for n, v in self.entetes.items() if n.lower() == nom.lower()), None)
+
 
 class Client(Protocol):
-    def get(self, ats: str, url: str) -> Reponse:
-        """GET d'une URL de l'ATS `ats` (le nom sert à espacer les appels par ATS)."""
+    def get(self, ats: str, url: str, *, etag: str | None = None) -> Reponse:
+        """GET d'une URL de l'ATS `ats` (le nom sert à espacer les appels par ATS).
+
+        Avec `etag` (l'ETag d'une réponse précédente), la requête est conditionnelle : l'ATS
+        répond 304, sans corps, si la ressource n'a pas changé.
+        """
         ...
 
 
@@ -40,16 +49,19 @@ class ClientEnregistre:
         self._reponses = dict(reponses)
         self.appels: list[str] = []
 
-    def get(self, ats: str, url: str) -> Reponse:
+    def get(self, ats: str, url: str, *, etag: str | None = None) -> Reponse:
         self.appels.append(url)
         try:
-            return self._reponses[url]
+            reponse = self._reponses[url]
         except KeyError:
             raise LookupError(f"aucune réponse enregistrée pour {url}") from None
+        if etag is not None and reponse.entete("etag") == etag:
+            return Reponse(304, None, {"ETag": etag})
+        return reponse
 
 
 class Transport(Protocol):
-    def get(self, url: str) -> Reponse: ...
+    def get(self, url: str, *, etag: str | None = None) -> Reponse: ...
 
 
 # Workable bloque après une centaine d'appels rapprochés ; les autres ATS tolèrent environ 3/s.
@@ -58,7 +70,8 @@ ATTENTE_MAX = 60.0
 
 
 class ClientRegule:
-    """Espace les appels par ATS (chaque ATS a son rythme) autour d'un transport HTTP.
+    """Espace les appels par ATS (chaque ATS a son rythme) autour d'un transport HTTP. Un seul
+    client par processus : il est sûr entre fils.
 
     Un 429 est repris avec un backoff exponentiel, plafonné à `ATTENTE_MAX` secondes.
     """
@@ -84,13 +97,14 @@ class ClientRegule:
         self._maintenant = maintenant
         self._maintenant_http = maintenant_http
         self._dernier_appel: dict[str, float] = {}
+        self._verrou = threading.Lock()
 
-    def get(self, ats: str, url: str) -> Reponse:
+    def get(self, ats: str, url: str, *, etag: str | None = None) -> Reponse:
         """Réponse de l'ATS ; un 429 est repris (délai doublé, `Retry-After` respecté)."""
         delai = self._delai_initial
         for tentative in range(1, self._tentatives + 1):
             self._espacer(ats)
-            reponse = self._transport.get(url)
+            reponse = self._transport.get(url, etag=etag)
             if reponse.statut != 429:
                 return reponse
             if tentative < self._tentatives:
@@ -100,17 +114,20 @@ class ClientRegule:
         raise LimiteDeDebit(f"{ats} : 429 après {self._tentatives} tentatives sur {url}")
 
     def _espacer(self, ats: str) -> None:
+        """Réserve sous le verrou le prochain créneau de l'ATS, puis l'attend hors du verrou :
+        des fils concurrents (polling, Adéquations) restent espacés sans se bloquer entre ATS."""
         intervalle = self._intervalles.get(ats, self._intervalle_defaut)
-        dernier = self._dernier_appel.get(ats)
-        if dernier is not None:
-            attente = dernier + intervalle - self._maintenant()
-            if attente > 0:
-                self._dormir(attente)
-        self._dernier_appel[ats] = self._maintenant()
+        with self._verrou:
+            maintenant = self._maintenant()
+            dernier = self._dernier_appel.get(ats)
+            creneau = maintenant if dernier is None else max(maintenant, dernier + intervalle)
+            self._dernier_appel[ats] = creneau
+        if creneau > maintenant:
+            self._dormir(creneau - maintenant)
 
     def _retry_after(self, reponse: Reponse) -> float:
         """Secondes demandées par `Retry-After` (entier ou date HTTP) ; 0 sinon."""
-        valeur = next((v for n, v in reponse.entetes.items() if n.lower() == "retry-after"), None)
+        valeur = reponse.entete("retry-after")
         if valeur is None:
             return 0.0
         try:
@@ -134,9 +151,10 @@ class TransportHttpx:
             timeout=20.0, headers={"User-Agent": "assistant-emploi"}
         )
 
-    def get(self, url: str) -> Reponse:
+    def get(self, url: str, *, etag: str | None = None) -> Reponse:
+        entetes = {"If-None-Match": etag} if etag else None
         try:
-            reponse = self._client.get(url)
+            reponse = self._client.get(url, headers=entetes)
         except httpx.HTTPError as erreur:  # délai dépassé, connexion refusée, TLS…
             raise ErreurAts(f"erreur réseau sur {url} : {erreur}") from erreur
         try:

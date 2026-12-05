@@ -53,6 +53,7 @@ from assistant_emploi.travaux import (
     mettre_en_file_verification_dossier,
 )
 from assistant_emploi.worker import processus
+from assistant_emploi.worker.entreprises_cibles import ajouter_entreprise_de_l_offre
 from assistant_emploi.worker.planification import TACHES_PLANIFIEES, TachePlanifiee
 from assistant_emploi.worker.reprise import reprendre_travaux_abandonnes
 
@@ -153,7 +154,26 @@ async def _precharger(dossier: str) -> list[int]:
 @cache
 def _pipeline_adequation() -> PipelineAdequation:
     """Le pipeline du processus, assemblé au premier travail d'Adéquation."""
-    return PipelineAdequation.depuis_reglages(Settings(), get_engine())
+    return PipelineAdequation.depuis_reglages(
+        Settings(), get_engine(), processus.client_ats_du_processus()
+    )
+
+
+async def _ajouter_l_entreprise_cible(offre_id: int) -> None:
+    """L'ajout automatique de l'entreprise de l'Offre aux Entreprises cibles. Un échec (service
+    Dépôt, ATS) est journalisé sans faire échouer l'Adéquation : la prochaine Offre de cette
+    entreprise qui passe le Pré-tri le retentera."""
+    try:
+        await asyncio.to_thread(
+            ajouter_entreprise_de_l_offre,
+            processus.depot_du_processus(),
+            get_engine(),
+            processus.client_ats_du_processus(),
+            offre_id,
+            processus.horloge_du_processus(),
+        )
+    except Exception:
+        logger.exception("Offre %s : ajout automatique de son Entreprise cible en échec", offre_id)
 
 
 def construire_app(
@@ -181,6 +201,7 @@ def construire_app(
         adequation = await pipeline_adequation().evaluer(offre_id)
         if adequation is not None and adequation.alerte_immediate:
             await mettre_en_file_alerte_immediate(app, offre_id)
+        await _ajouter_l_entreprise_cible(offre_id)
 
     @app.task(name=NOM_TRAVAIL_ALERTE_IMMEDIATE, retry=REPRISE_ALERTE_IMMEDIATE)
     async def alerter(offre_id: int) -> None:
