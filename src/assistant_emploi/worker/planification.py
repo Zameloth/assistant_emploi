@@ -9,11 +9,9 @@ from functools import lru_cache
 from croniter import croniter
 from procrastinate import App
 
-from assistant_emploi.collecte.ats.client import Client
 from assistant_emploi.collecte.polling import poller_entreprises_cibles
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_engine
-from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import PARIS, Horloge, HorlogeReelle
 from assistant_emploi.messagerie.filtre import Filtre
 from assistant_emploi.messagerie.imap import messagerie_depuis_reglages
@@ -25,6 +23,7 @@ from assistant_emploi.suivi.suggestions import actualiser_suggestions
 from assistant_emploi.suivi.tri import actualiser_offres_ignorees
 from assistant_emploi.travaux import mettre_en_file_adequation
 from assistant_emploi.worker import processus
+from assistant_emploi.worker.entreprises_cibles import offres_du_polling_sans_adequation
 from assistant_emploi.worker.reprise import reprendre_travaux_abandonnes
 
 # Aucune tâche planifiée ne se déclenche pendant la sauvegarde de la base.
@@ -65,25 +64,28 @@ async def _demo(app: App) -> None:
     """Tâche de démonstration : prouve la chaîne planification, worker, heartbeat."""
 
 
-_depot: Callable[[], Depot] = processus.depot_du_processus
-
-
 async def _cache_des_candidatures(app: App) -> None:
     """Reconstruit le cache des Candidatures dont le `suivi.yaml` a changé (ADR 0001)."""
-    await asyncio.to_thread(mettre_a_jour_cache, _depot(), get_engine())
+    await asyncio.to_thread(mettre_a_jour_cache, processus.depot_du_processus(), get_engine())
 
 
 async def _suggestions(app: App) -> None:
     """Suggère la Relance et le passage à « sans réponse » dus selon `attentes.yaml`."""
     await asyncio.to_thread(
-        actualiser_suggestions, _depot(), get_engine(), processus.horloge_du_processus()
+        actualiser_suggestions,
+        processus.depot_du_processus(),
+        get_engine(),
+        processus.horloge_du_processus(),
     )
 
 
 async def _offres_ignorees(app: App) -> None:
     """Passe en « ignorée » les Offres du Tri restées sans décision (délai d'`attentes.yaml`)."""
     await asyncio.to_thread(
-        actualiser_offres_ignorees, _depot(), get_engine(), processus.horloge_du_processus()
+        actualiser_offres_ignorees,
+        processus.depot_du_processus(),
+        get_engine(),
+        processus.horloge_du_processus(),
     )
 
 
@@ -123,21 +125,30 @@ async def _releve_imap(app: App) -> None:
     )
 
 
-_client_ats: Callable[[], Client] = processus.client_ats_du_processus
-
-
 async def _polling_entreprises_cibles(app: App) -> None:
-    """Lit le board de chaque Entreprise cible et met en file l'Adéquation de ses nouvelles
-    Offres."""
-    resultat = await asyncio.to_thread(
-        poller_entreprises_cibles,
-        _depot(),
-        get_engine(),
-        _client_ats(),
-        processus.horloge_du_processus(),
-    )
-    for offre_id in resultat.nouvelles:
+    """Remet en file les Offres du polling restées sans Adéquation (polling précédent
+    interrompu), puis lit le board de chaque Entreprise cible et met en file l'Adéquation de
+    ses nouvelles Offres, board par board."""
+    engine = get_engine()
+    for offre_id in await asyncio.to_thread(offres_du_polling_sans_adequation, engine):
         await mettre_en_file_adequation(app, offre_id)
+    boucle = asyncio.get_running_loop()
+
+    def mettre_en_file(offres: list[int]) -> None:
+        for offre_id in offres:
+            asyncio.run_coroutine_threadsafe(
+                mettre_en_file_adequation(app, offre_id), boucle
+            ).result()
+
+    await asyncio.to_thread(
+        poller_entreprises_cibles,
+        processus.depot_du_processus(),
+        engine,
+        processus.client_ats_du_processus(),
+        processus.horloge_du_processus(),
+        mettre_en_file=mettre_en_file,
+        fenetre=timedelta(days=Settings().fenetre_deduplication_jours),
+    )
 
 
 TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (

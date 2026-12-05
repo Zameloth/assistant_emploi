@@ -239,6 +239,11 @@ class SmartRecruiters(_Adaptateur):
         offres = (self.recuperer(slug, id_offre, entreprise=entreprise) for id_offre in ids)
         return [offre for offre in offres if offre is not None]
 
+    def publie(self, slug: str) -> bool:
+        """Vrai si le board publie au moins une Offre, tous pays confondus (un seul appel)."""
+        reponse = self._get(f"{self._BASE}/{slug}/postings?limit=1&offset=0")
+        return bool(reponse and reponse.corps.get("totalFound"))
+
     def recuperer(
         self, slug: str, id_offre: str, *, entreprise: str | None = None
     ) -> OffreAts | None:

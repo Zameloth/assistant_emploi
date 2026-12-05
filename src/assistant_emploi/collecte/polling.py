@@ -2,8 +2,8 @@
 
 Usage, depuis la tâche planifiée `polling_entreprises_cibles` (toutes les 2 h, de 8 h à 20 h) :
 
-    resultat = poller_entreprises_cibles(depot, engine, client, horloge)
-    # puis l'Adéquation de chaque Offre de `resultat.nouvelles` est mise en file
+    poller_entreprises_cibles(depot, engine, client, horloge, mettre_en_file=en_file, fenetre=f)
+    # `en_file` reçoit les Offres créées par chaque board, sitôt commitées
 
 Le board de chaque Entreprise cible à accès ATS de `entreprises_cibles.yaml` est lu par l'API de
 son ATS ; seules les Offres que l'assistant ne connaît pas encore sont enregistrées. Aucune
@@ -11,18 +11,18 @@ transaction n'est ouverte pendant un appel à l'ATS.
 """
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Engine, func, or_, select
+from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 
-from assistant_emploi.adequation.models import Adequation
-from assistant_emploi.collecte.ats.adaptateurs import Lever, registre_ats
+from assistant_emploi.collecte.ats.adaptateurs import Lever, SmartRecruiters, registre_ats
 from assistant_emploi.collecte.ats.client import Client, Reponse
 from assistant_emploi.collecte.ats.port import Ats, BoardInconnu, ErreurAts, OffreAts
 from assistant_emploi.collecte.ats.texte import extraire_ville
+from assistant_emploi.collecte.dedup import FENETRE_PAR_DEFAUT
 from assistant_emploi.collecte.models import EtatEntrepriseCible, OffreCanonique
 from assistant_emploi.collecte.service import en_utc, enregistrer_offre
 from assistant_emploi.depot.fichiers import AccesAts, EntrepriseCible
@@ -30,11 +30,6 @@ from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge
 
 logger = logging.getLogger(__name__)
-
-DELAI_SUSPECT = timedelta(days=90)
-"""Un board SmartRecruiters vide aussi longtemps est marqué suspect."""
-DELAI_SANS_OFFRE = timedelta(days=90)
-"""Une Entreprise cible sans Offre passant le Pré-tri aussi longtemps est signalée."""
 
 
 @dataclass(frozen=True)
@@ -44,46 +39,117 @@ class ResultatPolling:
 
 
 def poller_entreprises_cibles(
-    depot: Depot, engine: Engine, client: Client, horloge: Horloge
+    depot: Depot,
+    engine: Engine,
+    client: Client,
+    horloge: Horloge,
+    *,
+    mettre_en_file: Callable[[list[int]], None] = lambda _: None,
+    fenetre: timedelta = FENETRE_PAR_DEFAUT,
 ) -> ResultatPolling:
-    """Lit le board de chaque Entreprise cible à accès ATS et enregistre ses nouvelles Offres."""
+    """Lit le board de chaque Entreprise cible à accès ATS et enregistre ses nouvelles Offres.
+
+    `mettre_en_file` reçoit les Offres créées par chaque board, sitôt commitées : une panne
+    plus loin ne les perd pas. Un board en échec (ATS, réponse illisible) est noté en erreur et
+    n'empêche pas de lire les suivants.
+    """
     nouvelles: list[int] = []
-    for entreprise in depot.entreprises_cibles():
+    entreprises = depot.entreprises_cibles()
+    _synchroniser(engine, entreprises, horloge.maintenant())
+    for entreprise in entreprises:
         acces = entreprise.acces
         if not isinstance(acces, AccesAts):
             continue  # les endpoints de site carrière ne sont pas encore lus
         maintenant = horloge.maintenant()
-        client_du_board = _ClientDuBoard(client, _etag(engine, acces))
         try:
-            offres = _adaptateur(acces, client_du_board).lister(
-                acces.slug, entreprise=entreprise.nom
+            creees = _poller_un_board(engine, client, entreprise, acces, maintenant, fenetre)
+        except Exception as erreur:  # réponse illisible, Offre incomplète… : board suivant
+            logger.exception("Polling de %s en échec", entreprise.nom)
+            _noter(
+                engine, entreprise, acces, maintenant, erreur=f"{type(erreur).__name__} : {erreur}"
             )
-        except _BoardInchange:
-            _noter(engine, entreprise, acces, maintenant, erreur=None)
             continue
-        except BoardInconnu as erreur:
-            if acces.ats != "smartrecruiters":
-                _noter(engine, entreprise, acces, maintenant, erreur=str(erreur), cassee=True)
-                continue
-            # Chez SmartRecruiters, un board vide répond comme un slug inconnu : l'identité a
-            # été vérifiée à l'ajout, c'est donc un board vide (suspect s'il le reste 90 jours).
-            offres = []
-        except ErreurAts as erreur:  # panne passagère : l'entreprise n'est pas cassée pour autant
-            logger.warning("Polling de %s : %s", entreprise.nom, erreur)
-            _noter(engine, entreprise, acces, maintenant, erreur=str(erreur))
-            continue
-        nouvelles += _enregistrer_nouvelles(engine, acces.ats, offres, maintenant)
-        _noter(
-            engine,
-            entreprise,
-            acces,
-            maintenant,
-            erreur=None,
-            cassee=False,
-            etag=client_du_board.etag,
-            vide=not offres,
-        )
+        if creees:
+            mettre_en_file(creees)
+            nouvelles += creees
     return ResultatPolling(nouvelles=nouvelles)
+
+
+def _poller_un_board(
+    engine: Engine,
+    client: Client,
+    entreprise: EntrepriseCible,
+    acces: AccesAts,
+    maintenant: datetime,
+    fenetre: timedelta,
+) -> list[int]:
+    """Lit un board, enregistre ses nouvelles Offres et note le polling ; renvoie les Offres
+    créées."""
+    client_du_board = _ClientDuBoard(client, _etag(engine, acces))
+    try:
+        offres = _adaptateur(acces, client_du_board).lister(acces.slug, entreprise=entreprise.nom)
+    except _BoardInchange:
+        _noter(engine, entreprise, acces, maintenant, erreur=None)
+        return []
+    except BoardInconnu as erreur:
+        if acces.ats != "smartrecruiters":
+            _noter(engine, entreprise, acces, maintenant, erreur=str(erreur), cassee=True)
+            return []
+        # Chez SmartRecruiters, un board vide répond comme un slug inconnu : l'identité a
+        # été vérifiée à l'ajout, c'est donc un board vide (suspect s'il le reste 90 jours).
+        # Vide en France seulement, il publie ailleurs : le compte vit, il n'est pas suspect.
+        offres = []
+        if SmartRecruiters(client).publie(acces.slug):
+            _noter(engine, entreprise, acces, maintenant, erreur=None, cassee=False, vide=False)
+            return []
+    except ErreurAts as erreur:  # panne passagère : l'entreprise n'est pas cassée pour autant
+        logger.warning("Polling de %s : %s", entreprise.nom, erreur)
+        _noter(engine, entreprise, acces, maintenant, erreur=str(erreur))
+        return []
+    creees = _enregistrer_nouvelles(engine, acces.ats, offres, maintenant, fenetre)
+    _noter(
+        engine,
+        entreprise,
+        acces,
+        maintenant,
+        erreur=None,
+        cassee=False,
+        etag=client_du_board.etag,
+        vide=not offres,
+    )
+    return creees
+
+
+DELAI_AJOUT_EN_SUSPENS = timedelta(hours=1)
+"""Un ajout automatique noté mais absent du fichier après ce délai n'a pas été commité."""
+
+
+def _synchroniser(
+    engine: Engine, entreprises: Sequence[EntrepriseCible], maintenant: datetime
+) -> None:
+    """Accorde les états au fichier, sans jamais toucher au fichier : une entreprise qui en a
+    disparu (retirée à la main, ou renommée) n'est plus présente, ne compte plus comme cassée, et
+    est notée retirée pour que l'ajout automatique ne la remette pas ; une entreprise remise à la
+    main redevient présente. Un ajout automatique jamais arrivé au fichier est oublié."""
+    au_fichier = {
+        cle_entreprise(e.acces.ats, e.acces.slug)
+        for e in entreprises
+        if isinstance(e.acces, AccesAts)
+    }
+    maintenant = maintenant.astimezone(UTC)
+    with Session(engine) as session, session.begin():
+        for etat in session.scalars(select(EtatEntrepriseCible)):
+            if etat.cle in au_fichier:
+                etat.presente, etat.retiree_le = True, None
+            elif etat.presente:
+                etat.presente, etat.cassee = False, False
+                etat.retiree_le = etat.retiree_le or maintenant
+            elif (
+                etat.ajoutee_le is not None
+                and etat.retiree_le is None
+                and maintenant - en_utc(etat.ajoutee_le) >= DELAI_AJOUT_EN_SUSPENS
+            ):
+                session.delete(etat)
 
 
 class _BoardInchange(Exception):
@@ -93,7 +159,11 @@ class _BoardInchange(Exception):
 class _ClientDuBoard:
     """Le client d'un polling de board : la première requête (le board, ou sa première page) est
     conditionnelle à l'ETag connu, et son ETag est retenu ; les suivantes (pages, détail des
-    Offres) ne le sont pas."""
+    Offres) ne le sont pas.
+
+    Limite : chez SmartRecruiters, l'ETag ne couvre que la première page de la liste (100 Offres,
+    filtrées par pays). Une Offre ajoutée ou retirée change son `totalFound`, donc son ETag ; un
+    changement dans le détail d'une Offre déjà publiée passe inaperçu."""
 
     def __init__(self, client: Client, etag: str | None) -> None:
         self._client = client
@@ -113,74 +183,6 @@ class _ClientDuBoard:
         return reponse
 
 
-@dataclass(frozen=True)
-class EtatLu:
-    """L'état technique du polling d'une Entreprise cible."""
-
-    nom: str
-    ats: str
-    slug: str
-    dernier_polling_le: datetime | None
-    erreur: str | None
-    cassee: bool
-    etag: str | None
-    suspecte: bool
-    """Un board SmartRecruiters vide depuis au moins 90 jours : le slug n'est peut-être plus
-    le bon (SmartRecruiters ne répond jamais 404)."""
-    signalee: bool
-    """Aucune de ses Offres n'a passé le Pré-tri depuis au moins 90 jours (ou depuis que le
-    polling la suit) : signalée au rapport mensuel."""
-
-
-def etats_entreprises_cibles(session: Session, horloge: Horloge) -> list[EtatLu]:
-    """L'état technique de chaque Entreprise cible déjà vue par le polling, par nom."""
-    maintenant = horloge.maintenant()
-    lignes = session.scalars(select(EtatEntrepriseCible).order_by(EtatEntrepriseCible.nom))
-    return [
-        EtatLu(
-            nom=ligne.nom,
-            ats=ligne.ats,
-            slug=ligne.slug,
-            dernier_polling_le=_date(ligne.dernier_polling_le),
-            erreur=ligne.erreur,
-            cassee=ligne.cassee,
-            etag=ligne.etag,
-            suspecte=ligne.ats == "smartrecruiters"
-            and ligne.board_vide_depuis is not None
-            and maintenant - en_utc(ligne.board_vide_depuis) >= DELAI_SUSPECT,
-            signalee=maintenant - _derniere_offre_retenue(session, ligne) >= DELAI_SANS_OFFRE,
-        )
-        for ligne in lignes
-    ]
-
-
-def _derniere_offre_retenue(session: Session, etat: EtatEntrepriseCible) -> datetime:
-    """Le dernier Pré-tri passé par une Offre de son board, ou le début de son suivi."""
-    derniere = session.scalar(
-        select(func.max(Adequation.evaluee_le))
-        .join(OffreCanonique, OffreCanonique.id == Adequation.offre_id)
-        .where(
-            OffreCanonique.cle_ats.startswith(f"{etat.cle}:", autoescape=True),
-            or_(Adequation.etape_elimination.is_(None), Adequation.etape_elimination != "pre_tri"),
-        )
-    )
-    return max(
-        en_utc(etat.suivie_depuis), en_utc(derniere) if derniere else en_utc(etat.suivie_depuis)
-    )
-
-
-def compter_entreprises_cassees(session: Session) -> int:
-    """Le nombre d'Entreprises cibles « cassées » (board en 404) : une métrique d'alerte."""
-    return (
-        session.scalar(
-            select(func.count())
-            .select_from(EtatEntrepriseCible)
-            .where(EtatEntrepriseCible.cassee.is_(True))
-        )
-        or 0
-    )
-
-
 def cle_entreprise(ats: str, slug: str) -> str:
     """La clé de l'état technique d'une Entreprise cible : `<ats>:<slug>`, slug en minuscules."""
     return f"{ats}:{slug.lower()}"
@@ -190,10 +192,6 @@ def _etag(engine: Engine, acces: AccesAts) -> str | None:
     with Session(engine) as session:
         etat = session.get(EtatEntrepriseCible, cle_entreprise(acces.ats, acces.slug))
         return etat.etag if etat else None
-
-
-def _date(moment: datetime | None) -> datetime | None:
-    return en_utc(moment) if moment else None
 
 
 def _noter(
@@ -218,10 +216,12 @@ def _noter(
                 ats=acces.ats,
                 slug=acces.slug,
                 cassee=False,
+                presente=True,
                 suivie_depuis=maintenant,
             )
             session.add(etat)
         etat.nom = entreprise.nom
+        etat.presente = True
         etat.dernier_polling_le = maintenant
         etat.erreur = erreur
         if cassee is not None:
@@ -239,7 +239,7 @@ def _adaptateur(acces: AccesAts, client: Client) -> Ats:
 
 
 def _enregistrer_nouvelles(
-    engine: Engine, ats: str, offres: Sequence[OffreAts], vue_le: datetime
+    engine: Engine, ats: str, offres: Sequence[OffreAts], vue_le: datetime, fenetre: timedelta
 ) -> list[int]:
     """Enregistre les Offres dont la clé ATS est inconnue ; renvoie les Offres canoniques créées
     (une Offre déjà vue ailleurs, rattachée par la déduplication, n'est pas nouvelle)."""
@@ -252,6 +252,16 @@ def _enregistrer_nouvelles(
                 )
             )
         )
+        if connues:
+            # Toujours publiées : la fenêtre de la clé floue court depuis leur dernière vue.
+            session.execute(
+                update(OffreCanonique)
+                .where(
+                    OffreCanonique.cle_ats.in_(connues),
+                    OffreCanonique.derniere_vue_le < vue_le,
+                )
+                .values(derniere_vue_le=vue_le)
+            )
         for offre in offres:
             if offre.cle_ats in connues:
                 continue
@@ -266,6 +276,7 @@ def _enregistrer_nouvelles(
                 texte=offre.texte,
                 collectes=offre.champs,
                 cle_ats=offre.cle_ats,
+                fenetre=fenetre,
             )
             if resultat.creee:
                 creees.append(resultat.offre.id)

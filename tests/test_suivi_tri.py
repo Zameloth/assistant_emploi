@@ -12,7 +12,7 @@ from assistant_emploi.depot.factice import depot_factice
 from assistant_emploi.horloge import PARIS, HorlogeReglable
 from assistant_emploi.notifications.presentation import presenter
 from assistant_emploi.suivi.tri import ecarter, lire_fiche, lire_tri, plus_tard
-from assistant_emploi.worker import planification, processus
+from assistant_emploi.worker import processus
 from assistant_emploi.worker.planification import TACHES_PLANIFIEES
 
 RACINE = Path(__file__).resolve().parents[1]
@@ -25,7 +25,7 @@ def passer_la_tache(tmp_path, monkeypatch):
     """Fait tourner la tâche planifiée « offres_ignorees » le 3 décembre 2026, sur le Dépôt du
     persona (délai « ignorée » de 14 jours)."""
     depot = depot_factice(PERSONA, tmp_path / "depot")
-    monkeypatch.setattr(planification, "_depot", lambda: depot)
+    monkeypatch.setattr(processus, "depot_du_processus", lambda: depot)
     monkeypatch.setattr(processus, "horloge_du_processus", lambda: LE_3_DECEMBRE)
     get_engine.cache_clear()
     tache = next(t for t in TACHES_PLANIFIEES if t.nom == "offres_ignorees")

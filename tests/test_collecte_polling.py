@@ -19,12 +19,13 @@ from sqlalchemy.orm import Session
 from assistant_emploi.adequation.models import Adequation
 from assistant_emploi.collecte.ats import ClientEnregistre, Reponse
 from assistant_emploi.collecte.models import OffreCanonique
-from assistant_emploi.collecte.polling import (
+from assistant_emploi.collecte.polling import poller_entreprises_cibles
+from assistant_emploi.collecte.service import enregistrer_offre
+from assistant_emploi.depot.factice import depot_factice
+from assistant_emploi.exploitation.entreprises_cibles import (
     compter_entreprises_cassees,
     etats_entreprises_cibles,
-    poller_entreprises_cibles,
 )
-from assistant_emploi.depot.factice import depot_factice
 from assistant_emploi.horloge import PARIS, HorlogeReglable
 
 RACINE = Path(__file__).resolve().parents[1]
@@ -193,6 +194,10 @@ SR_DETAILS = {
 }
 
 
+SR_MONDE = f"{SR}?limit=1&offset=0"
+SR_VIDE = Reponse(200, _json("smartrecruiters_vide.json"))
+
+
 def test_un_board_a_l_etag_inchange_n_est_pas_relu(engine, entreprises, horloge):
     depot = entreprises(CONSEIL)
     page = Reponse(200, _json("smartrecruiters_board.json"), {"ETag": 'W/"34-v1"'})
@@ -214,7 +219,7 @@ def test_un_board_smartrecruiters_vide_n_est_pas_casse_mais_devient_suspect_apre
     engine, entreprises, horloge
 ):
     depot = entreprises(CONSEIL)
-    vide = ClientEnregistre({SR_PAGE: Reponse(200, _json("smartrecruiters_vide.json"))})
+    vide = ClientEnregistre({SR_PAGE: SR_VIDE, SR_MONDE: SR_VIDE})
     poller_entreprises_cibles(depot, engine, vide, horloge)
     etat = _etats(engine, horloge)["Conseil Exemple"]
     assert (etat.cassee, etat.suspecte, etat.erreur) == (False, False, None)
@@ -233,7 +238,7 @@ def test_un_board_smartrecruiters_qui_publie_de_nouveau_n_est_plus_suspect(
     engine, entreprises, horloge
 ):
     depot = entreprises(CONSEIL)
-    vide = ClientEnregistre({SR_PAGE: Reponse(200, _json("smartrecruiters_vide.json"))})
+    vide = ClientEnregistre({SR_PAGE: SR_VIDE, SR_MONDE: SR_VIDE})
     poller_entreprises_cibles(depot, engine, vide, horloge)
     horloge.avancer(timedelta(days=100))
     board = Reponse(200, _json("smartrecruiters_board.json"))
@@ -303,3 +308,98 @@ def _ids_de(engine, prefixe: str) -> set[int]:
                 select(OffreCanonique.id).where(OffreCanonique.cle_ats.startswith(prefixe))
             )
         )
+
+
+ASHBY = """\
+- nom: Exemple Ashby
+  acces:
+    type: ats
+    ats: ashby
+    slug: exemple-ashby
+  ajout: manuel
+"""
+ASHBY_URL = "https://api.ashbyhq.com/posting-api/job-board/exemple-ashby"
+
+
+def test_un_board_illisible_n_empeche_ni_la_mise_en_file_des_precedents_ni_la_lecture_des_suivants(
+    engine, entreprises, horloge
+):
+    depot = entreprises(ROBOTIQUE + ASHBY + CADENCE)
+    client = ClientEnregistre(
+        {
+            GH: Reponse(200, _json("greenhouse_board.json")),
+            ASHBY_URL: Reponse(200, None),  # corps 200 qui n'est pas du JSON
+            LEVER_EU: Reponse(200, _json("lever_eu_board.json")),
+        }
+    )
+    en_file: list[list[int]] = []
+
+    resultat = poller_entreprises_cibles(
+        depot, engine, client, horloge, mettre_en_file=en_file.append
+    )
+
+    assert [len(lot) for lot in en_file] == [3, 3]  # au fil des boards, sans celui en échec
+    assert sorted(resultat.nouvelles) == sorted(en_file[0] + en_file[1])
+    etats = _etats(engine, horloge)
+    assert etats["Exemple Ashby"].erreur
+    assert not etats["Exemple Ashby"].cassee
+    assert etats["Cadence Exemple"].erreur is None
+
+
+def test_une_entreprise_cassee_retiree_du_fichier_ne_compte_plus(engine, entreprises, horloge):
+    depot = entreprises(CADENCE + ROBOTIQUE)
+    client = ClientEnregistre(
+        {LEVER_EU: Reponse(404), GH: Reponse(200, _json("greenhouse_board.json"))}
+    )
+    poller_entreprises_cibles(depot, engine, client, horloge)
+    depot.retirer_entreprise_cible("lever", "cadence-exemple")  # Théo, à la main
+    horloge.avancer(timedelta(hours=2))
+
+    poller_entreprises_cibles(depot, engine, client, horloge)
+
+    assert list(_etats(engine, horloge)) == ["Exemple Robotique"]
+    with Session(engine) as session:
+        assert compter_entreprises_cassees(session) == 0
+
+
+def test_une_offre_revue_au_polling_reste_reconnaissable_par_la_cle_floue(
+    engine, entreprises, horloge
+):
+    depot = entreprises(ROBOTIQUE)
+    client = ClientEnregistre({GH: Reponse(200, _json("greenhouse_board.json"))})
+    poller_entreprises_cibles(depot, engine, client, horloge)
+    horloge.avancer(timedelta(days=35))
+    poller_entreprises_cibles(depot, engine, client, horloge)  # toujours publiée
+    horloge.avancer(timedelta(days=5))
+
+    with Session(engine) as session, session.begin():
+        alerte = enregistrer_offre(  # la même Offre, vue dans un email d'alerte à J+40
+            session,
+            vue_le=horloge.maintenant(),
+            source="Welcome to the Jungle",
+            entreprise="Exemple Robotique",
+            titre="Responsable Partenariats (H/F)",
+            ville="Paris",
+        )
+
+    assert not alerte.creee
+
+
+def test_un_board_smartrecruiters_sans_offre_en_france_mais_actif_ailleurs_n_est_pas_suspect(
+    engine, entreprises, horloge
+):
+    depot = entreprises(CONSEIL)
+    client = ClientEnregistre(
+        {
+            SR_PAGE: Reponse(200, _json("smartrecruiters_vide.json")),
+            SR_MONDE: Reponse(
+                200, _json("smartrecruiters_board.json")
+            ),  # des Offres hors de France
+        }
+    )
+    poller_entreprises_cibles(depot, engine, client, horloge)
+    horloge.avancer(timedelta(days=100))
+
+    poller_entreprises_cibles(depot, engine, client, horloge)
+
+    assert not _etats(engine, horloge)["Conseil Exemple"].suspecte

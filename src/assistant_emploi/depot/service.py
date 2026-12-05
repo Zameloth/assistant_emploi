@@ -302,7 +302,16 @@ class ServiceDepot:
             chemin.write_text(nouveau, encoding="utf-8")
             return [ENTREPRISES_CIBLES]
 
-        self.ecrire(f"Entreprises cibles : ajout de {entreprise.nom}", ajouter)
+        with self._verrou:
+            # Déjà présente dans le clone : ni fetch, ni rebase, ni push pour un commit vide.
+            if isinstance(entreprise.acces, AccesAts) and any(
+                isinstance(e.acces, AccesAts)
+                and e.acces.ats == entreprise.acces.ats
+                and e.acces.slug.lower() == entreprise.acces.slug.lower()
+                for e in self.entreprises_cibles()
+            ):
+                return False
+            self.ecrire(f"Entreprises cibles : ajout de {entreprise.nom}", ajouter)
         return ajoutee[0]
 
     def retirer_entreprise_cible(self, ats: str, slug: str) -> bool:

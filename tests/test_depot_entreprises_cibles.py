@@ -97,8 +97,8 @@ def test_l_ajout_d_une_entreprise_cible_est_commite_et_pousse(depot, distant, pe
     ecrit = _git(distant, "show", "main:entreprises_cibles.yaml")
     assert ecrit.startswith(avant)  # les entrées et commentaires de Théo restent tels quels
     assert ecrit.removeprefix(avant) == (
-        "- nom: Orme Conseil\n  acces:\n    type: ats\n    ats: greenhouse\n"
-        "    slug: ormeconseil\n  ajout: automatique\n"
+        '- nom: "Orme Conseil"\n  acces:\n    type: ats\n    ats: greenhouse\n'
+        '    slug: "ormeconseil"\n  ajout: automatique\n'
     )
 
 
@@ -128,8 +128,8 @@ def test_le_retrait_d_une_entreprise_cible_est_commite_et_garde_les_autres_entre
     assert "Atelier Quantique" in message
     assert fichiers == ["entreprises_cibles.yaml"]
     ecrit = _git(distant, "show", "main:entreprises_cibles.yaml")
-    bloc = (
-        "# Vu au salon.\n- nom: Atelier Quantique\n  acces:\n    type: ats\n    ats: lever\n"
+    bloc = (  # le commentaire au-dessus reste : il peut annoncer une section du fichier
+        "- nom: Atelier Quantique\n  acces:\n    type: ats\n    ats: lever\n"
         "    slug: atelier-quantique\n    instance: eu\n  ajout: manuel\n"
     )
     assert bloc in avant
@@ -142,3 +142,48 @@ def test_retirer_une_entreprise_qui_n_est_pas_cible_ne_commite_rien(depot, dista
     assert depot.retirer_entreprise_cible("greenhouse", "inconnue") is False
 
     assert _git(distant, "rev-parse", "main") == tete
+
+
+FIN_COMMENTEE = """\
+# Entreprises cibles fictives.
+
+- nom: "Lumen Analytics"
+  acces:
+    type: ats
+    ats: greenhouse
+    slug: "lumenanalytics"
+  ajout: manuel
+
+# À regarder plus tard :
+# - Orme Conseil, quand elle recrutera.
+#   (voir le salon de mars)
+"""
+
+
+def test_un_ajout_puis_son_retrait_rendent_le_fichier_a_l_identique(tmp_path):
+    persona = shutil.copytree(PERSONA, tmp_path / "persona")
+    (persona / "entreprises_cibles.yaml").write_text(FIN_COMMENTEE, encoding="utf-8")
+    depot = depot_factice(persona, tmp_path / "depot")
+    distant = tmp_path / "depot" / "distant.git"
+
+    depot.ajouter_entreprise_cible(ORME)
+    ajoute = _git(distant, "show", "main:entreprises_cibles.yaml")
+    depot.retirer_entreprise_cible("greenhouse", "ormeconseil")
+
+    assert ajoute.endswith(
+        "  ajout: automatique\n\n# À regarder plus tard :\n"
+        "# - Orme Conseil, quand elle recrutera.\n#   (voir le salon de mars)\n"
+    )
+    assert _git(distant, "show", "main:entreprises_cibles.yaml") == FIN_COMMENTEE
+
+
+def test_une_entreprise_deja_cible_est_reconnue_sans_toucher_au_distant(tmp_path):
+    service = depot_factice(PERSONA, tmp_path / "depot")
+    (tmp_path / "depot" / "distant.git").rename(tmp_path / "injoignable.git")
+    deja = EntrepriseCible(
+        nom="Lumen Analytics",
+        acces=AccesAts(ats="greenhouse", slug="lumenanalytics"),
+        ajout="automatique",
+    )
+
+    assert service.ajouter_entreprise_cible(deja) is False  # ni fetch, ni rebase, ni push

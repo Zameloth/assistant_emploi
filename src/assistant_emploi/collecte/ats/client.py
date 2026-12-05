@@ -6,6 +6,7 @@ qu'il faut exercer contre des réponses enregistrées. Un factice au niveau du p
 ne testerait rien de cette connaissance.
 """
 
+import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -67,7 +68,8 @@ ATTENTE_MAX = 60.0
 
 
 class ClientRegule:
-    """Espace les appels par ATS (chaque ATS a son rythme) autour d'un transport HTTP.
+    """Espace les appels par ATS (chaque ATS a son rythme) autour d'un transport HTTP. Un seul
+    client par processus : il est sûr entre fils.
 
     Un 429 est repris avec un backoff exponentiel, plafonné à `ATTENTE_MAX` secondes.
     """
@@ -93,6 +95,7 @@ class ClientRegule:
         self._maintenant = maintenant
         self._maintenant_http = maintenant_http
         self._dernier_appel: dict[str, float] = {}
+        self._verrou = threading.Lock()
 
     def get(self, ats: str, url: str, *, etag: str | None = None) -> Reponse:
         """Réponse de l'ATS ; un 429 est repris (délai doublé, `Retry-After` respecté)."""
@@ -109,13 +112,16 @@ class ClientRegule:
         raise LimiteDeDebit(f"{ats} : 429 après {self._tentatives} tentatives sur {url}")
 
     def _espacer(self, ats: str) -> None:
+        """Réserve sous le verrou le prochain créneau de l'ATS, puis l'attend hors du verrou :
+        des fils concurrents (polling, Adéquations) restent espacés sans se bloquer entre ATS."""
         intervalle = self._intervalles.get(ats, self._intervalle_defaut)
-        dernier = self._dernier_appel.get(ats)
-        if dernier is not None:
-            attente = dernier + intervalle - self._maintenant()
-            if attente > 0:
-                self._dormir(attente)
-        self._dernier_appel[ats] = self._maintenant()
+        with self._verrou:
+            maintenant = self._maintenant()
+            dernier = self._dernier_appel.get(ats)
+            creneau = maintenant if dernier is None else max(maintenant, dernier + intervalle)
+            self._dernier_appel[ats] = creneau
+        if creneau > maintenant:
+            self._dormir(creneau - maintenant)
 
     def _retry_after(self, reponse: Reponse) -> float:
         """Secondes demandées par `Retry-After` (entier ou date HTTP) ; 0 sinon."""

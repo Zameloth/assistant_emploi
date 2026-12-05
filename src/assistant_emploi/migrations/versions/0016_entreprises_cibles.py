@@ -31,6 +31,8 @@ def upgrade() -> None:
         sa.Column("board_vide_depuis", sa.DateTime(timezone=True), nullable=True),
         sa.Column("ajoutee_le", sa.DateTime(timezone=True), nullable=True),
         sa.Column("retiree_le", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("presente", sa.Boolean(), nullable=False),
+        sa.Column("annoncee_le", sa.DateTime(timezone=True), nullable=True),
         sa.PrimaryKeyConstraint("cle", name="pk_etat_entreprise_cible"),
     )
 

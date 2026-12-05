@@ -14,7 +14,6 @@ from sqlalchemy import create_engine
 
 from assistant_emploi.adequation.contexte import ContexteIndisponible
 from assistant_emploi.adequation.pipeline import PipelineAdequation
-from assistant_emploi.collecte.entreprises_cibles import ajouter_entreprise_de_l_offre
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_engine
 from assistant_emploi.depot.client import client_depot
@@ -42,6 +41,7 @@ from assistant_emploi.travaux import (
     mettre_en_file_verification_dossier,
 )
 from assistant_emploi.worker import processus
+from assistant_emploi.worker.entreprises_cibles import ajouter_entreprise_de_l_offre
 from assistant_emploi.worker.planification import TACHES_PLANIFIEES, TachePlanifiee
 from assistant_emploi.worker.reprise import reprendre_travaux_abandonnes
 
@@ -100,7 +100,9 @@ def _generateur_dossier() -> GenerateurDossier:
 @cache
 def _pipeline_adequation() -> PipelineAdequation:
     """Le pipeline du processus, assemblé au premier travail d'Adéquation."""
-    return PipelineAdequation.depuis_reglages(Settings(), get_engine())
+    return PipelineAdequation.depuis_reglages(
+        Settings(), get_engine(), processus.client_ats_du_processus()
+    )
 
 
 async def _ajouter_l_entreprise_cible(offre_id: int) -> None:

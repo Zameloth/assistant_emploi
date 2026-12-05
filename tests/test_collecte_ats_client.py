@@ -191,3 +191,26 @@ def test_le_client_enregistre_repond_304_a_l_etag_de_sa_reponse_seulement():
     assert client.get("lever", "https://a/1", etag='W/"v2"').statut == 304
     assert client.get("lever", "https://a/1", etag='W/"v1"').statut == 200
     assert client.get("lever", "https://a/1").statut == 200
+
+
+def test_des_appels_concurrents_a_un_meme_ats_restent_espaces():
+    import threading
+    import time
+
+    instants: list[float] = []
+
+    class _Horodate:
+        def get(self, url: str, *, etag: str | None = None) -> Reponse:
+            instants.append(time.monotonic())
+            return Reponse(200, {})
+
+    client = ClientRegule(_Horodate(), intervalle_defaut=0.05)
+    fils = [threading.Thread(target=client.get, args=("lever", f"https://a/{i}")) for i in range(4)]
+    for fil in fils:
+        fil.start()
+    for fil in fils:
+        fil.join()
+
+    ecarts = [b - a for a, b in zip(sorted(instants), sorted(instants)[1:], strict=False)]
+    assert len(instants) == 4
+    assert min(ecarts) >= 0.045

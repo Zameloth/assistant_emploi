@@ -105,3 +105,8 @@ class EtatEntrepriseCible(Base):
     l'annonce."""
     retiree_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     """Quand Théo l'a retirée d'un geste : l'ajout automatique ne la remet plus."""
+    presente: Mapped[bool] = mapped_column(Boolean, default=False)
+    """Dans `entreprises_cibles.yaml` au dernier polling (ou depuis son ajout automatique) ; seules
+    les entreprises présentes comptent dans les métriques, et la fiche de l'Offre."""
+    annoncee_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """Quand le Digest a annoncé son ajout automatique."""

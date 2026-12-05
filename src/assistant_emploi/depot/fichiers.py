@@ -22,6 +22,7 @@ from pydantic import (
     model_validator,
 )
 from ruamel.yaml import YAML
+from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
 from assistant_emploi.suivi.etats import (
     EtatAvantEnvoi,
@@ -569,43 +570,60 @@ def _meme_acces_ats(entreprise: Any, ats: str, slug: str) -> bool:
 
 
 def ajouter_entreprise_cible(texte: str, entreprise: EntrepriseCible) -> str | None:
-    """Le texte `texte` de `entreprises_cibles.yaml` avec `entreprise` ajoutée à la fin, ou `None`
-    si une entrée a déjà le même ATS et le même slug. Les commentaires de Théo restent."""
-    document = _yaml_aller_retour(liste_a_la_racine=True).load(texte)
-    if document is None:
-        document = []
+    """Le texte `texte` de `entreprises_cibles.yaml` avec `entreprise` ajoutée après la dernière
+    entrée, ou `None` si une entrée a déjà le même ATS et le même slug.
+
+    L'ajout est textuel : les lignes de Théo restent telles quelles, et un bloc de commentaires
+    en fin de fichier reste en fin de fichier. Le nom et le slug sont entre guillemets doubles,
+    comme dans le fichier de Théo.
+    """
+    document: Any = _yaml_aller_retour(liste_a_la_racine=True).load(texte) or []
     acces = entreprise.acces
     if isinstance(acces, AccesAts) and any(
         _meme_acces_ats(e, acces.ats, acces.slug) for e in document
     ):
         return None
-    document.append(_types_yaml(entreprise.model_dump(mode="python", exclude_none=True)))
-    return _texte_yaml(document, liste_a_la_racine=True)
+    lignes = texte.splitlines(keepends=True)
+    if lignes and not lignes[-1].endswith("\n"):
+        lignes[-1] += "\n"
+    fin = _fin_d_entree(document, lignes, len(document) - 1) if document else len(lignes)
+    return "".join(lignes[:fin]) + _texte_entree(entreprise) + "".join(lignes[fin:])
+
+
+def _texte_entree(entreprise: EntrepriseCible) -> str:
+    donnees = _types_yaml(entreprise.model_dump(mode="python", exclude_none=True))
+    donnees["nom"] = DoubleQuotedScalarString(donnees["nom"])
+    if "slug" in donnees["acces"]:
+        donnees["acces"]["slug"] = DoubleQuotedScalarString(donnees["acces"]["slug"])
+    return _texte_yaml([donnees], liste_a_la_racine=True)
+
+
+def _fin_d_entree(document: Any, lignes: list[str], index: int) -> int:
+    """La ligne qui suit la dernière ligne propre à l'entrée `index` : les commentaires et les
+    lignes vides qui la suivent appartiennent à l'entrée suivante ou à la fin du fichier."""
+    debut = document.lc.item(index)[0]
+    fin = document.lc.item(index + 1)[0] if index + 1 < len(document) else len(lignes)
+    while fin > debut + 1 and (
+        lignes[fin - 1].lstrip().startswith("#") or not lignes[fin - 1].strip()
+    ):
+        fin -= 1
+    return fin
 
 
 def retirer_entreprise_cible(texte: str, ats: str, slug: str) -> str | None:
     """Le texte de `entreprises_cibles.yaml` sans l'entrée de cet ATS et de ce slug ; `None` si
     aucune entrée ne correspond.
 
-    Le retrait est textuel : les autres lignes restent telles quelles, et les commentaires
-    placés juste au-dessus de l'entrée partent avec elle.
+    Le retrait est textuel et ne prend que les lignes propres à l'entrée : les commentaires
+    autour d'elle restent, comme toutes les autres lignes.
     """
     document: Any = _yaml_aller_retour(liste_a_la_racine=True).load(texte) or []
     index = next((i for i, e in enumerate(document) if _meme_acces_ats(e, ats, slug)), None)
     if index is None:
         return None
     lignes = texte.splitlines(keepends=True)
-
-    def commentaire(ligne: str) -> bool:
-        return ligne.lstrip().startswith("#") or not ligne.strip()
-
     debut = document.lc.item(index)[0]
-    fin = document.lc.item(index + 1)[0] if index + 1 < len(document) else len(lignes)
-    while fin > debut + 1 and commentaire(lignes[fin - 1]):
-        fin -= 1  # les commentaires qui suivent précèdent l'entrée suivante
-    # Le commentaire au-dessus de la première entrée est l'en-tête du fichier : il reste.
-    while index > 0 and lignes[debut - 1].lstrip().startswith("#"):
-        debut -= 1
+    fin = _fin_d_entree(document, lignes, index)
     return "".join(lignes[:debut] + lignes[fin:])
 
 

@@ -47,7 +47,7 @@ from assistant_emploi.adequation.score import (
     noter_langue,
 )
 from assistant_emploi.collecte.ats.adaptateurs import registre_ats
-from assistant_emploi.collecte.ats.client import ClientRegule, TransportHttpx
+from assistant_emploi.collecte.ats.client import Client, ClientRegule, TransportHttpx
 from assistant_emploi.collecte.ats.enrichissement import (
     appliquer_enrichissement,
     recuperer_par_lien,
@@ -231,14 +231,17 @@ class PipelineAdequation:
         self._prompts = prompts or PromptsAdequation.par_defaut()
 
     @classmethod
-    def depuis_reglages(cls, reglages: Settings, engine: Engine) -> "PipelineAdequation":
+    def depuis_reglages(
+        cls, reglages: Settings, engine: Engine, client_ats: Client | None = None
+    ) -> "PipelineAdequation":
         """Le pipeline de production : socle LLM selon `LLM_MODE`, façade MCP du service Dépôt,
-        API publiques des ATS, horloge réelle, étage `LLM_ETAGE_ADEQUATION`."""
+        API publiques des ATS (par `client_ats`, le client partagé du processus, ou un client
+        à lui), horloge réelle, étage `LLM_ETAGE_ADEQUATION`."""
         return cls(
             engine=engine,
             socle=SocleLLM.depuis_reglages(reglages, engine),
             contexte=contexte_mcp(reglages),
-            registre_ats=registre_ats(ClientRegule(TransportHttpx())),
+            registre_ats=registre_ats(client_ats or ClientRegule(TransportHttpx())),
             horloge=HorlogeReelle(),
             etage_complete=Etage(reglages.llm_etage_adequation),
         )

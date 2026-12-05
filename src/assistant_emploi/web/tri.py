@@ -86,8 +86,8 @@ class FicheAffichee(OffreAffichee):
     dossier: str | None
     """Le dossier de la Candidature de l'Offre, si elle en a une."""
     entreprise_cible: str | None
-    """L'Entreprise cible que le lien de l'Offre révèle, si son entreprise en est une ; vide
-    aussi quand le service Dépôt ne répond pas."""
+    """L'Entreprise cible que le lien de l'Offre révèle, si son entreprise en est une (d'après
+    le dernier polling)."""
 
 
 class MotifPasInteresse(BaseModel):
@@ -138,19 +138,10 @@ def tri(session: Annotated[Session, Depends(get_session)]) -> PileDeTri:
 
 
 @router.get("/offres/{offre_id}")
-def fiche(
-    offre_id: int,
-    session: Annotated[Session, Depends(get_session)],
-    depot: Annotated[Depot, Depends(get_depot)],
-) -> FicheAffichee:
+def fiche(offre_id: int, session: Annotated[Session, Depends(get_session)]) -> FicheAffichee:
     lue = lire_fiche(session, offre_id)
     if lue is None:
         raise HTTPException(404, "Offre inconnue")
-    try:
-        cible = entreprise_cible_de_l_offre(depot, session, offre_id)
-    except Exception:  # la fiche reste lisible sans le service Dépôt
-        logger.exception("Offre %s : Entreprises cibles illisibles", offre_id)
-        cible = None
     label = lue.label
     return FicheAffichee(
         **_offre(lue.offre),
@@ -161,7 +152,7 @@ def fiche(
         if label
         else None,
         dossier=lue.dossier,
-        entreprise_cible=cible.nom if cible else None,
+        entreprise_cible=entreprise_cible_de_l_offre(session, offre_id),
     )
 
 

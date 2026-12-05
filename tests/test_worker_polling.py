@@ -8,21 +8,24 @@ Dépôt emploi est le factice, l'ATS rejoue des réponses enregistrées, l'horlo
 import asyncio
 import json
 import shutil
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from croniter import croniter
 from procrastinate import App
 from procrastinate.testing import InMemoryConnector
+from sqlalchemy.orm import Session
 
+from assistant_emploi.adequation.models import Adequation
 from assistant_emploi.collecte.ats import ClientEnregistre, Reponse
+from assistant_emploi.collecte.polling import poller_entreprises_cibles
 from assistant_emploi.db import get_engine
 from assistant_emploi.depot.factice import depot_factice
 from assistant_emploi.exploitation.heartbeats import Heartbeats
 from assistant_emploi.horloge import PARIS, HorlogeReglable
 from assistant_emploi.travaux import NOM_TRAVAIL_ADEQUATION
-from assistant_emploi.worker import planification, processus
+from assistant_emploi.worker import processus
 from assistant_emploi.worker.app import construire_app
 from assistant_emploi.worker.planification import TACHES_PLANIFIEES
 
@@ -72,8 +75,8 @@ def board(engine, tmp_path, monkeypatch):
     corps = json.loads((FIXTURES / "greenhouse_board.json").read_text(encoding="utf-8"))
     client = ClientEnregistre({GH: Reponse(200, corps)})
     horloge = HorlogeReglable(datetime(2026, 12, 7, 10, 0, tzinfo=PARIS))
-    monkeypatch.setattr(planification, "_depot", lambda: depot)
-    monkeypatch.setattr(planification, "_client_ats", lambda: client)
+    monkeypatch.setattr(processus, "depot_du_processus", lambda: depot)
+    monkeypatch.setattr(processus, "client_ats_du_processus", lambda: client)
     monkeypatch.setattr(processus, "horloge_du_processus", lambda: horloge)
     get_engine.cache_clear()
     yield horloge
@@ -102,13 +105,46 @@ def _adequations_en_file(connector) -> list[int]:
     )
 
 
-def test_la_tache_met_en_file_l_adequation_des_nouvelles_offres_seulement(engine, board):
+def test_la_tache_met_en_file_l_adequation_des_nouvelles_offres(engine, board):
     heartbeats, connector = _passer_la_tache(engine, board)
 
     assert len(_adequations_en_file(connector)) == 3
     assert heartbeats.derniere_reussite("polling_entreprises_cibles") == board.maintenant()
 
+
+def test_les_offres_du_polling_restees_sans_adequation_sont_remises_en_file(engine, board):
+    # Un polling interrompu (délai dépassé, worker tué) a commité ces Offres sans les mettre en
+    # file : elles ne sont plus « nouvelles », la tâche suivante les reprend.
+    nouvelles = poller_entreprises_cibles(
+        processus.depot_du_processus(), engine, processus.client_ats_du_processus(), board
+    ).nouvelles
     board.avancer(timedelta(hours=2))
+
+    _, connector = _passer_la_tache(engine, board)
+
+    assert _adequations_en_file(connector) == sorted(nouvelles)
+
+
+def test_les_offres_deja_evaluees_ne_sont_pas_remises_en_file(engine, board):
+    nouvelles = poller_entreprises_cibles(
+        processus.depot_du_processus(), engine, processus.client_ats_du_processus(), board
+    ).nouvelles
+    with Session(engine) as session, session.begin():
+        for offre_id in nouvelles:
+            session.add(
+                Adequation(
+                    offre_id=offre_id,
+                    evaluee_le=datetime(2026, 12, 7, 9, tzinfo=UTC),
+                    etape="pre_tri_fait",
+                    version_prompt_pre_tri="pre_tri.v1",
+                    modele_pre_tri="factice",
+                    estimation=50,
+                    champs={"titre": "Ingénieur"},
+                    eliminations=[],
+                    alerte_immediate=False,
+                )
+            )
+
     _, connector = _passer_la_tache(engine, board)
 
     assert _adequations_en_file(connector) == []
