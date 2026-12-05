@@ -16,7 +16,7 @@ from assistant_emploi.suivi.cache import (
     lire_candidature,
     lister_candidatures,
 )
-from assistant_emploi.suivi.etats import EtatCandidature
+from assistant_emploi.suivi.etats import ISSUES, EtatCandidature
 from assistant_emploi.suivi.models import TypeSuggestion
 from assistant_emploi.suivi.suggestions import SuggestionResumee, lister_suggestions
 from assistant_emploi.web.candidatures import get_depot
@@ -43,6 +43,8 @@ class CandidatureDuPipeline(BaseModel):
     a_relire: bool
     """Vrai si la Candidature est en préparation et son Dossier prêt à relire : le badge de sa
     carte, qui ouvre l'écran de Relecture."""
+    ouvert: bool
+    """Faux une fois l'Issue atteinte : son formulaire (Questions et Réponses) est clos (#62)."""
 
 
 class CandidatureDetaillee(CandidatureDuPipeline):
@@ -56,6 +58,7 @@ def _affichee(
     return CandidatureDuPipeline(
         dossier=c.dossier,
         etat=c.etat,
+        ouvert=c.etat not in ISSUES,
         entreprise=c.entreprise,
         intitule=c.intitule,
         url=c.url,

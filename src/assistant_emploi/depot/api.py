@@ -19,6 +19,7 @@ from assistant_emploi.depot.fichiers import (
     EntrepriseCible,
     Evenement,
     FicheProjet,
+    LettreDeCandidature,
     ReponseEnregistree,
     ReponseValidee,
     SuiviCandidature,
@@ -184,6 +185,10 @@ def create_app(service: ServiceDepot) -> FastAPI:
     @app.get("/candidatures/{dossier}/brouillons")
     def brouillons(dossier: str) -> Brouillons:
         return service.brouillons(dossier)
+
+    @app.get("/candidatures/{dossier}/lettre")
+    def lettre_de_candidature(dossier: str) -> LettreDeCandidature | None:
+        return service.lettre_de_candidature(dossier)
 
     @app.post("/candidatures/{dossier}/reponses", status_code=204)
     def ecrire_reponse(dossier: str, reponse: ReponseEnregistree) -> None:

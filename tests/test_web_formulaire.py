@@ -22,6 +22,16 @@ from assistant_emploi.depot.port import NouvelleCandidature
 from assistant_emploi.horloge import PARIS, HorlogeReglable
 from assistant_emploi.redaction.dossier import inscrire_je_postule
 from assistant_emploi.redaction.models import QuestionEnBase
+from assistant_emploi.redaction.rapport import (
+    Affirmation,
+    Check,
+    CheckId,
+    CheckStatus,
+    RapportPasse,
+    RapportVerification,
+    StatutAffirmation,
+)
+from assistant_emploi.redaction.verifications import CHECKS_D_UNE_REPONSE
 
 RACINE = Path(__file__).resolve().parents[1]
 PERSONA = RACINE / "tests" / "fixtures" / "persona"
@@ -99,7 +109,7 @@ def test_le_formulaire_donne_les_champs_usuels_les_pretentions_et_la_lettre_en_t
     pretentions = formulaire["pretentions"]
     assert pretentions["proposition"]["montant"] == 43000
     assert pretentions["proposition"]["fourchette"] == {"bas": 40000, "haut": 48000}
-    assert (pretentions["plancher"], pretentions["modifiees"], pretentions["retenues"]) == (
+    assert (pretentions["plancher"], pretentions["figees"], pretentions["retenues"]) == (
         38000,
         None,
         43000,
@@ -132,6 +142,31 @@ def test_une_question_collee_entre_dans_la_liste_et_sa_reponse_est_mise_en_file(
     assert [q["id"] for q in _formulaire(client, dossier)["questions"]] == [question["id"]]
 
 
+def test_une_question_deja_dans_le_formulaire_n_est_pas_ajoutee_deux_fois(
+    client, candidature, file_de_travaux
+):
+    dossier = candidature()
+    url = f"/api/candidatures/{dossier}/questions"
+    client.post(url, json={"question": "Pourquoi nous rejoindre ?"})
+
+    doublon = client.post(url, json={"question": " pourquoi  nous rejoindre ? "})
+    lettre = client.post(f"/api/candidatures/{dossier}/lettre-longue", json={})
+    seconde_lettre = client.post(f"/api/candidatures/{dossier}/lettre-longue", json={})
+
+    assert doublon.status_code == 409 and "déjà" in doublon.json()["detail"]
+    assert (lettre.status_code, seconde_lettre.status_code) == (201, 409)
+    assert len(_formulaire(client, dossier)["questions"]) == 2
+    assert len(_travaux(file_de_travaux)) == 2
+
+
+def test_une_question_faite_d_espaces_est_refusee(client, candidature):
+    dossier = candidature()
+
+    reponse = client.post(f"/api/candidatures/{dossier}/questions", json={"question": "  \n "})
+
+    assert reponse.status_code == 422
+
+
 def test_la_liste_des_questions_est_close_a_l_issue(client, candidature, depot):
     dossier = candidature()
     client.post(f"/api/candidatures/{dossier}/abandon")
@@ -151,11 +186,34 @@ def test_theo_modifie_les_pretentions_puis_revient_a_la_proposition(client, cand
 
     client.put(f"/api/candidatures/{dossier}/pretentions", json={"montant": None})
     pretentions = _formulaire(client, dossier)["pretentions"]
-    assert (pretentions["modifiees"], pretentions["retenues"]) == (None, 43000)
+    assert (pretentions["figees"], pretentions["retenues"]) == (None, 43000)
 
 
-def _question_generee(engine, dossier: str, reponse: str, limite: int | None = 200) -> int:
-    """Une Question dont la Réponse est générée, telle que le worker l'enregistre."""
+VERIFIEE = RapportVerification(
+    checks=[Check(id=i, status=CheckStatus.OK) for i in CHECKS_D_UNE_REPONSE]
+).model_dump(mode="json")
+INVENTEE = Affirmation(
+    id="a1",
+    affirmation="j'ai déployé un moteur de recommandation",
+    statut=StatutAffirmation.NON_ETAYEE,
+    motif="Aucune Fiche projet ne parle de recommandation.",
+    texte_libre="reponse_1",
+)
+
+
+def _question_generee(
+    engine,
+    dossier: str,
+    reponse: str,
+    limite: int | None = 200,
+    *,
+    statut: str = "generee",
+    rapport: dict | None = VERIFIEE,
+    signalements: tuple[Affirmation, ...] = (),
+    erreur_passe: str | None = None,
+) -> int:
+    """Une Question dont la Réponse est générée et vérifiée, telle que le worker l'enregistre."""
+    passe = RapportPasse(affirmations=list(signalements), version_prompt="v1", modele="m")
     with Session(engine) as session, session.begin():
         ligne = QuestionEnBase(
             dossier=dossier,
@@ -165,50 +223,145 @@ def _question_generee(engine, dossier: str, reponse: str, limite: int | None = 2
             origine="saisie",
             obligatoire=False,
             ajoutee_le=HORLOGE.maintenant(),
-            statut="generee",
+            statut=statut,
             reponse=reponse,
+            premier_jet=reponse,
+            rapport=rapport,
+            passe=None if erreur_passe else passe.model_dump(mode="json"),
+            erreur_passe=erreur_passe,
         )
         session.add(ligne)
         session.flush()
         return ligne.id
 
 
-def test_une_reponse_validee_entre_dans_reponses_md_telle_que_theo_l_a_retouchee(
+def _valider(client, dossier: str, question_id: int):
+    return client.post(f"/api/candidatures/{dossier}/questions/{question_id}/validation")
+
+
+def test_une_reponse_verifiee_et_validee_entre_dans_reponses_md_et_garde_son_premier_jet(
     client, candidature, engine, depot
 ):
     dossier = candidature()
     question_id = _question_generee(engine, dossier, "Texte généré.")
 
-    reponse = client.post(
-        f"/api/candidatures/{dossier}/questions/{question_id}/validation",
-        json={"reponse": "Texte retouché par Théo."},
-    )
+    reponse = _valider(client, dossier, question_id)
 
     assert reponse.status_code == 200, reponse.text
-    assert (reponse.json()["statut"], reponse.json()["reponse"]) == (
+    validee = reponse.json()
+    assert (validee["statut"], validee["reponse"], validee["premier_jet"]) == (
         "validee",
-        "Texte retouché par Théo.",
+        "Texte généré.",
+        "Texte généré.",
     )
-    [validee] = [r for r in depot.reponses_validees() if r.dossier == dossier]
-    assert (validee.question, validee.reponse, validee.date) == (
+    [enregistree] = [r for r in depot.reponses_validees() if r.dossier == dossier]
+    assert (enregistree.question, enregistree.reponse, enregistree.date) == (
         "Pourquoi souhaitez-vous rejoindre Pixelia ?",
-        "Texte retouché par Théo.",
+        "Texte généré.",
         dt.date(2026, 12, 5),
     )
 
 
-def test_une_reponse_au_dela_de_la_limite_n_est_pas_validee(client, candidature, engine, depot):
+def test_la_premiere_reponse_validee_fige_les_pretentions_proposees(client, candidature, engine):
+    dossier = candidature()
+    question_id = _question_generee(engine, dossier, "Texte généré.")
+
+    _valider(client, dossier, question_id)
+
+    pretentions = _formulaire(client, dossier)["pretentions"]
+    assert (pretentions["figees"], pretentions["retenues"]) == (43000, 43000)
+
+
+def test_une_reponse_retouchee_repasse_les_verifications_avant_de_pouvoir_etre_validee(
+    client, candidature, engine, depot, file_de_travaux
+):
+    dossier = candidature()
+    question_id = _question_generee(engine, dossier, "Texte généré.")
+
+    retouche = client.put(
+        f"/api/candidatures/{dossier}/questions/{question_id}/reponse",
+        json={"reponse": "  Texte retouché par Théo.  "},
+    )
+
+    assert retouche.status_code == 200, retouche.text
+    question = retouche.json()
+    assert (question["statut"], question["reponse"], question["premier_jet"]) == (
+        "a_verifier",
+        "Texte retouché par Théo.",
+        "Texte généré.",
+    )
+    assert question["rapport"] is None and not question["validable"]
+    assert _travaux(file_de_travaux) == [("redaction.repondre", {"question_id": question_id})]
+    refus = _valider(client, dossier, question_id)
+    assert refus.status_code == 409
+    assert not [r for r in depot.reponses_validees() if r.dossier == dossier]
+
+
+def test_une_retouche_au_dela_de_la_limite_est_refusee(client, candidature, engine):
     dossier = candidature()
     question_id = _question_generee(engine, dossier, "Texte généré.", limite=10)
 
-    reponse = client.post(
-        f"/api/candidatures/{dossier}/questions/{question_id}/validation",
+    reponse = client.put(
+        f"/api/candidatures/{dossier}/questions/{question_id}/reponse",
         json={"reponse": "Onze caractères et plus."},
     )
 
     assert reponse.status_code == 409
     assert "limite" in reponse.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    ("etat", "motif"),
+    [
+        ({"statut": "a_generer"}, "pas encore"),
+        (
+            {
+                "rapport": RapportVerification(
+                    checks=[Check(id=CheckId.TIRETS, status=CheckStatus.ECHEC)]
+                ).model_dump(mode="json")
+            },
+            "tirets",
+        ),
+        ({"erreur_passe": "ModelHTTPError : 503"}, "Passe de vérification"),
+        ({"signalements": (INVENTEE,)}, "1 signalement(s) sans geste"),
+    ],
+)
+def test_une_reponse_non_verifiee_ou_signalee_sans_geste_n_est_pas_validee(
+    client, candidature, engine, depot, etat, motif
+):
+    dossier = candidature()
+    question_id = _question_generee(engine, dossier, "Texte généré.", **etat)
+
+    question = next(q for q in _formulaire(client, dossier)["questions"] if q["id"] == question_id)
+    reponse = _valider(client, dossier, question_id)
+
+    assert not question["validable"]
+    assert any(motif in m for m in question["motifs_de_refus"])
+    assert reponse.status_code == 409
+    assert motif in reponse.json()["detail"]
     assert not [r for r in depot.reponses_validees() if r.dossier == dossier]
+
+
+def test_un_geste_sur_chaque_signalement_de_la_reponse_permet_de_la_valider(
+    client, candidature, engine
+):
+    dossier = candidature()
+    question_id = _question_generee(engine, dossier, "Texte généré.", signalements=(INVENTEE,))
+
+    geste = client.put(
+        f"/api/candidatures/{dossier}/questions/{question_id}/signalements/a1",
+        json={"geste": "a_corriger"},
+    )
+
+    assert geste.status_code == 204, geste.text
+    [question] = _formulaire(client, dossier)["questions"]
+    assert [s["geste"] for s in question["signalements"]] == ["a_corriger"]
+    assert _valider(client, dossier, question_id).status_code == 200
+    inconnu = client.put(
+        f"/api/candidatures/{dossier}/questions/{question_id}/signalements/zz",
+        json={"geste": "a_corriger"},
+    )
+    assert inconnu.status_code == 404
 
 
 def test_la_lettre_longue_se_demande_comme_une_reponse(client, candidature, file_de_travaux):
@@ -236,6 +389,21 @@ def test_une_reponse_se_regenere_a_la_demande(client, candidature, engine, file_
     assert reponse.status_code == 202, reponse.text
     [question] = _formulaire(client, dossier)["questions"]
     assert question["statut"] == "a_generer"
+    assert _travaux(file_de_travaux) == [("redaction.repondre", {"question_id": question_id})]
+
+
+def test_une_limite_corrigee_remet_la_reponse_en_generation(
+    client, candidature, engine, file_de_travaux
+):
+    dossier = candidature()
+    question_id = _question_generee(engine, dossier, "Texte généré.", limite=None)
+
+    reponse = client.patch(
+        f"/api/candidatures/{dossier}/questions/{question_id}", json={"limite": 300}
+    )
+
+    assert reponse.status_code == 200, reponse.text
+    assert (reponse.json()["limite"], reponse.json()["statut"]) == (300, "a_generer")
     assert _travaux(file_de_travaux) == [("redaction.repondre", {"question_id": question_id})]
 
 

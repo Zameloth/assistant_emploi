@@ -1,18 +1,18 @@
 {
-  "id": 8771512002,
-  "title": "Backend Engineer, Exemple Logiciel Orbit",
+  "id": 1000000001,
+  "title": "Ingénieur logiciel, Exemple Logiciel",
   "company_name": "Exemple Logiciel",
-  "absolute_url": "https://job-boards.greenhouse.io/exemple-logiciel/jobs/8771512002",
+  "absolute_url": "https://job-boards.greenhouse.io/exemple-logiciel/jobs/1000000001",
   "location": {
-    "name": "Remote"
+    "name": "Ville"
   },
   "metadata": null,
   "content": "&lt;p&gt;Annonce abrégée.&lt;/p&gt;",
   "questions": [
     {
-      "description": null,
-      "label": "First Name",
       "required": true,
+      "label": "First Name",
+      "description": null,
       "fields": [
         {
           "name": "first_name",
@@ -22,9 +22,9 @@
       ]
     },
     {
-      "description": null,
-      "label": "Last Name",
       "required": true,
+      "label": "Last Name",
+      "description": null,
       "fields": [
         {
           "name": "last_name",
@@ -34,9 +34,9 @@
       ]
     },
     {
-      "description": null,
-      "label": "Email",
       "required": true,
+      "label": "Email",
+      "description": null,
       "fields": [
         {
           "name": "email",
@@ -46,9 +46,9 @@
       ]
     },
     {
-      "description": null,
+      "required": true,
       "label": "Phone",
-      "required": false,
+      "description": null,
       "fields": [
         {
           "name": "phone",
@@ -58,9 +58,9 @@
       ]
     },
     {
-      "description": null,
-      "label": "Resume/CV",
       "required": true,
+      "label": "Resume/CV",
+      "description": null,
       "fields": [
         {
           "name": "resume",
@@ -75,178 +75,135 @@
       ]
     },
     {
-      "description": null,
-      "label": "Cover Letter",
       "required": false,
+      "label": "LinkedIn Profile",
+      "description": null,
       "fields": [
         {
-          "name": "cover_letter",
-          "type": "input_file",
+          "name": "question_1000001",
+          "type": "input_text",
           "values": []
-        },
+        }
+      ]
+    },
+    {
+      "required": false,
+      "label": "Other Website",
+      "description": null,
+      "fields": [
         {
-          "name": "cover_letter_text",
+          "name": "question_1000002",
+          "type": "input_text",
+          "values": []
+        }
+      ]
+    },
+    {
+      "required": true,
+      "label": "Why do you want to join Exemple Logiciel?",
+      "description": null,
+      "fields": [
+        {
+          "name": "question_1000003",
           "type": "textarea",
           "values": []
         }
       ]
     },
     {
+      "required": false,
+      "label": "Pronouns",
       "description": null,
-      "label": "What is your current country of residence?",
-      "required": true,
       "fields": [
         {
-          "name": "question_38115715002",
+          "name": "question_1000004",
           "type": "multi_value_single_select",
           "values": [
             {
-              "label": "Afghanistan",
-              "value": 253111256002
-            },
-            {
-              "label": "Albania",
-              "value": 253111257002
-            },
-            {
-              "label": "Algeria",
-              "value": 253111258002
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "description": null,
-      "label": "LinkedIn Profile",
-      "required": false,
-      "fields": [
-        {
-          "name": "question_38115708002",
-          "type": "input_text",
-          "values": []
-        }
-      ]
-    },
-    {
-      "description": null,
-      "label": "What's the name you'd prefer us to use throughout the interview process?",
-      "required": false,
-      "fields": [
-        {
-          "name": "question_38115709002",
-          "type": "input_text",
-          "values": []
-        }
-      ]
-    },
-    {
-      "description": null,
-      "label": "Are you subject to any employment agreements and/or post-employment restrictions with your current employer or a past employer?",
-      "required": true,
-      "fields": [
-        {
-          "name": "question_38115710002",
-          "type": "multi_value_single_select",
-          "values": [
-            {
-              "label": "Yes",
+              "label": "Option 1",
               "value": 1
             },
             {
-              "label": "No",
-              "value": 0
+              "label": "Option 2",
+              "value": 2
             }
           ]
         }
       ]
     },
     {
-      "description": null,
-      "label": "It is important to us to create an accessible and inclusive interview experience. Please let us know if there are any adjustments we can make to assist you during the hiring and interview process.",
       "required": false,
+      "label": "Additional Information",
+      "description": null,
       "fields": [
         {
-          "name": "question_38115711002",
+          "name": "question_1000005",
+          "type": "textarea",
+          "values": []
+        }
+      ]
+    },
+    {
+      "required": true,
+      "label": "From where do you intend to work? ",
+      "description": null,
+      "fields": [
+        {
+          "name": "question_1000006",
           "type": "input_text",
           "values": []
         }
       ]
     },
     {
-      "description": null,
-      "label": "What is your Exemple Logiciel username?",
       "required": false,
+      "label": "Preferred First Name",
+      "description": null,
       "fields": [
         {
-          "name": "question_38115712002",
+          "name": "question_1000007",
           "type": "input_text",
           "values": []
         }
       ]
     },
     {
-      "description": null,
-      "label": "Will you now or in the future require sponsorship for a visa to remain in your current location?",
       "required": true,
+      "label": "Are you authorized to work in the country for which you applied? ",
+      "description": null,
       "fields": [
         {
-          "name": "question_38115713002",
+          "name": "question_1000008",
           "type": "multi_value_single_select",
           "values": [
             {
-              "label": "No",
-              "value": 253111249002
+              "label": "Option 1",
+              "value": 1
             },
             {
-              "label": "Yes, Netherlands Highly Skilled Migrant Visa",
-              "value": 253111250002
-            },
-            {
-              "label": "Yes, Ireland Highly Skilled Worker Visa",
-              "value": 253111251002
+              "label": "Option 2",
+              "value": 2
             }
           ]
         }
       ]
     },
     {
-      "description": null,
-      "label": "Have you previously worked at or consulted for Exemple Logiciel?",
       "required": true,
+      "label": "Have you ever worked for Exemple Logiciel before, as an employee or a contractor/consultant? ",
+      "description": null,
       "fields": [
         {
-          "name": "question_38115714002",
+          "name": "question_1000009",
           "type": "multi_value_single_select",
           "values": [
             {
-              "label": "Yes",
+              "label": "Option 1",
               "value": 1
             },
             {
-              "label": "No",
-              "value": 0
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "description": null,
-      "label": "Do you reside in the United States or Canada?",
-      "required": true,
-      "fields": [
-        {
-          "name": "question_38960386002",
-          "type": "multi_value_single_select",
-          "values": [
-            {
-              "label": "Yes",
-              "value": 1
-            },
-            {
-              "label": "No",
-              "value": 0
+              "label": "Option 2",
+              "value": 2
             }
           ]
         }
@@ -254,111 +211,6 @@
     }
   ],
   "location_questions": [],
-  "compliance": [
-    {
-      "type": "eeoc",
-      "description": null,
-      "questions": [
-        {
-          "required": false,
-          "label": "VeteranStatus",
-          "fields": [
-            {
-              "name": "veteran_status",
-              "type": "multi_value_single_select",
-              "values": [
-                {
-                  "label": "I don't wish to answer",
-                  "value": "3"
-                },
-                {
-                  "label": "I identify as one or more of the classifications of a protected veteran",
-                  "value": "2"
-                },
-                {
-                  "label": "I am not a protected veteran",
-                  "value": "1"
-                }
-              ]
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "type": "eeoc",
-      "description": null,
-      "questions": [
-        {
-          "required": false,
-          "label": "Race",
-          "fields": [
-            {
-              "name": "race",
-              "type": "multi_value_single_select",
-              "values": [
-                {
-                  "label": "Decline To Self Identify",
-                  "value": "8"
-                },
-                {
-                  "label": "Two or More Races",
-                  "value": "7"
-                },
-                {
-                  "label": "Native Hawaiian or Other Pacific Islander",
-                  "value": "6"
-                },
-                {
-                  "label": "White",
-                  "value": "5"
-                },
-                {
-                  "label": "Hispanic or Latino",
-                  "value": "4"
-                },
-                {
-                  "label": "Black or African American",
-                  "value": "3"
-                },
-                {
-                  "label": "Asian",
-                  "value": "2"
-                },
-                {
-                  "label": "American Indian or Alaskan Native",
-                  "value": "1"
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "required": false,
-          "label": "Gender",
-          "fields": [
-            {
-              "name": "gender",
-              "type": "multi_value_single_select",
-              "values": [
-                {
-                  "label": "Decline To Self Identify",
-                  "value": "3"
-                },
-                {
-                  "label": "Female",
-                  "value": "2"
-                },
-                {
-                  "label": "Male",
-                  "value": "1"
-                }
-              ]
-            }
-          ]
-        }
-      ]
-    }
-  ],
+  "compliance": [],
   "demographic_questions": null
 }

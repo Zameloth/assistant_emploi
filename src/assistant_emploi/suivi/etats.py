@@ -59,3 +59,15 @@ def appliquer_transition(depuis: EtatCandidature, vers: EtatCandidature) -> Etat
     if vers not in TRANSITIONS.get(depuis, frozenset()):
         raise TransitionRefusee(f"une Candidature « {depuis} » ne peut pas passer à « {vers} »")
     return vers
+
+
+ISSUES = valeurs(Issue)
+"""Les états qui sont une Issue : la Candidature est close."""
+
+
+def message_formulaire_clos(dossier: str, etat: str) -> str:
+    """Le refus d'une écriture dans le formulaire (Questions, Réponses) après l'Issue."""
+    return (
+        f"la Candidature {dossier} a atteint son Issue ({etat}) : ses Questions de formulaire "
+        "sont closes"
+    )

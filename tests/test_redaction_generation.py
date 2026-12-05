@@ -648,9 +648,8 @@ class AdequationDejaFaite:
         return None
 
 
-class SansQuestionsAPrecharger:
-    async def precharger(self, dossier: str) -> list[int]:
-        return []
+async def sans_questions_a_precharger(dossier: str) -> list[int]:
+    return []
 
 
 def test_je_postule_lance_la_generation_du_dossier_dans_le_worker(
@@ -675,7 +674,7 @@ def test_je_postule_lance_la_generation_du_dossier_dans_le_worker(
         (),
         pipeline_adequation=AdequationDejaFaite,
         generateur_dossier=lambda: generateur(agent),
-        prechargeur_questions=SansQuestionsAPrecharger,
+        precharger=sans_questions_a_precharger,
     )
 
     reponse = client.post("/api/candidatures", json={"offre_id": offre_id})

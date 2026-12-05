@@ -34,6 +34,7 @@ from assistant_emploi.redaction.models import (
 from assistant_emploi.redaction.rapport import (
     Affirmation,
     CheckStatus,
+    RapportPasse,
     RapportVerification,
     StatutAffirmation,
 )
@@ -440,6 +441,22 @@ def enregistrer_geste(
     )
     if passe is None or signalement is None:
         raise SignalementInconnu(f"aucun signalement {affirmation_id} dans la passe de {dossier}")
+    inscrire_geste(session, dossier, passe, signalement, geste, moment=moment)
+
+
+def inscrire_geste(
+    session: Session,
+    dossier: str,
+    passe: RapportPasse,
+    signalement: Affirmation,
+    geste: Geste,
+    *,
+    moment: datetime,
+) -> None:
+    """Enregistre (ou remplace) le geste sur un signalement de `passe`, en un upsert : celui
+    d'un brouillon du Dossier comme celui d'une Réponse de formulaire (#62), dont les
+    identifiants d'affirmation ne se recoupent pas (ils hachent l'emplacement)."""
+    affirmation_id = signalement.id
     valeurs = {
         "geste": geste,
         "affirmation": signalement.affirmation,

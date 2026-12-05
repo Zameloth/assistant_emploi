@@ -2,9 +2,13 @@
 disponibilité d'`attentes.yaml`. Les prétentions, qui dépendent de l'Offre, sont à part
 (`redaction.pretentions`)."""
 
+import re
+import unicodedata
+
 from pydantic import BaseModel, ConfigDict
 
 from assistant_emploi.depot.fichiers import Attentes, Coordonnees
+from assistant_emploi.redaction.latex import texte_brut
 
 _PROFILS = {
     "linkedin": "https://www.linkedin.com/in/",
@@ -27,21 +31,45 @@ class ChampsUsuels(BaseModel):
     github: str | None
     ville: str | None
     disponibilite: str
+    mobilite: str
+    """Le domicile et le trajet maximal d'`attentes.yaml`."""
 
 
 def champs_usuels(coordonnees: Coordonnees, attentes: Attentes) -> ChampsUsuels:
-    prenom, _, nom = (coordonnees.nom or "").strip().partition(" ")
+    """Les valeurs de `profil.tex` sont du LaTeX (`~`, accents en commandes) : elles sont
+    rendues en texte, prêtes à coller."""
+    nom_complet = _texte(coordonnees.nom)
+    prenom, _, nom = (nom_complet or "").partition(" ")
+    mobilite = attentes.mobilite
     return ChampsUsuels(
-        nom_complet=coordonnees.nom,
+        nom_complet=nom_complet,
         prenom=prenom or None,
         nom=nom.strip() or None,
-        email=coordonnees.email,
-        telephone=coordonnees.telephone,
-        linkedin=_url("linkedin", coordonnees.linkedin),
-        github=_url("github", coordonnees.github),
-        ville=coordonnees.ville,
+        email=_texte(coordonnees.email),
+        telephone=_texte(coordonnees.telephone),
+        linkedin=_url("linkedin", _texte(coordonnees.linkedin)),
+        github=_url("github", _texte(coordonnees.github)),
+        ville=_texte(coordonnees.ville),
         disponibilite=attentes.disponibilite,
+        mobilite=f"{mobilite.domicile}, {mobilite.trajet_max_minutes} min de trajet au plus",
     )
+
+
+_ACCENT = re.compile(r"\\(?P<accent>[`'^\"~]|c\s)\s*\{?(?P<lettre>[A-Za-z])\}?")
+_DIACRITIQUES = {"`": "\u0300", "'": "\u0301", "^": "\u0302", '"': "\u0308", "~": "\u0303"}
+
+
+def _texte(valeur: str | None) -> str | None:
+    """Les accents LaTeX (`\\'E`, `\\c{c}`) en lettres accentuées, `~` en espace."""
+    if valeur is None:
+        return None
+    accentue = _ACCENT.sub(
+        lambda m: unicodedata.normalize(
+            "NFC", m["lettre"] + _DIACRITIQUES.get(m["accent"], "\u0327")
+        ),
+        valeur.replace("\\c{", "\\c {"),
+    )
+    return " ".join(texte_brut(accentue.replace("~", " ")).split()) or None
 
 
 def _url(reseau: str, valeur: str | None) -> str | None:

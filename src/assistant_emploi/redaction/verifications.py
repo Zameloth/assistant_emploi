@@ -90,6 +90,16 @@ def verifier_redaction(
     )
 
 
+CHECKS_D_UNE_REPONSE = (
+    CheckId.TERMES_INTERDITS,
+    CheckId.LANGUE,
+    CheckId.TIRETS,
+    CheckId.LISTES,
+    CheckId.LONGUEUR_REPONSE,
+)
+"""Les vérifications déterministes d'une Réponse, dans l'ordre du rapport."""
+
+
 def verifier_texte_libre(
     texte: TexteLibre,
     *,

@@ -5,6 +5,11 @@ import { type FormEvent, useState } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { cn } from "@/lib/utils";
+import { ChecksDuRapport, LigneDeSignalement } from "./verification";
+
+/** Le nombre de caractères compté comme le back : le texte sans ses espaces de bord, en
+ * points de code. */
+const caracteres = (texte: string) => [...texte.trim()].length;
 
 type FormulaireLu = components["schemas"]["Formulaire"];
 type Question = components["schemas"]["QuestionLue"];
@@ -24,10 +29,12 @@ const CHAMPS: [keyof ChampsUsuels, string][] = [
   ["github", "GitHub"],
   ["ville", "Ville"],
   ["disponibilite", "Disponibilité"],
+  ["mobilite", "Mobilité"],
 ];
 
 const LIBELLES_STATUT: Record<Question["statut"], string> = {
   a_generer: "En cours de rédaction",
+  a_verifier: "En cours de vérification",
   generee: "À valider",
   echec: "Échec de la rédaction",
   validee: "Validée",
@@ -63,7 +70,15 @@ function MessageDErreur({ message }: { message: string | null }) {
   ) : null;
 }
 
-function Copier({ texte, libelle }: { texte: string; libelle: string }) {
+function Copier({
+  texte,
+  libelle,
+  apres,
+}: {
+  texte: string;
+  libelle: string;
+  apres?: () => void;
+}) {
   const [copie, setCopie] = useState(false);
   return (
     <button
@@ -72,6 +87,7 @@ function Copier({ texte, libelle }: { texte: string; libelle: string }) {
       onClick={async () => {
         await navigator.clipboard.writeText(texte);
         setCopie(true);
+        apres?.();
       }}
       className="shrink-0 rounded-md p-1.5 hover:bg-muted"
     >
@@ -101,7 +117,7 @@ function ChampsUsuelsDuProfil({ champs }: { champs: ChampsUsuels }) {
 }
 
 function Pretentions({ dossier, formulaire }: { dossier: string; formulaire: FormulaireLu }) {
-  const { proposition, plancher, retenues, modifiees } = formulaire.pretentions;
+  const { proposition, plancher, retenues, figees } = formulaire.pretentions;
   const [montant, setMontant] = useState(String(retenues));
   const { action, erreur } = useAction(dossier, (valeur: number | null) =>
     api.PUT("/api/candidatures/{dossier}/pretentions", {
@@ -115,7 +131,12 @@ function Pretentions({ dossier, formulaire }: { dossier: string; formulaire: For
       <h3 className="text-sm font-semibold">Prétentions</h3>
       <div className="mt-1 flex items-center gap-2">
         <span className="text-sm font-medium">{retenues.toLocaleString("fr-FR")} € bruts/an</span>
-        <Copier texte={String(retenues)} libelle="Copier Prétentions" />
+        <Copier
+          texte={String(retenues)}
+          libelle="Copier Prétentions"
+          // la première copie fige la proposition pour la Candidature
+          apres={() => figees === null && action.mutate(retenues)}
+        />
       </div>
       <p className="text-sm text-muted-foreground">{proposition.justification}</p>
       <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -135,7 +156,7 @@ function Pretentions({ dossier, formulaire }: { dossier: string; formulaire: For
         >
           Retenir
         </button>
-        {modifiees !== null && (
+        {figees !== null && (
           <button
             type="button"
             className={BOUTON}
@@ -186,17 +207,25 @@ function CarteQuestion({
   question: Question;
   ouvert: boolean;
 }) {
+  const queryClient = useQueryClient();
   const [texte, setTexte] = useState(question.reponse ?? "");
+  const [retour, setRetour] = useState("");
   const chemin = { dossier, question_id: question.id };
-  const validation = useAction(dossier, (reponse: string) =>
+  const validation = useAction(dossier, () =>
     api.POST("/api/candidatures/{dossier}/questions/{question_id}/validation", {
+      params: { path: chemin },
+    }),
+  );
+  const retouche = useAction(dossier, (reponse: string) =>
+    api.PUT("/api/candidatures/{dossier}/questions/{question_id}/reponse", {
       params: { path: chemin },
       body: { reponse },
     }),
   );
-  const generation = useAction(dossier, () =>
+  const generation = useAction(dossier, (valeur: string | null) =>
     api.POST("/api/candidatures/{dossier}/questions/{question_id}/generation", {
       params: { path: chemin },
+      body: { retour: valeur },
     }),
   );
   const retrait = useAction(dossier, () =>
@@ -204,8 +233,11 @@ function CarteQuestion({
       params: { path: chemin },
     }),
   );
-  const trop = question.limite !== null && texte.length > question.limite;
-  const aRediger = question.statut === "a_generer";
+  const longueur = caracteres(texte);
+  const trop = question.limite !== null && longueur > question.limite;
+  const enCours = question.statut === "a_generer" || question.statut === "a_verifier";
+  const aUnTexte = question.reponse !== null && question.statut !== "echec";
+  const retouchee = texte.trim() !== (question.reponse ?? "").trim();
   return (
     <article
       aria-label={question.question}
@@ -214,61 +246,108 @@ function CarteQuestion({
     >
       <div className="flex items-start justify-between gap-2">
         <h4 className="text-sm font-medium">{question.question}</h4>
-        <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs">
-          {LIBELLES_STATUT[question.statut]}
-        </span>
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <span className="rounded-full bg-muted px-2 py-0.5 text-xs">
+            {LIBELLES_STATUT[question.statut]}
+          </span>
+          {question.obligatoire && (
+            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">
+              Obligatoire
+            </span>
+          )}
+        </div>
       </div>
       {question.erreur && <p className="mt-1 text-sm text-destructive">{question.erreur}</p>}
-      {question.signalements.length > 0 && (
-        <ul aria-label="Signalements" className="mt-2 flex flex-col gap-1">
-          {question.signalements.map((s) => (
-            <li key={s.id} className="rounded-md bg-amber-100 px-2 py-1 text-xs text-amber-900">
-              « {s.affirmation} » : {s.motif}
-            </li>
-          ))}
-        </ul>
-      )}
-      {!aRediger && question.statut !== "echec" && (
+      {aUnTexte && !enCours && (
         <>
           <textarea
             aria-label="Réponse"
             value={texte}
             onChange={(e) => setTexte(e.target.value)}
             rows={5}
+            disabled={!ouvert}
             className={cn(CHAMP, "mt-2")}
           />
           <p className={cn("text-xs", trop ? "text-destructive" : "text-muted-foreground")}>
             {question.limite !== null
-              ? `${texte.length} / ${question.limite} caractères`
-              : `${texte.length} caractères`}
+              ? `${longueur} / ${question.limite} caractères`
+              : `${longueur} caractères`}
           </p>
         </>
       )}
-      {ouvert && (
-        <div className="mt-2 flex flex-wrap gap-2">
-          {!aRediger && question.statut !== "echec" && (
-            <>
-              <Copier texte={texte} libelle="Copier la Réponse" />
-              <button
-                type="button"
-                className={BOUTON_PRINCIPAL}
-                disabled={trop || !texte.trim() || validation.action.isPending}
-                onClick={() => validation.action.mutate(texte)}
-              >
-                Valider
-              </button>
-            </>
+      {aUnTexte && !enCours && (
+        <section aria-label="Vérification de la Réponse" className="mt-2 flex flex-col gap-2">
+          {question.erreur_passe && (
+            <p className="text-sm text-destructive">
+              Passe de vérification en échec : {question.erreur_passe}
+            </p>
           )}
-          {!aRediger && (
+          {question.signalements.length > 0 && (
+            <ul className="flex flex-col gap-2">
+              {question.signalements.map((s) => (
+                <LigneDeSignalement
+                  key={s.id}
+                  signalement={s}
+                  modifiable={ouvert}
+                  enregistrer={(geste) =>
+                    api.PUT(
+                      "/api/candidatures/{dossier}/questions/{question_id}/signalements/{affirmation_id}",
+                      { params: { path: { ...chemin, affirmation_id: s.id } }, body: { geste } },
+                    )
+                  }
+                  apres={() => queryClient.invalidateQueries({ queryKey: ["formulaire", dossier] })}
+                />
+              ))}
+            </ul>
+          )}
+          <ChecksDuRapport rapport={question.rapport} />
+          {question.statut === "generee" && !question.validable && (
+            <ul aria-label="Avant de valider" className="text-sm text-amber-900">
+              {question.motifs_de_refus.map((m) => (
+                <li key={m}>{m}</li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+      {ouvert && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {aUnTexte && !enCours && <Copier texte={texte.trim()} libelle="Copier la Réponse" />}
+          {aUnTexte && !enCours && retouchee && (
             <button
               type="button"
-              className={BOUTON}
-              disabled={generation.action.isPending}
-              onClick={() => generation.action.mutate(undefined)}
+              className={BOUTON_PRINCIPAL}
+              disabled={trop || !texte.trim() || retouche.action.isPending}
+              onClick={() => retouche.action.mutate(texte)}
             >
-              Régénérer
+              Revérifier
             </button>
           )}
+          {aUnTexte && !enCours && !retouchee && question.statut !== "validee" && (
+            <button
+              type="button"
+              className={BOUTON_PRINCIPAL}
+              disabled={!question.validable || validation.action.isPending}
+              onClick={() => validation.action.mutate(undefined)}
+            >
+              Valider
+            </button>
+          )}
+          <input
+            aria-label="Retour pour la régénération"
+            placeholder="Retour (facultatif)"
+            value={retour}
+            onChange={(e) => setRetour(e.target.value)}
+            className={cn(CHAMP, "w-40 flex-1")}
+          />
+          <button
+            type="button"
+            className={BOUTON}
+            disabled={generation.action.isPending}
+            onClick={() => generation.action.mutate(retour.trim() || null)}
+          >
+            Régénérer
+          </button>
           <button
             type="button"
             className={BOUTON}
@@ -279,7 +358,9 @@ function CarteQuestion({
           </button>
         </div>
       )}
-      <MessageDErreur message={validation.erreur ?? generation.erreur ?? retrait.erreur} />
+      <MessageDErreur
+        message={validation.erreur ?? retouche.erreur ?? generation.erreur ?? retrait.erreur}
+      />
     </article>
   );
 }
@@ -363,7 +444,9 @@ export function Formulaire({ dossier, surPc }: { dossier: string; surPc: boolean
         })
       ).data ?? null,
     refetchInterval: (query) =>
-      query.state.data?.questions.some((q) => q.statut === "a_generer") ? 5000 : false,
+      query.state.data?.questions.some((q) => q.statut === "a_generer" || q.statut === "a_verifier")
+        ? 5000
+        : false,
   });
   const f = lu.data;
   return (

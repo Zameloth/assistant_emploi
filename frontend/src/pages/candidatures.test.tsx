@@ -56,6 +56,7 @@ function candidature(
     envoyee_le: null,
     suggestions_en_attente: [],
     a_relire: false,
+    ouvert: true,
     ...reste,
   };
 }

@@ -8,16 +8,21 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from assistant_emploi.collecte.ats import ClientEnregistre, Reponse, registre_ats
+from assistant_emploi.collecte.ats.port import QuestionAts
 from assistant_emploi.collecte.service import enregistrer_offre
 from assistant_emploi.redaction.dossier import inscrire_je_postule
-from assistant_emploi.redaction.formulaire import lister_questions, precharger_depuis_l_ats
+from assistant_emploi.redaction.formulaire import (
+    ajouter_questions,
+    lister_questions,
+    precharger_depuis_l_ats,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures" / "ats"
 MOMENT = datetime(2026, 12, 5, 9, tzinfo=UTC)
 URL_GH = (
-    "https://boards-api.greenhouse.io/v1/boards/exemple-logiciel/jobs/8771512002?questions=true"
+    "https://boards-api.greenhouse.io/v1/boards/exemple-logiciel/jobs/1000000001?questions=true"
 )
-ID_LEVER = "6ed76ce8-4156-4b60-b120-403538bd66cd"
+ID_LEVER = "11111111-2222-4333-8444-555555555555"
 URL_LEVER = f"https://jobs.lever.co/exemple-analytique/{ID_LEVER}/apply"
 CLIENT = ClientEnregistre(
     {
@@ -48,7 +53,7 @@ def _questions(engine, dossier: str):
 
 def test_les_questions_greenhouse_sont_prechargees_une_seule_fois(engine):
     dossier = _candidature(
-        engine, "https://boards.greenhouse.io/exemple-logiciel/jobs/8771512002", "Exemple_1"
+        engine, "https://boards.greenhouse.io/exemple-logiciel/jobs/1000000001", "Exemple_1"
     )
 
     nouvelles = precharger_depuis_l_ats(engine, registre_ats(CLIENT), dossier, moment=MOMENT)
@@ -57,7 +62,7 @@ def test_les_questions_greenhouse_sont_prechargees_une_seule_fois(engine):
     questions = _questions(engine, dossier)
     assert [q.id for q in questions] == nouvelles and encore == []
     assert [(q.origine, q.statut) for q in questions] == [("greenhouse", "a_generer")] * 2
-    assert questions[1].question == "What is your Exemple Logiciel username?"
+    assert questions[0].question == "Why do you want to join Exemple Logiciel?"
 
 
 def test_les_questions_lever_sont_prechargees_depuis_le_formulaire_public(engine):
@@ -79,3 +84,22 @@ def test_une_offre_hors_greenhouse_et_lever_n_a_rien_a_precharger(engine):
 
     assert precharger_depuis_l_ats(engine, registre_ats(client), dossier, moment=MOMENT) == []
     assert client.appels == []
+
+
+def test_une_question_deja_collee_par_theo_n_est_pas_prechargee_de_nouveau(engine):
+    dossier = _candidature(
+        engine, f"https://jobs.lever.co/exemple-analytique/{ID_LEVER}", "Exemple_4"
+    )
+    with Session(engine) as session, session.begin():
+        ajouter_questions(
+            session,
+            dossier,
+            "saisie",
+            [QuestionAts(question="why do you want to work at  Exemple Analytique?")],
+            moment=MOMENT,
+        )
+
+    nouvelles = precharger_depuis_l_ats(engine, registre_ats(CLIENT), dossier, moment=MOMENT)
+
+    assert len(nouvelles) == 1
+    assert [q.origine for q in _questions(engine, dossier)] == ["saisie", "lever"]

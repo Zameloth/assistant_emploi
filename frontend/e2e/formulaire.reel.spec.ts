@@ -9,7 +9,7 @@ const CLONE = ".e2e-depot/depot/clone";
 
 test.use({ viewport: { width: 390, height: 844 } });
 
-test("sur téléphone, Théo retouche et valide une Réponse, puis colle une Question", async ({
+test("sur téléphone, Théo valide une Réponse vérifiée, en retouche une, puis colle une Question", async ({
   page,
 }) => {
   await page.goto(`/candidatures?dossier=${DOSSIER}`);
@@ -29,18 +29,23 @@ test("sur téléphone, Théo retouche et valide une Réponse, puis colle une Que
   const question = formulaire.getByRole("article", {
     name: "Pourquoi souhaitez-vous rejoindre Orvanne ?",
   });
-  await question.getByRole("textbox", { name: "Réponse" }).fill("Vos modèles servent des usines.");
+  await expect(question).toContainText("Toutes réussies.");
   await question.getByRole("button", { name: "Valider" }).click();
   await expect(question).toContainText("Validée");
 
   const reponses = readFileSync(`${CLONE}/Candidatures/${DOSSIER}/reponses.md`, "utf8");
   expect(reponses).toContain("## Pourquoi souhaitez-vous rejoindre Orvanne ?");
-  expect(reponses).toContain("Vos modèles servent des usines.");
+  expect(reponses).toContain("je veux apprendre à les évaluer en conditions réelles");
   const log = execFileSync("git", ["log", "-1", "--format=%s", "--", `Candidatures/${DOSSIER}`], {
     cwd: CLONE,
     encoding: "utf8",
   });
   expect(log.trim()).toBe(`Candidature ${DOSSIER} : réponse`);
+
+  // une retouche repasse les vérifications avant de pouvoir être validée de nouveau
+  await question.getByRole("textbox", { name: "Réponse" }).fill("Vos modèles servent des usines.");
+  await question.getByRole("button", { name: "Revérifier" }).click();
+  await expect(question).toContainText("En cours de vérification");
 
   const ajout = formulaire.getByRole("form", { name: "Nouvelle Question" });
   await ajout.getByLabel("Question").fill("Décrivez un projet dont vous êtes fière.");

@@ -117,15 +117,15 @@ Une question posée par le formulaire de candidature d'une Offre, au-delà des c
 _Avoid_: question type, champ libre
 
 **Réponse**:
-Le texte rédigé pour une Question de formulaire, dans sa limite de caractères ; elle fait partie du Dossier de candidature et passe par la Passe de vérification. Validée par Théo, retouchée ou non, elle entre dans le `reponses.md` de la Candidature et sert d'exemple aux questions proches.
+Le texte rédigé pour une Question de formulaire, dans sa limite de caractères ; elle fait partie du Dossier de candidature et passe par les vérifications déterministes et la Passe de vérification, comme la lettre, y compris après une retouche de Théo. Validée par Théo (un geste sur chaque signalement), elle entre dans le `reponses.md` de la Candidature et sert d'exemple aux questions proches ; son premier jet reste pour la distance d'édition.
 _Avoid_: réponse type
 
 **Champs usuels**:
-Les champs d'un formulaire de candidature communs à toutes les Offres : identité, coordonnées et liens tirés de `profil.tex`, disponibilité tirée des Attentes, et les Prétentions.
+Les champs d'un formulaire de candidature communs à toutes les Offres : identité, coordonnées et liens tirés de `profil.tex`, disponibilité et mobilité tirées des Attentes. Les Prétentions, qui dépendent de l'Offre, sont à part.
 _Avoid_: champs standard, infos perso
 
 **Prétentions**:
-Le salaire annuel brut demandé pour une Offre : proposé par l'assistant, calé sur la fourchette que l'Offre annonce et jamais sous le plancher des Attentes, avec sa justification ; Théo peut le modifier.
+Le salaire annuel brut demandé pour une Offre : proposé par l'assistant, calé sur la fourchette que l'Offre annonce et jamais sous le plancher des Attentes, avec sa justification. Le montant est figé pour la Candidature à sa première copie ou à la première Réponse validée ; Théo peut le modifier.
 _Avoid_: salaire souhaité, package
 
 **Lettre en texte**:

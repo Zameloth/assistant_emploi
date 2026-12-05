@@ -5,39 +5,10 @@ import { useState } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { cn } from "@/lib/utils";
+import { ChecksDuRapport, LigneDeSignalement } from "./verification";
 
 type RelectureLue = components["schemas"]["Relecture"];
-type Signalement = RelectureLue["signalements"][number];
-type Geste = NonNullable<Signalement["geste"]>;
-type Check = NonNullable<RelectureLue["rapport"]>["checks"][number];
 type Decision = "acceptee" | "refusee";
-
-const GESTES: [Geste, string][] = [
-  ["a_corriger", "À corriger"],
-  ["faux_signalement", "Faux signalement"],
-  ["fait_nouveau", "Fait nouveau"],
-];
-
-const LIBELLES_CHECK: Record<Check["id"], string> = {
-  compilation: "Compilation LaTeX",
-  une_page: "Une page par document",
-  macros_autorisees: "Macros autorisées",
-  fiches_citees: "Fiches projet citées",
-  termes_interdits: "Liste « pas d'expérience »",
-  entreprise_poste: "Entreprise et poste",
-  langue: "Langue de l'Offre",
-  longueur_motivation: "Longueur de la motivation",
-  tirets: "Tirets",
-  listes: "Listes",
-  conclusion: "Conclusion",
-  longueur_reponse: "Longueur de la Réponse",
-};
-
-const LIBELLES_STATUT: Record<Signalement["statut"], string> = {
-  etayee: "Étayée",
-  non_etayee: "Non étayée",
-  interdite: "Interdite",
-};
 
 const BOUTON =
   "rounded-md border border-border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50";
@@ -121,58 +92,8 @@ function Pdf({ dossier, pdf }: { dossier: string; pdf: RelectureLue["pdf"] }) {
   );
 }
 
-function LigneDeSignalement({
-  dossier,
-  signalement,
-  modifiable,
-}: {
-  dossier: string;
-  signalement: Signalement;
-  modifiable: boolean;
-}) {
-  const { action, erreur } = useAction(dossier, (geste: Geste) =>
-    api.PUT("/api/candidatures/{dossier}/signalements/{affirmation_id}", {
-      params: { path: { dossier, affirmation_id: signalement.id } },
-      body: { geste },
-    }),
-  );
-  return (
-    <li
-      role="group"
-      aria-label={signalement.affirmation}
-      className="rounded-md border border-border p-2"
-    >
-      <span className="text-xs font-medium uppercase text-destructive">
-        {LIBELLES_STATUT[signalement.statut]}
-      </span>
-      <q className="block">{signalement.affirmation}</q>
-      {signalement.motif && (
-        <span className="block text-sm text-muted-foreground">{signalement.motif}</span>
-      )}
-      <div className="mt-2 flex flex-wrap gap-2">
-        {GESTES.map(([geste, libelle]) => (
-          <button
-            key={geste}
-            type="button"
-            aria-pressed={signalement.geste === geste}
-            disabled={!modifiable || action.isPending}
-            onClick={() => action.mutate(geste)}
-            className={cn(
-              BOUTON,
-              signalement.geste === geste && "bg-primary text-primary-foreground",
-            )}
-          >
-            {libelle}
-          </button>
-        ))}
-      </div>
-      <MessageDErreur message={erreur} />
-    </li>
-  );
-}
-
 function Rapport({ relecture, modifiable }: { relecture: RelectureLue; modifiable: boolean }) {
-  const enEchec = relecture.rapport?.checks.filter((c) => c.status !== "ok") ?? [];
+  const queryClient = useQueryClient();
   return (
     <section aria-label="Rapport de vérification" className="flex flex-col gap-3">
       <h3 className="font-semibold">Rapport de vérification</h3>
@@ -186,41 +107,27 @@ function Rapport({ relecture, modifiable }: { relecture: RelectureLue; modifiabl
           {relecture.signalements.map((s) => (
             <LigneDeSignalement
               key={s.id}
-              dossier={relecture.dossier}
               signalement={s}
               modifiable={modifiable}
+              enregistrer={(geste) =>
+                api.PUT("/api/candidatures/{dossier}/signalements/{affirmation_id}", {
+                  params: { path: { dossier: relecture.dossier, affirmation_id: s.id } },
+                  body: { geste },
+                })
+              }
+              apres={() =>
+                Promise.all([
+                  queryClient.invalidateQueries({ queryKey: ["relecture", relecture.dossier] }),
+                  queryClient.invalidateQueries({ queryKey: ["candidatures"] }),
+                ])
+              }
             />
           ))}
         </ul>
       ) : (
         relecture.passe_a_jour && <p className="text-sm">Aucun signalement.</p>
       )}
-      <div>
-        <h4 className="text-sm font-semibold">Vérifications déterministes</h4>
-        {relecture.rapport === null ? (
-          <p className="text-sm text-muted-foreground">Pas encore faites.</p>
-        ) : enEchec.length === 0 ? (
-          <p className="text-sm">Toutes réussies.</p>
-        ) : (
-          <ul className="text-sm">
-            {enEchec.map((c) => (
-              <li key={c.id} className="text-destructive">
-                {LIBELLES_CHECK[c.id]} : {c.status === "echec" ? "en échec" : "non évaluée"}
-                {c.details.map((d, i) => (
-                  <span key={i} className="block text-muted-foreground">
-                    {d.message}
-                  </span>
-                ))}
-              </li>
-            ))}
-          </ul>
-        )}
-        {relecture.rapport?.avertissements.map((a, i) => (
-          <p key={i} className="text-sm text-amber-800">
-            {a.message}
-          </p>
-        ))}
-      </div>
+      <ChecksDuRapport rapport={relecture.rapport} />
       {relecture.affirmations_etayees.length > 0 && (
         <details>
           <summary className="cursor-pointer text-sm font-semibold">

@@ -16,6 +16,7 @@ from assistant_emploi.depot.fichiers import (
     EtatCandidature,
     Evenement,
     FicheProjet,
+    LettreDeCandidature,
     OffreSuivie,
     ReponseEnregistree,
     ReponseValidee,
@@ -231,6 +232,12 @@ class Depot(Protocol):
         """Enregistre une Réponse validée dans `reponses.md` de la Candidature, en un commit ;
         une Réponse à la même question remplace la précédente. Lève `EcritureRefusee` une fois
         l'Issue atteinte : la liste des Questions reste ouverte jusque-là."""
+        ...
+
+    def lettre_de_candidature(self, dossier: str) -> LettreDeCandidature | None:
+        """La lettre de la Candidature et le template qu'elle charge : son brouillon, sinon la
+        lettre commitée à « prête » qui en porte l'en-tête ; `None` tant qu'elle n'est pas
+        écrite. Lève `CandidatureInconnue`."""
         ...
 
     def reponses_validees(self) -> list[ReponseValidee]:

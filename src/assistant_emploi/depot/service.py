@@ -33,6 +33,7 @@ from assistant_emploi.depot.fichiers import (
     EntrepriseCible,
     Evenement,
     FicheProjet,
+    LettreDeCandidature,
     LettreValidee,
     ReponseEnregistree,
     ReponseValidee,
@@ -61,10 +62,18 @@ from assistant_emploi.depot.port import (
     Transition,
     verifier_nom_de_dossier,
 )
-from assistant_emploi.suivi.etats import EtatCandidature, TransitionRefusee, appliquer_transition
-from assistant_emploi.texte import Langue
+from assistant_emploi.suivi.etats import (
+    EtatCandidature,
+    TransitionRefusee,
+    appliquer_transition,
+    message_formulaire_clos,
+)
+from assistant_emploi.texte import Langue, retirer_commentaires_latex
 
 logger = logging.getLogger(__name__)
+
+_TEMPLATE_CHARGE = re.compile(r"\\input\s*\{\s*([A-Za-z0-9_-]+?)(?:\.tex)?\s*\}")
+"""Le template qu'une lettre charge : `\\input{template_v2}`."""
 
 DOCUMENTS: tuple[DocumentCompile, ...] = ("cv", "lettre")
 
@@ -522,10 +531,7 @@ class ServiceDepot:
         def ecrire(racine: Path) -> list[str]:
             suivi = self.suivi(dossier)
             if suivi.issue is not None:
-                raise EcritureRefusee(
-                    f"la Candidature {dossier} a atteint son Issue ({suivi.etat}) : ses "
-                    "Questions de formulaire sont closes"
-                )
+                raise EcritureRefusee(message_formulaire_clos(dossier, suivi.etat))
             chemin = racine / CANDIDATURES / dossier / "reponses.md"
             with self._lecture():
                 reponses = load_reponses(chemin) if chemin.is_file() else []
@@ -539,13 +545,47 @@ class ServiceDepot:
         self._chemin_suivi(dossier)
         self.ecrire(f"Candidature {dossier} : réponse", ecrire)
 
-    def reponses_validees(self) -> list[ReponseValidee]:
+    def lettre_de_candidature(self, dossier: str) -> LettreDeCandidature | None:
         with self._lecture():
-            return [
-                ReponseValidee(dossier=chemin.parent.name, **dict(reponse))
-                for chemin in sorted((self._racine / CANDIDATURES).glob("*/reponses.md"))
-                for reponse in load_reponses(chemin)
-            ]
+            self._chemin_suivi(dossier)
+            lettre = self.brouillons(dossier).lettre
+            tex = lettre.tex if lettre is not None else None
+            if tex is None:
+                tex = next(
+                    (lv.tex for lv in self._lettres_validees() if lv.candidature == dossier), None
+                )
+            if tex is None:
+                return None
+            charge = _TEMPLATE_CHARGE.search(retirer_commentaires_latex(tex))
+            template = (
+                self._racine / fichiers_brouillons.REPERTOIRES["lettre"] / f"{charge[1]}.tex"
+                if charge
+                else None
+            )
+            return LettreDeCandidature(
+                tex=tex,
+                template_tex=(
+                    template.read_text(encoding="utf-8")
+                    if template is not None and template.is_file()
+                    else ""
+                ),
+            )
+
+    def reponses_validees(self) -> list[ReponseValidee]:
+        """Les Réponses validées de toutes les Candidatures ; un `reponses.md` illisible est
+        ignoré (et journalisé) : il ne prive pas les autres de leurs exemples."""
+        validees = []
+        with self._lecture():
+            for chemin in sorted((self._racine / CANDIDATURES).glob("*/reponses.md")):
+                try:
+                    reponses = load_reponses(chemin)
+                except DepotFileError:
+                    logger.exception("Réponses illisibles, ignorées : %s", chemin)
+                    continue
+                validees += [
+                    ReponseValidee(dossier=chemin.parent.name, **dict(r)) for r in reponses
+                ]
+        return validees
 
     def _verifier_en_preparation(self, dossier: str) -> None:
         """Sous le verrou : lève `EcritureRefusee` si la Candidature n'est plus « en

@@ -16,21 +16,29 @@ from assistant_emploi.redaction.formulaire import (
     DossierInconnu,
     Formulaire,
     FormulaireClos,
+    GesteSurReponse,
     LettreLongueDemandee,
+    LimiteModifiee,
     NouvelleQuestion,
     PretentionsModifiees,
+    QuestionEnDouble,
     QuestionInconnue,
     QuestionLue,
-    ReponseAValider,
+    RegenerationDemandee,
     ReponseRefusee,
+    ReponseRetouchee,
     ajouter_question,
     demander_lettre_longue,
+    enregistrer_geste_sur_reponse,
     lire_formulaire,
+    modifier_limite,
     modifier_pretentions,
     regenerer,
     retirer_question,
+    retoucher_reponse,
     valider_reponse,
 )
+from assistant_emploi.redaction.relecture import SignalementInconnu
 from assistant_emploi.travaux import mettre_en_file_reponse
 from assistant_emploi.web.candidatures import get_depot, get_horloge
 from assistant_emploi.web.erreurs_depot import ERREURS_DU_DEPOT, STATUTS_DU_DEPOT, statut_de
@@ -41,11 +49,21 @@ router = APIRouter()
 _STATUTS: dict[type[Exception], int] = {
     DossierInconnu: 404,
     QuestionInconnue: 404,
+    QuestionEnDouble: 409,
+    SignalementInconnu: 404,
     FormulaireClos: 409,
     ReponseRefusee: 409,
     **STATUTS_DU_DEPOT,
 }
-_ERREURS = (DossierInconnu, QuestionInconnue, FormulaireClos, ReponseRefusee, *ERREURS_DU_DEPOT)
+_ERREURS = (
+    DossierInconnu,
+    QuestionInconnue,
+    QuestionEnDouble,
+    SignalementInconnu,
+    FormulaireClos,
+    ReponseRefusee,
+    *ERREURS_DU_DEPOT,
+)
 
 
 def _http(erreur: Exception) -> HTTPException:
@@ -104,17 +122,74 @@ async def retenir_des_pretentions(
     session.commit()
 
 
+@router.put("/candidatures/{dossier}/questions/{question_id}/reponse")
+async def retoucher(
+    dossier: str,
+    question_id: int,
+    body: ReponseRetouchee,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+    job_queue: Annotated[App, Depends(get_job_queue)],
+) -> QuestionLue:
+    """Remplace le texte de la Réponse par celui que Théo a retouché, et met en file ses
+    vérifications : il n'est validable qu'une fois vérifié. Refusé (409) au-delà de la limite,
+    pendant une rédaction ou après l'Issue."""
+    try:
+        question = await run_in_threadpool(
+            retoucher_reponse, session, depot, dossier, question_id, body.reponse
+        )
+    except _ERREURS as erreur:
+        session.rollback()
+        raise _http(erreur) from erreur
+    session.commit()
+    await mettre_en_file_reponse(job_queue, question_id)
+    return question
+
+
+@router.put(
+    "/candidatures/{dossier}/questions/{question_id}/signalements/{affirmation_id}",
+    status_code=204,
+)
+async def geste_sur_reponse(
+    dossier: str,
+    question_id: int,
+    affirmation_id: str,
+    body: GesteSurReponse,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+    horloge: Annotated[Horloge, Depends(get_horloge)],
+) -> None:
+    """Le geste de Théo sur un signalement de la Réponse (À corriger, Faux signalement, Fait
+    nouveau), comme en Relecture."""
+    try:
+        await run_in_threadpool(
+            lambda: enregistrer_geste_sur_reponse(
+                session,
+                depot,
+                dossier,
+                question_id,
+                affirmation_id,
+                body.geste,
+                moment=horloge.maintenant(),
+            )
+        )
+    except _ERREURS as erreur:
+        session.rollback()
+        raise _http(erreur) from erreur
+    session.commit()
+
+
 @router.post("/candidatures/{dossier}/questions/{question_id}/validation")
 async def valider(
     dossier: str,
     question_id: int,
-    body: ReponseAValider,
     session: Annotated[Session, Depends(get_session)],
     depot: Annotated[Depot, Depends(get_depot)],
     horloge: Annotated[Horloge, Depends(get_horloge)],
 ) -> QuestionLue:
-    """Valide la Réponse, retouchée ou non : elle est commitée dans `reponses.md` de la
-    Candidature. Refusé (409) au-delà de la limite de caractères ou après l'Issue."""
+    """Valide la Réponse telle qu'elle a été vérifiée : elle est commitée dans `reponses.md`
+    de la Candidature. Refusé (409) avec ses motifs : pas encore vérifiée, vérification
+    déterministe en échec, Passe absente, signalement sans geste, ou après l'Issue."""
     try:
         question = await run_in_threadpool(
             lambda: valider_reponse(
@@ -122,7 +197,6 @@ async def valider(
                 depot,
                 dossier,
                 question_id,
-                body.reponse,
                 moment=horloge.maintenant(),
                 jour=horloge.aujourd_hui(),
             )
@@ -166,15 +240,40 @@ async def regenerer_la_reponse(
     session: Annotated[Session, Depends(get_session)],
     depot: Annotated[Depot, Depends(get_depot)],
     job_queue: Annotated[App, Depends(get_job_queue)],
+    body: RegenerationDemandee | None = None,
 ) -> None:
-    """Remet en file la génération de la Réponse (après un échec, ou pour une autre)."""
+    """Remet en file la génération de la Réponse (après un échec, pour une autre, ou si elle
+    semble bloquée), avec le retour libre de Théo s'il en donne un."""
+    retour = body.retour if body else None
     try:
-        await run_in_threadpool(regenerer, session, depot, dossier, question_id)
+        await run_in_threadpool(regenerer, session, depot, dossier, question_id, retour)
     except _ERREURS as erreur:
         session.rollback()
         raise _http(erreur) from erreur
     session.commit()
     await mettre_en_file_reponse(job_queue, question_id)
+
+
+@router.patch("/candidatures/{dossier}/questions/{question_id}")
+async def corriger_la_limite(
+    dossier: str,
+    question_id: int,
+    body: LimiteModifiee,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+    job_queue: Annotated[App, Depends(get_job_queue)],
+) -> QuestionLue:
+    """Corrige la limite de caractères du champ et remet la Réponse en génération."""
+    try:
+        question = await run_in_threadpool(
+            modifier_limite, session, depot, dossier, question_id, body.limite
+        )
+    except _ERREURS as erreur:
+        session.rollback()
+        raise _http(erreur) from erreur
+    session.commit()
+    await mettre_en_file_reponse(job_queue, question_id)
+    return question
 
 
 @router.delete("/candidatures/{dossier}/questions/{question_id}", status_code=204)

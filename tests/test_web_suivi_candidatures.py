@@ -94,6 +94,15 @@ def test_le_pipeline_liste_les_candidatures_avec_leur_etat(client):
     assert par_dossier["Cobaltix_2026-11-20"]["etat"] == "en_preparation"
 
 
+def test_une_candidature_a_son_issue_n_est_plus_ouverte_aux_questions_de_formulaire(client, depot):
+    client.post("/api/candidatures/Cobaltix_2026-11-20/abandon")
+
+    par_dossier = {c["dossier"]: c for c in client.get("/api/candidatures").json()}
+
+    assert par_dossier["Brumeval_2026-11-01"]["ouvert"] is True
+    assert par_dossier["Cobaltix_2026-11-20"]["ouvert"] is False
+
+
 def test_chaque_candidature_porte_ses_suggestions_en_attente(client, suggerer):
     en_attente = suggerer("Brumeval_2026-11-01", "relance")
     suggerer("Brumeval_2026-11-01", "abandon", statut="ecartee")

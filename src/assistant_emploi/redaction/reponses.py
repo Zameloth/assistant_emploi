@@ -14,8 +14,16 @@ tenue par le code : une Réponse trop longue est refusée à l'agent, qui la ré
 `RELANCES` refus, la Réponse passe en échec, jamais au-delà de la limite. La lettre longue est
 une Réponse qui développe la lettre du Dossier, donnée en texte.
 
-Une erreur transitoire du fournisseur est levée telle quelle pour que le worker reprenne le
-travail ; tout autre échec est noté sur la Question (statut `echec`).
+Le texte rédigé (ou retouché par Théo) passe en `a_verifier` : les vérifications
+déterministes (`verifier_texte_libre`) et la Passe de vérification portent sur lui, puis la
+Réponse attend la validation de Théo (`generee`). Chaque écriture n'a lieu que si la demande
+n'a pas changé entre-temps (une régénération, une retouche) : le travail d'une demande plus
+ancienne n'enregistre rien.
+
+Une erreur transitoire du fournisseur, pendant la rédaction ou la passe, fait reprendre le
+travail par le worker (`ReponseAReprendre`) tant que `REPRISES_DU_FOURNISSEUR` le permet ; au-delà,
+la Réponse passe en échec (ou reste sans passe, ce qui bloque sa validation). Tout autre échec
+est noté sur la Question.
 """
 
 import asyncio
@@ -24,11 +32,8 @@ from collections.abc import Sequence
 from datetime import UTC
 from pathlib import Path
 
-import httpx
 from pydantic import BaseModel, Field
 from pydantic_ai import ModelRetry, RunContext
-from pydantic_ai.exceptions import ModelAPIError
-from pydantic_ai.settings import ModelSettings
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
@@ -39,10 +44,13 @@ from assistant_emploi.horloge import Horloge
 from assistant_emploi.llm import Etage, Prompt, SocleLLM
 from assistant_emploi.llm.traces import identifiant_de_trace, span_de_tache
 from assistant_emploi.redaction.coherence import similarite
-from assistant_emploi.redaction.formulaire import (
-    QuestionLue,
-    lettre_de_la_candidature,
-    question_lue,
+from assistant_emploi.redaction.formulaire import QuestionLue, meme_question, question_lue
+from assistant_emploi.redaction.generation import (
+    ERREURS_TRANSITOIRES,
+    REGLAGES,
+    REPRISES_DU_FOURNISSEUR,
+    cause,
+    fiches_en_texte,
 )
 from assistant_emploi.redaction.lettre_texte import lettre_en_texte
 from assistant_emploi.redaction.modeles import Citation, OffreVisee, TexteLibre
@@ -63,9 +71,9 @@ NOMBRE_D_EXEMPLES = 3
 RELANCES = 2
 """Les réécritures demandées à l'agent après une Réponse invalide (trop longue, vide)."""
 
-ERREURS_TRANSITOIRES = (ModelAPIError, httpx.TransportError)
 
-REGLAGES = ModelSettings(temperature=0)
+class ReponseAReprendre(RuntimeError):
+    """Le fournisseur a fait défaut : le worker reprend le travail de la Question."""
 
 
 class SortieReponse(BaseModel):
@@ -98,33 +106,86 @@ class GenerateurReponse:
         self._passe = PasseDeVerification(socle)
 
     async def repondre(self, question_id: int) -> QuestionLue:
-        """Rédige, vérifie et enregistre la Réponse d'une Question « à générer » ; une Question
-        dans un autre statut est rendue telle quelle."""
-        question, offre_id, offre = await asyncio.to_thread(self._lire, question_id)
-        if question.statut != "a_generer":
-            return question
+        """Rédige la Réponse d'une Question « à générer », puis vérifie le texte d'une Question
+        « à vérifier » (rédigé ou retouché) ; une Question dans un autre statut est rendue
+        telle quelle. Lève `ReponseAReprendre` pour que le worker reprenne le travail."""
+        lue, demande, offre_id, offre = await asyncio.to_thread(self._lire, question_id)
+        if lue.statut == "a_generer":
+            lue = await self._rediger_et_enregistrer(lue, demande, offre_id, offre)
+        if lue.statut == "a_verifier":
+            lue = await self._verifier(lue, demande, offre)
+        return lue
+
+    async def _rediger_et_enregistrer(
+        self, question: QuestionLue, demande: int, offre_id: int | None, offre: OffreVisee
+    ) -> QuestionLue:
         try:
             contexte = await asyncio.to_thread(self._depot.contexte_redaction, question.dossier)
             validees = await asyncio.to_thread(self._depot.reponses_validees)
-            lettre = await asyncio.to_thread(self._lettre_en_texte, question.dossier, contexte)
+            lettre = await asyncio.to_thread(self._lettre_en_texte, question.dossier)
             texte, trace = await self._rediger(
                 question, offre_id, offre, contexte, validees, lettre
             )
-        except ERREURS_TRANSITOIRES:
-            raise
+        except ERREURS_TRANSITOIRES as erreur:
+            return await self._reprendre(question.id, demande, erreur, echec=True)
         except Exception as erreur:
-            logger.exception("Question %s : Réponse en échec", question_id)
-            return await asyncio.to_thread(self._echouer, question_id, erreur)
-        libre = TexteLibre(nom=f"reponse_{question_id}", texte=texte)
+            logger.exception("Question %s : Réponse en échec", question.id)
+            return await asyncio.to_thread(self._echouer, question.id, demande, erreur)
+        return await asyncio.to_thread(
+            self._enregistrer_le_texte, question.id, demande, texte, trace
+        )
+
+    async def _verifier(
+        self, question: QuestionLue, demande: int, offre: OffreVisee
+    ) -> QuestionLue:
+        assert question.reponse is not None
+        contexte = await asyncio.to_thread(self._depot.contexte_redaction, question.dossier)
+        libre = TexteLibre(nom=f"reponse_{question.id}", texte=question.reponse)
         rapport = verifier_texte_libre(
             libre,
             offre=offre,
             termes_interdits=termes_pas_d_experience(contexte.claude_md),
             limite=question.limite,
-        )
-        passe = await self._passer(question_id, contexte, libre)
+        ).model_dump(mode="json")
+        try:
+            passe = await self._passe.verifier(
+                textes_libres=[libre], fiches=contexte.fiches_projet, claude_md=contexte.claude_md
+            )
+        except ERREURS_TRANSITOIRES as erreur:
+            await asyncio.to_thread(
+                self._enregistrer_la_verification,
+                question.id,
+                demande,
+                rapport,
+                erreur,
+                garder=True,
+            )
+            return await self._reprendre(question.id, demande, erreur, echec=False)
+        except Exception as erreur:
+            logger.exception("Question %s : Passe de vérification en échec", question.id)
+            passe = erreur
         return await asyncio.to_thread(
-            self._enregistrer, question_id, texte, trace, rapport.model_dump(mode="json"), passe
+            self._enregistrer_la_verification, question.id, demande, rapport, passe
+        )
+
+    async def _reprendre(
+        self, question_id: int, demande: int, erreur: BaseException, *, echec: bool
+    ) -> QuestionLue:
+        """Après une erreur transitoire : une reprise par le worker si la demande en a encore,
+        sinon la Réponse passe en échec (rédaction) ou reste sans passe (vérification)."""
+        reprendre = await asyncio.to_thread(self._compter_une_reprise, question_id, demande)
+        if reprendre:
+            raise ReponseAReprendre(question_id) from erreur
+        if echec:
+            return await asyncio.to_thread(self._echouer, question_id, demande, erreur)
+        return await asyncio.to_thread(
+            self._enregistrer_la_verification,
+            question_id,
+            demande,
+            None,
+            erreur,
+            garder=True,
+            fin=True,
         )
 
     async def _rediger(
@@ -164,28 +225,15 @@ class GenerateurReponse:
             resultat = await agent.run(_message(question, offre, lettre, exemples))
         return resultat.output.reponse, identifiant_de_trace(span)
 
-    async def _passer(
-        self, question_id: int, contexte: ContexteRedaction, texte: TexteLibre
-    ) -> RapportPasse | BaseException:
-        try:
-            return await self._passe.verifier(
-                textes_libres=[texte], fiches=contexte.fiches_projet, claude_md=contexte.claude_md
-            )
-        except Exception as erreur:
-            logger.exception("Question %s : Passe de vérification en échec", question_id)
-            return erreur
-
-    def _lettre_en_texte(self, dossier: str, contexte: ContexteRedaction) -> str | None:
-        lettre = lettre_de_la_candidature(self._depot, dossier)
+    def _lettre_en_texte(self, dossier: str) -> str | None:
+        lettre = self._depot.lettre_de_candidature(dossier)
         if lettre is None:
             return None
-        return lettre_en_texte(
-            lettre, contexte.template_lettre.tex, self._depot.coordonnees().macros
-        )
+        return lettre_en_texte(lettre.tex, lettre.template_tex, self._depot.coordonnees().macros)
 
     # --- la base ---------------------------------------------------------------------------
 
-    def _lire(self, question_id: int) -> tuple[QuestionLue, int | None, OffreVisee]:
+    def _lire(self, question_id: int) -> tuple[QuestionLue, int, int | None, OffreVisee]:
         with Session(self._engine) as session:
             ligne = session.get_one(QuestionEnBase, question_id)
             dossier = session.get_one(DossierEnBase, ligne.dossier)
@@ -198,7 +246,8 @@ class GenerateurReponse:
                 or "fr"
             )
             return (
-                question_lue(ligne),
+                question_lue(session, ligne),
+                ligne.demande,
                 dossier.offre_id,
                 OffreVisee(
                     entreprise=offre.entreprise if offre else "",
@@ -209,50 +258,86 @@ class GenerateurReponse:
                 ),
             )
 
-    def _enregistrer(
-        self,
-        question_id: int,
-        texte: str,
-        trace: str | None,
-        rapport: dict,
-        passe: RapportPasse | BaseException,
-    ) -> QuestionLue:
+    def _ecrire(self, question_id: int, demande: int, statut: str, ecrire) -> QuestionLue:
+        """Sous FOR UPDATE, `ecrire(ligne)` si la Question est encore dans `statut` pour la même
+        demande ; sinon rien, et la Question est rendue telle qu'elle est."""
         with Session(self._engine) as session, session.begin():
             ligne = session.get_one(QuestionEnBase, question_id, with_for_update=True)
-            ligne.statut = "generee"
+            if ligne.demande == demande and ligne.statut == statut:
+                ecrire(ligne)
+                session.flush()
+            return question_lue(session, ligne)
+
+    def _enregistrer_le_texte(
+        self, question_id: int, demande: int, texte: str, trace: str | None
+    ) -> QuestionLue:
+        def ecrire(ligne: QuestionEnBase) -> None:
+            ligne.statut = "a_verifier"
             ligne.reponse = texte
+            ligne.premier_jet = texte
             ligne.erreur = None
-            ligne.rapport = rapport
-            if isinstance(passe, BaseException):
-                ligne.passe = None
-                ligne.erreur_passe = _cause(passe)
-            else:
-                ligne.passe = passe.model_dump(mode="json")
-                ligne.erreur_passe = None
             ligne.version_prompt = self._prompt.version
             ligne.modele = self._socle.nom_du_modele(self._prompt, etage=Etage.REDACTION)
             ligne.trace = trace
             ligne.generee_le = self._horloge.maintenant().astimezone(UTC)
-            return question_lue(ligne)
 
-    def _echouer(self, question_id: int, erreur: BaseException) -> QuestionLue:
+        return self._ecrire(question_id, demande, "a_generer", ecrire)
+
+    def _enregistrer_la_verification(
+        self,
+        question_id: int,
+        demande: int,
+        rapport: dict | None,
+        passe: RapportPasse | BaseException,
+        *,
+        garder: bool = False,
+        fin: bool = False,
+    ) -> QuestionLue:
+        """Les rapports du texte actuel. `garder` : la passe a échoué de façon transitoire, la
+        Question reste à vérifier pour la reprise ; `fin` : sans reprise restante, elle attend
+        Théo, sans passe (ce qui bloque sa validation)."""
+
+        def ecrire(ligne: QuestionEnBase) -> None:
+            if rapport is not None:
+                ligne.rapport = rapport
+            if isinstance(passe, BaseException):
+                ligne.passe = None
+                ligne.erreur_passe = cause(passe)
+            else:
+                ligne.passe = passe.model_dump(mode="json")
+                ligne.erreur_passe = None
+            if not garder or fin:
+                ligne.statut = "generee"
+
+        return self._ecrire(question_id, demande, "a_verifier", ecrire)
+
+    def _compter_une_reprise(self, question_id: int, demande: int) -> bool:
         with Session(self._engine) as session, session.begin():
             ligne = session.get_one(QuestionEnBase, question_id, with_for_update=True)
+            if ligne.demande != demande or ligne.reprises >= REPRISES_DU_FOURNISSEUR:
+                return False
+            ligne.reprises += 1
+            return True
+
+    def _echouer(self, question_id: int, demande: int, erreur: BaseException) -> QuestionLue:
+        def ecrire(ligne: QuestionEnBase) -> None:
             ligne.statut = "echec"
             ligne.reponse = None
-            ligne.erreur = _cause(erreur)
-            return question_lue(ligne)
+            ligne.erreur = cause(erreur)
+
+        return self._ecrire(question_id, demande, "a_generer", ecrire)
 
 
 def reponses_proches(
     question: str, validees: Sequence[ReponseValidee], *, dossier: str
 ) -> list[ReponseValidee]:
     """Les Réponses validées aux questions les plus proches de `question` (mots communs),
-    sans celle de la même question dans la même Candidature."""
+    sans celle de la même question (aux espaces et à la casse près) dans la même Candidature :
+    une Réponse n'est pas son propre exemple."""
     candidates = [
         (similarite(question, r.question), r)
         for r in validees
-        if not (r.dossier == dossier and r.question == question)
+        if not (r.dossier == dossier and meme_question(r.question, question))
     ]
     retenues = sorted((c for c in candidates if c[0] > 0), key=lambda c: c[0], reverse=True)
     return [r for _, r in retenues[:NOMBRE_D_EXEMPLES]]
@@ -261,10 +346,7 @@ def reponses_proches(
 def _variables(contexte: ContexteRedaction) -> dict[str, str]:
     return {
         "claude_md": contexte.claude_md.strip(),
-        "fiches_projet": "\n\n".join(
-            f"### Fiche projet `{fiche.id}` : {fiche.titre}\n\n{fiche.texte.strip()}"
-            for fiche in contexte.fiches_projet
-        ),
+        "fiches_projet": fiches_en_texte(contexte.fiches_projet),
     }
 
 
@@ -301,12 +383,20 @@ def _message(
         "## Réponses validées à des questions proches (exemples de style)",
         "",
     ]
+    if question.retour:
+        lignes = [
+            "## Retour de Théo sur la Réponse précédente",
+            "",
+            question.retour,
+            "",
+            "Réponse précédente :",
+            "",
+            question.reponse or "(Aucune.)",
+            "",
+            *lignes,
+        ]
     if exemples:
         lignes += [f"### {r.question}\n\n{r.reponse}\n" for r in exemples]
     else:
         lignes.append("(Aucune.)")
     return "\n".join(lignes)
-
-
-def _cause(erreur: BaseException) -> str:
-    return f"{type(erreur).__name__} : {erreur}"[:2000]

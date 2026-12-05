@@ -19,6 +19,7 @@ from assistant_emploi.depot.fichiers import (
     EntrepriseCible,
     Evenement,
     FicheProjet,
+    LettreDeCandidature,
     ReponseEnregistree,
     ReponseValidee,
     SuiviCandidature,
@@ -130,6 +131,9 @@ class ClientDepot:
     def ecrire_reponse(self, dossier: str, reponse: ReponseEnregistree) -> None:
         chemin = f"{_candidature(dossier)}/reponses"
         self._verifier(self._http.post(chemin, json=reponse.model_dump(mode="json")))
+
+    def lettre_de_candidature(self, dossier: str) -> LettreDeCandidature | None:
+        return self._lire(LettreDeCandidature | None, f"{_candidature(dossier)}/lettre")  # type: ignore[arg-type]
 
     def reponses_validees(self) -> list[ReponseValidee]:
         return self._lire(list[ReponseValidee], "/reponses")

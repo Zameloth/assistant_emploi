@@ -47,6 +47,7 @@ from assistant_emploi.redaction.rapport import (  # noqa: E402
     RapportVerification,
     StatutAffirmation,
 )
+from assistant_emploi.redaction.verifications import CHECKS_D_UNE_REPONSE  # noqa: E402
 from assistant_emploi.suivi.cache import mettre_a_jour_cache  # noqa: E402
 from assistant_emploi.suivi.models import SuggestionEnBase  # noqa: E402
 from assistant_emploi.web.app import create_app  # noqa: E402
@@ -213,7 +214,11 @@ with Session(engine) as session, session.begin():
         )
     )
 
-# Une Question de son formulaire, sa Réponse générée comme par le worker (#62).
+# Une Question de son formulaire, sa Réponse générée et vérifiée comme par le worker (#62).
+REPONSE_ORVANNE = (
+    "Vos modèles servent des usines : je veux apprendre à les évaluer en conditions réelles, "
+    "comme je l'ai fait pour un assistant documentaire."
+)
 with Session(engine) as session, session.begin():
     session.add(
         QuestionEnBase(
@@ -225,8 +230,14 @@ with Session(engine) as session, session.begin():
             obligatoire=False,
             ajoutee_le=horloge.maintenant(),
             statut="generee",
-            reponse="Vos modèles servent des usines : je veux apprendre à les évaluer en "
-            "conditions réelles, comme je l'ai fait pour un assistant documentaire.",
+            reponse=REPONSE_ORVANNE,
+            premier_jet=REPONSE_ORVANNE,
+            rapport=RapportVerification(
+                checks=[Check(id=i, status=CheckStatus.OK) for i in CHECKS_D_UNE_REPONSE]
+            ).model_dump(mode="json"),
+            passe=RapportPasse(
+                affirmations=[], version_prompt="v1", modele="modele-de-demo"
+            ).model_dump(mode="json"),
         )
     )
 

@@ -196,8 +196,7 @@ def test_le_contexte_de_redaction_rassemble_en_une_lecture_ce_que_redige_l_agent
         "lumen_analytics",
         None,
     )
-    assert "\\begin{document}" in contexte.template_lettre.tex  # sa source, pour la lettre en texte
-    assert contexte.template_lettre.model_dump(exclude={"tex"}) == {
+    assert contexte.template_lettre.model_dump() == {
         "nom": "template",
         "langue": "fr",
         "lit_conclusion": True,
@@ -269,11 +268,42 @@ def test_le_contexte_relie_une_lettre_commitee_a_sa_candidature_et_lit_le_templa
 
     contexte = depot.contexte_redaction(dossier)
 
-    assert contexte.template_lettre.tex.startswith("\\documentclass")  # sa source
-    assert contexte.template_lettre.model_dump(exclude={"tex"}) == {
+    assert contexte.template_lettre.model_dump() == {
         "nom": "template_v2",
         "langue": "fr",
         "lit_conclusion": False,
     }
     candidatures = {x.entreprise: x.candidature for x in contexte.lettres_validees}
     assert candidatures == {"lumen_analytics": None, "nebuleuse": "Nebuleuse_2026-11-20"}
+
+
+def test_la_lettre_de_la_candidature_vient_avec_le_template_qu_elle_charge(depot):
+    dossier = _candidature(depot)
+    assert depot.lettre_de_candidature(dossier) is None
+    depot.ecrire_lettre(dossier, macros={"motivation": MOTIVATION})
+
+    lettre = depot.lettre_de_candidature(dossier)
+
+    assert lettre is not None
+    assert "\\input{template}" in lettre.tex
+    assert lettre.template_tex == (PERSONA / "lettre_motivation" / "template.tex").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_une_lettre_commitee_garde_le_template_qu_elle_charge_meme_si_un_autre_existe(tmp_path):
+    persona = tmp_path / "persona"
+    shutil.copytree(PERSONA, persona)
+    lettres = persona / "lettre_motivation"
+    (lettres / "template_v2.tex").write_text("\\documentclass{article}\n% v2\n")
+    (lettres / "lettre_nebuleuse.tex").write_text(
+        "% Brouillon de la Candidature Nebuleuse_2026-11-20, non commité.\n"
+        "\\def\\motivation{M.}\n\\input{template}\n"
+    )
+    depot = depot_factice(persona, tmp_path / "depot")
+    dossier = _candidature(depot, "Nebuleuse", dt.date(2026, 11, 20))
+
+    lettre = depot.lettre_de_candidature(dossier)
+
+    assert lettre is not None and "\\def\\motivation{M.}" in lettre.tex
+    assert lettre.template_tex == (lettres / "template.tex").read_text(encoding="utf-8")

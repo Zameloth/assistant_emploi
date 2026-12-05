@@ -59,6 +59,7 @@ function carte(): Candidature {
     envoyee_le: null,
     suggestions_en_attente: [],
     a_relire: true,
+    ouvert: true,
   };
 }
 

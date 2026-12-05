@@ -4,9 +4,10 @@ Chaque adaptateur connaît l'URL et la forme des réponses d'un ATS, et les ram�
 Ils parlent à un `Client` : en test, `ClientEnregistre` rejoue des réponses enregistrées.
 """
 
-import html
 import json
+import logging
 import re
+from html.parser import HTMLParser
 
 from assistant_emploi.collecte.ats.client import Client, Reponse
 from assistant_emploi.collecte.ats.port import (
@@ -28,6 +29,8 @@ from assistant_emploi.collecte.ats.texte import (
 from assistant_emploi.collecte.url import construire_cle_ats
 from assistant_emploi.texte import detecter_langue
 
+logger = logging.getLogger(__name__)
+
 
 class _Adaptateur:
     nom: str
@@ -43,6 +46,10 @@ class _Adaptateur:
         if reponse.statut != 200:
             raise ErreurAts(f"{self.nom} : statut {reponse.statut} sur {url}")
         return reponse
+
+    def questions(self, slug: str, id_offre: str) -> list[QuestionAts] | None:
+        """Par défaut, l'ATS ne publie pas les Questions de formulaire de ses Offres."""
+        return []
 
     def _get_board(self, url: str, slug: str) -> Reponse:
         reponse = self._get(url)
@@ -105,8 +112,9 @@ def _question_libre(question: str) -> bool:
 class Greenhouse(_Adaptateur):
     nom = "greenhouse"
     _BASE = "https://boards-api.greenhouse.io/v1/boards"
-    _LIBRES = frozenset({"input_text", "textarea"})
-    """Les champs à réponse rédigée ; les choix (`multi_value_*`) et fichiers ne le sont pas."""
+    _LIBRES = frozenset({"textarea"})
+    """Les champs à réponse rédigée. Les `input_text` sont des champs factuels courts (employeur
+    actuel, ville, prénom d'usage) ; les choix (`multi_value_*`) et fichiers non plus."""
 
     def questions(self, slug: str, id_offre: str) -> list[QuestionAts] | None:
         """Les questions propres à l'Offre (champs `question_*`) à réponse libre."""
@@ -165,6 +173,23 @@ class Greenhouse(_Adaptateur):
         )
 
 
+class _CartesLever(HTMLParser):
+    """Les modèles JSON des cartes de questions du formulaire Lever : les `<input>` nommés
+    `cards[<id>][baseTemplate]`, quel que soit l'ordre de leurs attributs."""
+
+    _NOM = re.compile(r"cards\[(?P<id>[^\]]+)\]\[baseTemplate\]")
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.cartes: list[tuple[str, str]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributs = dict(attrs)
+        nom = self._NOM.fullmatch(attributs.get("name") or "")
+        if tag == "input" and nom:
+            self.cartes.append((nom["id"], attributs.get("value") or ""))
+
+
 class Lever(_Adaptateur):
     """Lever a deux instances : l'US (`api.lever.co`) et l'UE (`api.eu.lever.co`).
 
@@ -174,9 +199,6 @@ class Lever(_Adaptateur):
     nom = "lever"
     _HOTES = {"us": "api.lever.co", "eu": "api.eu.lever.co"}
     _FORMULAIRES = {"us": "jobs.lever.co", "eu": "jobs.eu.lever.co"}
-    _CARTE = re.compile(
-        r'<input[^>]*?value="(?P<modele>[^"]*)"[^>]*?name="cards\[[^\]]+\]\[baseTemplate\]"'
-    )
     _LIBRES = frozenset({"text", "textarea"})
 
     def questions(self, slug: str, id_offre: str) -> list[QuestionAts] | None:
@@ -190,15 +212,25 @@ class Lever(_Adaptateur):
         return None
 
     def _questions_du_formulaire(self, page: str) -> list[QuestionAts]:
+        """Une carte illisible (JSON invalide, sans identifiant) est journalisée et ignorée :
+        les autres gardent leurs questions."""
+        lecteur = _CartesLever()
+        lecteur.feed(page)
         questions = []
-        for carte in self._CARTE.finditer(page):
-            modele = json.loads(html.unescape(carte["modele"]))
-            for rang, champ in enumerate(modele.get("fields") or []):
+        for nom, brut in lecteur.cartes:
+            try:
+                modele = json.loads(brut)
+                id_carte = modele["id"]
+                champs = list(modele.get("fields") or [])
+            except (json.JSONDecodeError, KeyError, TypeError) as erreur:
+                logger.warning("lever : carte %s illisible, ignorée (%s)", nom, erreur)
+                continue
+            for rang, champ in enumerate(champs):
                 libelle = (champ.get("text") or "").strip()
                 if champ.get("type") in self._LIBRES and _question_libre(libelle):
                     questions.append(
                         QuestionAts(
-                            cle=f"{self.nom}:{modele['id']}:{champ.get('id') or rang}",
+                            cle=f"{self.nom}:{id_carte}:{champ.get('id') or rang}",
                             question=libelle,
                             obligatoire=bool(champ.get("required")),
                         )

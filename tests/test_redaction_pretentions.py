@@ -22,7 +22,7 @@ ATTENTES = Pretentions(plancher=38000, cible=43000)
         "Package: 40K-48K€ + variable",
         "Salaire : 40 000 à 48 000 euros par an",
         "Salary range: €40,000 – €48,000 per year.",
-        "40-48 k€ selon expérience",
+        "40-48 k€ bruts selon expérience",
     ],
 )
 def test_la_fourchette_annoncee_est_lue_dans_le_texte_de_l_offre(texte):
@@ -36,6 +36,12 @@ def test_la_fourchette_annoncee_est_lue_dans_le_texte_de_l_offre(texte):
         "Expérience de 3 à 5 ans exigée, équipe de 40 à 60 personnes.",
         "TJM : 400 - 500 € par jour.",
         "Salaire : 2 500 € - 3 000 € brut par mois.",
+        "Notre produit sert 50-100k utilisateurs actifs.",
+        "Un budget de 100-200k€ pour l'infrastructure.",
+        "Salary: $90,000 - $120,000 per year.",
+        "Salaire : 90 000 - 110 000 CHF brut annuel.",
+        "Salary: 60k-80k USD.",
+        "Salaire : 40-48k selon profil.",
     ],
 )
 def test_sans_fourchette_annuelle_rien_n_est_lu(texte):

@@ -228,7 +228,11 @@ export interface paths {
         delete: operations["retirer_api_candidatures__dossier__questions__question_id__delete"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Corriger La Limite
+         * @description Corrige la limite de caractères du champ et remet la Réponse en génération.
+         */
+        patch: operations["corriger_la_limite_api_candidatures__dossier__questions__question_id__patch"];
         trace?: never;
     };
     "/api/candidatures/{dossier}/questions/{question_id}/generation": {
@@ -242,9 +246,53 @@ export interface paths {
         put?: never;
         /**
          * Regenerer La Reponse
-         * @description Remet en file la génération de la Réponse (après un échec, ou pour une autre).
+         * @description Remet en file la génération de la Réponse (après un échec, pour une autre, ou si elle
+         *     semble bloquée), avec le retour libre de Théo s'il en donne un.
          */
         post: operations["regenerer_la_reponse_api_candidatures__dossier__questions__question_id__generation_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidatures/{dossier}/questions/{question_id}/reponse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Retoucher
+         * @description Remplace le texte de la Réponse par celui que Théo a retouché, et met en file ses
+         *     vérifications : il n'est validable qu'une fois vérifié. Refusé (409) au-delà de la limite,
+         *     pendant une rédaction ou après l'Issue.
+         */
+        put: operations["retoucher_api_candidatures__dossier__questions__question_id__reponse_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidatures/{dossier}/questions/{question_id}/signalements/{affirmation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Geste Sur Reponse
+         * @description Le geste de Théo sur un signalement de la Réponse (À corriger, Faux signalement, Fait
+         *     nouveau), comme en Relecture.
+         */
+        put: operations["geste_sur_reponse_api_candidatures__dossier__questions__question_id__signalements__affirmation_id__put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -262,8 +310,9 @@ export interface paths {
         put?: never;
         /**
          * Valider
-         * @description Valide la Réponse, retouchée ou non : elle est commitée dans `reponses.md` de la
-         *     Candidature. Refusé (409) au-delà de la limite de caractères ou après l'Issue.
+         * @description Valide la Réponse telle qu'elle a été vérifiée : elle est commitée dans `reponses.md`
+         *     de la Candidature. Refusé (409) avec ses motifs : pas encore vérifiée, vérification
+         *     déterministe en échec, Passe absente, signalement sans geste, ou après l'Issue.
          */
         post: operations["valider_api_candidatures__dossier__questions__question_id__validation_post"];
         delete?: never;
@@ -694,6 +743,8 @@ export interface components {
             intitule: string;
             /** Journal */
             journal: components["schemas"]["Evenement"][];
+            /** Ouvert */
+            ouvert: boolean;
             /** Suggestions En Attente */
             suggestions_en_attente: components["schemas"]["SuggestionEnAttente"][];
             /** Url */
@@ -715,6 +766,8 @@ export interface components {
             etat: ("en_preparation" | "prete") | ("envoyee" | "en_entretien" | "offre_recue") | "abandonnee" | ("acceptee" | "refusee" | "declinee" | "sans_reponse");
             /** Intitule */
             intitule: string;
+            /** Ouvert */
+            ouvert: boolean;
             /** Suggestions En Attente */
             suggestions_en_attente: components["schemas"]["SuggestionEnAttente"][];
             /** Url */
@@ -730,6 +783,8 @@ export interface components {
             github: string | null;
             /** Linkedin */
             linkedin: string | null;
+            /** Mobilite */
+            mobilite: string;
             /** Nom */
             nom: string | null;
             /** Nom Complet */
@@ -991,6 +1046,14 @@ export interface components {
              */
             geste: "a_corriger" | "faux_signalement" | "fait_nouveau";
         };
+        /** GesteSurReponse */
+        GesteSurReponse: {
+            /**
+             * Geste
+             * @enum {string}
+             */
+            geste: "a_corriger" | "faux_signalement" | "fait_nouveau";
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1012,6 +1075,11 @@ export interface components {
         LettreLongueDemandee: {
             /** Limite */
             limite?: number | null;
+        };
+        /** LimiteModifiee */
+        LimiteModifiee: {
+            /** Limite */
+            limite: number | null;
         };
         /** ModificationLue */
         ModificationLue: {
@@ -1123,8 +1191,8 @@ export interface components {
         };
         /** PretentionsDuFormulaire */
         PretentionsDuFormulaire: {
-            /** Modifiees */
-            modifiees: number | null;
+            /** Figees */
+            figees: number | null;
             /** Plancher */
             plancher: number;
             proposition: components["schemas"]["PropositionPretentions"];
@@ -1163,6 +1231,8 @@ export interface components {
             id: number;
             /** Limite */
             limite: number | null;
+            /** Motifs De Refus */
+            motifs_de_refus: string[];
             /**
              * Nature
              * @enum {string}
@@ -1175,18 +1245,24 @@ export interface components {
              * @enum {string}
              */
             origine: "saisie" | "greenhouse" | "lever";
+            /** Premier Jet */
+            premier_jet: string | null;
             /** Question */
             question: string;
             rapport: components["schemas"]["RapportVerification"] | null;
             /** Reponse */
             reponse: string | null;
+            /** Retour */
+            retour: string | null;
             /** Signalements */
-            signalements: components["schemas"]["Affirmation"][];
+            signalements: components["schemas"]["Signalement"][];
             /**
              * Statut
              * @enum {string}
              */
-            statut: "a_generer" | "generee" | "echec" | "validee";
+            statut: "a_generer" | "a_verifier" | "generee" | "echec" | "validee";
+            /** Validable */
+            readonly validable: boolean;
             /** Validee Le */
             validee_le: string | null;
         };
@@ -1204,6 +1280,11 @@ export interface components {
              * @description Vrai si chaque vérification passe : un échec ou une vérification non évaluée bloque.
              */
             readonly reussi: boolean;
+        };
+        /** RegenerationDemandee */
+        RegenerationDemandee: {
+            /** Retour */
+            retour?: string | null;
         };
         /**
          * Relecture
@@ -1241,10 +1322,10 @@ export interface components {
             /** Surcharges */
             surcharges: components["schemas"]["Surcharge"][];
         };
-        /** ReponseAValider */
-        ReponseAValider: {
+        /** ReponseRetouchee */
+        ReponseRetouchee: {
             /** Reponse */
-            reponse?: string | null;
+            reponse: string;
         };
         /** ResultatEnvoi */
         ResultatEnvoi: {
@@ -1759,6 +1840,42 @@ export interface operations {
             };
         };
     };
+    corriger_la_limite_api_candidatures__dossier__questions__question_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+                question_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LimiteModifiee"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionLue"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     regenerer_la_reponse_api_candidatures__dossier__questions__question_id__generation_post: {
         parameters: {
             query?: never;
@@ -1769,7 +1886,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RegenerationDemandee"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             202: {
@@ -1779,6 +1900,77 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retoucher_api_candidatures__dossier__questions__question_id__reponse_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+                question_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReponseRetouchee"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionLue"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    geste_sur_reponse_api_candidatures__dossier__questions__question_id__signalements__affirmation_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+                question_id: number;
+                affirmation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GesteSurReponse"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -1801,11 +1993,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReponseAValider"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

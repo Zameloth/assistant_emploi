@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from functools import cache
 from typing import Unpack
 
@@ -14,7 +14,13 @@ from sqlalchemy import create_engine
 
 from assistant_emploi.adequation.contexte import ContexteIndisponible
 from assistant_emploi.adequation.pipeline import PipelineAdequation
-from assistant_emploi.collecte.ats import ClientRegule, ErreurAts, TransportHttpx, registre_ats
+from assistant_emploi.collecte.ats import (
+    Ats,
+    ClientRegule,
+    ErreurAts,
+    TransportHttpx,
+    registre_ats,
+)
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_engine
 from assistant_emploi.depot.client import client_depot
@@ -24,7 +30,7 @@ from assistant_emploi.llm import SocleLLM
 from assistant_emploi.llm.traces import traces_du_processus
 from assistant_emploi.notifications.alerte import envoyer_alerte_immediate
 from assistant_emploi.notifications.reglages import depuis_reglages as push_depuis_reglages
-from assistant_emploi.redaction.formulaire import PrechargeurQuestions
+from assistant_emploi.redaction.formulaire import precharger_depuis_l_ats
 from assistant_emploi.redaction.generation import (
     AdequationEnAttente,
     GenerateurDossier,
@@ -32,7 +38,7 @@ from assistant_emploi.redaction.generation import (
     RedactionAReprendre,
 )
 from assistant_emploi.redaction.outils import toolset_redaction
-from assistant_emploi.redaction.reponses import GenerateurReponse
+from assistant_emploi.redaction.reponses import GenerateurReponse, ReponseAReprendre
 from assistant_emploi.travaux import (
     NOM_TRAVAIL_ADEQUATION,
     NOM_TRAVAIL_ALERTE_IMMEDIATE,
@@ -80,10 +86,11 @@ REPRISE_VERIFICATION_DOSSIER = RetryStrategy(
 
 
 REPRISE_REPONSE = RetryStrategy(
-    max_attempts=4, exponential_wait=10, retry_exceptions={ModelAPIError, httpx.HTTPError}
+    max_attempts=4, exponential_wait=10, retry_exceptions={ReponseAReprendre}
 )
-"""Une Réponse interrompue par le fournisseur ou le réseau est reprise après 10 s, 100 s puis
-17 min environ ; tout autre échec est noté sur la Question (statut `echec`)."""
+"""Seules les reprises qu'accorde le générateur après une erreur transitoire du fournisseur
+sont faites (10 s, 100 s, 17 min) ; au-delà, il note l'échec sur la Question : elle ne reste
+jamais « à générer » faute de tentatives."""
 
 
 REPRISE_PRECHARGEMENT = RetryStrategy(
@@ -128,12 +135,18 @@ def _generateur_reponse() -> GenerateurReponse:
 
 
 @cache
-def _prechargeur_questions() -> PrechargeurQuestions:
-    """Le pré-chargement des Questions par les API publiques des ATS."""
-    return PrechargeurQuestions(
-        engine=get_engine(),
-        registre=registre_ats(ClientRegule(TransportHttpx())),
-        horloge=HorlogeReelle(),
+def _registre_questions() -> dict[str, Ats]:
+    return registre_ats(ClientRegule(TransportHttpx()))
+
+
+async def _precharger(dossier: str) -> list[int]:
+    """Le pré-chargement des Questions par les API publiques des ATS, hors de la boucle."""
+    return await asyncio.to_thread(
+        precharger_depuis_l_ats,
+        get_engine(),
+        _registre_questions(),
+        dossier,
+        moment=HorlogeReelle().maintenant(),
     )
 
 
@@ -150,10 +163,10 @@ def construire_app(
     pipeline_adequation: Callable[[], PipelineAdequation] = _pipeline_adequation,
     generateur_dossier: Callable[[], GenerateurDossier] = _generateur_dossier,
     generateur_reponse: Callable[[], GenerateurReponse] = _generateur_reponse,
-    prechargeur_questions: Callable[[], PrechargeurQuestions] = _prechargeur_questions,
+    precharger: Callable[[str], Awaitable[list[int]]] = _precharger,
 ) -> App:
     """`pipeline_adequation`, `generateur_dossier`, `generateur_reponse` et
-    `prechargeur_questions` fournissent ce que les travaux utilisent ; par défaut, ceux des
+    `precharger` fournissent ce que les travaux utilisent ; par défaut, ceux des
     réglages de l'environnement, assemblés au premier travail."""
     app = App(connector=connector)
 
@@ -204,7 +217,7 @@ def construire_app(
     async def precharger_questions(dossier: str) -> None:
         """Pré-charge les Questions publiées par l'ATS de l'Offre, dès « en préparation », et
         met en file la Réponse de chacune des nouvelles."""
-        for question_id in await prechargeur_questions().precharger(dossier):
+        for question_id in await precharger(dossier):
             await mettre_en_file_reponse(app, question_id)
 
     for tache in taches:

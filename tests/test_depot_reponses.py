@@ -104,3 +104,24 @@ def test_apres_l_issue_la_liste_est_close(depot):
         depot.ecrire_reponse(
             dossier, ReponseEnregistree(question=POURQUOI, reponse="Trop tard.", date=JOUR)
         )
+
+
+def test_une_reponse_aux_lignes_de_titre_markdown_se_relit_telle_quelle(depot):
+    dossier = _candidature(depot)
+    texte = "Mon projet :\n\n## Contexte\n\n# Résultat\n\\## déjà échappé"
+
+    depot.ecrire_reponse(dossier, ReponseEnregistree(question=POURQUOI, reponse=texte, date=JOUR))
+
+    [relue] = [r for r in depot.reponses_validees() if r.dossier == dossier]
+    assert relue.reponse == texte
+
+
+def test_un_reponses_md_illisible_est_ignore_sans_priver_les_autres(depot, clone, caplog):
+    dossier = _candidature(depot)
+    depot.ecrire_reponse(dossier, ReponseEnregistree(question=POURQUOI, reponse="Oui.", date=JOUR))
+    abime = clone / CANDIDATURES / "Lumen-Analytics_2026-10-14" / "reponses.md"
+    abime.write_text("# Réponses\n\n## Sans date\n\nTexte.\n", encoding="utf-8")
+
+    validees = depot.reponses_validees()
+
+    assert [r.dossier for r in validees] == [dossier]

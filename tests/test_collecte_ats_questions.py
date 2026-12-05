@@ -13,8 +13,8 @@ from assistant_emploi.collecte.ats import ClientEnregistre, Greenhouse, Lever, R
 from assistant_emploi.collecte.ats.port import QuestionAts
 
 FIXTURES = Path(__file__).parent / "fixtures" / "ats"
-_GH = "https://boards-api.greenhouse.io/v1/boards/exemple-logiciel/jobs/8771512002?questions=true"
-_ID_LEVER = "6ed76ce8-4156-4b60-b120-403538bd66cd"
+_GH = "https://boards-api.greenhouse.io/v1/boards/exemple-logiciel/jobs/1000000001?questions=true"
+_ID_LEVER = "11111111-2222-4333-8444-555555555555"
 _LEVER = f"https://jobs.lever.co/exemple-analytique/{_ID_LEVER}/apply"
 
 
@@ -26,28 +26,26 @@ def test_greenhouse_donne_les_questions_libres_au_dela_des_champs_usuels():
     corps = json.loads(_texte("greenhouse_questions.json"))
     client = ClientEnregistre({_GH: Reponse(200, corps)})
 
-    questions = Greenhouse(client).questions("exemple-logiciel", "8771512002")
+    questions = Greenhouse(client).questions("exemple-logiciel", "1000000001")
 
     assert questions == [
         QuestionAts(
-            cle="greenhouse:question_38115711002",
-            question="It is important to us to create an accessible and inclusive interview "
-            "experience. Please let us know if there are any adjustments we can make to assist "
-            "you during the hiring and interview process.",
-            obligatoire=False,
+            cle="greenhouse:question_1000003",
+            question="Why do you want to join Exemple Logiciel?",
+            obligatoire=True,
         ),
         QuestionAts(
-            cle="greenhouse:question_38115712002",
-            question="What is your Exemple Logiciel username?",
+            cle="greenhouse:question_1000005",
+            question="Additional Information",
             obligatoire=False,
         ),
-    ]
+    ]  # les `input_text` (ville, prénom d'usage…) sont des champs factuels courts : exclus
 
 
 def test_greenhouse_sans_l_offre_ne_donne_aucune_question():
     client = ClientEnregistre({_GH: Reponse(404, {"status": 404})})
 
-    assert Greenhouse(client).questions("exemple-logiciel", "8771512002") is None
+    assert Greenhouse(client).questions("exemple-logiciel", "1000000001") is None
 
 
 def test_lever_lit_les_questions_libres_du_formulaire_public_de_l_offre():
@@ -74,3 +72,21 @@ def test_lever_essaie_l_instance_europeenne_quand_l_offre_n_est_pas_sur_l_americ
     )
 
     assert len(Lever(client).questions("exemple-analytique", _ID_LEVER)) == 2
+
+
+def test_lever_lit_les_cartes_dans_n_importe_quel_ordre_d_attributs_et_ignore_une_carte_illisible(
+    caplog,
+):
+    carte = (
+        '{"id": "c1", "fields": [{"type": "textarea", "id": "f1", "text": "Why us?"}]}'
+    ).replace('"', "&quot;")
+    page = (
+        '<form><input name="cards[c0][baseTemplate]" type="hidden" value="{pas du json">'
+        f'<input name="cards[c1][baseTemplate]" type="hidden" value="{carte}"></form>'
+    )
+    client = ClientEnregistre({_LEVER: Reponse(200, None, texte=page)})
+
+    questions = Lever(client).questions("exemple-analytique", _ID_LEVER)
+
+    assert questions == [QuestionAts(cle="lever:c1:f1", question="Why us?")]
+    assert "c0" in caplog.text

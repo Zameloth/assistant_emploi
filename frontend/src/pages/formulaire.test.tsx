@@ -13,6 +13,7 @@ const DOSSIER = "Pixelia_2026-12-03";
 // Un « backend » en mémoire : le fetch du client d'API y est branché.
 const faux = vi.hoisted(() => ({
   formulaire: null as null | Formulaire,
+  ouvert: true,
   appels: [] as { methode: string; chemin: string; corps: unknown }[],
 }));
 
@@ -38,6 +39,20 @@ vi.mock("@/api/client", async (original) => {
       faux.formulaire = { ...formulaire, questions: [valide] };
       return Response.json(valide);
     }
+    if (chemin.endsWith("/reponse") && requete.method === "PUT") {
+      const texte = (corps as { reponse: string }).reponse;
+      const retouchee = {
+        ...formulaire.questions[0],
+        statut: "a_verifier" as const,
+        reponse: texte,
+        validable: false,
+        motifs_de_refus: ["la Réponse n'est pas encore rédigée et vérifiée"],
+      };
+      faux.formulaire = { ...formulaire, questions: [retouchee] };
+      return Response.json(retouchee);
+    }
+    if (/\/signalements\/[^/]+$/.test(chemin)) return new Response(null, { status: 204 });
+    if (chemin.endsWith("/generation")) return new Response(null, { status: 202 });
     if (chemin.endsWith("/pretentions")) return new Response(null, { status: 204 });
     return Response.json({ detail: "inconnu" }, { status: 404 });
   };
@@ -55,6 +70,7 @@ function carte(): Candidature {
     envoyee_le: null,
     suggestions_en_attente: [],
     a_relire: false,
+    ouvert: faux.ouvert,
   };
 }
 
@@ -64,6 +80,7 @@ function question(
   reponse: string | null,
   statut: Question["statut"],
   limite: number | null = null,
+  reste: Partial<Question> = {},
 ): Question {
   return {
     id,
@@ -82,6 +99,11 @@ function question(
     signalements: [],
     erreur_passe: null,
     validee_le: null,
+    premier_jet: reponse,
+    retour: null,
+    motifs_de_refus: statut === "generee" ? [] : ["la Réponse n'est pas encore rédigée et vérifiée"],
+    validable: statut === "generee",
+    ...reste,
   };
 }
 
@@ -100,6 +122,7 @@ function formulaire(): Formulaire {
       github: null,
       ville: "Paris",
       disponibilite: "Immédiate",
+      mobilite: "Paris 20e, 60 min de trajet au plus",
     },
     pretentions: {
       proposition: {
@@ -108,12 +131,14 @@ function formulaire(): Formulaire {
         fourchette: { bas: 40000, haut: 48000 },
       },
       plancher: 38000,
-      modifiees: null,
+      figees: null,
       retenues: 43000,
     },
     lettre_en_texte: "Madame, Monsieur,\n\nJe postule.\n\nCamille Martin",
     questions: [
-      question(1, "Pourquoi Pixelia ?", "Parce que vos modèles de vision m'intéressent.", "generee", 30),
+      question(1, "Pourquoi Pixelia ?", "Parce que vos modèles de vision m'intéressent.", "generee", 60, {
+        obligatoire: true,
+      }),
     ],
   };
 }
@@ -121,6 +146,7 @@ function formulaire(): Formulaire {
 beforeEach(() => {
   faux.formulaire = formulaire();
   faux.appels = [];
+  faux.ouvert = true;
   Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
 });
 
@@ -136,6 +162,14 @@ describe("formulaire de candidature", () => {
     await screen.findByRole("region", { name: "Champs usuels" });
   });
 
+  it("une Candidature à son Issue n'offre plus de remplir son formulaire", async () => {
+    faux.ouvert = false;
+    await afficher(`/candidatures?dossier=${DOSSIER}`, 390);
+
+    await screen.findByRole("complementary", { name: /Pixelia/ });
+    expect(screen.queryByRole("link", { name: "Remplir le formulaire" })).toBeNull();
+  });
+
   it("chaque champ usuel, les prétentions et la lettre en texte se copient", async () => {
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 390);
 
@@ -147,6 +181,14 @@ describe("formulaire de candidature", () => {
     expect(within(pretentions).getByText(/dans la fourchette annoncée/)).toBeInTheDocument();
     await userEvent.click(within(pretentions).getByRole("button", { name: "Copier Prétentions" }));
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith("43000");
+    // la première copie fige les Prétentions proposées pour la Candidature
+    await waitFor(() =>
+      expect(faux.appels).toContainEqual({
+        methode: "PUT",
+        chemin: `/api/candidatures/${DOSSIER}/pretentions`,
+        corps: { montant: 43000 },
+      }),
+    );
 
     const lettre = screen.getByRole("region", { name: "Lettre en texte" });
     await userEvent.click(within(lettre).getByRole("button", { name: "Copier la lettre" }));
@@ -192,25 +234,100 @@ describe("formulaire de candidature", () => {
     expect(within(nouvelle).getByText("En cours de rédaction")).toBeInTheDocument();
   });
 
-  it("une Réponse retouchée au-delà de la limite ne se valide pas", async () => {
+  it("une Réponse retouchée repasse les vérifications avant de pouvoir être validée", async () => {
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 390);
+
+    const carteQuestion = await screen.findByRole("article", { name: "Pourquoi Pixelia ?" });
+    expect(within(carteQuestion).getByText("Obligatoire")).toBeInTheDocument();
+    const texte = within(carteQuestion).getByRole("textbox", { name: "Réponse" });
+    expect(within(carteQuestion).getByRole("button", { name: "Valider" })).toBeEnabled();
+
+    await userEvent.clear(texte);
+    await userEvent.type(texte, "  Vos modèles de vision.  ");
+    expect(within(carteQuestion).getByText("22 / 60 caractères")).toBeInTheDocument();
+    expect(within(carteQuestion).queryByRole("button", { name: "Valider" })).toBeNull();
+    await userEvent.click(within(carteQuestion).getByRole("button", { name: "Revérifier" }));
+
+    await waitFor(() =>
+      expect(faux.appels).toContainEqual({
+        methode: "PUT",
+        chemin: `/api/candidatures/${DOSSIER}/questions/1/reponse`,
+        corps: { reponse: "  Vos modèles de vision.  " },
+      }),
+    );
+    // la carte est relue avec son nouveau statut
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("article", { name: "Pourquoi Pixelia ?" })).getByText(
+          "En cours de vérification",
+        ),
+      ).toBeInTheDocument(),
+    );
+  });
+
+  it("une Réponse au-delà de la limite ne se revérifie pas", async () => {
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 390);
 
     const carteQuestion = await screen.findByRole("article", { name: "Pourquoi Pixelia ?" });
     const texte = within(carteQuestion).getByRole("textbox", { name: "Réponse" });
-    const valider = within(carteQuestion).getByRole("button", { name: "Valider" });
-    expect(valider).toBeDisabled(); // 46 caractères pour une limite de 30
-    expect(within(carteQuestion).getByText("46 / 30 caractères")).toBeInTheDocument();
+    await userEvent.type(texte, " Et j'aime l'évaluation de modèles.");
 
-    await userEvent.clear(texte);
-    await userEvent.type(texte, "Vos modèles de vision.");
-    expect(valider).toBeEnabled();
-    await userEvent.click(valider);
+    expect(within(carteQuestion).getByRole("button", { name: "Revérifier" })).toBeDisabled();
+  });
+
+  it("chaque signalement attend un geste, comme en Relecture, avant la validation", async () => {
+    const inventee = {
+      id: "a1",
+      affirmation: "j'ai déployé un moteur de recommandation",
+      statut: "non_etayee" as const,
+      motif: "Aucune Fiche projet ne parle de recommandation.",
+      fiche_id: null,
+      passage: null,
+      code: null,
+      document: null,
+      macro: null,
+      texte_libre: "reponse_1",
+      geste: null,
+    };
+    faux.formulaire = {
+      ...formulaire(),
+      questions: [
+        question(1, "Pourquoi Pixelia ?", "Texte.", "generee", null, {
+          signalements: [inventee],
+          validable: false,
+          motifs_de_refus: ["1 signalement(s) sans geste"],
+        }),
+      ],
+    };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 390);
+
+    const carteQuestion = await screen.findByRole("article", { name: "Pourquoi Pixelia ?" });
+    expect(within(carteQuestion).getByRole("button", { name: "Valider" })).toBeDisabled();
+    expect(within(carteQuestion).getByText("1 signalement(s) sans geste")).toBeInTheDocument();
+    const signalement = within(carteQuestion).getByRole("group", { name: /moteur de recommandation/ });
+    await userEvent.click(within(signalement).getByRole("button", { name: "À corriger" }));
+
+    await waitFor(() =>
+      expect(faux.appels).toContainEqual({
+        methode: "PUT",
+        chemin: `/api/candidatures/${DOSSIER}/questions/1/signalements/a1`,
+        corps: { geste: "a_corriger" },
+      }),
+    );
+  });
+
+  it("une Réponse en cours de rédaction peut être relancée", async () => {
+    faux.formulaire = { ...formulaire(), questions: [question(1, "Pourquoi Pixelia ?", null, "a_generer")] };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 390);
+
+    const carteQuestion = await screen.findByRole("article", { name: "Pourquoi Pixelia ?" });
+    await userEvent.click(within(carteQuestion).getByRole("button", { name: "Régénérer" }));
 
     await waitFor(() =>
       expect(faux.appels).toContainEqual({
         methode: "POST",
-        chemin: `/api/candidatures/${DOSSIER}/questions/1/validation`,
-        corps: { reponse: "Vos modèles de vision." },
+        chemin: `/api/candidatures/${DOSSIER}/questions/1/generation`,
+        corps: { retour: null },
       }),
     );
   });

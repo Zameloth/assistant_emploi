@@ -8,27 +8,28 @@ validée, elle entre dans `reponses.md` de la Candidature par le service Dépôt
 elle servira d'exemple aux questions proches. La lettre longue se demande comme une Réponse.
 
 Repris par la vue Envoi (#63) et la lecture des Questions dans le DOM (#65) : `lire_formulaire`
-est la vue complète, `ajouter_question` et `precharger_questions` les deux entrées de la liste.
+est la vue complète, `ajouter_questions` l'entrée unique de la liste.
 """
 
-import asyncio
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime
+from typing import Annotated, cast
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, computed_field
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from assistant_emploi.collecte.ats.port import QuestionAts, SourceQuestions
+from assistant_emploi.collecte.ats.port import Ats, QuestionAts
 from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.collecte.service import en_utc
-from assistant_emploi.depot.fichiers import ContexteRedaction, ReponseEnregistree
+from assistant_emploi.depot.fichiers import Attentes, ReponseEnregistree
 from assistant_emploi.depot.port import Depot
-from assistant_emploi.horloge import Horloge
 from assistant_emploi.redaction.champs_usuels import ChampsUsuels, champs_usuels
 from assistant_emploi.redaction.lettre_texte import lettre_en_texte
 from assistant_emploi.redaction.models import (
     DossierEnBase,
+    Geste,
+    GesteSurSignalement,
     NatureQuestion,
     OrigineQuestion,
     QuestionEnBase,
@@ -39,8 +40,9 @@ from assistant_emploi.redaction.pretentions import (
     fourchette_annoncee,
     proposer_pretentions,
 )
-from assistant_emploi.redaction.rapport import Affirmation, RapportPasse, RapportVerification
-from assistant_emploi.suivi.etats import EtatCandidature
+from assistant_emploi.redaction.rapport import CheckStatus, RapportPasse, RapportVerification
+from assistant_emploi.redaction.relecture import Signalement, SignalementInconnu, inscrire_geste
+from assistant_emploi.suivi.etats import EtatCandidature, message_formulaire_clos
 
 QUESTION_LETTRE_LONGUE = "Lettre de motivation (version longue)"
 
@@ -53,12 +55,16 @@ class QuestionInconnue(LookupError):
     """Aucune Question de cet identifiant dans le formulaire de la Candidature."""
 
 
+class QuestionEnDouble(ValueError):
+    """La Question est déjà dans le formulaire de la Candidature."""
+
+
 class FormulaireClos(ValueError):
     """La Candidature a atteint son Issue : sa liste de Questions est close."""
 
 
 class ReponseRefusee(ValueError):
-    """La Réponse ne peut pas être validée (aucun texte, limite de caractères dépassée…)."""
+    """La Réponse ne peut pas être validée ni retouchée : le message dit pourquoi."""
 
 
 class QuestionLue(BaseModel):
@@ -74,15 +80,28 @@ class QuestionLue(BaseModel):
     ajoutee_le: datetime
     statut: StatutReponse
     reponse: str | None
-    """Le texte généré, ou celui que Théo a validé."""
+    """Le texte actuel : rédigé par l'agent, puis retouché par Théo."""
+    premier_jet: str | None
+    """Le texte tel que l'agent l'a rédigé en dernier, que les retouches ne changent pas."""
+    retour: str | None
+    """Le retour libre de Théo donné avec la dernière régénération."""
     caracteres: int | None
     """La longueur de la Réponse, à comparer à `limite`."""
     erreur: str | None
     rapport: RapportVerification | None
-    signalements: list[Affirmation]
-    """Les affirmations non étayées ou interdites que la Passe de vérification y a trouvées."""
+    """Les vérifications déterministes du texte actuel ; absent tant qu'il n'est pas vérifié."""
+    signalements: list[Signalement]
+    """Les affirmations non étayées ou interdites que la Passe de vérification a trouvées dans
+    le texte actuel, chacune avec le geste de Théo s'il y en a un."""
     erreur_passe: str | None
     validee_le: datetime | None
+    motifs_de_refus: list[str]
+    """Pourquoi la Réponse ne peut pas encore être validée ; vide si elle le peut."""
+
+    @computed_field
+    @property
+    def validable(self) -> bool:
+        return not self.motifs_de_refus
 
 
 class PretentionsDuFormulaire(BaseModel):
@@ -90,10 +109,12 @@ class PretentionsDuFormulaire(BaseModel):
 
     proposition: PropositionPretentions
     plancher: int
-    modifiees: int | None
-    """Le montant que Théo a retenu à la place de la proposition."""
+    figees: int | None
+    """Le montant retenu pour la Candidature : figé à la première copie ou à la première
+    Réponse validée, ou modifié par Théo ; la proposition peut changer ensuite (Attentes,
+    texte de l'Offre), lui non."""
     retenues: int
-    """Ce qu'il faut écrire dans le formulaire : `modifiees`, sinon la proposition."""
+    """Ce qu'il faut écrire dans le formulaire : `figees`, sinon la proposition."""
 
 
 class Formulaire(BaseModel):
@@ -117,9 +138,22 @@ class PretentionsModifiees(BaseModel):
     """En euros bruts annuels ; `None` revient à la proposition."""
 
 
-class ReponseAValider(BaseModel):
-    reponse: str | None = None
-    """Le texte retouché par Théo ; absent, la Réponse générée telle quelle."""
+class ReponseRetouchee(BaseModel):
+    reponse: str
+    """Le texte retouché par Théo : il repasse les vérifications avant d'être validable."""
+
+
+class GesteSurReponse(BaseModel):
+    geste: Geste
+
+
+class LimiteModifiee(BaseModel):
+    limite: int | None = Field(ge=1)
+
+
+class RegenerationDemandee(BaseModel):
+    retour: str | None = None
+    """Ce que Théo veut voir changer, en texte libre."""
 
 
 class LettreLongueDemandee(BaseModel):
@@ -129,7 +163,7 @@ class LettreLongueDemandee(BaseModel):
 class NouvelleQuestion(BaseModel):
     """Une Question collée par Théo, avec la limite de caractères du champ s'il y en a une."""
 
-    question: str = Field(min_length=1)
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     limite: int | None = Field(default=None, ge=1)
 
 
@@ -139,31 +173,35 @@ def lire_formulaire(session: Session, depot: Depot, dossier: str) -> Formulaire:
     ligne = _dossier(session, dossier)
     suivi = depot.suivi(dossier)
     attentes = depot.attentes()
-    contexte = depot.contexte_redaction(dossier)
-    texte_offre = None
-    if ligne.offre_id is not None:
-        texte_offre = session.get_one(OffreCanonique, ligne.offre_id).texte_le_plus_long
-    proposition = proposer_pretentions(
-        attentes.pretentions, fourchette_annoncee(texte_offre) if texte_offre else None
-    )
-    lettre = _lettre_tex(depot, dossier, contexte)
+    coordonnees = depot.coordonnees()
+    proposition = _proposition(session, ligne, attentes)
+    lettre = depot.lettre_de_candidature(dossier)
     return Formulaire(
         dossier=dossier,
         etat=suivi.etat,
         ouvert=suivi.issue is None,
-        champs_usuels=champs_usuels(depot.coordonnees(), attentes),
+        champs_usuels=champs_usuels(coordonnees, attentes),
         pretentions=PretentionsDuFormulaire(
             proposition=proposition,
             plancher=attentes.pretentions.plancher,
-            modifiees=ligne.pretentions,
+            figees=ligne.pretentions,
             retenues=ligne.pretentions if ligne.pretentions is not None else proposition.montant,
         ),
         lettre_en_texte=(
-            lettre_en_texte(lettre, contexte.template_lettre.tex, depot.coordonnees().macros)
-            if lettre
-            else None
+            lettre_en_texte(lettre.tex, lettre.template_tex, coordonnees.macros) if lettre else None
         ),
         questions=lister_questions(session, dossier),
+    )
+
+
+def _proposition(
+    session: Session, ligne: DossierEnBase, attentes: Attentes
+) -> PropositionPretentions:
+    texte_offre = None
+    if ligne.offre_id is not None:
+        texte_offre = session.get_one(OffreCanonique, ligne.offre_id).texte_le_plus_long
+    return proposer_pretentions(
+        attentes.pretentions, fourchette_annoncee(texte_offre) if texte_offre else None
     )
 
 
@@ -171,11 +209,17 @@ def lister_questions(session: Session, dossier: str) -> list[QuestionLue]:
     lignes = session.scalars(
         select(QuestionEnBase).where(QuestionEnBase.dossier == dossier).order_by(QuestionEnBase.id)
     )
-    return [question_lue(q) for q in lignes]
+    return [question_lue(session, q) for q in lignes]
 
 
-def question_lue(ligne: QuestionEnBase) -> QuestionLue:
+def question_lue(session: Session, ligne: QuestionEnBase) -> QuestionLue:
     passe = RapportPasse.model_validate(ligne.passe) if ligne.passe else None
+    rapport = RapportVerification.model_validate(ligne.rapport) if ligne.rapport else None
+    gestes = _gestes(session, ligne.dossier, passe)
+    signalements = [
+        Signalement(**a.model_dump(), geste=gestes.get(a.id))
+        for a in (passe.signalements if passe else [])
+    ]
     return QuestionLue(
         id=ligne.id,
         dossier=ligne.dossier,
@@ -187,13 +231,102 @@ def question_lue(ligne: QuestionEnBase) -> QuestionLue:
         ajoutee_le=en_utc(ligne.ajoutee_le),
         statut=ligne.statut,
         reponse=ligne.reponse,
+        premier_jet=ligne.premier_jet,
+        retour=ligne.retour,
         caracteres=len(ligne.reponse) if ligne.reponse is not None else None,
         erreur=ligne.erreur,
-        rapport=RapportVerification.model_validate(ligne.rapport) if ligne.rapport else None,
-        signalements=passe.signalements if passe else [],
+        rapport=rapport,
+        signalements=signalements,
         erreur_passe=ligne.erreur_passe,
         validee_le=en_utc(ligne.validee_le) if ligne.validee_le else None,
+        motifs_de_refus=_motifs_de_refus(ligne, rapport, passe, signalements),
     )
+
+
+def _motifs_de_refus(
+    ligne: QuestionEnBase,
+    rapport: RapportVerification | None,
+    passe: RapportPasse | None,
+    signalements: Sequence[Signalement],
+) -> list[str]:
+    """Les mêmes garde-fous que « Marquer prête » pour le Dossier (#17) : une vérification
+    déterministe en échec bloque sans exception, la Passe de vérification doit porter sur le
+    texte actuel, et chaque signalement attend un geste de Théo."""
+    if ligne.statut in ("a_generer", "a_verifier"):
+        return ["la Réponse n'est pas encore rédigée et vérifiée"]
+    if ligne.statut == "echec" or not ligne.reponse:
+        return ["la Réponse n'est pas rédigée : la régénérer"]
+    if ligne.statut == "validee":
+        return ["la Réponse est déjà validée"]
+    motifs = []
+    if rapport is None:
+        motifs.append("les vérifications déterministes n'ont pas été faites")
+    elif not rapport.reussi:
+        en_echec = [c.id.value for c in rapport.checks if c.status != CheckStatus.OK]
+        motifs.append(f"vérification déterministe en échec : {', '.join(en_echec)}")
+    if passe is None:
+        motifs.append("aucune Passe de vérification réussie : la relancer")
+    sans_geste = sum(1 for s in signalements if s.geste is None)
+    if sans_geste:
+        motifs.append(f"{sans_geste} signalement(s) sans geste")
+    return motifs
+
+
+def _gestes(session: Session, dossier: str, passe: RapportPasse | None) -> dict[str, Geste]:
+    ids = [a.id for a in passe.signalements] if passe else []
+    if not ids:
+        return {}
+    lignes = session.execute(
+        select(GesteSurSignalement.affirmation_id, GesteSurSignalement.geste).where(
+            GesteSurSignalement.dossier == dossier, GesteSurSignalement.affirmation_id.in_(ids)
+        )
+    )
+    return {affirmation_id: geste for affirmation_id, geste in lignes}
+
+
+def ajouter_questions(
+    session: Session,
+    dossier: str,
+    origine: OrigineQuestion,
+    questions: Sequence[QuestionAts],
+    *,
+    moment: datetime,
+    nature: NatureQuestion = "question",
+) -> list[int]:
+    """L'entrée unique de la liste : ajoute les Questions que le formulaire n'a pas encore
+    (même clé d'ATS, ou même texte aux espaces et à la casse près), leurs Réponses à générer ;
+    renvoie les identifiants des nouvelles. L'appelant met leurs générations en file après
+    avoir validé la session. Lève `DossierInconnu`."""
+    _dossier(session, dossier)
+    existantes = session.execute(
+        select(QuestionEnBase.cle_ats, QuestionEnBase.question).where(
+            QuestionEnBase.dossier == dossier
+        )
+    ).all()
+    cles = {cle for cle, _ in existantes if cle is not None}
+    textes = {_cle_de_texte(texte) for _, texte in existantes}
+    nouvelles = []
+    for q in questions:
+        texte = " ".join(q.question.split())
+        if not texte or (q.cle is not None and q.cle in cles) or _cle_de_texte(texte) in textes:
+            continue
+        textes.add(_cle_de_texte(texte))
+        nouvelles.append(
+            QuestionEnBase(
+                dossier=dossier,
+                nature=nature,
+                question=texte,
+                limite=q.limite,
+                origine=origine,
+                cle_ats=q.cle,
+                obligatoire=q.obligatoire,
+                ajoutee_le=moment.astimezone(UTC),
+                statut="a_generer",
+            )
+        )
+    session.add_all(nouvelles)
+    session.flush()
+    return [q.id for q in nouvelles]
 
 
 def ajouter_question(
@@ -205,66 +338,22 @@ def ajouter_question(
     moment: datetime,
     nature: NatureQuestion = "question",
 ) -> QuestionLue:
-    """Ajoute une Question collée par Théo, sa Réponse à générer (l'appelant met la génération
-    en file après avoir validé la session). Lève `DossierInconnu`, `FormulaireClos`."""
-    _dossier(session, dossier)
+    """Le geste de Théo qui colle une Question (ou demande la lettre longue). Lève
+    `DossierInconnu`, `FormulaireClos`, `QuestionEnDouble`."""
     verifier_ouvert(depot, dossier)
-    ligne = QuestionEnBase(
-        dossier=dossier,
-        nature=nature,
-        question=" ".join(nouvelle.question.split()),
-        limite=nouvelle.limite,
-        origine="saisie",
-        obligatoire=False,
-        ajoutee_le=moment.astimezone(UTC),
-        statut="a_generer",
-    )
-    session.add(ligne)
-    session.flush()
-    return question_lue(ligne)
-
-
-def precharger_questions(
-    session: Session,
-    dossier: str,
-    origine: OrigineQuestion,
-    questions: Sequence[QuestionAts],
-    *,
-    moment: datetime,
-) -> list[int]:
-    """Ajoute les Questions publiées par l'ATS que le formulaire n'a pas encore (reconnues à
-    leur clé) ; renvoie les identifiants des nouvelles, dont les Réponses sont à générer."""
-    deja = set(
-        session.scalars(
-            select(QuestionEnBase.cle_ats).where(
-                QuestionEnBase.dossier == dossier, QuestionEnBase.cle_ats.is_not(None)
-            )
-        )
-    )
-    nouvelles = [
-        QuestionEnBase(
-            dossier=dossier,
-            nature="question",
-            question=q.question,
-            limite=None,
-            origine=origine,
-            cle_ats=q.cle,
-            obligatoire=q.obligatoire,
-            ajoutee_le=moment.astimezone(UTC),
-            statut="a_generer",
-        )
-        for q in questions
-        if q.cle not in deja
-    ]
-    session.add_all(nouvelles)
-    session.flush()
-    return [q.id for q in nouvelles]
+    question = QuestionAts(question=nouvelle.question, limite=nouvelle.limite)
+    ids = ajouter_questions(session, dossier, "saisie", [question], moment=moment, nature=nature)
+    if not ids:
+        raise QuestionEnDouble(f"« {nouvelle.question} » est déjà dans le formulaire")
+    return question_lue(session, session.get_one(QuestionEnBase, ids[0]))
 
 
 def demander_lettre_longue(
     session: Session, depot: Depot, dossier: str, limite: int | None, *, moment: datetime
 ) -> QuestionLue:
-    """La lettre longue, demandée comme une Réponse : elle développe la lettre du Dossier."""
+    """La lettre longue, demandée comme une Réponse : elle développe la lettre du Dossier. Une
+    seule par Candidature (son intitulé est celui de sa section de `reponses.md`) : une autre
+    version se demande par la régénération. Lève `QuestionEnDouble`."""
     return ajouter_question(
         session,
         depot,
@@ -275,14 +364,40 @@ def demander_lettre_longue(
     )
 
 
-def regenerer(session: Session, depot: Depot, dossier: str, question_id: int) -> None:
-    """Remet la Réponse à générer (après un échec, ou pour une autre rédaction) ; une Réponse
-    déjà validée reste dans `reponses.md` jusqu'à la validation suivante. L'appelant met la
-    génération en file après avoir validé la session."""
+def _cle_de_texte(question: str) -> str:
+    return " ".join(question.split()).casefold()
+
+
+def meme_question(une: str, autre: str) -> bool:
+    """Deux intitulés de la même Question, aux espaces et à la casse près."""
+    return _cle_de_texte(une) == _cle_de_texte(autre)
+
+
+def regenerer(
+    session: Session, depot: Depot, dossier: str, question_id: int, retour: str | None = None
+) -> None:
+    """Remet la Réponse à générer (après un échec, ou pour une autre rédaction), avec le
+    `retour` libre de Théo s'il en donne un (la vue Envoi, #63) ; une Réponse déjà validée
+    reste dans `reponses.md` jusqu'à la validation suivante. Possible aussi pendant une
+    rédaction : elle est alors refaite. L'appelant met la génération en file après avoir validé
+    la session."""
     verifier_ouvert(depot, dossier)
     ligne = _question(session, dossier, question_id)
-    ligne.statut = "a_generer"
-    ligne.erreur = None
+    _nouvelle_demande(ligne, "a_generer")
+    ligne.retour = retour.strip() or None if retour else None
+
+
+def modifier_limite(
+    session: Session, depot: Depot, dossier: str, question_id: int, limite: int | None
+) -> QuestionLue:
+    """Corrige la limite de caractères du champ (lue dans le formulaire, #65, ou saisie par
+    Théo) : la Réponse est remise à générer pour la tenir. L'appelant met la génération en file
+    après avoir validé la session."""
+    regenerer(session, depot, dossier, question_id)
+    ligne = _question(session, dossier, question_id)
+    ligne.limite = limite
+    session.flush()
+    return question_lue(session, ligne)
 
 
 def retirer_question(session: Session, dossier: str, question_id: int) -> None:
@@ -292,12 +407,63 @@ def retirer_question(session: Session, dossier: str, question_id: int) -> None:
 
 
 def modifier_pretentions(session: Session, dossier: str, montant: int | None) -> None:
-    """Retient `montant` à la place de la proposition, ou revient à elle (`None`). Théo décide :
-    un montant sous le plancher est gardé tel quel. Lève `DossierInconnu`."""
+    """Fige `montant` pour la Candidature (la proposition copiée, ou un autre montant), ou
+    revient à la proposition (`None`). Théo décide : un montant sous le plancher est gardé tel
+    quel. Lève `DossierInconnu`."""
     ligne = session.get(DossierEnBase, dossier, with_for_update=True)
     if ligne is None:
         raise DossierInconnu(dossier)
     ligne.pretentions = montant
+
+
+def retoucher_reponse(
+    session: Session, depot: Depot, dossier: str, question_id: int, texte: str
+) -> QuestionLue:
+    """Remplace le texte de la Réponse par celui que Théo a retouché : il repasse les
+    vérifications déterministes et la Passe de vérification (`a_verifier`) avant d'être
+    validable ; le premier jet reste. L'appelant met la vérification en file après avoir validé
+    la session. Lève `QuestionInconnue`, `FormulaireClos`, `ReponseRefusee`."""
+    verifier_ouvert(depot, dossier)
+    ligne = _question(session, dossier, question_id)
+    texte = texte.strip()
+    if ligne.statut == "a_generer":
+        raise ReponseRefusee(f"la Réponse à la Question {question_id} est en cours de rédaction")
+    if not texte:
+        raise ReponseRefusee("la Réponse retouchée est vide")
+    if ligne.limite is not None and len(texte) > ligne.limite:
+        raise ReponseRefusee(
+            f"la Réponse fait {len(texte)} caractères : la limite du champ est de "
+            f"{ligne.limite} caractères"
+        )
+    _nouvelle_demande(ligne, "a_verifier")
+    ligne.reponse = texte
+    session.flush()
+    return question_lue(session, ligne)
+
+
+def enregistrer_geste_sur_reponse(
+    session: Session,
+    depot: Depot,
+    dossier: str,
+    question_id: int,
+    affirmation_id: str,
+    geste: Geste,
+    *,
+    moment: datetime,
+) -> None:
+    """Le geste de Théo sur un signalement de la Passe de vérification de la Réponse, comme
+    en Relecture (#60). Lève `QuestionInconnue`, `SignalementInconnu`, `FormulaireClos`."""
+    verifier_ouvert(depot, dossier)
+    ligne = _question(session, dossier, question_id)
+    passe = RapportPasse.model_validate(ligne.passe) if ligne.passe else None
+    signalement = (
+        next((a for a in passe.signalements if a.id == affirmation_id), None) if passe else None
+    )
+    if passe is None or signalement is None:
+        raise SignalementInconnu(
+            f"aucun signalement {affirmation_id} dans la passe de la Réponse {question_id}"
+        )
+    inscrire_geste(session, dossier, passe, signalement, geste, moment=moment)
 
 
 def valider_reponse(
@@ -305,42 +471,50 @@ def valider_reponse(
     depot: Depot,
     dossier: str,
     question_id: int,
-    reponse: str | None,
     *,
     moment: datetime,
     jour: date,
 ) -> QuestionLue:
-    """Valide la Réponse, retouchée ou non par Théo : elle entre dans `reponses.md` de la
-    Candidature (un commit du service Dépôt), où elle servira d'exemple. Une Réponse validée
-    de nouveau remplace la précédente. Les rapports de vérification restent ceux du texte
-    généré. Lève `QuestionInconnue`, `FormulaireClos`, `ReponseRefusee` (aucun texte, limite de
-    caractères dépassée), ou les erreurs d'écriture du Dépôt. L'appelant valide la session."""
+    """Valide la Réponse telle qu'elle a été vérifiée : elle entre dans `reponses.md` de la
+    Candidature (un commit du service Dépôt), où elle servira d'exemple ; une Réponse validée
+    de nouveau remplace la précédente. Lève `QuestionInconnue`, `FormulaireClos`,
+    `ReponseRefusee` (les motifs de `QuestionLue.motifs_de_refus`), ou les erreurs d'écriture
+    du Dépôt. L'appelant valide la session."""
     verifier_ouvert(depot, dossier)
     ligne = _question(session, dossier, question_id)
-    texte = (reponse if reponse is not None else ligne.reponse or "").strip()
-    if not texte:
-        raise ReponseRefusee(f"la Question {question_id} n'a pas encore de Réponse à valider")
-    if ligne.limite is not None and len(texte) > ligne.limite:
+    lue = question_lue(session, ligne)
+    if lue.motifs_de_refus:
         raise ReponseRefusee(
-            f"la Réponse fait {len(texte)} caractères : la limite du champ est de "
-            f"{ligne.limite} caractères"
+            f"la Réponse à la Question {question_id} ne peut pas être validée : "
+            + " ; ".join(lue.motifs_de_refus)
         )
+    assert ligne.reponse is not None
     depot.ecrire_reponse(
-        dossier, ReponseEnregistree(question=ligne.question, reponse=texte, date=jour)
+        dossier, ReponseEnregistree(question=ligne.question, reponse=ligne.reponse, date=jour)
     )
-    ligne.reponse = texte
     ligne.statut = "validee"
     ligne.validee_le = moment.astimezone(UTC)
+    candidature = session.get_one(DossierEnBase, dossier, with_for_update=True)
+    if candidature.pretentions is None:
+        candidature.pretentions = _proposition(session, candidature, depot.attentes()).montant
     session.flush()
-    return question_lue(ligne)
+    return question_lue(session, ligne)
 
 
-ATS_A_QUESTIONS: dict[str, OrigineQuestion] = {"greenhouse": "greenhouse", "lever": "lever"}
-"""Les ATS dont les Questions de formulaire sont pré-chargées."""
+def _nouvelle_demande(ligne: QuestionEnBase, statut: StatutReponse) -> None:
+    """Une nouvelle demande sur la Réponse : un travail commencé pour une plus ancienne
+    n'enregistrera rien, et les reprises repartent de zéro."""
+    ligne.statut = statut
+    ligne.demande += 1
+    ligne.reprises = 0
+    ligne.erreur = None
+    ligne.rapport = None
+    ligne.passe = None
+    ligne.erreur_passe = None
 
 
 def precharger_depuis_l_ats(
-    engine: Engine, registre: Mapping[str, object], dossier: str, *, moment: datetime
+    engine: Engine, registre: Mapping[str, Ats], dossier: str, *, moment: datetime
 ) -> list[int]:
     """Pré-charge les Questions que l'ATS de l'Offre publie (Greenhouse, Lever), sans
     transaction ouverte pendant l'appel à l'ATS ; renvoie les identifiants des nouvelles, dont
@@ -351,33 +525,14 @@ def precharger_depuis_l_ats(
         cle_ats = offre.cle_ats if offre else None
     if cle_ats is None:
         return []
-    ats, slug, id_offre = cle_ats.split(":", 2)
-    origine, source = ATS_A_QUESTIONS.get(ats), registre.get(ats)
-    if origine is None or not isinstance(source, SourceQuestions):
-        return []
-    questions = source.questions(slug, id_offre)
+    nom, slug, id_offre = cle_ats.split(":", 2)
+    ats = registre.get(nom)
+    questions = ats.questions(slug, id_offre) if ats is not None else None
     if not questions:
         return []
     with Session(engine) as session, session.begin():
-        return precharger_questions(session, dossier, origine, questions, moment=moment)
-
-
-class PrechargeurQuestions:
-    """Le pré-chargement des Questions dans le worker : `precharger_depuis_l_ats`, hors de la
-    boucle d'événements."""
-
-    def __init__(self, *, engine: Engine, registre: Mapping[str, object], horloge: Horloge):
-        self._engine = engine
-        self._registre = registre
-        self._horloge = horloge
-
-    async def precharger(self, dossier: str) -> list[int]:
-        return await asyncio.to_thread(
-            precharger_depuis_l_ats,
-            self._engine,
-            self._registre,
-            dossier,
-            moment=self._horloge.maintenant(),
+        return ajouter_questions(
+            session, dossier, cast(OrigineQuestion, nom), questions, moment=moment
         )
 
 
@@ -385,10 +540,7 @@ def verifier_ouvert(depot: Depot, dossier: str) -> None:
     """Lève `FormulaireClos` une fois l'Issue de la Candidature atteinte."""
     suivi = depot.suivi(dossier)
     if suivi.issue is not None:
-        raise FormulaireClos(
-            f"la Candidature {dossier} a atteint son Issue ({suivi.etat}) : ses Questions de "
-            "formulaire sont closes"
-        )
+        raise FormulaireClos(message_formulaire_clos(dossier, suivi.etat))
 
 
 def _dossier(session: Session, dossier: str) -> DossierEnBase:
@@ -403,16 +555,3 @@ def _question(session: Session, dossier: str, question_id: int) -> QuestionEnBas
     if ligne is None or ligne.dossier != dossier:
         raise QuestionInconnue(f"aucune Question {question_id} pour {dossier}")
     return ligne
-
-
-def lettre_de_la_candidature(depot: Depot, dossier: str) -> str | None:
-    """La source LaTeX de la lettre de la Candidature : son brouillon en préparation, puis la
-    lettre commitée à « prête » qui en porte l'en-tête."""
-    return _lettre_tex(depot, dossier, depot.contexte_redaction(dossier))
-
-
-def _lettre_tex(depot: Depot, dossier: str, contexte: ContexteRedaction) -> str | None:
-    brouillon = depot.brouillons(dossier).lettre
-    if brouillon is not None:
-        return brouillon.tex
-    return next((lv.tex for lv in contexte.lettres_validees if lv.candidature == dossier), None)

@@ -1,7 +1,7 @@
 """Sortie normalisée des ATS, port `Ats` et erreurs."""
 
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from typing import Protocol
 
 from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Contrat, Teletravail
 from assistant_emploi.texte import Langue
@@ -40,24 +40,15 @@ class OffreAts:
 
 @dataclass(frozen=True)
 class QuestionAts:
-    """Une Question de formulaire telle que l'ATS la publie pour une Offre (#62)."""
+    """Une Question de formulaire telle qu'une source la donne pour une Offre (#62) : l'ATS,
+    Théo qui la colle, ou plus tard le DOM du formulaire (#65)."""
 
-    cle: str
-    """`<ats>:<identifiant du champ>` : la reconnaître quand elle est pré-chargée de nouveau."""
     question: str
-    obligatoire: bool
-
-
-@runtime_checkable
-class SourceQuestions(Protocol):
-    """Un ATS qui publie les Questions de formulaire de ses Offres (Greenhouse, Lever)."""
-
-    nom: str
-
-    def questions(self, slug: str, id_offre: str) -> list[QuestionAts] | None:
-        """Les questions libres du formulaire de l'Offre, au-delà des champs usuels (identité,
-        liens, CV, lettre, choix fermés) ; `None` si l'Offre n'existe plus."""
-        ...
+    cle: str | None = None
+    """`<ats>:<identifiant du champ>` : la reconnaître quand elle est pré-chargée de nouveau."""
+    obligatoire: bool = False
+    limite: int | None = None
+    """La limite de caractères du champ, si la source la donne."""
 
 
 class Ats(Protocol):
@@ -72,6 +63,12 @@ class Ats(Protocol):
 
         `entreprise` sert de nom quand l'API ne le donne pas (sinon le slug).
         """
+        ...
+
+    def questions(self, slug: str, id_offre: str) -> list[QuestionAts] | None:
+        """Les questions libres du formulaire de l'Offre, au-delà des champs usuels (identité,
+        liens, CV, lettre, choix fermés) ; vide si l'ATS ne les publie pas, `None` si l'Offre
+        n'existe plus."""
         ...
 
     def lister(self, slug: str, *, entreprise: str | None = None) -> list[OffreAts]:

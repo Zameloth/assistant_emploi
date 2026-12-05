@@ -24,6 +24,7 @@ from pydantic import (
 from ruamel.yaml import YAML
 
 from assistant_emploi.suivi.etats import (
+    ISSUES,
     EtatAvantEnvoi,
     EtatCandidature,
     Issue,
@@ -182,7 +183,7 @@ class EntrepriseCible(_Schema):
 
 # --- Candidatures/<Entreprise>_<AAAA-MM-JJ>/suivi.yaml ------------------------
 
-_ISSUES = valeurs(Issue)
+_ISSUES = ISSUES
 _SANS_ENVOI = valeurs(EtatAvantEnvoi) | valeurs(IssueAvantEnvoi)
 TypeEntretien = Literal["rh", "technique", "cas_pratique", "manager", "autre"]
 
@@ -293,6 +294,16 @@ class ReponseEnregistree(_Schema):
         return question
 
 
+class LettreDeCandidature(_Schema):
+    """La lettre d'une Candidature (son brouillon, sinon la lettre commitée qui en porte
+    l'en-tête), avec la source du template qu'elle charge par `\\input` : de quoi dériver la
+    lettre en texte (#62)."""
+
+    tex: str
+    template_tex: str
+    """Vide si le template chargé est introuvable dans le Dépôt."""
+
+
 class ReponseValidee(ReponseEnregistree):
     """Une Réponse validée, avec la Candidature (le nom de son dossier) qui l'a reçue."""
 
@@ -302,6 +313,11 @@ class ReponseValidee(ReponseEnregistree):
 _TITRE_REPONSES = "# Réponses aux Questions de formulaire"
 _SECTION_REPONSE = re.compile(r"^## (?P<question>.+)$", re.MULTILINE)
 _DATE_REPONSE = re.compile(r"^\s*_Validée le (?P<date>\d{4}-\d{2}-\d{2})_\s*$", re.MULTILINE)
+_TITRE_DANS_LA_REPONSE = re.compile(r"^(\\*#)", re.MULTILINE)
+_TITRE_ECHAPPE = re.compile(r"^\\(\\*#)", re.MULTILINE)
+"""Une ligne de la réponse qui commence par `#` (ou par des antislashs puis `#`) prend un
+antislash de plus dans le fichier : elle n'y ouvre pas de section, et se relit telle qu'elle a
+été écrite."""
 
 
 def load_reponses(chemin: Path) -> list[ReponseEnregistree]:
@@ -322,7 +338,7 @@ def load_reponses(chemin: Path) -> list[ReponseEnregistree]:
                 chemin,
                 {
                     "question": section["question"],
-                    "reponse": corps[date.end() :].strip(),
+                    "reponse": _TITRE_ECHAPPE.sub(r"\1", corps[date.end() :].strip()),
                     "date": date["date"],
                 },
             )
@@ -332,7 +348,8 @@ def load_reponses(chemin: Path) -> list[ReponseEnregistree]:
 
 def dump_reponses(reponses: list[ReponseEnregistree]) -> str:
     sections = [
-        f"## {r.question}\n\n_Validée le {r.date.isoformat()}_\n\n{r.reponse.strip()}\n"
+        f"## {r.question}\n\n_Validée le {r.date.isoformat()}_\n\n"
+        f"{_TITRE_DANS_LA_REPONSE.sub(r'\\\1', r.reponse.strip())}\n"
         for r in reponses
     ]
     return "\n".join([f"{_TITRE_REPONSES}\n", *sections])
@@ -432,8 +449,6 @@ class TemplateLettre(_Schema):
     langue: Langue
     lit_conclusion: bool
     """Faux si le template ignore `\\conclusion` : la surcharger n'aurait aucun effet."""
-    tex: str = ""
-    """Sa source, d'où la lettre en texte est dérivée (#62)."""
 
 
 # --- projets/<id>.md -------------------------------------------------------

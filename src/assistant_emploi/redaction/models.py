@@ -145,8 +145,10 @@ NatureQuestion = Literal["question", "lettre_longue"]
 OrigineQuestion = Literal["saisie", "greenhouse", "lever"]
 """Collée par Théo (téléphone ou PC), ou pré-chargée depuis l'ATS de l'Offre."""
 
-StatutReponse = Literal["a_generer", "generee", "echec", "validee"]
-"""`a_generer` : la Réponse attend le worker ; `echec` : sa cause est dans `erreur` ;
+StatutReponse = Literal["a_generer", "a_verifier", "generee", "echec", "validee"]
+"""`a_generer` : la Réponse attend le worker ; `a_verifier` : son texte (rédigé, ou retouché
+par Théo) attend les vérifications déterministes et la Passe de vérification ; `generee` :
+vérifiée, elle attend la validation de Théo ; `echec` : sa cause est dans `erreur` ;
 `validee` : Théo l'a validée, elle est dans `reponses.md`."""
 
 
@@ -172,6 +174,18 @@ class QuestionEnBase(Base):
     ajoutee_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     statut: Mapped[StatutReponse] = mapped_column(String(16))
     reponse: Mapped[str | None] = mapped_column(Text)
+    """Le texte actuel : rédigé par l'agent, puis retouché par Théo."""
+    premier_jet: Mapped[str | None] = mapped_column(Text)
+    """Le texte tel que l'agent l'a rédigé en dernier : la référence de la distance
+    d'édition (#14, #17). Une retouche ou une validation ne le change pas."""
+    retour: Mapped[str | None] = mapped_column(Text)
+    """Le retour libre de Théo, donné à l'agent avec la régénération qu'il a demandée."""
+    demande: Mapped[int] = mapped_column(Integer, default=0)
+    """Le numéro de la dernière demande (régénération, retouche) : un travail commencé pour
+    une demande plus ancienne n'enregistre rien."""
+    reprises: Mapped[int] = mapped_column(Integer, default=0)
+    """Les reprises déjà accordées, pour la demande en cours, après une erreur transitoire du
+    fournisseur."""
     erreur: Mapped[str | None] = mapped_column(Text)
     rapport: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     """Le `RapportVerification` des vérifications déterministes de la Réponse."""

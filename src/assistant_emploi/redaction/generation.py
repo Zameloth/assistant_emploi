@@ -40,7 +40,13 @@ from sqlalchemy.orm import Session
 
 from assistant_emploi.adequation.pipeline import derniere_adequation
 from assistant_emploi.collecte.models import Apparition, OffreCanonique
-from assistant_emploi.depot.fichiers import Brouillons, ContenuCv, ContexteRedaction, LettreValidee
+from assistant_emploi.depot.fichiers import (
+    Brouillons,
+    ContenuCv,
+    ContexteRedaction,
+    FicheProjet,
+    LettreValidee,
+)
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.llm import Etage, Prompt, SocleLLM
@@ -413,7 +419,7 @@ class GenerateurDossier:
         with Session(self._engine) as session, session.begin():
             ligne = session.get_one(DossierEnBase, dossier)
             ligne.statut = "echec"
-            ligne.erreur = _cause(erreur)
+            ligne.erreur = cause(erreur)
         return self._lire(dossier)
 
 
@@ -423,15 +429,24 @@ def _noter_la_passe(
     """Un rapport remplace le précédent, avec l'empreinte des brouillons vérifiés ; un échec
     garde le précédent, et son empreinte qui le dit périmé, et note sa cause."""
     if isinstance(passe, BaseException):
-        ligne.erreur_passe = _cause(passe)
+        ligne.erreur_passe = cause(passe)
     else:
         ligne.passe = passe.model_dump(mode="json")
         ligne.empreinte_passe = empreinte_des_brouillons(brouillons)
         ligne.erreur_passe = None
 
 
-def _cause(erreur: BaseException) -> str:
+def cause(erreur: BaseException) -> str:
+    """La cause d'un échec, telle qu'elle est notée en base (`erreur`, `erreur_passe`)."""
     return f"{type(erreur).__name__} : {erreur}"[:2000]
+
+
+def fiches_en_texte(fiches: Sequence[FicheProjet]) -> str:
+    """Les Fiches projet telles que les prompts de rédaction les donnent à l'agent."""
+    return "\n\n".join(
+        f"### Fiche projet `{fiche.id}` : {fiche.titre}\n\n{fiche.texte.strip()}"
+        for fiche in fiches
+    )
 
 
 def premier_jet(brouillons: Brouillons) -> PremierJet:
@@ -454,10 +469,7 @@ def _variables(contexte: ContexteRedaction, offre: OffreVisee) -> dict[str, str]
     contenus = [c for c in contexte.contenus_cv if c.langue == offre.langue]
     return {
         "claude_md": contexte.claude_md.strip(),
-        "fiches_projet": "\n\n".join(
-            f"### Fiche projet `{fiche.id}` : {fiche.titre}\n\n{fiche.texte.strip()}"
-            for fiche in contexte.fiches_projet
-        ),
+        "fiches_projet": fiches_en_texte(contexte.fiches_projet),
         "contenus_cv": "\n\n".join(
             f"### `{contenu.nom}`\n\n```latex\n{contenu.tex.strip()}\n```" for contenu in contenus
         ),

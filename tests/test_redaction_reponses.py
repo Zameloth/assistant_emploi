@@ -14,6 +14,7 @@ from unittest.mock import Mock
 import pytest
 from procrastinate import App
 from procrastinate.testing import InMemoryConnector
+from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import (
     ModelMessage,
     ModelResponse,
@@ -27,7 +28,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy.orm import Session
 
 from assistant_emploi.depot.factice import depot_factice
-from assistant_emploi.depot.fichiers import OffreSuivie
+from assistant_emploi.depot.fichiers import OffreSuivie, ReponseEnregistree
 from assistant_emploi.depot.port import NouvelleCandidature
 from assistant_emploi.horloge import PARIS, HorlogeReglable
 from assistant_emploi.llm import Etage, JournalCouts, Prompt, SocleLLM
@@ -36,8 +37,10 @@ from assistant_emploi.redaction.formulaire import (
     NouvelleQuestion,
     ajouter_question,
     demander_lettre_longue,
+    regenerer,
+    retoucher_reponse,
 )
-from assistant_emploi.redaction.reponses import GenerateurReponse
+from assistant_emploi.redaction.reponses import GenerateurReponse, ReponseAReprendre
 from assistant_emploi.travaux import mettre_en_file_prechargement_questions
 from assistant_emploi.worker.app import construire_app
 
@@ -52,9 +55,20 @@ class ModeleJoue:
     """Rend, à chaque requête de la rédaction, la Réponse suivante de `reponses` (la dernière
     se répète), et `affirmations` à la Passe de vérification."""
 
-    def __init__(self, reponses: list[str], affirmations: list[dict] | None = None):
+    def __init__(
+        self,
+        reponses: list[str],
+        affirmations: list[dict] | None = None,
+        *,
+        pannes: int = 0,
+        pannes_de_passe: int = 0,
+        pendant_la_redaction=None,
+    ):
         self.reponses = reponses
         self.affirmations = affirmations or []
+        self.pannes = pannes
+        self.pannes_de_passe = pannes_de_passe
+        self.pendant_la_redaction = pendant_la_redaction
         self.requetes: list[list[ModelMessage]] = []
         self.instructions: str | None = None
         self.verifie: list[str] = []
@@ -65,6 +79,12 @@ class ModeleJoue:
         return FunctionModel(self._rediger, model_name=f"faux/{etage}")
 
     def _rediger(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if self.pannes:
+            self.pannes -= 1
+            raise ModelAPIError("faux", "fournisseur indisponible")
+        if self.pendant_la_redaction is not None:
+            self.pendant_la_redaction()
+            self.pendant_la_redaction = None
         self.requetes.append(messages)
         self.instructions = info.instructions
         texte = self.reponses[min(len(self.requetes), len(self.reponses)) - 1]
@@ -72,6 +92,9 @@ class ModeleJoue:
         return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, sortie)])
 
     def _verifier(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if self.pannes_de_passe:
+            self.pannes_de_passe -= 1
+            raise ModelAPIError("faux", "passe indisponible")
         self.verifie.append(_texte_utilisateur(messages))
         sortie = {"affirmations": self.affirmations}
         return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, sortie)])
@@ -183,6 +206,25 @@ def test_les_reponses_validees_aux_questions_proches_sont_donnees_en_exemples(po
     assert "Vos prévisions de la demande servent des magasins" in exemples
 
 
+def test_la_reponse_deja_validee_a_la_meme_question_n_est_pas_son_propre_exemple(
+    depot, dossier, poser, generateur
+):
+    depot.ecrire_reponse(
+        dossier,
+        ReponseEnregistree(
+            question="pourquoi souhaitez-vous  rejoindre PIXELIA ?",
+            reponse="Une ancienne version validée.",
+            date=dt.date(2026, 12, 5),
+        ),
+    )
+    question_id = poser("Pourquoi souhaitez-vous rejoindre Pixelia ?")
+    modele = ModeleJoue([COURTE])
+
+    asyncio.run(generateur(modele).repondre(question_id))
+
+    assert "Une ancienne version validée." not in modele.message
+
+
 INVENTEE = {
     "emplacement": "texte_libre/reponse_1",
     "affirmation": "j'ai déployé un moteur de recommandation",
@@ -231,6 +273,90 @@ def test_la_lettre_longue_developpe_la_lettre_du_dossier(engine, depot, dossier,
     assert MOTIVATION in lettre and "Camille Martin" in lettre
 
 
+def test_un_texte_retouche_est_reverifie_sans_etre_redige_et_garde_son_premier_jet(
+    engine, depot, dossier, poser, generateur
+):
+    question_id = poser("Pourquoi souhaitez-vous rejoindre Pixelia ?", limite=300)
+    modele = ModeleJoue([COURTE])
+    asyncio.run(generateur(modele).repondre(question_id))
+    with Session(engine) as session, session.begin():
+        retoucher_reponse(session, depot, dossier, question_id, "Je veux évaluer vos modèles.")
+
+    question = asyncio.run(generateur(modele).repondre(question_id))
+
+    assert len(modele.requetes) == 1  # la retouche n'est pas réécrite
+    assert modele.verifie[-1].count("Je veux évaluer vos modèles.") == 1
+    assert (question.statut, question.reponse, question.premier_jet) == (
+        "generee",
+        "Je veux évaluer vos modèles.",
+        COURTE,
+    )
+    assert question.rapport is not None and question.validable
+
+
+def test_un_fournisseur_en_panne_fait_reprendre_puis_echouer_la_reponse(poser, generateur):
+    question_id = poser("Pourquoi souhaitez-vous rejoindre Pixelia ?")
+    modele = ModeleJoue([COURTE], pannes=5)
+
+    with pytest.raises(ReponseAReprendre):
+        asyncio.run(generateur(modele).repondre(question_id))
+    question = asyncio.run(generateur(modele).repondre(question_id))
+
+    assert question.statut == "echec"
+    assert "ModelAPIError" in question.erreur
+
+
+def test_une_passe_en_panne_est_reprise_puis_laisse_la_reponse_non_validable(poser, generateur):
+    question_id = poser("Pourquoi souhaitez-vous rejoindre Pixelia ?")
+    modele = ModeleJoue([COURTE], pannes_de_passe=5)
+
+    with pytest.raises(ReponseAReprendre):
+        asyncio.run(generateur(modele).repondre(question_id))
+    question = asyncio.run(generateur(modele).repondre(question_id))
+
+    assert len(modele.requetes) == 1  # la reprise ne repaie pas la rédaction
+    assert (question.statut, question.reponse) == ("generee", COURTE)
+    assert "ModelAPIError" in question.erreur_passe
+    assert not question.validable
+
+
+def test_une_regeneration_demandee_pendant_la_redaction_n_est_pas_perdue(
+    engine, depot, dossier, poser, generateur
+):
+    question_id = poser("Pourquoi souhaitez-vous rejoindre Pixelia ?")
+
+    def regenerer_pendant():
+        with Session(engine) as session, session.begin():
+            regenerer(session, depot, dossier, question_id)
+
+    modele = ModeleJoue([COURTE, "Une seconde rédaction."], pendant_la_redaction=regenerer_pendant)
+
+    premiere = asyncio.run(generateur(modele).repondre(question_id))
+    seconde = asyncio.run(generateur(modele).repondre(question_id))
+
+    assert (premiere.statut, premiere.reponse) == ("a_generer", None)
+    assert (seconde.statut, seconde.reponse) == ("generee", "Une seconde rédaction.")
+
+
+def test_le_retour_libre_de_theo_est_donne_a_la_regeneration_avec_la_reponse_precedente(
+    engine, depot, dossier, poser, generateur
+):
+    question_id = poser("Pourquoi souhaitez-vous rejoindre Pixelia ?")
+    asyncio.run(generateur(ModeleJoue([COURTE])).repondre(question_id))
+    with Session(engine) as session, session.begin():
+        regenerer(session, depot, dossier, question_id, retour="Cite le jeu de 60 questions.")
+    modele = ModeleJoue(["Une rédaction plus concrète."])
+
+    question = asyncio.run(generateur(modele).repondre(question_id))
+
+    retour = modele.message.split("## Retour de Théo sur la Réponse précédente")[1]
+    assert "Cite le jeu de 60 questions." in retour and COURTE in retour
+    assert (question.retour, question.reponse) == (
+        "Cite le jeu de 60 questions.",
+        "Une rédaction plus concrète.",
+    )
+
+
 # --- Dans le worker ---------------------------------------------------------------------------
 
 
@@ -239,9 +365,8 @@ def test_le_worker_precharge_les_questions_puis_genere_chacune_de_leurs_reponses
     file = App(connector=connector)
     repondues = []
 
-    class Prechargeur:
-        async def precharger(self, dossier: str) -> list[int]:
-            return [7, 8] if dossier == "Pixelia_2026-12-04" else []
+    async def precharger(dossier: str) -> list[int]:
+        return [7, 8] if dossier == "Pixelia_2026-12-04" else []
 
     class Generateur:
         async def repondre(self, question_id: int) -> None:
@@ -252,7 +377,7 @@ def test_le_worker_precharge_les_questions_puis_genere_chacune_de_leurs_reponses
         Mock(),
         (),
         generateur_reponse=Generateur,
-        prechargeur_questions=Prechargeur,
+        precharger=precharger,
     )
 
     async def scenario():

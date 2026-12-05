@@ -1,6 +1,7 @@
 """Les prétentions salariales proposées pour une Offre (#62), sans LLM : calées sur la fourchette
-que l'Offre annonce, jamais sous le plancher d'`attentes.yaml`, avec leur justification. Théo
-les modifie dans la vue du formulaire ; la proposition, elle, se recalcule à chaque lecture.
+que l'Offre annonce, jamais sous le plancher d'`attentes.yaml`, avec leur justification. Le
+montant retenu est figé pour la Candidature (`formulaire.PretentionsDuFormulaire.figees`) ; la
+proposition, elle, se recalcule à chaque lecture.
 """
 
 import re
@@ -33,6 +34,13 @@ _HORS_ANNUEL = re.compile(
     re.IGNORECASE,
 )
 _TJM = re.compile(r"\b(?:TJM|taux journalier|daily rate)\b", re.IGNORECASE)
+_INDICE_DE_SALAIRE = re.compile(
+    r"salaire|r[ée]mun[ée]ration|salary|compensation|package|brut|gross|annuel|per year|par an",
+    re.IGNORECASE,
+)
+_AUTRE_MONNAIE = re.compile(r"\$|£|\b(?:USD|CHF|GBP|CAD)\b", re.IGNORECASE)
+_PROCHE = 60
+"""Les caractères autour de la fourchette où chercher l'indice de salaire et la monnaie."""
 
 
 class Fourchette(BaseModel):
@@ -56,17 +64,24 @@ class PropositionPretentions(BaseModel):
 def fourchette_annoncee(texte: str) -> Fourchette | None:
     """La première fourchette de salaire annuel en euros du texte de l'Offre, ou `None`.
 
-    Une fourchette doit porter une marque monétaire (`€`, `EUR`, `euros`, ou `k`) ; une
-    fourchette mensuelle, journalière (TJM) ou hors des bornes d'un salaire annuel est ignorée.
+    Une fourchette doit porter la marque de l'euro (`€`, `EUR`, `euros` ; `k` seul ne suffit
+    pas) et un indice de salaire proche (salaire, rémunération, salary, package, brut…) : un
+    budget, un nombre d'utilisateurs ou une fourchette en dollars ou en francs suisses n'en est
+    pas une. Une fourchette mensuelle, journalière (TJM) ou hors des bornes d'un salaire annuel
+    est ignorée.
     """
     for trouve in _FOURCHETTE.finditer(texte):
         milliers = bool(trouve["k1"] or trouve["k2"])
-        monetaire = milliers or any(
-            trouve[g] for g in ("prefixe1", "prefixe2", "monnaie1", "monnaie2")
-        )
-        if not monetaire:
+        en_euros = any(trouve[g] for g in ("prefixe1", "prefixe2", "monnaie1", "monnaie2"))
+        avant = texte[max(trouve.start() - _PROCHE, 0) : trouve.start()]
+        apres = texte[trouve.end() : trouve.end() + _PROCHE]
+        autour = f"{avant} {trouve[0]} {apres}"
+        if (
+            not en_euros
+            or not _INDICE_DE_SALAIRE.search(autour)
+            or _AUTRE_MONNAIE.search(f"{avant[-8:]} {trouve[0]} {apres[:8]}")
+        ):
             continue
-        avant = texte[max(trouve.start() - 40, 0) : trouve.start()]
         if _TJM.search(avant) or _HORS_ANNUEL.match(texte[trouve.end() :]):
             continue
         bas, haut = (_montant(trouve[f"n{i}"], milliers) for i in (1, 2))
