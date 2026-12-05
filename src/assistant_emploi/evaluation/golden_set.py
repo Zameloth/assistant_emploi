@@ -244,9 +244,12 @@ CIBLE_ELIMINEES = 10
 class Stratification:
     go: int
     no_go: int
-    """Les no-go qui ne tiennent pas à un Critère éliminatoire."""
+    """Les no-go qui ne tiennent pas à un Critère éliminatoire : des Offres qui pourraient passer
+    mais que Théo ne veut pas. Cible disjointe de celle des éliminées."""
     eliminees: int
     """Les no-go motivés par un Critère éliminatoire (vérité terrain du Pré-tri)."""
+    no_go_total: int
+    """Tous les no-go, éliminées comprises : une information, sans cible."""
     avec_pieges: int
     """Les Offres qui portent au moins un piège volontaire."""
     pieges_manquants: list[Piege]
@@ -271,6 +274,7 @@ def stratification(offres: list[OffreLabellisee]) -> Stratification:
         go=sum(o.label.valeur == "go" for o in offres),
         no_go=sum(o.label.valeur == "no-go" and not o.label.eliminee for o in offres),
         eliminees=sum(o.label.eliminee for o in offres),
+        no_go_total=sum(o.label.valeur == "no-go" for o in offres),
         avec_pieges=sum(bool(o.pieges) for o in offres),
         pieges_manquants=[p for p in get_args(Piege) if p not in presents],
     )

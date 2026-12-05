@@ -63,6 +63,7 @@ def test_la_stratification_accompagne_la_pile(client):
         "go": 6,
         "no_go": 5,
         "eliminees": 5,
+        "no_go_total": 10,
         "avec_pieges": 4,
         "pieges_manquants": [],
         "cible_go": 15,

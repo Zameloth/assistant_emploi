@@ -48,6 +48,7 @@ class StratificationAffichee(BaseModel):
     go: int
     no_go: int
     eliminees: int
+    no_go_total: int
     avec_pieges: int
     pieges_manquants: list[str]
     cible_go: int
@@ -112,6 +113,7 @@ def pile_de_labels(
             go=rapport.go,
             no_go=rapport.no_go,
             eliminees=rapport.eliminees,
+            no_go_total=rapport.no_go_total,
             avec_pieges=rapport.avec_pieges,
             pieges_manquants=list(rapport.pieges_manquants),
             cible_go=rapport.cible_go,

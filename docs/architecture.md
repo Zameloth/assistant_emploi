@@ -139,6 +139,7 @@ Offres, Apparitions, Adéquations (critères, citations, score, Verdict, version
 ## Évaluation
 
 - **Matching** ([#9](https://github.com/Zameloth/assistant_emploi/issues/9)) : golden set d'environ 60 Offres labellisées à l'aveugle, `make eval` vers une expérience Langfuse. Métriques : fausses éliminations du Pré-tri, rappel sur go, précision de l'Alerte immédiate, AUC du score, hygiène.
+- **Stratification du golden set** : trois cibles disjointes, soit au moins 40 Offres en tout. ≥ 15 go ; ≥ 15 no-go, c'est-à-dire des Offres qui pourraient passer (aucun Critère éliminatoire) mais que Théo ne veut pas ; ≥ 10 éliminées, c'est-à-dire des no-go dont le motif est un Critère éliminatoire. Une éliminée ne compte donc pas dans les no-go. Le rapport de l'onglet Labels affiche aussi le total des no-go, éliminées comprises, à titre d'information, sans cible.
 - **Rédaction** ([#14](https://github.com/Zameloth/assistant_emploi/issues/14)) : Lettres piégées pour la Passe de vérification, signal de relecture et Comparaison à l'aveugle pour la qualité, vérifications déterministes en CI.
 - **Entretien** ([#27](https://github.com/Zameloth/assistant_emploi/issues/27)) : rappel des Questions probables d'après les Débriefs.
 - La CI publique ne lance que des tests déterministes sur le jeu synthétique. Les campagnes avec LLM se lancent à la main.

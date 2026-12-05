@@ -19,6 +19,7 @@ const faux = vi.hoisted(() => ({
     go: 6,
     no_go: 5,
     eliminees: 5,
+    no_go_total: 10,
     avec_pieges: 4,
     pieges_manquants: ["senior_sans_chiffre"],
     cible_go: 15,
@@ -215,6 +216,7 @@ describe("rapport de stratification", () => {
     expect(within(rapport).getByText("Go 6 / 15")).toBeInTheDocument();
     expect(within(rapport).getByText("No-go 5 / 15")).toBeInTheDocument();
     expect(within(rapport).getByText("Éliminées 5 / 10")).toBeInTheDocument();
+    expect(within(rapport).getByText("Total des no-go (information) : 10")).toBeInTheDocument();
     expect(within(rapport).getByText(/Pièges : 4 Offres/)).toBeInTheDocument();
     expect(within(rapport).getByText(/Pièges manquants : Séniorité sans chiffre/)).toBeInTheDocument();
   });

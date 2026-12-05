@@ -108,6 +108,9 @@ function RapportDeStratification({ rapport }: { rapport: Stratification }) {
         </li>
       </ul>
       <p className="mt-1 text-muted-foreground">
+        Total des no-go (information) : {rapport.no_go_total}
+      </p>
+      <p className="mt-1 text-muted-foreground">
         Pièges : {rapport.avec_pieges} {rapport.avec_pieges > 1 ? "Offres" : "Offre"}
         {manquants && ` · Pièges manquants : ${manquants}`}
       </p>

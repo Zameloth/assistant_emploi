@@ -1177,6 +1177,8 @@ export interface components {
             go: number;
             /** No Go */
             no_go: number;
+            /** No Go Total */
+            no_go_total: number;
             /** Pieges Manquants */
             pieges_manquants: string[];
         };

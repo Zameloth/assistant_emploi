@@ -185,6 +185,7 @@ def test_le_rapport_compte_go_no_go_eliminees_et_pieges_du_persona_face_aux_cibl
     rapport = stratification(depot.golden_set().offres)
 
     assert (rapport.go, rapport.no_go, rapport.eliminees, rapport.avec_pieges) == (6, 5, 5, 4)
+    assert rapport.no_go_total == 10
     assert rapport.pieges_manquants == []
     assert (rapport.cible_go, rapport.cible_no_go, rapport.cible_eliminees) == (15, 15, 10)
     assert not rapport.atteinte
@@ -223,3 +224,16 @@ def test_le_rapport_est_atteint_quand_chaque_cible_l_est_et_nomme_les_pieges_man
         "full_remote_hors_idf",
         "senior_sans_chiffre",
     ]
+
+
+def test_un_no_go_a_critere_eliminatoire_compte_dans_les_eliminees_et_le_total_pas_dans_les_no_go():
+    offres = [
+        _offre("go"),
+        _offre("veut_pas", "no-go", "autre"),
+        _offre("elim", "no-go", "contrat"),
+    ]
+
+    rapport = stratification(offres)
+
+    assert (rapport.go, rapport.no_go, rapport.eliminees) == (1, 1, 1)
+    assert rapport.no_go_total == 2
