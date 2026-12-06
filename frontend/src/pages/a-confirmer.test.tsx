@@ -11,7 +11,14 @@ const faux = vi.hoisted(() => ({
   suggestions: [] as Suggestion[],
   appels: [] as { methode: string; chemin: string; corps: unknown }[],
   refuser: null as null | { statut: number; detail: string },
-  nonRattaches: [] as { id: number; objet: string; expediteur: string; recu_le: string }[],
+  sansSuite: [] as {
+    id: number;
+    objet: string;
+    expediteur: string;
+    recu_le: string;
+    dossier: string | null;
+    entreprise: string | null;
+  }[],
 }));
 
 vi.mock("@/api/client", async (original) => {
@@ -20,7 +27,7 @@ vi.mock("@/api/client", async (original) => {
     const chemin = new URL(requete.url).pathname;
     const corps = requete.method === "POST" ? await requete.json().catch(() => null) : null;
     faux.appels.push({ methode: requete.method, chemin, corps });
-    if (chemin === "/api/messages/non-rattaches") return Response.json(faux.nonRattaches);
+    if (chemin === "/api/messages/sans-suite") return Response.json(faux.sansSuite);
     const action = /^\/api\/suggestions\/(\d+)\/(confirmer|ecarter)$/.exec(chemin);
     if (action) {
       if (faux.refuser) {
@@ -56,6 +63,7 @@ function suggestion(
     date_entretien: null,
     type_entretien: null,
     message: null,
+    saisie_entretien: type === "entretien" || type === "reouverture",
     ...reste,
   };
 }
@@ -64,7 +72,7 @@ beforeEach(() => {
   faux.suggestions = [];
   faux.appels = [];
   faux.refuser = null;
-  faux.nonRattaches = [];
+  faux.sansSuite = [];
 });
 
 describe("onglet À confirmer", () => {
@@ -221,25 +229,43 @@ describe("suggestions venues d'un email", () => {
   });
 });
 
-describe("emails non rattachés", () => {
+describe("emails sans suite", () => {
   it("les liste à part, sans bouton de confirmation", async () => {
-    faux.nonRattaches = [
-      { id: 7, objet: "Les offres de la semaine", expediteur: "info@actu-emploi.example.com", recu_le: EMAIL.recu_le },
+    faux.sansSuite = [
+      { id: 7, objet: "Les offres de la semaine", expediteur: "info@actu-emploi.example.com", recu_le: EMAIL.recu_le, dossier: null, entreprise: null },
     ];
     await afficher("/a-confirmer");
 
-    const section = await screen.findByRole("region", { name: "Emails non rattachés" });
+    const section = await screen.findByRole("region", { name: "Emails sans suite" });
 
     expect(section).toHaveTextContent("Les offres de la semaine");
     expect(section).toHaveTextContent("info@actu-emploi.example.com");
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
+  it("montre la Candidature à laquelle un email sans suite est rattaché", async () => {
+    faux.sansSuite = [
+      {
+        id: 8,
+        objet: "Bonne nouvelle",
+        expediteur: "marie@ardoise.example.org",
+        recu_le: EMAIL.recu_le,
+        dossier: "Ardoise_2026-10-01",
+        entreprise: "Ardoise",
+      },
+    ];
+    await afficher("/a-confirmer");
+
+    const section = await screen.findByRole("region", { name: "Emails sans suite" });
+
+    expect(section).toHaveTextContent("Ardoise");
+  });
+
   it("n'affiche pas la section quand il n'y en a aucun", async () => {
     await afficher("/a-confirmer");
 
     await screen.findByText("Rien à confirmer.");
-    expect(screen.queryByRole("region", { name: "Emails non rattachés" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Emails sans suite" })).not.toBeInTheDocument();
   });
 });
 

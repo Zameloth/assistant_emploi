@@ -7,7 +7,7 @@ type Suggestion = components["schemas"]["SuggestionAffichee"];
 
 async function simulerApi(page: Page, suggestions: Suggestion[]) {
   const appels: string[] = [];
-  await page.route("**/api/messages/non-rattaches", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/messages/sans-suite", (route) => route.fulfill({ json: [] }));
   await page.route("**/api/suggestions**", async (route) => {
     const requete = route.request();
     const chemin = new URL(requete.url()).pathname;
@@ -41,6 +41,7 @@ const suggestion = (
   date_entretien: null,
   type_entretien: null,
   message: null,
+  saisie_entretien: type === "entretien" || type === "reouverture",
 });
 
 test("confirmer une suggestion la retire de l'onglet À confirmer", async ({ page }) => {

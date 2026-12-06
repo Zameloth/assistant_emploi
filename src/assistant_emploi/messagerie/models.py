@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Literal
 
-from sqlalchemy import JSON, DateTime, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, DateTime, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from assistant_emploi.db import Base
@@ -17,12 +17,17 @@ RattachePar = Literal["regle", "llm"]
 ClasseEmail = Literal[
     "refus", "entretien", "reponse", "accuse_reception", "profil_transmis", "autre"
 ]
+EcartDetection = Literal["anterieur_au_premier_passage", "classement_en_echec"]
+"""Pourquoi la détection a clos un message sans le lire : il datait d'avant son premier passage
+(il n'est jamais montré), ou son classement a échoué `ESSAIS_MAX` fois (il reste visible, sans
+suite)."""
 
 
 class MessageReleve(Base):
     __tablename__ = "message_releve"
     __table_args__ = (
         UniqueConstraint("dossier", "uidvalidity", "uid", name="uq_message_releve_uid"),
+        Index("ix_message_releve_a_detecter", "statut", "traite_le"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -52,6 +57,9 @@ class MessageReleve(Base):
     rattache_par: Mapped[RattachePar | None] = mapped_column(String)
     classe: Mapped[ClasseEmail | None] = mapped_column(String)
     """Ce que le classement a reconnu dans un message reçu ; `None` pour un message envoyé."""
+    echecs_detection: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    """Les échecs du classement du message ; à `ESSAIS_MAX`, il est laissé sans suite."""
+    ecart_detection: Mapped[EcartDetection | None] = mapped_column(String)
 
 
 class CurseurReleve(Base):

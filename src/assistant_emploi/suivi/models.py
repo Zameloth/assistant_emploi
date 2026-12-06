@@ -8,11 +8,10 @@ from datetime import date, datetime
 from typing import Literal
 
 from sqlalchemy import Date, DateTime, ForeignKey, Index, String, Text
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column
 
 from assistant_emploi.db import Base
 from assistant_emploi.depot.fichiers import TypeEntretien
-from assistant_emploi.messagerie.models import MessageReleve
 from assistant_emploi.suivi.etats import EtatCandidature
 
 
@@ -81,9 +80,14 @@ class SuggestionEnBase(Base):
     date_entretien: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     """Pour un Entretien : la date proposée, puis celle que Théo a saisie."""
     type_entretien: Mapped[TypeEntretien | None] = mapped_column(String)
-    message_id: Mapped[int | None] = mapped_column(ForeignKey("message_releve.id"))
-    """L'email relevé d'où vient la suggestion, dont À confirmer montre l'extrait."""
-    message: Mapped[MessageReleve | None] = relationship(lazy="joined")
+    message_id: Mapped[int | None] = mapped_column(
+        ForeignKey("message_releve.id", ondelete="SET NULL"), index=True
+    )
+    """L'email relevé d'où vient la suggestion ; la suggestion en garde l'extrait ci-dessous, qui
+    survit à la purge du message."""
+    email_objet: Mapped[str | None] = mapped_column(Text)
+    email_expediteur: Mapped[str | None] = mapped_column(String)
+    email_recu_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 DecisionTri = Literal["plus_tard", "ecartee", "postulee", "ignoree"]

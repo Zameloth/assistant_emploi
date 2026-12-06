@@ -474,7 +474,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/messages/non-rattaches": {
+    "/api/messages/sans-suite": {
         parameters: {
             query?: never;
             header?: never;
@@ -482,11 +482,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Lister Non Rattaches
-         * @description Les emails reçus que la détection n'a rattachés à aucune Candidature : visibles, sans
-         *     suggestion.
+         * Lister
+         * @description Les emails reçus lus sans suggestion : non rattachés, rattachés à une Candidature close,
+         *     sans rien à confirmer, ou restés illisibles. Visibles, jamais une suggestion inventée.
          */
-        get: operations["lister_non_rattaches_api_messages_non_rattaches_get"];
+        get: operations["lister_api_messages_sans_suite_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1247,8 +1247,12 @@ export interface components {
             /** Limite */
             limite: number | null;
         };
-        /** MessageNonRattacheAffiche */
-        MessageNonRattacheAffiche: {
+        /** MessageSansSuiteAffiche */
+        MessageSansSuiteAffiche: {
+            /** Dossier */
+            dossier: string | null;
+            /** Entreprise */
+            entreprise: string | null;
             /** Expediteur */
             expediteur: string;
             /** Id */
@@ -1636,6 +1640,8 @@ export interface components {
             /** Intitule */
             intitule: string | null;
             message: components["schemas"]["ExtraitAffiche"] | null;
+            /** Saisie Entretien */
+            saisie_entretien: boolean;
             /**
              * Statut
              * @enum {string}
@@ -2482,7 +2488,7 @@ export interface operations {
             };
         };
     };
-    lister_non_rattaches_api_messages_non_rattaches_get: {
+    lister_api_messages_sans_suite_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -2497,7 +2503,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MessageNonRattacheAffiche"][];
+                    "application/json": components["schemas"]["MessageSansSuiteAffiche"][];
                 };
             };
         };

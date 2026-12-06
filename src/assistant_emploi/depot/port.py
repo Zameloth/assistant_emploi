@@ -215,7 +215,7 @@ class Depot(Protocol):
 
     def enregistrer_envoi_par_email(self, dossier: str, jour: dt.date) -> None:
         """Passe la Candidature de « prête » à « envoyée » en un commit : l'Envoi daté de `jour`,
-        de Source « Email », et son événement `envoi` au journal. L'email envoyé par Théo depuis
+        de la Source de l'Offre, et son événement `envoi` au journal. L'email envoyé par Théo depuis
         sa messagerie, détecté dans les Envoyés, en est la preuve. Lève `EcritureRefusee` hors
         de « prête »."""
         ...

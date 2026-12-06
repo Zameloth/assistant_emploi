@@ -17,9 +17,6 @@ export const LIBELLES_SUGGESTION: Record<Suggestion["type"], string> = {
   envoi_detecte: "Envoi par email",
 };
 
-/** Un Entretien se confirme avec sa date et son type : depuis le détail de la suggestion. */
-export const TYPES_AVEC_ENTRETIEN: readonly Suggestion["type"][] = ["entretien", "reouverture"];
-
 export type TypeEntretien = NonNullable<Suggestion["type_entretien"]>;
 
 export const TYPES_ENTRETIEN: readonly (readonly [TypeEntretien, string])[] = [

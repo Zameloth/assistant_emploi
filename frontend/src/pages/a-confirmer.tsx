@@ -5,7 +5,6 @@ import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import {
   LIBELLES_SUGGESTION,
-  TYPES_AVEC_ENTRETIEN,
   TYPES_ENTRETIEN,
   type TypeEntretien,
 } from "@/lib/libelles-suivi";
@@ -174,7 +173,7 @@ function Ligne({ suggestion }: { suggestion: Suggestion }) {
       <Boutons
         suggestion={suggestion}
         decision={decision}
-        avecConfirmer={!TYPES_AVEC_ENTRETIEN.includes(suggestion.type)}
+        avecConfirmer={!suggestion.saisie_entretien}
       />
     </li>
   );
@@ -194,23 +193,25 @@ export function PageAConfirmer() {
       <ul className="mt-4 flex flex-col gap-3">
         {suggestions.data?.map((p) => <Ligne key={p.id} suggestion={p} />)}
       </ul>
-      <EmailsNonRattaches />
+      <EmailsSansSuite />
     </section>
   );
 }
 
-/** Les emails reçus qu'aucune Candidature ne réclame : visibles, jamais une suggestion. */
-function EmailsNonRattaches() {
+/** Les emails reçus et lus sans suggestion : liés à aucune Candidature, ou à une Candidature
+ * close, ou sans rien à confirmer. Visibles, jamais une suggestion. */
+function EmailsSansSuite() {
   const messages = useQuery({
-    queryKey: ["messages-non-rattaches"],
-    queryFn: async () => (await api.GET("/api/messages/non-rattaches")).data ?? [],
+    queryKey: ["messages-sans-suite"],
+    queryFn: async () => (await api.GET("/api/messages/sans-suite")).data ?? [],
   });
-  if (!Array.isArray(messages.data) || messages.data.length === 0) return null;
+  if (!messages.data?.length) return null;
   return (
-    <section aria-label="Emails non rattachés" className="mt-8">
-      <h2 className="text-lg font-semibold">Emails non rattachés</h2>
+    <section aria-label="Emails sans suite" className="mt-8">
+      <h2 className="text-lg font-semibold">Emails sans suite</h2>
       <p className="text-sm text-muted-foreground">
-        Reçus, mais liés à aucune Candidature : rien n'est suggéré.
+        Reçus, mais sans rien à confirmer : aucune Candidature, une Candidature close ou un message
+        sans transition.
       </p>
       <ul className="mt-2 flex flex-col gap-2">
         {messages.data.map((m) => (
@@ -218,6 +219,9 @@ function EmailsNonRattaches() {
             <span className="font-medium">{m.objet}</span>
             <span className="block text-muted-foreground">
               {m.expediteur} · {JOUR.format(new Date(m.recu_le))}
+            </span>
+            <span className="block text-muted-foreground">
+              {m.entreprise ? `Candidature ${m.entreprise}` : "Aucune Candidature rattachée"}
             </span>
           </li>
         ))}
@@ -301,7 +305,7 @@ export function PageDetailAConfirmer({ id }: { id: string }) {
           </p>
           {p.statut !== "en_attente" ? (
             <p className="mt-4 text-sm font-medium">{STATUTS[p.statut]}</p>
-          ) : TYPES_AVEC_ENTRETIEN.includes(p.type) ? (
+          ) : p.saisie_entretien ? (
             <>
               <FormulaireEntretien
                 suggestion={p}

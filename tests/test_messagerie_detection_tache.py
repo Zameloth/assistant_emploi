@@ -28,10 +28,10 @@ DETECTION = next((t for t in TACHES_PLANIFIEES if t.nom == "detection_transition
 
 @pytest.fixture
 def monde(engine, depot, monkeypatch):
-    boite = boite_de("INBOX/refus_contact.eml", "Sent/relance_brumeval.eml")
+    boite = boite_de("INBOX/refus_contact.eml", "Sent/relance_dunelec.eml")
     monkeypatch.setattr(planification, "_messagerie", lambda: boite)
     monkeypatch.setattr(
-        planification, "_socle", lambda: SocleLLM(ClassementSimule(), JournalCouts(engine))
+        processus, "socle_du_processus", lambda: SocleLLM(ClassementSimule(), JournalCouts(engine))
     )
     monkeypatch.setattr(processus, "horloge_du_processus", lambda: HorlogeReglable(INSTANT))
     monkeypatch.setattr(processus, "depot_du_processus", lambda: depot)

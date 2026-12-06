@@ -26,7 +26,6 @@ from assistant_emploi.db import get_engine
 from assistant_emploi.depot.client import client_depot
 from assistant_emploi.exploitation.heartbeats import Heartbeats
 from assistant_emploi.horloge import PARIS, HorlogeReelle
-from assistant_emploi.llm import SocleLLM
 from assistant_emploi.llm.traces import traces_du_processus
 from assistant_emploi.notifications.alerte import envoyer_alerte_immediate
 from assistant_emploi.notifications.reglages import depuis_reglages as push_depuis_reglages
@@ -115,7 +114,7 @@ def _generateur_dossier() -> GenerateurDossier:
     reglages = Settings()
     return GenerateurDossier(
         engine=get_engine(),
-        socle=SocleLLM.depuis_reglages(reglages, get_engine()),
+        socle=processus.socle_du_processus(),
         depot=client_depot(reglages),
         toolset=toolset_redaction(reglages),
         horloge=HorlogeReelle(),
@@ -129,7 +128,7 @@ def _generateur_reponse() -> GenerateurReponse:
     reglages = Settings()
     return GenerateurReponse(
         engine=get_engine(),
-        socle=SocleLLM.depuis_reglages(reglages, get_engine()),
+        socle=processus.socle_du_processus(),
         depot=client_depot(reglages),
         horloge=HorlogeReelle(),
     )

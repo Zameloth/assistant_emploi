@@ -11,10 +11,10 @@ from assistant_emploi.db import get_session
 from assistant_emploi.depot.fichiers import TypeEntretien
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge
-from assistant_emploi.messagerie.detection import lister_non_rattaches as lister_non_rattaches_
 from assistant_emploi.suivi.cache import lire_candidature
 from assistant_emploi.suivi.models import StatutSuggestion, TypeSuggestion
 from assistant_emploi.suivi.suggestions import (
+    REGLES,
     SaisieIncomplete,
     SuggestionCaduque,
     SuggestionDejaTraitee,
@@ -59,13 +59,8 @@ class SuggestionAffichee(BaseModel):
     type_entretien: TypeEntretien | None
     message: ExtraitAffiche | None
     """Pour une suggestion venue d'un email : son objet, son expéditeur et sa date."""
-
-
-class MessageNonRattacheAffiche(BaseModel):
-    id: int
-    objet: str
-    expediteur: str
-    recu_le: datetime
+    saisie_entretien: bool
+    """Sa confirmation passe par la saisie de la date et du type d'un Entretien."""
 
 
 class Confirmation(BaseModel):
@@ -79,6 +74,7 @@ def _afficher(session: Session, suggestion: SuggestionResumee) -> SuggestionAffi
     candidature = lire_candidature(session, suggestion.dossier)
     return SuggestionAffichee(
         **{**vars(suggestion), "message": _extrait(suggestion)},
+        saisie_entretien=REGLES[suggestion.type].saisie_entretien,
         entreprise=candidature.entreprise if candidature else None,
         intitule=candidature.intitule if candidature else None,
     )
@@ -100,20 +96,6 @@ def _refuser(erreur: Exception) -> NoReturn:
 @router.get("/suggestions")
 def lister(session: Annotated[Session, Depends(get_session)]) -> list[SuggestionAffichee]:
     return [_afficher(session, p) for p in lister_suggestions(session)]
-
-
-@router.get("/messages/non-rattaches")
-def lister_non_rattaches(
-    session: Annotated[Session, Depends(get_session)],
-) -> list[MessageNonRattacheAffiche]:
-    """Les emails reçus que la détection n'a rattachés à aucune Candidature : visibles, sans
-    suggestion."""
-    return [
-        MessageNonRattacheAffiche(
-            id=m.id, objet=m.objet, expediteur=m.expediteur, recu_le=m.recu_le
-        )
-        for m in lister_non_rattaches_(session)
-    ]
 
 
 @router.get("/suggestions/{suggestion_id}")

@@ -9,7 +9,7 @@ from detection_support import INSTANT, boite_de, classement_simule, depot_transi
 from sqlalchemy.orm import Session
 
 from assistant_emploi.horloge import PARIS, HorlogeReglable
-from assistant_emploi.messagerie.detection import detecter_transitions, lister_non_rattaches
+from assistant_emploi.messagerie.detection import detecter_transitions, lister_sans_suite
 from assistant_emploi.messagerie.releve import relever
 from assistant_emploi.suivi.suggestions import lister_suggestions
 
@@ -23,6 +23,7 @@ FICHIERS = (
     "INBOX/cabinet_refus.eml",
     "INBOX/lettre_information.eml",
     "Sent/relance_brumeval.eml",
+    "Sent/relance_dunelec.eml",
     "Sent/envoi_atelier.eml",
     "Sent/message_personnel.eml",
 )
@@ -40,7 +41,7 @@ def test_le_jeu_synthetique_donne_la_suggestion_attendue_pour_chaque_classe(
 
     with Session(engine) as session:
         obtenu = {s.message.objet: s for s in lister_suggestions(session)}
-        non_rattaches = [m.objet for m in lister_non_rattaches(session)]
+        non_rattaches = [m.objet for m in lister_sans_suite(session)]
     assert {objet: (s.dossier, s.type) for objet, s in obtenu.items()} == {
         "Suite à votre candidature - Data Analyst": ("Brumeval_2026-11-02", "refus"),
         "Proposition d'entretien technique": ("Cobaltix_2026-11-03", "entretien"),
@@ -52,7 +53,9 @@ def test_le_jeu_synthetique_donne_la_suggestion_attendue_pour_chaque_classe(
         "Quelques précisions sur votre candidature": ("Brumeval_2026-11-02", "reponse"),
         "Votre candidature chez Dunelec": ("Dunelec_2026-09-01", "reouverture"),
         "Votre candidature au poste d'Ingénieur BI": ("Cobaltix_2026-11-03", "refus"),
-        "Relance - candidature Data Analyst": ("Brumeval_2026-11-02", "relance_detectee"),
+        # La relance à Brumeval (« Relance - candidature Data Analyst ») vient après ses réponses :
+        # c'est un échange, sans suggestion.
+        "Relance - candidature Data Engineer": ("Dunelec_2026-09-01", "relance_detectee"),
         "Candidature Ingénieur Machine Learning junior": (
             "Atelier-Quantique_2026-11-05",
             "envoi_detecte",

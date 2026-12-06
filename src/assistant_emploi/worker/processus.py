@@ -1,6 +1,6 @@
 """Ce que les tâches et travaux du worker partagent du processus : le port `Push`, l'horloge, le
-service Dépôt, le client des ATS, la session de base. Les tests en substituent les fonctions
-(`monkeypatch.setattr(processus, ...)`)."""
+service Dépôt, le Socle LLM, le client des ATS, la session de base. Les tests en substituent
+les fonctions (`monkeypatch.setattr(processus, ...)`)."""
 
 import asyncio
 from collections.abc import Callable
@@ -14,6 +14,7 @@ from assistant_emploi.db import get_engine
 from assistant_emploi.depot.client import client_depot
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge, HorlogeReelle
+from assistant_emploi.llm import SocleLLM
 from assistant_emploi.notifications.port import Push
 from assistant_emploi.notifications.reglages import depuis_reglages as push_depuis_reglages
 
@@ -40,6 +41,13 @@ def horloge_du_processus() -> Horloge:
 def depot_du_processus() -> Depot:
     """Le client du service Dépôt du processus (une connexion réutilisée de passage en passage)."""
     return client_depot(Settings())
+
+
+@cache
+def socle_du_processus() -> SocleLLM:
+    """Le Socle LLM du processus, d'après les réglages (`LLM_MODE`) : un seul pour tous les
+    travaux et tâches du worker."""
+    return SocleLLM.depuis_reglages(Settings(), get_engine())
 
 
 @cache

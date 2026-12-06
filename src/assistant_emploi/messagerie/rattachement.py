@@ -52,16 +52,20 @@ DOMAINES_PUBLICS = frozenset(
 """Les messageries publiques : leur domaine ne désigne aucune entreprise."""
 
 
-def rattacher_par_regles(adresses: list[str], texte: str, cibles: list[Cible]) -> list[Cible]:
+def rattacher_par_regles(
+    adresses: list[str], objet: str | None, cibles: list[Cible]
+) -> list[Cible]:
     """Les Candidatures que les règles désignent, de la plus sûre à la moins sûre : la première
-    règle qui en trouve gagne. Une seule : le message lui est rattaché ; plusieurs : elles
-    restent à départager ; aucune : les règles ne suffisent pas."""
+    règle qui en trouve gagne. Le nom de l'entreprise ne compte que dans l'`objet` (`None` : la
+    règle est écartée, pour les emails envoyés, rattachés par leur seul destinataire). Une
+    seule : le message lui est rattaché ; plusieurs : elles restent à départager ; aucune : les
+    règles ne suffisent pas."""
     adresses = [a.lower() for a in adresses]
-    mots = f" {' '.join(re.findall(r'[a-z0-9]+', normaliser_pour_comparaison(texte)))} "
+    mots = f" {' '.join(re.findall(r'[a-z0-9]+', normaliser_pour_comparaison(objet or '')))} "
     regles = (
         lambda cible: _par_contact(adresses, cible),
         lambda cible: _par_domaine(adresses, cible),
-        lambda cible: _par_nom(mots, cible),
+        lambda cible: objet is not None and _par_nom(mots, cible),
     )
     for regle in regles:
         trouvees = [cible for cible in cibles if regle(cible)]
@@ -91,8 +95,8 @@ def _par_domaine(adresses: list[str], cible: Cible) -> bool:
 
 
 def _par_nom(mots: str, cible: Cible) -> bool:
-    """Le nom normalisé de l'entreprise (cache des Candidatures) figure dans l'objet ou le
-    corps, mot pour mot."""
+    """Le nom normalisé de l'entreprise (cache des Candidatures) figure dans l'objet, mot pour
+    mot."""
     nom = cible.entreprise_normalisee
     return len(nom) >= 3 and f" {nom} " in mots
 

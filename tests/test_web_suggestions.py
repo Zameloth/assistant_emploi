@@ -227,6 +227,9 @@ def test_une_suggestion_d_email_montre_l_extrait_du_message(client, engine, doss
                 statut="en_attente",
                 creee_le=HORLOGE.maintenant(),
                 message_id=message_id,
+                email_objet="Suite à votre candidature",
+                email_expediteur="robin@brumeval.example.org",
+                email_recu_le=datetime(2026, 12, 8, 9, 0, tzinfo=UTC),
             )
         )
 
@@ -240,13 +243,31 @@ def test_une_suggestion_d_email_montre_l_extrait_du_message(client, engine, doss
     )
 
 
-def test_les_emails_non_rattaches_sont_listes_a_part(client, engine):
+def test_les_emails_sans_suite_sont_listes_a_part_avec_leur_candidature(client, engine, dossier):
     _message(engine, dossier_rattache=None, objet="Les offres de la semaine")
 
-    reponse = client.get("/api/messages/non-rattaches")
+    reponse = client.get("/api/messages/sans-suite")
 
     assert reponse.status_code == 200
     (message,) = reponse.json()
     assert message["objet"] == "Les offres de la semaine"
     assert message["expediteur"] == "robin@brumeval.example.org"
+    assert (message["dossier"], message["entreprise"]) == (None, None)
     assert client.get("/api/suggestions").json() == []
+
+
+def test_un_email_sans_suite_rattache_montre_sa_candidature(client, engine, dossier):
+    _message(engine, dossier_rattache=dossier)
+
+    (message,) = client.get("/api/messages/sans-suite").json()
+
+    assert (message["dossier"], message["entreprise"]) == (dossier, "Brumeval")
+
+
+def test_seuls_les_entretiens_se_confirment_par_la_saisie_d_une_date_et_d_un_type(client, suggerer):
+    for type_ in ("entretien", "reouverture", "refus"):
+        suggerer(type_)
+
+    types = {s["type"]: s["saisie_entretien"] for s in client.get("/api/suggestions").json()}
+
+    assert types == {"entretien": True, "reouverture": True, "refus": False}

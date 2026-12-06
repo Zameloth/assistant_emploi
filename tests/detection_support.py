@@ -42,6 +42,13 @@ def _suivi(etat, entreprise, intitule, *, envoi, contacts=(), evenements=()):
 
 
 SUIVIS = {
+    "Ardoise_2026-10-01": _suivi(
+        "abandonnee",
+        "Ardoise",
+        "Data Analyst",
+        envoi=None,
+        contacts=[{"nom": "Marie Colin", "email": "marie@ardoise.example.org"}],
+    ),
     "Brumeval_2026-11-02": _suivi(
         "envoyee",
         "Brumeval",
@@ -92,6 +99,7 @@ CLASSEMENTS = {
         "dossier": "Cobaltix_2026-11-03",
     },
     "Accusé de réception": {"classe": "accuse_reception"},
+    "Bonne nouvelle pour Ardoise": {"classe": "reponse"},
     "Votre profil": {"classe": "profil_transmis"},
     "Quelques précisions": {"classe": "reponse"},
     "Votre candidature chez Dunelec": {
@@ -105,14 +113,18 @@ CLASSEMENTS = {
 class ClassementSimule:
     """Un `SourceModeles` qui classe d'après l'objet du message ; compte ses appels."""
 
-    def __init__(self, classements=CLASSEMENTS):
+    def __init__(self, classements=CLASSEMENTS, *, en_panne: tuple[str, ...] = ()):
         self.classements = classements
+        self.en_panne = en_panne
+        """Les objets dont le classement échoue (le fournisseur répond en erreur)."""
         self.appels = 0
 
     def modele(self, etage, prompt):
         def repondre(messages, info):
             self.appels += 1
             texte = json.dumps([m.parts[-1].content for m in messages], ensure_ascii=False)
+            if any(objet in texte for objet in self.en_panne):
+                raise RuntimeError("le fournisseur ne répond pas")
             sortie = next(
                 (v for objet, v in self.classements.items() if objet in texte), {"classe": "autre"}
             )

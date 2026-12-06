@@ -13,7 +13,6 @@ from assistant_emploi.collecte.polling import poller_entreprises_cibles
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_engine
 from assistant_emploi.horloge import PARIS, Horloge, HorlogeReelle
-from assistant_emploi.llm import SocleLLM
 from assistant_emploi.messagerie.detection import detecter_transitions
 from assistant_emploi.messagerie.filtre import Filtre
 from assistant_emploi.messagerie.imap import messagerie_depuis_reglages
@@ -127,12 +126,6 @@ async def _releve_imap(app: App) -> None:
     )
 
 
-@lru_cache
-def _socle() -> SocleLLM:
-    """Le Socle LLM du processus, d'après les réglages (`LLM_MODE`)."""
-    return SocleLLM.depuis_reglages(Settings(), get_engine())
-
-
 async def _detection_transitions(app: App) -> None:
     """Transforme les messages relevés en Suggestions « À confirmer » : rattachement à une
     Candidature, classement des emails reçus, détection des Relances et Envois dans les
@@ -140,7 +133,7 @@ async def _detection_transitions(app: App) -> None:
     await detecter_transitions(
         processus.depot_du_processus(),
         get_engine(),
-        _socle(),
+        processus.socle_du_processus(),
         processus.horloge_du_processus(),
     )
 

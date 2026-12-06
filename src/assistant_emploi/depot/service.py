@@ -494,12 +494,11 @@ class ServiceDepot:
 
     def enregistrer_envoi_par_email(self, dossier: str, jour: date) -> None:
         """Lève `EcritureRefusee` si la Candidature n'est pas « prête »."""
-        transition = _transition(
-            Transition(vers="envoyee", date=jour, envoi=Envoi(date=jour, source=SOURCE_EMAIL))
-        )
 
         def envoyer(suivi: SuiviCandidature) -> dict[str, object]:
-            champs = transition(suivi)
+            # La Source d'un Envoi est celle de l'Offre (GLOSSARY.md), pas le moyen de l'envoi.
+            envoi = Envoi(date=jour, source=suivi.offre.source)
+            champs = _transition(Transition(vers="envoyee", date=jour, envoi=envoi))(suivi)
             evenements = cast(list[Evenement], champs["evenements"])
             return {**champs, "evenements": [*evenements, Evenement(date=jour, type="envoi")]}
 
@@ -932,10 +931,6 @@ class ServiceDepot:
 
     def _git(self, *arguments: str) -> str:
         return _git(self._racine, *arguments, env=self._env, timeout=self._timeout)
-
-
-SOURCE_EMAIL = "Email"
-"""La Source d'un Envoi détecté dans les Envoyés : Théo a écrit depuis sa messagerie."""
 
 
 def _transition(transition: Transition) -> Callable[[SuiviCandidature], dict[str, object]]:
