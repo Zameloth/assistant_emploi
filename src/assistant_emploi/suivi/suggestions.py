@@ -12,7 +12,7 @@ from typing import Literal
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from assistant_emploi.depot.fichiers import Evenement, SuiviCandidature, TypeEntretien
+from assistant_emploi.depot.fichiers import Envoi, Evenement, SuiviCandidature, TypeEntretien
 from assistant_emploi.depot.port import Depot, EcritureRefusee, Transition
 from assistant_emploi.horloge import PARIS, Horloge, en_utc
 from assistant_emploi.jours_ouvres import ajouter_jours_ouvres
@@ -176,7 +176,7 @@ class RegleDeSuggestion:
     saisie_entretien: bool = False
     """La confirmation passe par la saisie de la date et du type d'un Entretien."""
     envoi_par_email: bool = False
-    """La confirmation enregistre l'Envoi fait par email (`Depot.enregistrer_envoi_par_email`)."""
+    """La confirmation enregistre l'Envoi fait par email (`Depot.marquer_envoyee`)."""
     classe_email: str | None = None
     """La classe d'email reçu qui suggère ce type (le premier type valide l'emporte)."""
     sans_doublon: bool = False
@@ -330,7 +330,8 @@ def confirmer_suggestion(
     `SaisieIncomplete`. L'appelant valide la session.
     """
     ligne = _ligne_en_attente(session, suggestion_id)
-    if not _vaut_encore(ligne.type, depot.suivi(ligne.dossier)):
+    suivi = depot.suivi(ligne.dossier)
+    if not _vaut_encore(ligne.type, suivi):
         _marquer_caduque(ligne, horloge)
         raise SuggestionCaduque(
             f"la Candidature a changé d'état : la suggestion « {ligne.type} » ne vaut plus"
@@ -340,7 +341,8 @@ def confirmer_suggestion(
     if regle.evenement:
         depot.ajouter_evenement(ligne.dossier, Evenement(date=jour, type=regle.evenement))
     if regle.envoi_par_email:
-        depot.enregistrer_envoi_par_email(ligne.dossier, jour)
+        # La Source d'un Envoi est celle de l'Offre (GLOSSARY.md), pas le moyen de l'envoi.
+        depot.marquer_envoyee(ligne.dossier, Envoi(date=jour, source=suivi.offre.source))
     if regle.saisie_entretien:
         _confirmer_entretien(ligne, depot, jour, date_entretien, type_entretien)
     if regle.transition:

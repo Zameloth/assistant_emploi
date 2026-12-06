@@ -253,17 +253,6 @@ def test_confirmer_un_envoi_detecte_passe_la_candidature_a_envoyee_par_email(
     assert [e.date for e in suivi.evenements if e.type == "envoi"] == [dt.date(2026, 12, 4)]
 
 
-def test_le_service_depot_enregistre_l_envoi_par_email_aussi_par_son_client_http(
-    engine, depot, client_depot_http
-):
-    client_depot_http(depot).enregistrer_envoi_par_email(
-        "Atelier-Quantique_2026-11-05", dt.date(2026, 12, 4)
-    )
-
-    suivi = depot.suivi("Atelier-Quantique_2026-11-05")
-    assert (suivi.etat, suivi.envoi.date) == ("envoyee", dt.date(2026, 12, 4))
-
-
 def test_une_suggestion_d_email_devient_caduque_si_la_candidature_a_change_d_etat(
     engine, depot, classement
 ):

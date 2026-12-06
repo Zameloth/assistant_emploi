@@ -531,19 +531,6 @@ class ServiceDepot:
                 if brouillon.pdf is not None:
                     (self._racine / brouillon.pdf).unlink(missing_ok=True)
 
-    def enregistrer_envoi_par_email(self, dossier: str, jour: date) -> None:
-        """Lève `EcritureRefusee` si la Candidature n'est pas « prête »."""
-
-        def envoyer(suivi: SuiviCandidature) -> dict[str, object]:
-            # La Source d'un Envoi est celle de l'Offre (GLOSSARY.md), pas le moyen de l'envoi.
-            envoi = Envoi(date=jour, source=suivi.offre.source)
-            champs = _transition(Transition(vers="envoyee", date=jour, envoi=envoi))(suivi)
-            evenements = cast(list[Evenement], champs["evenements"])
-            return {**champs, "evenements": [*evenements, Evenement(date=jour, type="envoi")]}
-
-        with self._verrou:
-            self._modifier_suivi(dossier, f"Candidature {dossier} : envoyée par email", envoyer)
-
     def marquer_prete(self, dossier: str, jour: date) -> None:
         """Passe la Candidature à « prête » en un commit « Candidature <Entreprise> » : les PDF
         compilés des brouillons sont copiés dans son dossier sous les noms actuels (`CV <nom>.pdf`,
