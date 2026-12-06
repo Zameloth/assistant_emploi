@@ -61,6 +61,10 @@ def appliquer_transition(depuis: EtatCandidature, vers: EtatCandidature) -> Etat
     return vers
 
 
+ETATS_OUVERTS: tuple[EtatCandidature, ...] = ("envoyee", "en_entretien", "sans_reponse")
+"""Les états où un email de l'employeur a encore un sens : l'Envoi est fait, l'Issue n'est pas
+définitive (« sans réponse » se rouvre)."""
+
 ISSUES = valeurs(Issue)
 """Les états qui sont une Issue : la Candidature est close."""
 

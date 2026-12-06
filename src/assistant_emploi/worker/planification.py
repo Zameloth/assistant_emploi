@@ -13,6 +13,7 @@ from assistant_emploi.collecte.polling import poller_entreprises_cibles
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_engine
 from assistant_emploi.horloge import PARIS, Horloge, HorlogeReelle
+from assistant_emploi.messagerie.detection import detecter_transitions
 from assistant_emploi.messagerie.filtre import Filtre
 from assistant_emploi.messagerie.imap import messagerie_depuis_reglages
 from assistant_emploi.messagerie.port import Messagerie
@@ -125,6 +126,18 @@ async def _releve_imap(app: App) -> None:
     )
 
 
+async def _detection_transitions(app: App) -> None:
+    """Transforme les messages relevés en Suggestions « À confirmer » : rattachement à une
+    Candidature, classement des emails reçus, détection des Relances et Envois dans les
+    Envoyés. Rien n'est appliqué au Dépôt emploi."""
+    await detecter_transitions(
+        processus.depot_du_processus(),
+        get_engine(),
+        processus.socle_du_processus(),
+        processus.horloge_du_processus(),
+    )
+
+
 async def _polling_entreprises_cibles(app: App) -> None:
     """Remet en file les Offres du polling restées sans Adéquation (polling précédent
     interrompu), puis lit le board de chaque Entreprise cible et met en file l'Adéquation de
@@ -169,6 +182,8 @@ TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (
     # Relève IMAP toutes les 10 minutes de 6 h à 22 h 55 : le cron évite de lui-même la
     # sauvegarde, et un mail reçu la nuit est relevé à 6 h 05.
     TachePlanifiee("releve_imap", "5-55/10 6-22 * * *", _releve_imap),
+    # Trois minutes après chaque Relève : la détection lit ce qu'elle vient de stocker.
+    TachePlanifiee("detection_transitions", "8-58/10 6-22 * * *", _detection_transitions),
     # Les délais se comptent en jours : une fois par heure en journée suffit.
     TachePlanifiee("suggestions", "25 7-20 * * *", _suggestions),
     # Un délai en jours : une passe par jour, avant le réveil de Théo.

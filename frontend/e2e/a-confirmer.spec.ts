@@ -7,6 +7,7 @@ type Suggestion = components["schemas"]["SuggestionAffichee"];
 
 async function simulerApi(page: Page, suggestions: Suggestion[]) {
   const appels: string[] = [];
+  await page.route("**/api/messages/sans-suite", (route) => route.fulfill({ json: [] }));
   await page.route("**/api/suggestions**", async (route) => {
     const requete = route.request();
     const chemin = new URL(requete.url()).pathname;
@@ -39,6 +40,8 @@ const suggestion = (
   intitule: "Data Analyst",
   date_entretien: null,
   type_entretien: null,
+  message: null,
+  saisie_entretien: type === "entretien" || type === "reouverture",
 });
 
 test("confirmer une suggestion la retire de l'onglet À confirmer", async ({ page }) => {
@@ -82,4 +85,25 @@ test("un Entretien se confirme depuis /a-confirmer/:id avec sa date et son type"
   await expect(page).toHaveURL(/\/a-confirmer$/);
   await expect(page.getByText("Rien à confirmer.")).toBeVisible();
   expect(appels).toEqual(["confirmer 3"]);
+});
+
+test("un refus détecté par email montre l'extrait du message avant confirmation", async ({
+  page,
+}) => {
+  const refus: Suggestion = {
+    ...suggestion(4, "refus", "Brumeval"),
+    message: {
+      objet: "Suite à votre candidature - Data Analyst",
+      expediteur: "robin@brumeval.example.org",
+      recu_le: "2026-12-08T09:00:00Z",
+    },
+  };
+  const appels = await simulerApi(page, [refus]);
+  await page.goto("/a-confirmer");
+
+  const lien = page.getByRole("link", { name: /Brumeval/ });
+  await expect(lien).toContainText("Refus reçu");
+  await expect(lien).toContainText("Suite à votre candidature - Data Analyst");
+  await expect(lien).toContainText("robin@brumeval.example.org");
+  expect(appels).toEqual([]);
 });

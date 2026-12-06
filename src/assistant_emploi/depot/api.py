@@ -32,6 +32,7 @@ from assistant_emploi.depot.port import (
     CommitInconnu,
     EcritureRefusee,
     EcrituresBloquees,
+    EnvoiParEmail,
     ModificationAcceptee,
     Modifications,
     NouvelleCandidature,
@@ -170,6 +171,10 @@ def create_app(service: ServiceDepot) -> FastAPI:
     @app.post("/candidatures/{dossier}/transitions", status_code=204)
     def appliquer_transition(dossier: str, transition: Transition) -> None:
         service.appliquer_transition(dossier, transition)
+
+    @app.post("/candidatures/{dossier}/envoi-par-email", status_code=204)
+    def enregistrer_envoi_par_email(dossier: str, envoi: EnvoiParEmail) -> None:
+        service.enregistrer_envoi_par_email(dossier, envoi.jour)
 
     @app.post("/candidatures/{dossier}/prete", status_code=204)
     def marquer_prete(dossier: str, prete: Prete) -> None:

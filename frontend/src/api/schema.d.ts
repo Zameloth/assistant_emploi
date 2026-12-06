@@ -520,6 +520,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/messages/sans-suite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lister
+         * @description Les emails reçus lus sans suggestion : non rattachés, rattachés à une Candidature close,
+         *     sans rien à confirmer, ou restés illisibles. Visibles, jamais une suggestion inventée.
+         */
+        get: operations["lister_api_messages_sans_suite_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/offres": {
         parameters: {
             query?: never;
@@ -1134,6 +1155,21 @@ export interface components {
             /** Vers */
             vers?: ("en_preparation" | "prete") | ("envoyee" | "en_entretien" | "offre_recue") | "abandonnee" | ("acceptee" | "refusee" | "declinee" | "sans_reponse") | null;
         };
+        /**
+         * ExtraitAffiche
+         * @description L'extrait utile de l'email d'où vient une suggestion.
+         */
+        ExtraitAffiche: {
+            /** Expediteur */
+            expediteur: string;
+            /** Objet */
+            objet: string;
+            /**
+             * Recu Le
+             * Format: date-time
+             */
+            recu_le: string;
+        };
         /** FicheAffichee */
         FicheAffichee: {
             adequation: components["schemas"]["AdequationAffichee"] | null;
@@ -1261,6 +1297,24 @@ export interface components {
         LimiteModifiee: {
             /** Limite */
             limite: number | null;
+        };
+        /** MessageSansSuiteAffiche */
+        MessageSansSuiteAffiche: {
+            /** Dossier */
+            dossier: string | null;
+            /** Entreprise */
+            entreprise: string | null;
+            /** Expediteur */
+            expediteur: string;
+            /** Id */
+            id: number;
+            /** Objet */
+            objet: string;
+            /**
+             * Recu Le
+             * Format: date-time
+             */
+            recu_le: string;
         };
         /** ModificationLue */
         ModificationLue: {
@@ -1649,6 +1703,9 @@ export interface components {
             id: number;
             /** Intitule */
             intitule: string | null;
+            message: components["schemas"]["ExtraitAffiche"] | null;
+            /** Saisie Entretien */
+            saisie_entretien: boolean;
             /**
              * Statut
              * @enum {string}
@@ -1658,7 +1715,7 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "relance" | "sans_reponse" | "abandon" | "entretien";
+            type: "relance" | "sans_reponse" | "abandon" | "entretien" | "refus" | "reponse" | "accuse_reception" | "profil_transmis" | "reouverture" | "relance_detectee" | "envoi_detecte";
             /** Type Entretien */
             type_entretien: ("rh" | "technique" | "cas_pratique" | "manager" | "autre") | null;
         };
@@ -1673,7 +1730,7 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "relance" | "sans_reponse" | "abandon" | "entretien";
+            type: "relance" | "sans_reponse" | "abandon" | "entretien" | "refus" | "reponse" | "accuse_reception" | "profil_transmis" | "reouverture" | "relance_detectee" | "envoi_detecte";
         };
         /**
          * Surcharge
@@ -2612,6 +2669,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lister_api_messages_sans_suite_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageSansSuiteAffiche"][];
                 };
             };
         };

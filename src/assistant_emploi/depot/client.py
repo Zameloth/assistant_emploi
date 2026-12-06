@@ -32,6 +32,7 @@ from assistant_emploi.depot.port import (
     CommitInconnu,
     EcritureRefusee,
     EcrituresBloquees,
+    EnvoiParEmail,
     ModificationAcceptee,
     Modifications,
     NouvelleCandidature,
@@ -107,6 +108,11 @@ class ClientDepot:
     def appliquer_transition(self, dossier: str, transition: Transition) -> None:
         chemin = f"{_candidature(dossier)}/transitions"
         self._verifier(self._http.post(chemin, json=transition.model_dump(mode="json")))
+
+    def enregistrer_envoi_par_email(self, dossier: str, jour: dt.date) -> None:
+        envoi = EnvoiParEmail(jour=jour)
+        chemin = f"{_candidature(dossier)}/envoi-par-email"
+        self._verifier(self._http.post(chemin, json=envoi.model_dump(mode="json")))
 
     def marquer_prete(self, dossier: str, jour: dt.date) -> None:
         prete = Prete(jour=jour)

@@ -3,7 +3,11 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
-import { LIBELLES_SUGGESTION, TYPES_ENTRETIEN, type TypeEntretien } from "@/lib/libelles-suivi";
+import {
+  LIBELLES_SUGGESTION,
+  TYPES_ENTRETIEN,
+  type TypeEntretien,
+} from "@/lib/libelles-suivi";
 
 type Suggestion = components["schemas"]["SuggestionAffichee"];
 
@@ -19,6 +23,7 @@ const libelleConfirmer = (type: Suggestion["type"]) =>
   type === "relance" ? "Je l'ai relancé moi-même" : "Confirmer";
 
 const PARIS = "Europe/Paris";
+const JOUR = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeZone: PARIS });
 
 function partiesDeParis(instant: Date) {
   return Object.fromEntries(
@@ -104,6 +109,7 @@ const BOUTON =
 const BOUTON_PRINCIPAL = `${BOUTON} bg-primary text-primary-foreground hover:bg-primary/90`;
 
 function Resume({ suggestion }: { suggestion: Suggestion }) {
+  const { message } = suggestion;
   return (
     <>
       <span className="font-medium">{LIBELLES_SUGGESTION[suggestion.type]}</span>
@@ -111,6 +117,11 @@ function Resume({ suggestion }: { suggestion: Suggestion }) {
         {suggestion.entreprise ?? suggestion.dossier}
         {suggestion.intitule ? ` · ${suggestion.intitule}` : ""}
       </span>
+      {message && (
+        <span className="block text-sm text-muted-foreground">
+          « {message.objet} » · {message.expediteur} · {JOUR.format(new Date(message.recu_le))}
+        </span>
+      )}
     </>
   );
 }
@@ -162,7 +173,7 @@ function Ligne({ suggestion }: { suggestion: Suggestion }) {
       <Boutons
         suggestion={suggestion}
         decision={decision}
-        avecConfirmer={suggestion.type !== "entretien"}
+        avecConfirmer={!suggestion.saisie_entretien}
       />
     </li>
   );
@@ -216,6 +227,39 @@ export function PageAConfirmer() {
       )}
       <ul className="mt-4 flex flex-col gap-3">
         {suggestions.data?.map((p) => <Ligne key={p.id} suggestion={p} />)}
+      </ul>
+      <EmailsSansSuite />
+    </section>
+  );
+}
+
+/** Les emails reçus et lus sans suggestion : liés à aucune Candidature, ou à une Candidature
+ * close, ou sans rien à confirmer. Visibles, jamais une suggestion. */
+function EmailsSansSuite() {
+  const messages = useQuery({
+    queryKey: ["messages-sans-suite"],
+    queryFn: async () => (await api.GET("/api/messages/sans-suite")).data ?? [],
+  });
+  if (!messages.data?.length) return null;
+  return (
+    <section aria-label="Emails sans suite" className="mt-8">
+      <h2 className="text-lg font-semibold">Emails sans suite</h2>
+      <p className="text-sm text-muted-foreground">
+        Reçus, mais sans rien à confirmer : aucune Candidature, une Candidature close ou un message
+        sans transition.
+      </p>
+      <ul className="mt-2 flex flex-col gap-2">
+        {messages.data.map((m) => (
+          <li key={m.id} className="rounded-lg border border-border p-3 text-sm">
+            <span className="font-medium">{m.objet}</span>
+            <span className="block text-muted-foreground">
+              {m.expediteur} · {JOUR.format(new Date(m.recu_le))}
+            </span>
+            <span className="block text-muted-foreground">
+              {m.entreprise ? `Candidature ${m.entreprise}` : "Aucune Candidature rattachée"}
+            </span>
+          </li>
+        ))}
       </ul>
     </section>
   );
@@ -296,7 +340,7 @@ export function PageDetailAConfirmer({ id }: { id: string }) {
           </p>
           {p.statut !== "en_attente" ? (
             <p className="mt-4 text-sm font-medium">{STATUTS[p.statut]}</p>
-          ) : p.type === "entretien" ? (
+          ) : p.saisie_entretien ? (
             <>
               <FormulaireEntretien
                 suggestion={p}

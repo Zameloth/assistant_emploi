@@ -1,10 +1,16 @@
 """Port `Horloge` : temps réel (Europe/Paris) ou horloge réglable pour les tests."""
 
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
 PARIS = ZoneInfo("Europe/Paris")
+
+
+def en_utc(moment: datetime) -> datetime:
+    """Un instant relu de SQLite, sans fuseau, est de l'UTC (`DateTime(timezone=True)` y perd son
+    fuseau) ; Postgres le rend déjà avec."""
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
 class Horloge(Protocol):

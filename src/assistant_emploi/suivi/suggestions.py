@@ -4,18 +4,19 @@ Une suggestion ne change rien tant que Théo ne la confirme pas ; la confirmer p
 service Dépôt, seul écrivain du Dépôt emploi (ADR 0001).
 """
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from typing import Literal
 
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.depot.fichiers import Evenement, SuiviCandidature, TypeEntretien
 from assistant_emploi.depot.port import Depot, EcritureRefusee, Transition
-from assistant_emploi.horloge import PARIS, Horloge
+from assistant_emploi.horloge import PARIS, Horloge, en_utc
 from assistant_emploi.jours_ouvres import ajouter_jours_ouvres
-from assistant_emploi.suivi.etats import EtatCandidature
+from assistant_emploi.suivi.etats import ETATS_OUVERTS, EtatCandidature
 from assistant_emploi.suivi.models import (
     CandidatureEnCache,
     StatutSuggestion,
@@ -42,6 +43,15 @@ class SaisieIncomplete(ValueError):
 
 
 @dataclass(frozen=True)
+class ExtraitMessage:
+    """Ce que À confirmer montre de l'email d'où vient une suggestion."""
+
+    objet: str
+    expediteur: str
+    recu_le: datetime
+
+
+@dataclass(frozen=True)
 class SuggestionResumee:
     id: int
     dossier: str
@@ -50,6 +60,7 @@ class SuggestionResumee:
     creee_le: datetime
     date_entretien: datetime | None
     type_entretien: TypeEntretien | None
+    message: ExtraitMessage | None = None
 
 
 def actualiser_suggestions(depot: Depot, engine: Engine, horloge: Horloge) -> int:
@@ -85,13 +96,7 @@ def _marquer_caduque(ligne: SuggestionEnBase, horloge: Horloge) -> None:
 def _vaut_encore(type_: TypeSuggestion, suivi: SuiviCandidature) -> bool:
     """La suggestion tient pour l'état actuel de la Candidature (les délais ne comptent plus :
     ils ont été atteints à la création)."""
-    if type_ == "sans_reponse":
-        return suivi.etat == "envoyee" and not suivi.a_une_reponse
-    if type_ == "abandon":
-        return suivi.etat in ("en_preparation", "prete")
-    if type_ == "relance":
-        return _relancable(suivi)
-    return True
+    return REGLES[type_].vaut_encore(suivi)
 
 
 def calculer_suggestions(
@@ -155,6 +160,82 @@ def _relancable(suivi: SuiviCandidature) -> bool:
     )
 
 
+TypeEvenementSuggere = Literal["accuse_reception", "profil_transmis", "reponse", "relance"]
+
+
+@dataclass(frozen=True)
+class RegleDeSuggestion:
+    """Tout ce qui distingue un type de suggestion, en un seul endroit."""
+
+    vaut_encore: Callable[[SuiviCandidature], bool]
+    """Les états de la Candidature où la suggestion tient ; sinon elle est caduque."""
+    transition: EtatCandidature | None = None
+    """La transition que la confirmation applique."""
+    evenement: TypeEvenementSuggere | None = None
+    """L'événement que la confirmation ajoute au journal."""
+    saisie_entretien: bool = False
+    """La confirmation passe par la saisie de la date et du type d'un Entretien."""
+    envoi_par_email: bool = False
+    """La confirmation enregistre l'Envoi fait par email (`Depot.enregistrer_envoi_par_email`)."""
+    classe_email: str | None = None
+    """La classe d'email reçu qui suggère ce type (le premier type valide l'emporte)."""
+    sans_doublon: bool = False
+    """Jamais deux fois : ni si l'événement est déjà au journal, ni si une suggestion du type
+    attend déjà (un accusé de réception reçu en double)."""
+
+
+def _dans(*etats: EtatCandidature) -> Callable[[SuiviCandidature], bool]:
+    return lambda suivi: suivi.etat in etats
+
+
+REGLES: dict[TypeSuggestion, RegleDeSuggestion] = {
+    "relance": RegleDeSuggestion(_relancable, evenement="relance"),
+    "sans_reponse": RegleDeSuggestion(
+        lambda suivi: suivi.etat == "envoyee" and not suivi.a_une_reponse,
+        transition="sans_reponse",
+    ),
+    "abandon": RegleDeSuggestion(_dans("en_preparation", "prete"), transition="abandonnee"),
+    "reouverture": RegleDeSuggestion(
+        _dans("sans_reponse"), saisie_entretien=True, classe_email="entretien"
+    ),
+    "entretien": RegleDeSuggestion(
+        lambda suivi: True, saisie_entretien=True, classe_email="entretien"
+    ),
+    "refus": RegleDeSuggestion(_dans(*ETATS_OUVERTS), transition="refusee", classe_email="refus"),
+    "reponse": RegleDeSuggestion(
+        _dans(*ETATS_OUVERTS), evenement="reponse", classe_email="reponse"
+    ),
+    "accuse_reception": RegleDeSuggestion(
+        _dans(*ETATS_OUVERTS),
+        evenement="accuse_reception",
+        classe_email="accuse_reception",
+        sans_doublon=True,
+    ),
+    "profil_transmis": RegleDeSuggestion(
+        _dans(*ETATS_OUVERTS), evenement="profil_transmis", classe_email="profil_transmis"
+    ),
+    "relance_detectee": RegleDeSuggestion(_dans(*ETATS_OUVERTS), evenement="relance"),
+    "envoi_detecte": RegleDeSuggestion(_dans("prete"), envoi_par_email=True),
+}
+"""La règle de chaque type de suggestion. `entretien`, qui vaut pour tout état, vient après
+`reouverture`, qui n'est valable que « sans réponse » : un Entretien proposé après le silence
+rouvre la Candidature."""
+
+
+def type_pour_email(classe: str, suivi: SuiviCandidature) -> TypeSuggestion | None:
+    """Le type de suggestion qu'un email reçu de cette classe justifie pour la Candidature, s'il
+    en justifie un : les états ouverts seulement, et sans doublon d'un événement déjà noté."""
+    if suivi.etat not in ETATS_OUVERTS:
+        return None
+    for type_, regle in REGLES.items():
+        if regle.classe_email != classe or not regle.vaut_encore(suivi):
+            continue
+        if regle.sans_doublon and any(e.type == regle.evenement for e in suivi.evenements):
+            return None
+        return type_
+    return None
+
+
 def _instant(moment: datetime) -> datetime:
     """Un instant sans fuseau (relu de SQLite) est à l'heure de Paris."""
     return moment if moment.tzinfo else moment.replace(tzinfo=PARIS)
@@ -181,12 +262,6 @@ def ecarter_suggestion(session: Session, suggestion_id: int, horloge: Horloge) -
     ligne.traitee_le = horloge.maintenant()
 
 
-_TRANSITION_DU_TYPE: dict[TypeSuggestion, EtatCandidature] = {
-    "sans_reponse": "sans_reponse",
-    "abandon": "abandonnee",
-}
-
-
 def suggerer_entretien(
     session: Session,
     dossier: str,
@@ -198,6 +273,39 @@ def suggerer_entretien(
     """Suggère d'enregistrer un Entretien (annoncé par un email relevé, par exemple), avec la
     date et le type que l'email laisse deviner, que Théo corrige à la confirmation."""
     ligne = _creer(session, dossier, "entretien", horloge)
+    ligne.date_entretien = date_entretien
+    ligne.type_entretien = type_entretien
+    return _resume(ligne)
+
+
+def suggerer_depuis_email(
+    session: Session,
+    dossier: str,
+    type_: TypeSuggestion,
+    message: ExtraitMessage,
+    message_id: int,
+    horloge: Horloge,
+    *,
+    date_entretien: datetime | None = None,
+    type_entretien: TypeEntretien | None = None,
+) -> SuggestionResumee | None:
+    """Suggère la transition ou l'événement qu'un email relevé annonce, avec la date et le type
+    d'Entretien que l'email laisse deviner. La suggestion garde l'extrait de l'email. Une
+    suggestion `sans_doublon` déjà en attente pour la Candidature n'est pas doublée : `None`.
+    L'appelant valide la session."""
+    if REGLES[type_].sans_doublon and session.scalar(
+        select(SuggestionEnBase.id).where(
+            SuggestionEnBase.dossier == dossier,
+            SuggestionEnBase.type == type_,
+            SuggestionEnBase.statut == "en_attente",
+        )
+    ):
+        return None
+    ligne = _creer(session, dossier, type_, horloge)
+    ligne.message_id = message_id
+    ligne.email_objet = message.objet
+    ligne.email_expediteur = message.expediteur
+    ligne.email_recu_le = message.recu_le
     ligne.date_entretien = date_entretien
     ligne.type_entretien = type_entretien
     return _resume(ligne)
@@ -227,26 +335,31 @@ def confirmer_suggestion(
         raise SuggestionCaduque(
             f"la Candidature a changé d'état : la suggestion « {ligne.type} » ne vaut plus"
         )
-    if ligne.type == "relance":
-        depot.ajouter_evenement(
-            ligne.dossier, Evenement(date=horloge.aujourd_hui(), type="relance")
-        )
-    if ligne.type == "entretien":
-        _confirmer_entretien(ligne, depot, horloge, date_entretien, type_entretien)
-    vers = _TRANSITION_DU_TYPE.get(ligne.type)
-    if vers is not None:
-        depot.appliquer_transition(
-            ligne.dossier,
-            Transition(vers=vers, date=horloge.aujourd_hui()),
-        )
+    regle = REGLES[ligne.type]
+    jour = _jour(ligne, horloge)
+    if regle.evenement:
+        depot.ajouter_evenement(ligne.dossier, Evenement(date=jour, type=regle.evenement))
+    if regle.envoi_par_email:
+        depot.enregistrer_envoi_par_email(ligne.dossier, jour)
+    if regle.saisie_entretien:
+        _confirmer_entretien(ligne, depot, jour, date_entretien, type_entretien)
+    if regle.transition:
+        depot.appliquer_transition(ligne.dossier, Transition(vers=regle.transition, date=jour))
     ligne.statut = "confirmee"
     ligne.traitee_le = horloge.maintenant()
+
+
+def _jour(ligne: SuggestionEnBase, horloge: Horloge) -> date:
+    """Le jour (heure de Paris) où l'email a été reçu ou envoyé ; sans email, aujourd'hui."""
+    if ligne.email_recu_le is None:
+        return horloge.aujourd_hui()
+    return en_utc(ligne.email_recu_le).astimezone(PARIS).date()
 
 
 def _confirmer_entretien(
     ligne: SuggestionEnBase,
     depot: Depot,
-    horloge: Horloge,
+    jour: date,
     date_entretien: datetime | None,
     type_entretien: TypeEntretien | None,
 ) -> None:
@@ -256,9 +369,7 @@ def _confirmer_entretien(
         raise SaisieIncomplete("la date et le type de l'Entretien sont requis")
     suivi = depot.suivi(ligne.dossier)
     if suivi.etat != "en_entretien":
-        depot.appliquer_transition(
-            ligne.dossier, Transition(vers="en_entretien", date=horloge.aujourd_hui())
-        )
+        depot.appliquer_transition(ligne.dossier, Transition(vers="en_entretien", date=jour))
     depot.ajouter_evenement(
         ligne.dossier, Evenement(date=quand, type="entretien", type_entretien=type_confirme)
     )
@@ -313,4 +424,11 @@ def _resume(ligne: SuggestionEnBase) -> SuggestionResumee:
         creee_le=_instant(ligne.creee_le),
         date_entretien=_instant(ligne.date_entretien) if ligne.date_entretien else None,
         type_entretien=ligne.type_entretien,
+        message=_extrait(ligne),
     )
+
+
+def _extrait(ligne: SuggestionEnBase) -> ExtraitMessage | None:
+    if ligne.email_objet is None or ligne.email_expediteur is None or ligne.email_recu_le is None:
+        return None
+    return ExtraitMessage(ligne.email_objet, ligne.email_expediteur, en_utc(ligne.email_recu_le))

@@ -11,6 +11,14 @@ const faux = vi.hoisted(() => ({
   suggestions: [] as Suggestion[],
   appels: [] as { methode: string; chemin: string; corps: unknown }[],
   refuser: null as null | { statut: number; detail: string },
+  sansSuite: [] as {
+    id: number;
+    objet: string;
+    expediteur: string;
+    recu_le: string;
+    dossier: string | null;
+    entreprise: string | null;
+  }[],
 }));
 
 vi.mock("@/api/client", async (original) => {
@@ -19,6 +27,7 @@ vi.mock("@/api/client", async (original) => {
     const chemin = new URL(requete.url).pathname;
     const corps = requete.method === "POST" ? await requete.json().catch(() => null) : null;
     faux.appels.push({ methode: requete.method, chemin, corps });
+    if (chemin === "/api/messages/sans-suite") return Response.json(faux.sansSuite);
     const action = /^\/api\/suggestions\/(\d+)\/(confirmer|ecarter)$/.exec(chemin);
     if (action) {
       if (faux.refuser) {
@@ -53,6 +62,8 @@ function suggestion(
     intitule: "Data Analyst",
     date_entretien: null,
     type_entretien: null,
+    message: null,
+    saisie_entretien: type === "entretien" || type === "reouverture",
     ...reste,
   };
 }
@@ -61,6 +72,7 @@ beforeEach(() => {
   faux.suggestions = [];
   faux.appels = [];
   faux.refuser = null;
+  faux.sansSuite = [];
 });
 
 describe("onglet À confirmer", () => {
@@ -150,6 +162,110 @@ describe("onglet À confirmer", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Confirmer" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("ne peut pas passer");
+  });
+});
+
+const EMAIL = {
+  objet: "Suite à votre candidature - Data Analyst",
+  expediteur: "robin@brumeval.example.org",
+  recu_le: "2026-12-08T09:00:00Z",
+};
+
+describe("suggestions venues d'un email", () => {
+  it.each([
+    ["refus", "Refus reçu"],
+    ["reponse", "Réponse reçue"],
+    ["accuse_reception", "Accusé de réception"],
+    ["profil_transmis", "Profil transmis"],
+    ["relance_detectee", "Relance envoyée"],
+    ["envoi_detecte", "Envoi par email"],
+  ] as const)("une suggestion %s s'affiche comme « %s »", async (type, libelle) => {
+    faux.suggestions = [suggestion(1, type)];
+    await afficher("/a-confirmer");
+
+    expect(await screen.findByText(libelle)).toBeInTheDocument();
+  });
+
+  it("montre l'objet, l'expéditeur et la date de l'email", async () => {
+    faux.suggestions = [suggestion(1, "refus", "Brumeval", { message: EMAIL })];
+    await afficher("/a-confirmer");
+
+    const lien = await screen.findByRole("link", { name: /Brumeval/ });
+
+    expect(lien).toHaveTextContent("Suite à votre candidature - Data Analyst");
+    expect(lien).toHaveTextContent("robin@brumeval.example.org");
+    expect(lien).toHaveTextContent("8 déc. 2026");
+  });
+
+  it("une suggestion d'email se confirme comme les autres", async () => {
+    faux.suggestions = [suggestion(1, "refus", "Brumeval", { message: EMAIL })];
+    await afficher("/a-confirmer");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Confirmer" }));
+
+    expect(faux.appels).toContainEqual({
+      methode: "POST",
+      chemin: "/api/suggestions/1/confirmer",
+      corps: {},
+    });
+  });
+
+  it("la réouverture se confirme depuis son détail, avec la date et le type proposés", async () => {
+    faux.suggestions = [
+      suggestion(4, "reouverture", "Dunelec", {
+        message: EMAIL,
+        date_entretien: "2026-12-14T10:00:00Z",
+        type_entretien: "rh",
+      }),
+    ];
+    await afficher("/a-confirmer");
+
+    await screen.findByRole("link", { name: /Dunelec/ });
+    expect(screen.queryByRole("button", { name: "Confirmer" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("link", { name: /Dunelec/ }));
+
+    expect(await screen.findByLabelText("Date et heure")).toHaveValue("2026-12-14T11:00");
+    expect(screen.getByLabelText("Type d'Entretien")).toHaveValue("rh");
+  });
+});
+
+describe("emails sans suite", () => {
+  it("les liste à part, sans bouton de confirmation", async () => {
+    faux.sansSuite = [
+      { id: 7, objet: "Les offres de la semaine", expediteur: "info@actu-emploi.example.com", recu_le: EMAIL.recu_le, dossier: null, entreprise: null },
+    ];
+    await afficher("/a-confirmer");
+
+    const section = await screen.findByRole("region", { name: "Emails sans suite" });
+
+    expect(section).toHaveTextContent("Les offres de la semaine");
+    expect(section).toHaveTextContent("info@actu-emploi.example.com");
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("montre la Candidature à laquelle un email sans suite est rattaché", async () => {
+    faux.sansSuite = [
+      {
+        id: 8,
+        objet: "Bonne nouvelle",
+        expediteur: "marie@ardoise.example.org",
+        recu_le: EMAIL.recu_le,
+        dossier: "Ardoise_2026-10-01",
+        entreprise: "Ardoise",
+      },
+    ];
+    await afficher("/a-confirmer");
+
+    const section = await screen.findByRole("region", { name: "Emails sans suite" });
+
+    expect(section).toHaveTextContent("Ardoise");
+  });
+
+  it("n'affiche pas la section quand il n'y en a aucun", async () => {
+    await afficher("/a-confirmer");
+
+    await screen.findByText("Rien à confirmer.");
+    expect(screen.queryByRole("region", { name: "Emails sans suite" })).not.toBeInTheDocument();
   });
 });
 
