@@ -6,6 +6,7 @@ import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { cn } from "@/lib/utils";
 import { ChecksDuRapport, LigneDeSignalement } from "./verification";
+import { VueLaterale } from "./vue-laterale";
 
 type RelectureLue = components["schemas"]["Relecture"];
 type Decision = "acceptee" | "refusee";
@@ -367,10 +368,11 @@ export function Relecture({ dossier, surPc }: { dossier: string; surPc: boolean 
   const r = relecture.data;
   const modifiable = r?.etat === "en_preparation";
   return (
-    <aside
+    <VueLaterale
       aria-label={`Relecture du Dossier ${dossier}`}
       data-relecture
-      className="fixed inset-0 z-50 overflow-y-auto bg-background p-4"
+      surPc={surPc}
+      pleinEcran
     >
       <div className="flex items-start justify-between gap-2">
         <div>
@@ -410,6 +412,6 @@ export function Relecture({ dossier, surPc }: { dossier: string; surPc: boolean 
           </div>
         </div>
       )}
-    </aside>
+    </VueLaterale>
   );
 }

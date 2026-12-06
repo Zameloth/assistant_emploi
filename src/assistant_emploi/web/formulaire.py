@@ -4,7 +4,7 @@ des Questions dans le DOM (#65)."""
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from fastapi.concurrency import run_in_threadpool
 from procrastinate import App
 from sqlalchemy.orm import Session
@@ -41,7 +41,7 @@ from assistant_emploi.redaction.formulaire import (
 from assistant_emploi.redaction.relecture import SignalementInconnu
 from assistant_emploi.travaux import mettre_en_file_reponse
 from assistant_emploi.web.candidatures import get_depot, get_horloge
-from assistant_emploi.web.erreurs_depot import ERREURS_DU_DEPOT, STATUTS_DU_DEPOT, statut_de
+from assistant_emploi.web.erreurs_depot import ERREURS_DU_DEPOT, STATUTS_DU_DEPOT, erreur_http
 from assistant_emploi.web.offres import get_job_queue
 
 router = APIRouter()
@@ -66,10 +66,6 @@ _ERREURS = (
 )
 
 
-def _http(erreur: Exception) -> HTTPException:
-    return HTTPException(statut_de(erreur, _STATUTS), str(erreur))
-
-
 @router.get("/candidatures/{dossier}/formulaire")
 async def formulaire(
     dossier: str,
@@ -81,7 +77,7 @@ async def formulaire(
     try:
         return await run_in_threadpool(lire_formulaire, session, depot, dossier)
     except _ERREURS as erreur:
-        raise _http(erreur) from erreur
+        raise erreur_http(erreur, _STATUTS) from erreur
 
 
 @router.post("/candidatures/{dossier}/questions", status_code=201)
@@ -101,7 +97,7 @@ async def ajouter(
         )
     except _ERREURS as erreur:
         session.rollback()
-        raise _http(erreur) from erreur
+        raise erreur_http(erreur, _STATUTS) from erreur
     session.commit()
     await mettre_en_file_reponse(job_queue, question.id)
     return question
@@ -118,7 +114,7 @@ async def retenir_des_pretentions(
         await run_in_threadpool(modifier_pretentions, session, dossier, body.montant)
     except _ERREURS as erreur:
         session.rollback()
-        raise _http(erreur) from erreur
+        raise erreur_http(erreur, _STATUTS) from erreur
     session.commit()
 
 
@@ -140,7 +136,7 @@ async def retoucher(
         )
     except _ERREURS as erreur:
         session.rollback()
-        raise _http(erreur) from erreur
+        raise erreur_http(erreur, _STATUTS) from erreur
     session.commit()
     await mettre_en_file_reponse(job_queue, question_id)
     return question
@@ -175,7 +171,7 @@ async def geste_sur_reponse(
         )
     except _ERREURS as erreur:
         session.rollback()
-        raise _http(erreur) from erreur
+        raise erreur_http(erreur, _STATUTS) from erreur
     session.commit()
 
 
@@ -203,7 +199,7 @@ async def valider(
         )
     except _ERREURS as erreur:
         session.rollback()
-        raise _http(erreur) from erreur
+        raise erreur_http(erreur, _STATUTS) from erreur
     session.commit()
     return question
 
@@ -227,7 +223,7 @@ async def lettre_longue(
         )
     except _ERREURS as erreur:
         session.rollback()
-        raise _http(erreur) from erreur
+        raise erreur_http(erreur, _STATUTS) from erreur
     session.commit()
     await mettre_en_file_reponse(job_queue, question.id)
     return question
@@ -249,7 +245,7 @@ async def regenerer_la_reponse(
         await run_in_threadpool(regenerer, session, depot, dossier, question_id, retour)
     except _ERREURS as erreur:
         session.rollback()
-        raise _http(erreur) from erreur
+        raise erreur_http(erreur, _STATUTS) from erreur
     session.commit()
     await mettre_en_file_reponse(job_queue, question_id)
 
@@ -270,7 +266,7 @@ async def corriger_la_limite(
         )
     except _ERREURS as erreur:
         session.rollback()
-        raise _http(erreur) from erreur
+        raise erreur_http(erreur, _STATUTS) from erreur
     session.commit()
     await mettre_en_file_reponse(job_queue, question_id)
     return question
@@ -287,5 +283,5 @@ async def retirer(
         await run_in_threadpool(retirer_question, session, dossier, question_id)
     except _ERREURS as erreur:
         session.rollback()
-        raise _http(erreur) from erreur
+        raise erreur_http(erreur, _STATUTS) from erreur
     session.commit()

@@ -23,6 +23,7 @@ from pydantic import (
     model_validator,
 )
 from ruamel.yaml import YAML
+from ruamel.yaml.representer import RoundTripRepresenter
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
 from assistant_emploi.suivi.etats import (
@@ -587,6 +588,14 @@ def load_profil(chemin: Path) -> str:
     return _lire_texte(chemin)
 
 
+class _RepresentantSansAliasDeDate(RoundTripRepresenter):
+    """Une même date à deux endroits (la date de l'Envoi et celle de son événement) s'écrit
+    deux fois, jamais en ancre `&id001` et alias `*id001`, illisibles pour Théo."""
+
+    def ignore_aliases(self, data: Any) -> bool:
+        return isinstance(data, dt.date) or super().ignore_aliases(data)
+
+
 def _yaml_aller_retour(*, liste_a_la_racine: bool = False) -> YAML:
     """YAML en aller-retour : commentaires et mise en forme de Théo gardés, au format du Dépôt
     (listes indentées sous leur clé ; une liste à la racine, comme `entreprises_cibles.yaml`,
@@ -598,6 +607,7 @@ def _yaml_aller_retour(*, liste_a_la_racine: bool = False) -> YAML:
         yaml_.indent(mapping=2, sequence=4, offset=2)
     yaml_.preserve_quotes = True
     yaml_.width = 4096
+    yaml_.Representer = _RepresentantSansAliasDeDate
     return yaml_
 
 

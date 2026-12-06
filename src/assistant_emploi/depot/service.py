@@ -12,17 +12,18 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 from assistant_emploi.depot import brouillons as fichiers_brouillons
 from assistant_emploi.depot.compilation import (
     LIBELLES,
     REPERTOIRES,
-    TITRES_DES_PDF,
     ConfigCompilation,
     DocumentCompile,
     ResultatCompilation,
     compiler_documents,
+    document_du_pdf,
+    nom_de_pdf,
 )
 from assistant_emploi.depot.fichiers import (
     AccesAts,
@@ -32,6 +33,7 @@ from assistant_emploi.depot.fichiers import (
     Coordonnees,
     DepotFileError,
     EntrepriseCible,
+    Envoi,
     Evenement,
     FicheProjet,
     GoldenSet,
@@ -66,6 +68,7 @@ from assistant_emploi.depot.port import (
     EcrituresBloquees,
     Modifications,
     NouvelleCandidature,
+    PdfAJoindre,
     Transition,
     verifier_nom_de_dossier,
 )
@@ -483,6 +486,43 @@ class ServiceDepot:
             if transition.vers == "abandonnee" and avant == ["en_preparation"]:
                 self._supprimer_brouillons(dossier)
 
+    def marquer_envoyee(self, dossier: str, envoi: Envoi) -> None:
+        """Passe la Candidature « prête » à « envoyée » en un commit : `envoi` (date et Source
+        utilisée), la Variante CV (celle commitée à « prête » pour la Candidature, sinon celle
+        que le suivi nomme déjà, sinon aucune) et, au journal, le changement d'état puis un
+        événement `envoi`. Lève `EcritureRefusee` si la machine à états refuse la transition."""
+
+        transition = _transition(Transition(vers="envoyee", date=envoi.date, envoi=envoi))
+
+        def envoyer(suivi: SuiviCandidature) -> dict[str, object]:
+            champs = transition(suivi)
+            journal = cast(list[Evenement], champs["evenements"])
+            return {
+                **champs,
+                "variante_cv": self._variante_cv_de(dossier) or suivi.variante_cv,
+                "evenements": [*journal, Evenement(date=envoi.date, type="envoi")],
+            }
+
+        with self._verrou:
+            self._modifier_suivi(dossier, f"Candidature {dossier} : envoyée", envoyer)
+
+    def _variante_cv_de(self, dossier: str) -> str | None:
+        """Le nom de fichier de la Variante CV commitée à « prête » pour la Candidature (son
+        en-tête la nomme), ou `None`. Seule la première ligne de chaque `cv/cv_*.tex` suivi est
+        lue ; s'il y en a plusieurs, la plus récemment commitée l'emporte."""
+        candidates = []
+        for chemin in self._liste("ls-files", "-z", "--", "cv/cv_*.tex"):
+            if chemin in fichiers_brouillons.TEMPLATES_CV:
+                continue
+            with (self._racine / chemin).open(encoding="utf-8", errors="replace") as source:
+                if fichiers_brouillons.candidature_de(source.readline()) == dossier:
+                    candidates.append(chemin)
+        if len(candidates) > 1:
+            # `git log` donne les fichiers de chaque commit, du plus récent au plus ancien.
+            recents = self._git("log", "--format=", "--name-only", "--", *candidates).splitlines()
+            candidates = [next(c for c in recents if c in candidates)]
+        return Path(candidates[0]).name if candidates else None
+
     def _supprimer_brouillons(self, dossier: str) -> None:
         brouillons = self.brouillons(dossier)
         for brouillon in (brouillons.cv, brouillons.lettre):
@@ -512,9 +552,7 @@ class ServiceDepot:
                             f"PDF absent pour {LIBELLES[document]} : compiler les brouillons"
                             " avant « prête »"
                         )
-                    copie = (
-                        Path(CANDIDATURES) / dossier / _nom_de_pdf(TITRES_DES_PDF[document], nom)
-                    )
+                    copie = Path(CANDIDATURES) / dossier / nom_de_pdf(document, nom)
                     (racine / copie).write_bytes((racine / brouillon.pdf).read_bytes())
                     source = racine / brouillon.chemin
                     source.write_text(
@@ -700,6 +738,29 @@ class ServiceDepot:
             if brouillon is None or brouillon.pdf is None:
                 return None
             return (self._racine / brouillon.pdf).read_bytes()
+
+    def pdfs_du_dossier(self, dossier: str) -> list[PdfAJoindre]:
+        """Les PDF du dossier reconnus à leur titre (`CV *.pdf`, `Lettre de motivation *.pdf`),
+        pas au nom actuel de `profil.tex` ; s'il y en a plusieurs d'un même document, le premier
+        par ordre alphabétique."""
+        with self._lecture():
+            dossier_ = self._chemin_suivi(dossier).parent
+            trouves: dict[DocumentCompile, str] = {}
+            for pdf in sorted(dossier_.glob("*.pdf")):
+                document = document_du_pdf(pdf.name)
+                if document is not None and pdf.is_file():
+                    trouves.setdefault(document, pdf.name)
+        return [PdfAJoindre(document=d, nom=trouves[d]) for d in DOCUMENTS if d in trouves]
+
+    def pdf_du_dossier(self, dossier: str, document: DocumentCompile) -> bytes | None:
+        """Le contenu du PDF que `pdfs_du_dossier` nomme pour ce document."""
+        with self._lecture():
+            nom = next(
+                (p.nom for p in self.pdfs_du_dossier(dossier) if p.document == document), None
+            )
+            if nom is None:
+                return None
+            return (self._chemin_suivi(dossier).parent / nom).read_bytes()
 
     def compiler(self, lettre_tex: str, cv_tex: str) -> list[ResultatCompilation]:
         """Compile la lettre et la Variante CV, sous le verrou unique, dans une copie temporaire
@@ -936,12 +997,6 @@ def _transition(transition: Transition) -> Callable[[SuiviCandidature], dict[str
         return champs
 
     return changer
-
-
-def _nom_de_pdf(titre: str, nom: str | None) -> str:
-    """`CV Camille Martin.pdf`, `Lettre de motivation Camille Martin.pdf` : les noms des PDF
-    envoyés jusqu'ici ; sans nom dans `profil.tex`, le titre seul."""
-    return f"{titre} {nom}.pdf" if nom else f"{titre}.pdf"
 
 
 def _nom_de_dossier(entreprise: str, jour: date) -> str:

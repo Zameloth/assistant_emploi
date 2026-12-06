@@ -3,6 +3,7 @@ import { Link, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 import { api } from "@/api/client";
 import { type Candidature, LIBELLES_ETAT } from "@/components/candidatures/libelles";
+import { Envoi } from "@/components/candidatures/envoi";
 import { Formulaire } from "@/components/candidatures/formulaire";
 import { NouvelleCandidature } from "@/components/candidatures/nouvelle";
 import { Panneau } from "@/components/candidatures/panneau";
@@ -47,7 +48,12 @@ function Carte({ candidature }: { candidature: Candidature }) {
         to="/candidatures"
         search={{
           dossier: candidature.dossier,
-          ...(candidature.a_relire ? { vue: "relecture" as const } : {}),
+          // l'action en attente : relire le Dossier, ou l'envoyer une fois « prête »
+          ...(candidature.a_relire
+            ? { vue: "relecture" as const }
+            : candidature.etat === "prete"
+              ? { vue: "envoi" as const }
+              : {}),
         }}
         className="block rounded-lg border border-border bg-background p-3 hover:bg-muted"
       >
@@ -137,6 +143,8 @@ export function PageCandidatures() {
           <Relecture dossier={dossier} surPc={surPc} />
         ) : vue === "formulaire" ? (
           <Formulaire dossier={dossier} surPc={surPc} />
+        ) : vue === "envoi" ? (
+          <Envoi dossier={dossier} surPc={surPc} />
         ) : (
           <Panneau dossier={dossier} surPc={surPc} />
         ))}

@@ -168,6 +168,40 @@ function Ligne({ suggestion }: { suggestion: Suggestion }) {
   );
 }
 
+/** L'Envoi de chaque Dossier « prête » : il ouvre la vue Envoi, comme la carte de la
+ * Candidature. */
+function AEnvoyer() {
+  const candidatures = useQuery({
+    queryKey: ["candidatures"],
+    queryFn: async () => (await api.GET("/api/candidatures")).data ?? [],
+  });
+  const pretes = candidatures.data?.filter((c) => c.etat === "prete") ?? [];
+  if (pretes.length === 0) return null;
+  return (
+    <section aria-label="À envoyer" className="mt-4">
+      <h2 className="text-sm font-semibold">À envoyer</h2>
+      <ul className="mt-2 flex flex-col gap-3">
+        {pretes.map((c) => (
+          <li key={c.dossier} className="rounded-lg border border-border p-3">
+            <span className="font-medium">Envoi d'un Dossier prêt</span>
+            <span className="block text-sm text-muted-foreground">
+              {c.entreprise} · {c.intitule}
+            </span>
+            <Link
+              to="/candidatures"
+              search={{ dossier: c.dossier, vue: "envoi" }}
+              aria-label={`Envoi ${c.entreprise}`}
+              className={`${BOUTON_PRINCIPAL} mt-2 inline-block`}
+            >
+              Envoi
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function PageAConfirmer() {
   const suggestions = useQuery({
     queryKey: ["suggestions"],
@@ -176,6 +210,7 @@ export function PageAConfirmer() {
   return (
     <section className="p-6">
       <h1 className="text-2xl font-semibold">À confirmer</h1>
+      <AEnvoyer />
       {suggestions.data?.length === 0 && (
         <p className="mt-2 text-muted-foreground">Rien à confirmer.</p>
       )}
