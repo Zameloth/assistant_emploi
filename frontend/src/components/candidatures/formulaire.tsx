@@ -6,6 +6,7 @@ import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { cn } from "@/lib/utils";
 import { ChecksDuRapport, LigneDeSignalement } from "./verification";
+import { VueLaterale } from "./vue-laterale";
 
 /** Le nombre de caractères compté comme le back : le texte sans ses espaces de bord, en
  * points de code. */
@@ -433,9 +434,10 @@ function NouvelleQuestion({ dossier }: { dossier: string }) {
 }
 
 /** Le formulaire lu de l'API ; relu tant qu'une Réponse est en cours de rédaction. */
-export function useFormulaire(dossier: string) {
+export function useFormulaire(dossier: string, actif = true) {
   return useQuery({
     queryKey: ["formulaire", dossier],
+    enabled: actif,
     queryFn: async () =>
       (
         await api.GET("/api/candidatures/{dossier}/formulaire", {
@@ -490,13 +492,7 @@ export function QuestionsDeFormulaire({
 export function Formulaire({ dossier, surPc }: { dossier: string; surPc: boolean }) {
   const f = useFormulaire(dossier).data;
   return (
-    <aside
-      aria-label="Formulaire de candidature"
-      className={cn(
-        "overflow-y-auto bg-background p-4",
-        surPc ? "sticky top-0 h-dvh w-[28rem] shrink-0 self-start border-l border-border" : "fixed inset-0 z-50",
-      )}
-    >
+    <VueLaterale aria-label="Formulaire de candidature" surPc={surPc}>
       <div className="flex items-start justify-between gap-2">
         <div>
           <h2 className="text-lg font-semibold">Formulaire de candidature</h2>
@@ -525,6 +521,6 @@ export function Formulaire({ dossier, surPc }: { dossier: string; surPc: boolean
           <QuestionsDeFormulaire dossier={dossier} formulaire={f} />
         </>
       )}
-    </aside>
+    </VueLaterale>
   );
 }

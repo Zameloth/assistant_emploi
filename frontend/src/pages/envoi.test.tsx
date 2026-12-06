@@ -5,7 +5,7 @@ import type { components } from "@/api/schema";
 import { afficher } from "@/test-utils";
 
 type Candidature = components["schemas"]["CandidatureDuPipeline"];
-type DossierDEnvoi = components["schemas"]["DossierDEnvoi"];
+type VueEnvoi = components["schemas"]["VueEnvoi"];
 type Formulaire = components["schemas"]["Formulaire"];
 
 const DOSSIER = "Pixelia_2026-12-03";
@@ -14,6 +14,7 @@ const URL_OFFRE = "https://boards.greenhouse.io/pixelia/jobs/4000001";
 // Un « backend » en mémoire : le fetch du client d'API y est branché.
 const faux = vi.hoisted(() => ({
   etat: "prete" as "prete" | "envoyee",
+  sansDossierEnBase: false,
   appels: [] as { methode: string; chemin: string; corps: unknown }[],
 }));
 
@@ -27,7 +28,10 @@ vi.mock("@/api/client", async (original) => {
     faux.appels.push({ methode: requete.method, chemin, corps });
     if (chemin === "/api/candidatures") return Response.json([carte()]);
     if (chemin === `/api/candidatures/${DOSSIER}`) return Response.json({ ...carte(), journal: [] });
-    if (chemin === `/api/candidatures/${DOSSIER}/formulaire`) return Response.json(formulaire());
+    if (chemin === `/api/candidatures/${DOSSIER}/formulaire`)
+      return faux.sansDossierEnBase
+        ? Response.json({ detail: DOSSIER }, { status: 404 })
+        : Response.json(formulaire());
     if (chemin === `/api/candidatures/${DOSSIER}/envoi` && requete.method === "GET")
       return Response.json(envoi());
     if (chemin === `/api/candidatures/${DOSSIER}/envoi` && requete.method === "POST") {
@@ -56,18 +60,24 @@ function carte(): Candidature {
   };
 }
 
-function envoi(): DossierDEnvoi {
+function envoi(): VueEnvoi {
+  const { champs_usuels, lettre_en_texte } = formulaire();
   return {
     dossier: DOSSIER,
     etat: faux.etat,
     entreprise: "Pixelia",
     intitule: "Ingénieur ML",
     url: URL_OFFRE,
-    source_proposee: "Greenhouse",
+    source_suggeree: "LinkedIn",
     pdfs: [
       { document: "cv", nom: "CV Camille Martin.pdf" },
       { document: "lettre", nom: "Lettre de motivation Camille Martin.pdf" },
     ],
+    champs_usuels,
+    lettre_en_texte,
+    questions_indisponibles: faux.sansDossierEnBase
+      ? "Questions, Réponses et prétentions indisponibles : pas de Dossier de candidature."
+      : null,
   };
 }
 
@@ -124,6 +134,7 @@ function formulaire(): Formulaire {
 
 beforeEach(() => {
   faux.etat = "prete";
+  faux.sansDossierEnBase = false;
   faux.appels = [];
   Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
 });
@@ -215,7 +226,7 @@ describe("vue Envoi", () => {
 
     const envoye = await within(vue).findByRole("form", { name: "Je l'ai envoyé" });
     const source = within(envoye).getByRole("textbox", { name: "Source utilisée" });
-    expect(source).toHaveValue("Greenhouse");
+    expect(source).toHaveValue("LinkedIn");
     await userEvent.clear(source);
     await userEvent.type(source, "Welcome to the Jungle");
     await userEvent.click(within(envoye).getByRole("button", { name: "Je l'ai envoyé" }));
@@ -235,7 +246,7 @@ describe("vue Envoi", () => {
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=envoi`, 390);
     const vue = await screen.findByRole("complementary", { name: "Envoi Pixelia" });
 
-    await within(vue).findByText("Candidature envoyée.");
+    await within(vue).findByText("État : Envoyée");
     expect(within(vue).queryByRole("form", { name: "Je l'ai envoyé" })).toBeNull();
   });
 
@@ -269,5 +280,20 @@ describe("vue Envoi", () => {
     await waitFor(() =>
       expect(router.state.location.search).toEqual({ dossier: DOSSIER, vue: "envoi" }),
     );
+  });
+
+  it("sans Dossier en base, les champs et la lettre restent, et l'absence des Questions est expliquée", async () => {
+    faux.sansDossierEnBase = true;
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=envoi`, 390);
+    const vue = await screen.findByRole("complementary", { name: "Envoi Pixelia" });
+
+    const champs = await within(vue).findByRole("region", { name: "Champs usuels" });
+    await userEvent.click(within(champs).getByRole("button", { name: "Copier Email" }));
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("camille.martin@example.com");
+    expect(within(vue).getByRole("region", { name: "Lettre en texte" })).toBeInTheDocument();
+    const questions = within(vue).getByRole("region", { name: "Questions de formulaire" });
+    expect(questions).toHaveTextContent("pas de Dossier de candidature");
+    expect(within(vue).queryByRole("form", { name: "Nouvelle Question" })).toBeNull();
+    expect(within(vue).getByRole("form", { name: "Je l'ai envoyé" })).toBeInTheDocument();
   });
 });

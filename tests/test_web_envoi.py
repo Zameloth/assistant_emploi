@@ -17,6 +17,7 @@ from assistant_emploi.depot.factice import depot_factice
 from assistant_emploi.depot.fichiers import OffreSuivie
 from assistant_emploi.depot.port import NouvelleCandidature
 from assistant_emploi.horloge import PARIS, HorlogeReglable
+from assistant_emploi.redaction.dossier import inscrire_je_postule
 from assistant_emploi.suivi.cache import lire_candidature
 
 RACINE = Path(__file__).resolve().parents[1]
@@ -65,8 +66,7 @@ def test_la_vue_envoi_donne_le_lien_de_l_offre_et_propose_la_source_ou_elle_a_et
     assert envoi["intitule"] == "Ingénieur Machine Learning junior"
     assert envoi["etat"] == "prete"
     assert envoi["url"] == "https://jobs.eu.lever.co/atelier-quantique/0000-ingenieur-ml-junior"
-    # Le lien n'est pas celui d'une Offre d'ATS reconnue : la Source de l'Offre est proposée.
-    assert envoi["source_proposee"] == "LinkedIn"
+    assert envoi["source_suggeree"] == "LinkedIn"
 
 
 def _prete(depot, clone: Path, *, url: str | None = None) -> str:
@@ -89,10 +89,38 @@ def _prete(depot, clone: Path, *, url: str | None = None) -> str:
     return dossier
 
 
-def test_la_source_proposee_est_l_ats_du_lien_de_candidature(client, depot, clone):
+def test_la_source_suggeree_est_celle_de_l_offre_meme_si_son_lien_est_celui_d_un_ats(
+    client, depot, clone
+):
+    """Un ATS n'est pas une Source (GLOSSARY.md) : la Source suggérée est celle d'où vient
+    l'Offre."""
     dossier = _prete(depot, clone, url="https://boards.greenhouse.io/pixelia/jobs/4000001")
 
-    assert _envoi(client, dossier)["source_proposee"] == "Greenhouse"
+    assert _envoi(client, dossier)["source_suggeree"] == "LinkedIn"
+
+
+def test_sans_dossier_en_base_champs_et_lettre_restent_et_les_questions_sont_expliquees(
+    client, depot, clone
+):
+    dossier = _prete(depot, clone)
+
+    envoi = _envoi(client, dossier)
+
+    assert envoi["champs_usuels"]["email"] == "camille.martin@example.com"
+    assert "Motivation." in envoi["lettre_en_texte"]
+    assert "Dossier de candidature" in envoi["questions_indisponibles"]
+
+
+def test_avec_son_dossier_en_base_les_questions_de_la_vue_envoi_sont_disponibles(
+    client, depot, clone, engine, evaluer
+):
+    dossier = _prete(depot, clone)
+    with Session(engine) as session, session.begin():
+        inscrire_je_postule(
+            session, dossier, offre_id=evaluer("Pixelia"), moment=HORLOGE.maintenant()
+        )
+
+    assert _envoi(client, dossier)["questions_indisponibles"] is None
 
 
 def test_la_vue_envoi_donne_les_pdf_du_dossier_sous_les_noms_envoyes(client, depot, clone):
@@ -106,9 +134,9 @@ def test_la_vue_envoi_donne_les_pdf_du_dossier_sous_les_noms_envoyes(client, dep
     assert reponse.status_code == 200
     assert reponse.content == PDF_LETTRE
     assert reponse.headers["content-type"] == "application/pdf"
-    assert (
-        "Lettre%20de%20motivation%20Camille%20Martin.pdf"
-        in (reponse.headers["content-disposition"])
+    assert reponse.headers["content-disposition"] == (
+        'inline; filename="Lettre de motivation Camille Martin.pdf"; '
+        "filename*=UTF-8''Lettre%20de%20motivation%20Camille%20Martin.pdf"
     )
 
 

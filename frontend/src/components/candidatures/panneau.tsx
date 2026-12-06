@@ -2,9 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { api } from "@/api/client";
-import { cn } from "@/lib/utils";
 import { LIBELLES_SUGGESTION, TYPES_ENTRETIEN } from "@/lib/libelles-suivi";
 import { type Evenement, LIBELLES_ETAT, LIBELLES_EVENEMENT } from "./libelles";
+import { VueLaterale } from "./vue-laterale";
 
 const FUSEAU = "Europe/Paris";
 const JOUR = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeZone: FUSEAU });
@@ -47,13 +47,11 @@ export function Panneau({ dossier, surPc }: { dossier: string; surPc: boolean })
   });
   const c = detail.data;
   return (
-    <aside
+    <VueLaterale
       aria-label={c ? `Candidature ${c.entreprise}` : "Candidature"}
       data-panneau
-      className={cn(
-        "overflow-y-auto bg-background p-4",
-        surPc ? "sticky top-0 h-dvh w-96 shrink-0 self-start border-l border-border" : "fixed inset-0 z-50",
-      )}
+      surPc={surPc}
+      largeur="w-96"
     >
       <div className="flex items-start justify-between gap-2">
         <div>
@@ -129,6 +127,6 @@ export function Panneau({ dossier, surPc }: { dossier: string; surPc: boolean })
           </div>
         </section>
       )}
-    </aside>
+    </VueLaterale>
   );
 }

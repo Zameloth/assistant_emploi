@@ -13,8 +13,8 @@ from pathlib import Path
 import pytest
 
 from assistant_emploi.depot.factice import depot_factice
-from assistant_emploi.depot.fichiers import Envoi, OffreSuivie
-from assistant_emploi.depot.port import Depot, EcritureRefusee, NouvelleCandidature
+from assistant_emploi.depot.fichiers import Envoi, Evenement, OffreSuivie
+from assistant_emploi.depot.port import Depot, EcritureRefusee, NouvelleCandidature, PdfAJoindre
 
 RACINE = Path(__file__).resolve().parents[1]
 PERSONA = RACINE / "tests" / "fixtures" / "persona"
@@ -81,8 +81,14 @@ def test_je_l_ai_envoye_note_la_date_la_source_et_la_variante_cv_en_un_commit(
     suivi = depot.suivi(dossier)
     assert (suivi.etat, suivi.envoi) == ("envoyee", envoi)
     assert suivi.variante_cv == "cv_fr_pixelia.tex"
-    dernier = suivi.evenements[-1]
-    assert (dernier.date, dernier.type) == (ENVOYEE, "envoi")
+    # le changement d'état, comme toute transition, puis l'Envoi lui-même
+    transition, envoye = suivi.evenements[-2:]
+    assert (transition.date, transition.type, transition.vers) == (
+        ENVOYEE,
+        "changement_etat",
+        "envoyee",
+    )
+    assert (envoye.date, envoye.type) == (ENVOYEE, "envoi")
     message, fichiers = _dernier_commit(distant)
     assert "envoyée" in message
     assert fichiers == [f"Candidatures/{dossier}/suivi.yaml"]
@@ -118,12 +124,36 @@ def test_je_l_ai_envoye_hors_de_prete_est_refuse_et_ne_change_rien(depot, distan
 def test_la_vue_envoi_lit_les_pdf_copies_a_prete_dans_le_dossier_de_la_candidature(depot, clone):
     dossier = _prete(depot, clone)
 
+    assert depot.pdfs_du_dossier(dossier) == [
+        PdfAJoindre(document="cv", nom="CV Camille Martin.pdf"),
+        PdfAJoindre(document="lettre", nom="Lettre de motivation Camille Martin.pdf"),
+    ]
     assert depot.pdf_du_dossier(dossier, "cv") == PDF_CV
     assert depot.pdf_du_dossier(dossier, "lettre") == PDF_LETTRE
 
 
 def test_avant_prete_le_dossier_n_a_pas_de_pdf(depot):
+    assert depot.pdfs_du_dossier(ATELIER) == []
     assert depot.pdf_du_dossier(ATELIER, "cv") is None
+
+
+def test_les_pdf_restent_trouves_sous_leur_nom_si_le_nom_du_profil_change_apres_prete(
+    depot, clone, tmp_path
+):
+    dossier = _prete(depot, clone)
+
+    def renommer(racine: Path) -> None:
+        profil = racine / "lettre_motivation" / "profil.tex"
+        profil.write_text(profil.read_text().replace("{Camille Martin}", "{Camille Martin-Roux}"))
+
+    _depuis_le_poste(tmp_path, renommer)
+    depot.ajouter_evenement(dossier, Evenement(date=PRETE, type="note", note="tirée"))
+
+    assert [pdf.nom for pdf in depot.pdfs_du_dossier(dossier)] == [
+        "CV Camille Martin.pdf",
+        "Lettre de motivation Camille Martin.pdf",
+    ]
+    assert depot.pdf_du_dossier(dossier, "cv") == PDF_CV
 
 
 def test_le_suivi_yaml_ecrit_l_envoi_en_clair_sans_ancre_yaml(depot, clone):
@@ -134,3 +164,46 @@ def test_le_suivi_yaml_ecrit_l_envoi_en_clair_sans_ancre_yaml(depot, clone):
     texte = (clone / "Candidatures" / dossier / "suivi.yaml").read_text(encoding="utf-8")
     assert "envoi:\n  date: 2026-12-04\n  source: Lever\n" in texte
     assert "  - date: 2026-12-04\n    type: envoi\n" in texte
+    assert "&" not in texte and "*id" not in texte
+
+
+def _depuis_le_poste(tmp_path: Path, modifier) -> None:
+    """Théo modifie le Dépôt emploi depuis son poste et pousse : `modifier(racine)`."""
+    poste = tmp_path / "poste"
+    subprocess.run(
+        ["git", "clone", "-q", str(tmp_path / "depot" / "distant.git"), str(poste)], check=True
+    )
+    modifier(poste)
+    git = ["git", "-c", "user.name=T", "-c", "user.email=t@example.com"]
+    subprocess.run([*git, "commit", "-qam", "poste"], cwd=poste, check=True)
+    subprocess.run(["git", "push", "-q"], cwd=poste, check=True)
+
+
+def test_sans_aucune_variante_cv_connue_l_envoi_est_note_quand_meme(depot, tmp_path):
+    def oublier_la_variante(racine: Path) -> None:
+        suivi = racine / "Candidatures" / ATELIER / "suivi.yaml"
+        suivi.write_text(suivi.read_text().replace("variante_cv: cv_fr_ml.tex\n", ""))
+
+    _depuis_le_poste(tmp_path, oublier_la_variante)
+
+    depot.marquer_envoyee(ATELIER, Envoi(date=ENVOYEE, source="LinkedIn"))
+
+    suivi = depot.suivi(ATELIER)
+    assert (suivi.etat, suivi.variante_cv) == ("envoyee", None)
+
+
+def test_avec_plusieurs_variantes_cv_commitees_pour_elle_l_envoi_note_la_plus_recente(
+    depot, clone, tmp_path
+):
+    dossier = _prete(depot, clone)
+
+    def nouvelle_variante(racine: Path) -> None:
+        source = (racine / "cv" / "cv_fr_pixelia.tex").read_text()
+        (racine / "cv" / "cv_fr_pixelia_2.tex").write_text(source)
+        subprocess.run(["git", "add", "cv/cv_fr_pixelia_2.tex"], cwd=racine, check=True)
+
+    _depuis_le_poste(tmp_path, nouvelle_variante)
+
+    depot.marquer_envoyee(dossier, Envoi(date=ENVOYEE, source="LinkedIn"))
+
+    assert depot.suivi(dossier).variante_cv == "cv_fr_pixelia_2.tex"

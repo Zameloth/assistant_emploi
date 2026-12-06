@@ -35,6 +35,7 @@ from assistant_emploi.depot.port import (
     ModificationAcceptee,
     Modifications,
     NouvelleCandidature,
+    PdfAJoindre,
     Prete,
     SourcesACompiler,
     Transition,
@@ -204,6 +205,10 @@ def create_app(service: ServiceDepot) -> FastAPI:
         if pdf is None:
             return JSONResponse({"erreur": "pdf_absent"}, status_code=404)
         return Response(pdf, media_type="application/pdf")
+
+    @app.get("/candidatures/{dossier}/pdf")
+    def pdfs_du_dossier(dossier: str) -> list[PdfAJoindre]:
+        return service.pdfs_du_dossier(dossier)
 
     @app.get("/candidatures/{dossier}/pdf/{document}")
     def pdf_du_dossier(dossier: str, document: DocumentCompile) -> Response:

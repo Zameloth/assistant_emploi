@@ -4,11 +4,12 @@ import type { components } from "../src/api/schema";
 // `vite preview` ne sert pas l'API : on la simule au niveau du navigateur, avec les formes de
 // réponse de l'API de la vue Envoi et du formulaire (les contrats sont testés côté Python).
 type Candidature = components["schemas"]["CandidatureDuPipeline"];
-type DossierDEnvoi = components["schemas"]["DossierDEnvoi"];
+type VueEnvoi = components["schemas"]["VueEnvoi"];
 type Formulaire = components["schemas"]["Formulaire"];
 
 const DOSSIER = "Pixelia_2026-12-03";
 const LETTRE = "Madame, Monsieur,\n\nJe postule.\n\nCamille Martin";
+const REPONSE = "Vos modèles de vision m'intéressent.";
 
 test.use({ viewport: { width: 390, height: 844 } });
 
@@ -27,17 +28,20 @@ async function simulerApi(page: Page) {
     a_relire: false,
     ouvert: true,
   });
-  const envoi = (): DossierDEnvoi => ({
+  const envoi = (): VueEnvoi => ({
     dossier: DOSSIER,
     etat,
     entreprise: "Pixelia",
     intitule: "Ingénieur ML",
     url: "https://example.com/pixelia/1",
-    source_proposee: "LinkedIn",
+    source_suggeree: "LinkedIn",
     pdfs: [
       { document: "cv", nom: "CV Camille Martin.pdf" },
       { document: "lettre", nom: "Lettre de motivation Camille Martin.pdf" },
     ],
+    champs_usuels: formulaire().champs_usuels,
+    lettre_en_texte: LETTRE,
+    questions_indisponibles: null,
   });
   const formulaire = (): Formulaire => ({
     dossier: DOSSIER,
@@ -62,7 +66,30 @@ async function simulerApi(page: Page) {
       retenues: 43000,
     },
     lettre_en_texte: LETTRE,
-    questions: [],
+    questions: [
+      {
+        id: 1,
+        dossier: DOSSIER,
+        nature: "question",
+        question: "Pourquoi Pixelia ?",
+        limite: 300,
+        origine: "saisie",
+        obligatoire: true,
+        ajoutee_le: "2026-12-02T09:00:00Z",
+        statut: "validee",
+        reponse: REPONSE,
+        caracteres: REPONSE.length,
+        erreur: null,
+        rapport: null,
+        signalements: [],
+        erreur_passe: null,
+        validee_le: "2026-12-02T10:00:00Z",
+        premier_jet: REPONSE,
+        retour: null,
+        motifs_de_refus: [],
+        validable: true,
+      },
+    ],
   });
   await page.route("**/api/**", async (route) => {
     const requete = route.request();
@@ -86,7 +113,7 @@ async function simulerApi(page: Page) {
   return envois;
 }
 
-test("sur téléphone, Théo copie les champs et la lettre, puis tape « Je l'ai envoyé »", async ({
+test("sur téléphone, Théo copie les champs, la lettre et une Réponse, puis tape « Je l'ai envoyé »", async ({
   page,
   context,
 }) => {
@@ -109,6 +136,11 @@ test("sur téléphone, Théo copie les champs et la lettre, puis tape « Je l'ai
   );
   await vue.getByRole("button", { name: "Copier la lettre" }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(LETTRE);
+  await vue
+    .getByRole("article", { name: "Pourquoi Pixelia ?" })
+    .getByRole("button", { name: "Copier la Réponse" })
+    .click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(REPONSE);
 
   const envoye = vue.getByRole("form", { name: "Je l'ai envoyé" });
   await expect(envoye.getByRole("textbox", { name: "Source utilisée" })).toHaveValue("LinkedIn");

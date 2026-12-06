@@ -39,6 +39,18 @@ def nom_de_pdf(document: DocumentCompile, nom: str | None) -> str:
     return f"{titre} {nom}.pdf" if nom else f"{titre}.pdf"
 
 
+def document_du_pdf(nom_de_fichier: str) -> DocumentCompile | None:
+    """Le document dont `nom_de_fichier` est le PDF copié à « prête » (`CV <nom>.pdf`,
+    `Lettre de motivation <nom>.pdf`, ou le titre seul), quel que soit le nom : celui de
+    `profil.tex` a pu changer depuis."""
+    for document, titre in TITRES_DES_PDF.items():
+        if nom_de_fichier == f"{titre}.pdf" or (
+            nom_de_fichier.startswith(f"{titre} ") and nom_de_fichier.endswith(".pdf")
+        ):
+            return document
+    return None
+
+
 _NOM_DU_FICHIER = "_verification"
 _PAGES = re.compile(r"Output written on .*? \((\d+) pages?")
 _ERREUR = re.compile(r"^!.*(?:\n.*){0,2}", re.MULTILINE)

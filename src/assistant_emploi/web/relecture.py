@@ -32,8 +32,9 @@ from assistant_emploi.redaction.relecture import (
 )
 from assistant_emploi.travaux import mettre_en_file_verification_dossier
 from assistant_emploi.web.candidatures import get_depot, get_horloge
-from assistant_emploi.web.erreurs_depot import ERREURS_DU_DEPOT, STATUTS_DU_DEPOT, statut_de
+from assistant_emploi.web.erreurs_depot import ERREURS_DU_DEPOT, STATUTS_DU_DEPOT, erreur_http
 from assistant_emploi.web.offres import get_job_queue
+from assistant_emploi.web.pdf import REPONSE_PDF, reponse_pdf
 
 router = APIRouter()
 
@@ -48,10 +49,6 @@ _STATUTS: dict[type[Exception], int] = {
 }
 
 
-def _http(erreur: Exception) -> HTTPException:
-    return HTTPException(statut_de(erreur, _STATUTS), str(erreur))
-
-
 @router.get("/candidatures/{dossier}/relecture")
 async def relire(
     dossier: str,
@@ -64,7 +61,7 @@ async def relire(
     try:
         return await run_in_threadpool(relire_dans_le_depot, session, depot, dossier)
     except (DossierInconnu, *ERREURS_DU_DEPOT) as erreur:
-        raise _http(erreur) from erreur
+        raise erreur_http(erreur, _STATUTS) from erreur
 
 
 class GesteDemande(BaseModel):
@@ -91,7 +88,7 @@ async def faire_un_geste(
         )
     except (DossierInconnu, SignalementInconnu, RelectureTerminee, *ERREURS_DU_DEPOT) as erreur:
         session.rollback()
-        raise _http(erreur) from erreur
+        raise erreur_http(erreur, _STATUTS) from erreur
     session.commit()
 
 
@@ -108,7 +105,7 @@ async def prete(
         await run_in_threadpool(marquer_prete, session, depot, dossier, horloge)
     except (DossierInconnu, PreteRefusee, *ERREURS_DU_DEPOT) as erreur:
         session.rollback()
-        raise _http(erreur) from erreur
+        raise erreur_http(erreur, _STATUTS) from erreur
     session.commit()
 
 
@@ -124,14 +121,14 @@ async def abandon(
         await run_in_threadpool(abandonner, session, depot, dossier, horloge)
     except ERREURS_DU_DEPOT as erreur:
         session.rollback()
-        raise _http(erreur) from erreur
+        raise erreur_http(erreur, _STATUTS) from erreur
     session.commit()
 
 
 @router.get(
     "/candidatures/{dossier}/pdf/{document}",
     response_class=Response,
-    responses={200: {"content": {"application/pdf": {}}}},
+    responses=REPONSE_PDF,
 )
 async def pdf(
     dossier: str, document: DocumentCompile, depot: Annotated[Depot, Depends(get_depot)]
@@ -140,14 +137,10 @@ async def pdf(
     try:
         contenu = await run_in_threadpool(depot.pdf_brouillon, dossier, document)
     except ERREURS_DU_DEPOT as erreur:
-        raise _http(erreur) from erreur
+        raise erreur_http(erreur, _STATUTS) from erreur
     if contenu is None:
         raise HTTPException(404, f"le PDF ({document}) de {dossier} n'est pas compilé")
-    return Response(
-        contenu,
-        media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="{document}.pdf"'},
-    )
+    return reponse_pdf(contenu, f"{document}.pdf")
 
 
 class Decision(BaseModel):
@@ -172,7 +165,7 @@ async def decider_d_une_modification(
         )
     except (RelectureTerminee, PropositionInconnue, PropositionRefusee, *ERREURS_DU_DEPOT) as e:
         session.rollback()
-        raise _http(e) from e
+        raise erreur_http(e, _STATUTS) from e
     session.commit()
     if body.decision == "acceptee":
         await mettre_en_file_verification_dossier(job_queue, dossier)
@@ -200,7 +193,7 @@ async def decider_d_une_surcharge(
         *ERREURS_DU_DEPOT,
     ) as erreur:
         session.rollback()
-        raise _http(erreur) from erreur
+        raise erreur_http(erreur, _STATUTS) from erreur
     session.commit()
     if body.decision == "refusee":
         await mettre_en_file_verification_dossier(job_queue, dossier)

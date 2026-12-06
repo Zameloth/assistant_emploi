@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from assistant_emploi.collecte.ats.port import Ats, QuestionAts
 from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.collecte.service import en_utc
-from assistant_emploi.depot.fichiers import Attentes, ReponseEnregistree
+from assistant_emploi.depot.fichiers import Attentes, Coordonnees, ReponseEnregistree
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.redaction.champs_usuels import ChampsUsuels, champs_usuels
 from assistant_emploi.redaction.lettre_texte import lettre_en_texte
@@ -175,7 +175,6 @@ def lire_formulaire(session: Session, depot: Depot, dossier: str) -> Formulaire:
     attentes = depot.attentes()
     coordonnees = depot.coordonnees()
     proposition = _proposition(session, ligne, attentes)
-    lettre = depot.lettre_de_candidature(dossier)
     return Formulaire(
         dossier=dossier,
         etat=suivi.etat,
@@ -187,11 +186,16 @@ def lire_formulaire(session: Session, depot: Depot, dossier: str) -> Formulaire:
             figees=ligne.pretentions,
             retenues=ligne.pretentions if ligne.pretentions is not None else proposition.montant,
         ),
-        lettre_en_texte=(
-            lettre_en_texte(lettre.tex, lettre.template_tex, coordonnees.macros) if lettre else None
-        ),
+        lettre_en_texte=lettre_en_texte_de(depot, dossier, coordonnees),
         questions=lister_questions(session, dossier),
     )
+
+
+def lettre_en_texte_de(depot: Depot, dossier: str, coordonnees: Coordonnees) -> str | None:
+    """La lettre de la Candidature en texte, à coller dans un champ ; `None` tant qu'elle n'est
+    pas écrite. Ne lit que le Dépôt emploi."""
+    lettre = depot.lettre_de_candidature(dossier)
+    return lettre_en_texte(lettre.tex, lettre.template_tex, coordonnees.macros) if lettre else None
 
 
 def _proposition(

@@ -35,6 +35,7 @@ from assistant_emploi.depot.port import (
     ModificationAcceptee,
     Modifications,
     NouvelleCandidature,
+    PdfAJoindre,
     Prete,
     SourcesACompiler,
     Transition,
@@ -143,6 +144,9 @@ class ClientDepot:
 
     def pdf_brouillon(self, dossier: str, document: DocumentCompile) -> bytes | None:
         return self._pdf(f"{_candidature(dossier)}/brouillons/{document}/pdf")
+
+    def pdfs_du_dossier(self, dossier: str) -> list[PdfAJoindre]:
+        return self._lire(list[PdfAJoindre], f"{_candidature(dossier)}/pdf")
 
     def pdf_du_dossier(self, dossier: str, document: DocumentCompile) -> bytes | None:
         return self._pdf(f"{_candidature(dossier)}/pdf/{document}")

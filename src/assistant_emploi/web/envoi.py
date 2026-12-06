@@ -1,9 +1,8 @@
-"""API de la vue Envoi (#63) : lien de l'Offre, Source proposée, PDF du Dossier « prête », et
-« Je l'ai envoyé ». Les champs usuels, la lettre en texte et les Réponses viennent de l'API du
+"""API de la vue Envoi (#63) : lien de l'Offre, PDF du Dossier « prête », champs usuels, lettre
+en texte, Source suggérée, et « Je l'ai envoyé ». Les Questions et Réponses viennent de l'API du
 formulaire (#62)."""
 
 from typing import Annotated
-from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.concurrency import run_in_threadpool
@@ -14,54 +13,49 @@ from assistant_emploi.db import get_session
 from assistant_emploi.depot.compilation import DocumentCompile
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge
-from assistant_emploi.suivi.envoi import (
-    DossierDEnvoi,
-    JeLAiEnvoye,
-    lire_envoi,
-    marquer_envoyee,
-    pdf_d_envoi,
-)
+from assistant_emploi.suivi.envoi import JeLAiEnvoye, VueEnvoi, lire_envoi, marquer_envoyee
 from assistant_emploi.web.candidatures import get_depot, get_horloge
-from assistant_emploi.web.erreurs_depot import ERREURS_DU_DEPOT, STATUTS_DU_DEPOT, statut_de
+from assistant_emploi.web.erreurs_depot import ERREURS_DU_DEPOT, erreur_http
+from assistant_emploi.web.pdf import REPONSE_PDF, reponse_pdf
 
 router = APIRouter()
 
 
-def _http(erreur: Exception) -> HTTPException:
-    return HTTPException(statut_de(erreur, STATUTS_DU_DEPOT), str(erreur))
-
-
 @router.get("/candidatures/{dossier}/envoi")
-async def envoi(dossier: str, depot: Annotated[Depot, Depends(get_depot)]) -> DossierDEnvoi:
+async def envoi(
+    dossier: str,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+) -> VueEnvoi:
     """Ce qu'il faut pour soumettre le Dossier, dans l'ordre de la vue Envoi."""
     try:
-        return await run_in_threadpool(lire_envoi, depot, dossier)
+        return await run_in_threadpool(lire_envoi, session, depot, dossier)
     except ERREURS_DU_DEPOT as erreur:
-        raise _http(erreur) from erreur
+        raise erreur_http(erreur) from erreur
 
 
 @router.get(
     "/candidatures/{dossier}/envoi/pdf/{document}",
     response_class=Response,
-    responses={200: {"content": {"application/pdf": {}}}},
+    responses=REPONSE_PDF,
 )
 async def pdf(
     dossier: str, document: DocumentCompile, depot: Annotated[Depot, Depends(get_depot)]
 ) -> Response:
-    """Le PDF (`cv` ou `lettre`) copié dans le dossier à « prête », sous le nom envoyé, pour la
-    feuille de partage du téléphone."""
+    """Le PDF (`cv` ou `lettre`) copié dans le dossier à « prête », sous son nom de fichier,
+    pour la feuille de partage du téléphone."""
+
+    def lire() -> tuple[str, bytes | None] | None:
+        nom = next((p.nom for p in depot.pdfs_du_dossier(dossier) if p.document == document), None)
+        return (nom, depot.pdf_du_dossier(dossier, document)) if nom else None
+
     try:
-        lu = await run_in_threadpool(pdf_d_envoi, depot, dossier, document)
+        lu = await run_in_threadpool(lire)
     except ERREURS_DU_DEPOT as erreur:
-        raise _http(erreur) from erreur
-    if lu is None:
+        raise erreur_http(erreur) from erreur
+    if lu is None or lu[1] is None:
         raise HTTPException(404, f"le PDF ({document}) de {dossier} n'est pas dans son dossier")
-    nom, contenu = lu
-    return Response(
-        contenu,
-        media_type="application/pdf",
-        headers={"Content-Disposition": f"inline; filename*=UTF-8''{quote(nom)}"},
-    )
+    return reponse_pdf(lu[1], lu[0])
 
 
 @router.post("/candidatures/{dossier}/envoi", status_code=204)
@@ -80,5 +74,5 @@ async def je_l_ai_envoye(
         )
     except ERREURS_DU_DEPOT as erreur:
         session.rollback()
-        raise _http(erreur) from erreur
+        raise erreur_http(erreur) from erreur
     session.commit()

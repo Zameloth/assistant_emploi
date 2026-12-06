@@ -4,7 +4,8 @@ import { type FormEvent, useState } from "react";
 import { Download, ExternalLink, Share, X } from "lucide-react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
-import { cn } from "@/lib/utils";
+import { LIBELLES_ETAT } from "./libelles";
+import { VueLaterale } from "./vue-laterale";
 import {
   ChampsUsuelsDuProfil,
   LettreEnTexte,
@@ -13,7 +14,7 @@ import {
   useFormulaire,
 } from "./formulaire";
 
-type Pdf = components["schemas"]["PdfDEnvoi"];
+type Pdf = components["schemas"]["PdfAJoindre"];
 
 const BOUTON =
   "flex items-center gap-2 rounded-md border border-border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50";
@@ -99,10 +100,10 @@ function PdfsAJoindre({ dossier, pdfs }: { dossier: string; pdfs: Pdf[] }) {
 
 /** « Je l'ai envoyé » : la Candidature passe à « envoyée », datée du jour, avec la Source
  * utilisée (pré-remplie) ; le Dépôt y ajoute la Variante CV. */
-function JeLAiEnvoye({ dossier, sourceProposee }: { dossier: string; sourceProposee: string }) {
+function JeLAiEnvoye({ dossier, sourceSuggeree }: { dossier: string; sourceSuggeree: string }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [source, setSource] = useState(sourceProposee);
+  const [source, setSource] = useState(sourceSuggeree);
   const [erreur, setErreur] = useState<string | null>(null);
   const envoyer = useMutation({
     mutationFn: async (valeur: string) => {
@@ -164,17 +165,10 @@ export function Envoi({ dossier, surPc }: { dossier: string; surPc: boolean }) {
         .data ?? null,
   });
   const e = lu.data;
-  const f = useFormulaire(dossier).data;
+  // Les Questions et les prétentions, lues en base : seulement si l'assistant a le Dossier.
+  const f = useFormulaire(dossier, e?.questions_indisponibles === null).data;
   return (
-    <aside
-      aria-label={e ? `Envoi ${e.entreprise}` : "Envoi"}
-      className={cn(
-        "overflow-y-auto bg-background p-4",
-        surPc
-          ? "sticky top-0 h-dvh w-[28rem] shrink-0 self-start border-l border-border"
-          : "fixed inset-0 z-50",
-      )}
-    >
+    <VueLaterale aria-label={e ? `Envoi ${e.entreprise}` : "Envoi"} surPc={surPc}>
       <div className="flex items-start justify-between gap-2">
         <div>
           <h2 className="text-lg font-semibold">Envoi</h2>
@@ -208,26 +202,27 @@ export function Envoi({ dossier, surPc }: { dossier: string; surPc: boolean }) {
         </a>
       )}
       {e && <PdfsAJoindre dossier={dossier} pdfs={e.pdfs} />}
-      {f && (
+      {e && (
         <>
-          <ChampsUsuelsDuProfil champs={f.champs_usuels} />
-          <Pretentions dossier={dossier} formulaire={f} />
-          <LettreEnTexte lettre={f.lettre_en_texte} />
-          <QuestionsDeFormulaire dossier={dossier} formulaire={f} />
+          <ChampsUsuelsDuProfil champs={e.champs_usuels} />
+          {f && <Pretentions dossier={dossier} formulaire={f} />}
+          <LettreEnTexte lettre={e.lettre_en_texte} />
+          {e.questions_indisponibles !== null ? (
+            <section aria-label="Questions de formulaire" className="mt-4">
+              <h3 className="text-sm font-semibold">Questions de formulaire</h3>
+              <p className="mt-1 text-sm text-muted-foreground">{e.questions_indisponibles}</p>
+            </section>
+          ) : (
+            f && <QuestionsDeFormulaire dossier={dossier} formulaire={f} />
+          )}
         </>
       )}
       {e &&
         (e.etat === "prete" ? (
-          <JeLAiEnvoye dossier={dossier} sourceProposee={e.source_proposee} />
+          <JeLAiEnvoye dossier={dossier} sourceSuggeree={e.source_suggeree} />
         ) : (
-          <p className="mt-6 text-sm font-medium">
-            {e.etat === "en_preparation"
-              ? "Le Dossier n'est pas encore prêt à envoyer."
-              : e.etat === "abandonnee"
-                ? "Candidature abandonnée."
-                : "Candidature envoyée."}
-          </p>
+          <p className="mt-6 text-sm font-medium">État : {LIBELLES_ETAT[e.etat]}</p>
         ))}
-    </aside>
+    </VueLaterale>
   );
 }

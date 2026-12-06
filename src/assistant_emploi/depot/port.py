@@ -128,6 +128,16 @@ class SourcesACompiler(BaseModel):
     cv_tex: str
 
 
+class PdfAJoindre(BaseModel):
+    """Un PDF copié dans le dossier de la Candidature à « prête », à joindre à l'Envoi."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    document: DocumentCompile
+    nom: str
+    """Son nom de fichier dans le dossier, qu'il garde en pièce jointe (`CV <nom>.pdf`)."""
+
+
 class Depot(Protocol):
     """Port `Depot` : lecture du Dépôt emploi, dont le service Dépôt est le seul détenteur.
 
@@ -255,9 +265,14 @@ class Depot(Protocol):
         que ce brouillon n'est pas écrit ou compilé."""
         ...
 
+    def pdfs_du_dossier(self, dossier: str) -> list[PdfAJoindre]:
+        """Les PDF copiés dans le dossier de la Candidature à « prête » (CV puis lettre), noms
+        seulement ; vide avant « prête ». Lève `CandidatureInconnue`."""
+        ...
+
     def pdf_du_dossier(self, dossier: str, document: DocumentCompile) -> bytes | None:
-        """Le PDF de la Variante CV (`cv`) ou de la lettre copié dans le dossier de la
-        Candidature à « prête », ou `None` s'il n'y est pas. Lève `CandidatureInconnue`."""
+        """Le contenu du PDF de la Variante CV (`cv`) ou de la lettre copié dans le dossier de
+        la Candidature à « prête », ou `None` s'il n'y est pas. Lève `CandidatureInconnue`."""
         ...
 
     def compiler_brouillons(self, dossier: str) -> list[ResultatCompilation]:

@@ -100,8 +100,8 @@ export interface paths {
         };
         /**
          * Pdf
-         * @description Le PDF (`cv` ou `lettre`) copié dans le dossier à « prête », sous le nom envoyé, pour la
-         *     feuille de partage du téléphone.
+         * @description Le PDF (`cv` ou `lettre`) copié dans le dossier à « prête », sous son nom de fichier,
+         *     pour la feuille de partage du téléphone.
          */
         get: operations["pdf_api_candidatures__dossier__envoi_pdf__document__get"];
         put?: never;
@@ -1118,23 +1118,6 @@ export interface components {
             /** Segments */
             segments: components["schemas"]["Segment"][];
         };
-        /** DossierDEnvoi */
-        DossierDEnvoi: {
-            /** Dossier */
-            dossier: string;
-            /** Entreprise */
-            entreprise: string;
-            /** Etat */
-            etat: ("en_preparation" | "prete") | ("envoyee" | "en_entretien" | "offre_recue") | "abandonnee" | ("acceptee" | "refusee" | "declinee" | "sans_reponse");
-            /** Intitule */
-            intitule: string;
-            /** Pdfs */
-            pdfs: components["schemas"]["PdfDEnvoi"][];
-            /** Source Proposee */
-            source_proposee: string;
-            /** Url */
-            url: string | null;
-        };
         /** Evenement */
         Evenement: {
             /** Date */
@@ -1388,18 +1371,11 @@ export interface components {
             /** Ville */
             ville: string;
         };
-        /** PdfCompiles */
-        PdfCompiles: {
-            /** Cv */
-            cv: boolean;
-            /** Lettre */
-            lettre: boolean;
-        };
         /**
-         * PdfDEnvoi
-         * @description Un PDF copié dans le dossier de la Candidature à « prête », à joindre.
+         * PdfAJoindre
+         * @description Un PDF copié dans le dossier de la Candidature à « prête », à joindre à l'Envoi.
          */
-        PdfDEnvoi: {
+        PdfAJoindre: {
             /**
              * Document
              * @enum {string}
@@ -1407,6 +1383,13 @@ export interface components {
             document: "lettre" | "cv";
             /** Nom */
             nom: string;
+        };
+        /** PdfCompiles */
+        PdfCompiles: {
+            /** Cv */
+            cv: boolean;
+            /** Lettre */
+            lettre: boolean;
         };
         /** PileDeLabels */
         PileDeLabels: {
@@ -1720,6 +1703,31 @@ export interface components {
             /** Error Type */
             type: string;
         };
+        /**
+         * VueEnvoi
+         * @description Ce qu'il faut pour soumettre le Dossier, dans l'ordre de la vue Envoi.
+         */
+        VueEnvoi: {
+            champs_usuels: components["schemas"]["ChampsUsuels"];
+            /** Dossier */
+            dossier: string;
+            /** Entreprise */
+            entreprise: string;
+            /** Etat */
+            etat: ("en_preparation" | "prete") | ("envoyee" | "en_entretien" | "offre_recue") | "abandonnee" | ("acceptee" | "refusee" | "declinee" | "sans_reponse");
+            /** Intitule */
+            intitule: string;
+            /** Lettre En Texte */
+            lettre_en_texte: string | null;
+            /** Pdfs */
+            pdfs: components["schemas"]["PdfAJoindre"][];
+            /** Questions Indisponibles */
+            questions_indisponibles: string | null;
+            /** Source Suggeree */
+            source_suggeree: string;
+            /** Url */
+            url: string | null;
+        };
     };
     responses: never;
     parameters: never;
@@ -1859,7 +1867,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DossierDEnvoi"];
+                    "application/json": components["schemas"]["VueEnvoi"];
                 };
             };
             /** @description Validation Error */
