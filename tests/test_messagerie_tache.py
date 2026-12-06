@@ -51,7 +51,7 @@ def _declencher(engine, heartbeats):
     return asyncio.run(scenario())
 
 
-def test_la_tache_planifiee_releve_la_boite(engine, boite):
+def test_la_tache_planifiee_releve_laboite_de(engine, boite):
     asyncio.run(TACHE.executer(None))
 
     assert _nombre_de_messages(engine) == 4

@@ -13,6 +13,11 @@ StatutMessage = Literal["a_traiter", "en_attente_de_lecture", "envoye", "ecarte"
 `en_attente_de_lecture` : email d'alerte, lu Source par Source par l'autre backlog (#29) ;
 `envoye` : dossier Envoyés ; `ecarte` : écarté par le filtre, sans corps conservé."""
 
+RattachePar = Literal["regle", "llm"]
+ClasseEmail = Literal[
+    "refus", "entretien", "reponse", "accuse_reception", "profil_transmis", "autre"
+]
+
 
 class MessageReleve(Base):
     __tablename__ = "message_releve"
@@ -39,6 +44,14 @@ class MessageReleve(Base):
     statut: Mapped[StatutMessage] = mapped_column(String)
     motif_ecart: Mapped[str | None] = mapped_column(String)
     releve_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    traite_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """Quand la détection des transitions l'a lue ; un message traité n'est jamais relu."""
+    dossier_rattache: Mapped[str | None] = mapped_column(String)
+    """La Candidature à laquelle le message est rattaché ; `None` après traitement : le message
+    n'est rattaché à aucune."""
+    rattache_par: Mapped[RattachePar | None] = mapped_column(String)
+    classe: Mapped[ClasseEmail | None] = mapped_column(String)
+    """Ce que le classement a reconnu dans un message reçu ; `None` pour un message envoyé."""
 
 
 class CurseurReleve(Base):

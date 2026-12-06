@@ -89,6 +89,14 @@ class Transition(BaseModel):
     """Exigé pour passer à « envoyée », et seulement pour elle."""
 
 
+class EnvoiParEmail(BaseModel):
+    """Le jour d'un Envoi fait par email."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    jour: dt.date
+
+
 class VarianteCv(BaseModel):
     """Ce que l'agent écrit dans une Variante CV : le fichier de contenu de base, `\\jobtitle`
     et `\\cvaccroche`."""
@@ -203,6 +211,13 @@ class Depot(Protocol):
 
         Lève `EcritureRefusee` si la machine à états refuse la transition.
         """
+        ...
+
+    def enregistrer_envoi_par_email(self, dossier: str, jour: dt.date) -> None:
+        """Passe la Candidature de « prête » à « envoyée » en un commit : l'Envoi daté de `jour`,
+        de Source « Email », et son événement `envoi` au journal. L'email envoyé par Théo depuis
+        sa messagerie, détecté dans les Envoyés, en est la preuve. Lève `EcritureRefusee` hors
+        de « prête »."""
         ...
 
     def marquer_prete(self, dossier: str, jour: dt.date) -> None:

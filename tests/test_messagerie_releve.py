@@ -42,7 +42,7 @@ def _messages(engine, dossier: str | None = None) -> list[MessageReleve]:
         return list(session.scalars(requete))
 
 
-def test_la_releve_stocke_metadonnees_et_corps_des_messages_de_la_boite_de_reception(
+def test_la_releve_stocke_metadonnees_et_corps_des_messages_de_laboite_de_de_reception(
     engine, boite, horloge
 ):
     relever(boite, engine, horloge)
@@ -174,7 +174,9 @@ def test_un_dossier_renumerote_par_le_serveur_est_relu_sans_doublon(engine, boit
     assert [m.objet for m in _messages(engine)[avant:]] == ["Retour"]
 
 
-def test_une_boite_servie_par_petits_lots_est_relevee_en_entier_d_un_seul_passage(engine, horloge):
+def test_uneboite_de_servie_par_petits_lots_est_relevee_en_entier_d_un_seul_passage(
+    engine, horloge
+):
     boite = MessagerieFactice.depuis_fixtures(FIXTURES)
     boite.limiter_les_lots(1)
 

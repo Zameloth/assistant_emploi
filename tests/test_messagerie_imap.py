@@ -73,7 +73,7 @@ def _se_connecter(connexion):
     return connecter
 
 
-def _boite(**options) -> tuple[MessagerieImap, ConnexionImapSimulee]:
+def boite_de(**options) -> tuple[MessagerieImap, ConnexionImapSimulee]:
     messages = {
         1: (FIXTURES / "INBOX" / "accuse_reception.eml").read_bytes(),
         2: (FIXTURES / "INBOX" / "proposition_entretien.eml").read_bytes(),
@@ -92,7 +92,7 @@ def _boite(**options) -> tuple[MessagerieImap, ConnexionImapSimulee]:
 
 
 def test_lire_rend_les_messages_apres_l_uid_et_l_uidvalidity_du_dossier():
-    imap, connexion = _boite()
+    imap, connexion = boite_de()
 
     with imap.ouvrir() as boite:
         lot = boite.lire("INBOX", apres_uid=1)
@@ -107,14 +107,14 @@ def test_lire_rend_les_messages_apres_l_uid_et_l_uidvalidity_du_dossier():
 
 
 def test_lire_ne_rend_rien_quand_il_n_y_a_rien_de_nouveau():
-    imap, _ = _boite()
+    imap, _ = boite_de()
 
     with imap.ouvrir() as boite:
         assert boite.lire("INBOX", apres_uid=3).messages == ()
 
 
 def test_lire_rend_au_plus_un_lot_les_plus_anciens_d_abord():
-    imap, _ = _boite(taille_lot=2)
+    imap, _ = boite_de(taille_lot=2)
 
     with imap.ouvrir() as boite:
         assert [m.uid for m in boite.lire("INBOX", apres_uid=0).messages] == [1, 2]
@@ -149,7 +149,7 @@ def test_sans_identifiants_bridge_la_releve_echoue_sans_ouvrir_de_connexion():
 
 
 def test_un_message_disparu_entre_la_recherche_et_la_lecture_est_ignore():
-    imap, connexion = _boite()
+    imap, connexion = boite_de()
     connexion.disparus = {2}
 
     with imap.ouvrir() as boite:
@@ -159,7 +159,7 @@ def test_un_message_disparu_entre_la_recherche_et_la_lecture_est_ignore():
 
 
 def test_les_messages_d_un_lot_sont_lus_d_un_seul_fetch_avec_leur_date_de_reception():
-    imap, connexion = _boite()
+    imap, connexion = boite_de()
 
     with imap.ouvrir() as boite:
         lot = boite.lire("INBOX", apres_uid=0)
@@ -169,7 +169,7 @@ def test_les_messages_d_un_lot_sont_lus_d_un_seul_fetch_avec_leur_date_de_recept
 
 
 def test_une_releve_n_ouvre_qu_une_connexion_pour_tous_les_dossiers_et_tous_les_lots():
-    imap, connexion = _boite(taille_lot=2)
+    imap, connexion = boite_de(taille_lot=2)
 
     with imap.ouvrir() as boite:
         boite.lire("INBOX", apres_uid=0)
@@ -181,7 +181,7 @@ def test_une_releve_n_ouvre_qu_une_connexion_pour_tous_les_dossiers_et_tous_les_
 
 
 def test_la_date_de_reception_du_serveur_remplace_une_date_illisible():
-    imap, connexion = _boite()
+    imap, connexion = boite_de()
     connexion.messages = {
         1: (FIXTURES.parent / "messagerie_formats" / "date_illisible.eml").read_bytes()
     }

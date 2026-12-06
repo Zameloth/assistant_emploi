@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 from assistant_emploi.depot import brouillons as fichiers_brouillons
 from assistant_emploi.depot.compilation import (
@@ -32,6 +32,7 @@ from assistant_emploi.depot.fichiers import (
     Coordonnees,
     DepotFileError,
     EntrepriseCible,
+    Envoi,
     Evenement,
     FicheProjet,
     GoldenSet,
@@ -491,6 +492,20 @@ class ServiceDepot:
                 if brouillon.pdf is not None:
                     (self._racine / brouillon.pdf).unlink(missing_ok=True)
 
+    def enregistrer_envoi_par_email(self, dossier: str, jour: date) -> None:
+        """Lève `EcritureRefusee` si la Candidature n'est pas « prête »."""
+        transition = _transition(
+            Transition(vers="envoyee", date=jour, envoi=Envoi(date=jour, source=SOURCE_EMAIL))
+        )
+
+        def envoyer(suivi: SuiviCandidature) -> dict[str, object]:
+            champs = transition(suivi)
+            evenements = cast(list[Evenement], champs["evenements"])
+            return {**champs, "evenements": [*evenements, Evenement(date=jour, type="envoi")]}
+
+        with self._verrou:
+            self._modifier_suivi(dossier, f"Candidature {dossier} : envoyée par email", envoyer)
+
     def marquer_prete(self, dossier: str, jour: date) -> None:
         """Passe la Candidature à « prête » en un commit « Candidature <Entreprise> » : les PDF
         compilés des brouillons sont copiés dans son dossier sous les noms actuels (`CV <nom>.pdf`,
@@ -917,6 +932,10 @@ class ServiceDepot:
 
     def _git(self, *arguments: str) -> str:
         return _git(self._racine, *arguments, env=self._env, timeout=self._timeout)
+
+
+SOURCE_EMAIL = "Email"
+"""La Source d'un Envoi détecté dans les Envoyés : Théo a écrit depuis sa messagerie."""
 
 
 def _transition(transition: Transition) -> Callable[[SuiviCandidature], dict[str, object]]:

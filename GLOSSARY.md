@@ -183,7 +183,7 @@ _Avoid_: résultat, statut (l'état couvre aussi les étapes en cours)
 Un message de suivi envoyé à un recruteur quand une Candidature reste sans réponse.
 
 **Suggestion**:
-Ce que l'assistant soumet à Théo dans l'onglet À confirmer, calculé à partir des délais ou des emails : une Relance à faire, le passage à « sans réponse », l'abandon d'une Candidature dont l'Offre a disparu, un Entretien détecté. Théo la confirme, ce qui applique la transition par le service Dépôt, ou l'écarte ; une Suggestion qui ne vaut plus devient caduque.
+Ce que l'assistant soumet à Théo dans l'onglet À confirmer, calculé à partir des délais ou des emails : une Relance à faire, le passage à « sans réponse », l'abandon d'une Candidature dont l'Offre a disparu, un Entretien détecté, ou ce qu'un email relevé annonce (refus, réponse, accusé de réception, profil transmis, réouverture d'une Candidature « sans réponse », Relance ou Envoi détectés dans les Envoyés). Théo la confirme, ce qui applique la transition par le service Dépôt, ou l'écarte ; une Suggestion qui ne vaut plus devient caduque.
 _Avoid_: proposition (réservé à l'Offre reçue), alerte, tâche
 
 **Dépôt emploi**:

@@ -8,10 +8,11 @@ from datetime import date, datetime
 from typing import Literal
 
 from sqlalchemy import Date, DateTime, ForeignKey, Index, String, Text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from assistant_emploi.db import Base
 from assistant_emploi.depot.fichiers import TypeEntretien
+from assistant_emploi.messagerie.models import MessageReleve
 from assistant_emploi.suivi.etats import EtatCandidature
 
 
@@ -40,7 +41,22 @@ class CurseurCache(Base):
     commit: Mapped[str] = mapped_column(String, primary_key=True)
 
 
-TypeSuggestion = Literal["relance", "sans_reponse", "abandon", "entretien"]
+TypeSuggestion = Literal[
+    "relance",
+    "sans_reponse",
+    "abandon",
+    "entretien",
+    "refus",
+    "reponse",
+    "accuse_reception",
+    "profil_transmis",
+    "reouverture",
+    "relance_detectee",
+    "envoi_detecte",
+]
+"""Les quatre premières viennent des délais ; les autres d'un email relevé (`message_id`) :
+`reouverture` est un Entretien proposé par email sur une Candidature « sans réponse »,
+`relance_detectee` et `envoi_detecte` viennent des Envoyés."""
 StatutSuggestion = Literal["en_attente", "confirmee", "ecartee", "caduque"]
 """`caduque` : la Candidature a changé d'état, la suggestion ne vaut plus."""
 
@@ -65,6 +81,9 @@ class SuggestionEnBase(Base):
     date_entretien: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     """Pour un Entretien : la date proposée, puis celle que Théo a saisie."""
     type_entretien: Mapped[TypeEntretien | None] = mapped_column(String)
+    message_id: Mapped[int | None] = mapped_column(ForeignKey("message_releve.id"))
+    """L'email relevé d'où vient la suggestion, dont À confirmer montre l'extrait."""
+    message: Mapped[MessageReleve | None] = relationship(lazy="joined")
 
 
 DecisionTri = Literal["plus_tard", "ecartee", "postulee", "ignoree"]

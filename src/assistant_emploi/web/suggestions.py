@@ -11,6 +11,7 @@ from assistant_emploi.db import get_session
 from assistant_emploi.depot.fichiers import TypeEntretien
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge
+from assistant_emploi.messagerie.detection import lister_non_rattaches as lister_non_rattaches_
 from assistant_emploi.suivi.cache import lire_candidature
 from assistant_emploi.suivi.models import StatutSuggestion, TypeSuggestion
 from assistant_emploi.suivi.suggestions import (
@@ -37,6 +38,14 @@ _STATUTS: dict[type[Exception], int] = {
 }
 
 
+class ExtraitAffiche(BaseModel):
+    """L'extrait utile de l'email d'où vient une suggestion."""
+
+    objet: str
+    expediteur: str
+    recu_le: datetime
+
+
 class SuggestionAffichee(BaseModel):
     id: int
     dossier: str
@@ -48,6 +57,15 @@ class SuggestionAffichee(BaseModel):
     intitule: str | None
     date_entretien: datetime | None
     type_entretien: TypeEntretien | None
+    message: ExtraitAffiche | None
+    """Pour une suggestion venue d'un email : son objet, son expéditeur et sa date."""
+
+
+class MessageNonRattacheAffiche(BaseModel):
+    id: int
+    objet: str
+    expediteur: str
+    recu_le: datetime
 
 
 class Confirmation(BaseModel):
@@ -60,9 +78,18 @@ class Confirmation(BaseModel):
 def _afficher(session: Session, suggestion: SuggestionResumee) -> SuggestionAffichee:
     candidature = lire_candidature(session, suggestion.dossier)
     return SuggestionAffichee(
-        **vars(suggestion),
+        **{**vars(suggestion), "message": _extrait(suggestion)},
         entreprise=candidature.entreprise if candidature else None,
         intitule=candidature.intitule if candidature else None,
+    )
+
+
+def _extrait(suggestion: SuggestionResumee) -> ExtraitAffiche | None:
+    message = suggestion.message
+    if message is None:
+        return None
+    return ExtraitAffiche(
+        objet=message.objet, expediteur=message.expediteur, recu_le=message.recu_le
     )
 
 
@@ -73,6 +100,20 @@ def _refuser(erreur: Exception) -> NoReturn:
 @router.get("/suggestions")
 def lister(session: Annotated[Session, Depends(get_session)]) -> list[SuggestionAffichee]:
     return [_afficher(session, p) for p in lister_suggestions(session)]
+
+
+@router.get("/messages/non-rattaches")
+def lister_non_rattaches(
+    session: Annotated[Session, Depends(get_session)],
+) -> list[MessageNonRattacheAffiche]:
+    """Les emails reçus que la détection n'a rattachés à aucune Candidature : visibles, sans
+    suggestion."""
+    return [
+        MessageNonRattacheAffiche(
+            id=m.id, objet=m.objet, expediteur=m.expediteur, recu_le=m.recu_le
+        )
+        for m in lister_non_rattaches_(session)
+    ]
 
 
 @router.get("/suggestions/{suggestion_id}")

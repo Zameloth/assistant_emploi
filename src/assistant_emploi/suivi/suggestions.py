@@ -6,7 +6,8 @@ service Dépôt, seul écrivain du Dépôt emploi (ADR 0001).
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from typing import Literal
 
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
@@ -15,6 +16,7 @@ from assistant_emploi.depot.fichiers import Evenement, SuiviCandidature, TypeEnt
 from assistant_emploi.depot.port import Depot, EcritureRefusee, Transition
 from assistant_emploi.horloge import PARIS, Horloge
 from assistant_emploi.jours_ouvres import ajouter_jours_ouvres
+from assistant_emploi.messagerie.models import MessageReleve
 from assistant_emploi.suivi.etats import EtatCandidature
 from assistant_emploi.suivi.models import (
     CandidatureEnCache,
@@ -42,6 +44,16 @@ class SaisieIncomplete(ValueError):
 
 
 @dataclass(frozen=True)
+class ExtraitMessage:
+    """Ce que À confirmer montre de l'email d'où vient une suggestion."""
+
+    objet: str
+    expediteur: str
+    recu_le: datetime
+    destinataires: list[str]
+
+
+@dataclass(frozen=True)
 class SuggestionResumee:
     id: int
     dossier: str
@@ -50,6 +62,7 @@ class SuggestionResumee:
     creee_le: datetime
     date_entretien: datetime | None
     type_entretien: TypeEntretien | None
+    message: ExtraitMessage | None = None
 
 
 def actualiser_suggestions(depot: Depot, engine: Engine, horloge: Horloge) -> int:
@@ -82,6 +95,10 @@ def _marquer_caduque(ligne: SuggestionEnBase, horloge: Horloge) -> None:
     ligne.traitee_le = horloge.maintenant()
 
 
+_ETATS_OUVERTS = ("envoyee", "en_entretien", "sans_reponse")
+"""Les états où un email de l'employeur a encore un sens (une Issue définitive n'en a plus)."""
+
+
 def _vaut_encore(type_: TypeSuggestion, suivi: SuiviCandidature) -> bool:
     """La suggestion tient pour l'état actuel de la Candidature (les délais ne comptent plus :
     ils ont été atteints à la création)."""
@@ -91,6 +108,14 @@ def _vaut_encore(type_: TypeSuggestion, suivi: SuiviCandidature) -> bool:
         return suivi.etat in ("en_preparation", "prete")
     if type_ == "relance":
         return _relancable(suivi)
+    if type_ in ("refus", "reponse", "accuse_reception", "profil_transmis"):
+        return suivi.etat in _ETATS_OUVERTS
+    if type_ == "reouverture":
+        return suivi.etat == "sans_reponse"
+    if type_ == "relance_detectee":
+        return suivi.etat in ("envoyee", "en_entretien")
+    if type_ == "envoi_detecte":
+        return suivi.etat == "prete"
     return True
 
 
@@ -184,7 +209,18 @@ def ecarter_suggestion(session: Session, suggestion_id: int, horloge: Horloge) -
 _TRANSITION_DU_TYPE: dict[TypeSuggestion, EtatCandidature] = {
     "sans_reponse": "sans_reponse",
     "abandon": "abandonnee",
+    "refus": "refusee",
 }
+
+_EVENEMENT_DE_L_EMAIL: dict[
+    TypeSuggestion, Literal["accuse_reception", "profil_transmis", "reponse", "relance"]
+] = {
+    "accuse_reception": "accuse_reception",
+    "profil_transmis": "profil_transmis",
+    "reponse": "reponse",
+    "relance_detectee": "relance",
+}
+"""L'événement du journal qu'une suggestion venue d'un email ajoute, daté du jour de l'email."""
 
 
 def suggerer_entretien(
@@ -200,6 +236,28 @@ def suggerer_entretien(
     ligne = _creer(session, dossier, "entretien", horloge)
     ligne.date_entretien = date_entretien
     ligne.type_entretien = type_entretien
+    return _resume(ligne)
+
+
+def suggerer_depuis_email(
+    session: Session,
+    dossier: str,
+    type_: TypeSuggestion,
+    message_id: int,
+    horloge: Horloge,
+    *,
+    date_entretien: datetime | None = None,
+    type_entretien: TypeEntretien | None = None,
+) -> SuggestionResumee:
+    """Suggère la transition ou l'événement qu'un email relevé annonce, avec la date et le type
+    d'Entretien que l'email laisse deviner. Une suggestion par email : la détection ne lit
+    jamais deux fois le même message. L'appelant valide la session."""
+    ligne = _creer(session, dossier, type_, horloge)
+    ligne.message_id = message_id
+    ligne.date_entretien = date_entretien
+    ligne.type_entretien = type_entretien
+    session.flush()
+    session.refresh(ligne)
     return _resume(ligne)
 
 
@@ -231,7 +289,14 @@ def confirmer_suggestion(
         depot.ajouter_evenement(
             ligne.dossier, Evenement(date=horloge.aujourd_hui(), type="relance")
         )
-    if ligne.type == "entretien":
+    if ligne.type in _EVENEMENT_DE_L_EMAIL:
+        depot.ajouter_evenement(
+            ligne.dossier,
+            Evenement(date=_jour_de_l_email(ligne), type=_EVENEMENT_DE_L_EMAIL[ligne.type]),
+        )
+    if ligne.type == "envoi_detecte":
+        depot.enregistrer_envoi_par_email(ligne.dossier, _jour_de_l_email(ligne))
+    if ligne.type in ("entretien", "reouverture"):
         _confirmer_entretien(ligne, depot, horloge, date_entretien, type_entretien)
     vers = _TRANSITION_DU_TYPE.get(ligne.type)
     if vers is not None:
@@ -241,6 +306,14 @@ def confirmer_suggestion(
         )
     ligne.statut = "confirmee"
     ligne.traitee_le = horloge.maintenant()
+
+
+def _jour_de_l_email(ligne: SuggestionEnBase) -> date:
+    """Le jour (heure de Paris) où l'email a été reçu ou envoyé."""
+    assert ligne.message is not None, "une suggestion d'email garde son message"
+    recu_le = _extrait(ligne.message)
+    assert recu_le is not None
+    return recu_le.recu_le.astimezone(PARIS).date()
 
 
 def _confirmer_entretien(
@@ -313,4 +386,16 @@ def _resume(ligne: SuggestionEnBase) -> SuggestionResumee:
         creee_le=_instant(ligne.creee_le),
         date_entretien=_instant(ligne.date_entretien) if ligne.date_entretien else None,
         type_entretien=ligne.type_entretien,
+        message=_extrait(ligne.message),
+    )
+
+
+def _extrait(message: MessageReleve | None) -> ExtraitMessage | None:
+    if message is None:
+        return None
+    return ExtraitMessage(
+        objet=message.objet,
+        expediteur=message.expediteur,
+        recu_le=message.recu_le if message.recu_le.tzinfo else message.recu_le.replace(tzinfo=UTC),
+        destinataires=list(message.destinataires),
     )

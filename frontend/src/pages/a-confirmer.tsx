@@ -3,7 +3,12 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
-import { LIBELLES_SUGGESTION, TYPES_ENTRETIEN, type TypeEntretien } from "@/lib/libelles-suivi";
+import {
+  LIBELLES_SUGGESTION,
+  TYPES_AVEC_ENTRETIEN,
+  TYPES_ENTRETIEN,
+  type TypeEntretien,
+} from "@/lib/libelles-suivi";
 
 type Suggestion = components["schemas"]["SuggestionAffichee"];
 
@@ -19,6 +24,7 @@ const libelleConfirmer = (type: Suggestion["type"]) =>
   type === "relance" ? "Je l'ai relancé moi-même" : "Confirmer";
 
 const PARIS = "Europe/Paris";
+const JOUR = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeZone: PARIS });
 
 function partiesDeParis(instant: Date) {
   return Object.fromEntries(
@@ -104,6 +110,7 @@ const BOUTON =
 const BOUTON_PRINCIPAL = `${BOUTON} bg-primary text-primary-foreground hover:bg-primary/90`;
 
 function Resume({ suggestion }: { suggestion: Suggestion }) {
+  const { message } = suggestion;
   return (
     <>
       <span className="font-medium">{LIBELLES_SUGGESTION[suggestion.type]}</span>
@@ -111,6 +118,11 @@ function Resume({ suggestion }: { suggestion: Suggestion }) {
         {suggestion.entreprise ?? suggestion.dossier}
         {suggestion.intitule ? ` · ${suggestion.intitule}` : ""}
       </span>
+      {message && (
+        <span className="block text-sm text-muted-foreground">
+          « {message.objet} » · {message.expediteur} · {JOUR.format(new Date(message.recu_le))}
+        </span>
+      )}
     </>
   );
 }
@@ -162,7 +174,7 @@ function Ligne({ suggestion }: { suggestion: Suggestion }) {
       <Boutons
         suggestion={suggestion}
         decision={decision}
-        avecConfirmer={suggestion.type !== "entretien"}
+        avecConfirmer={!TYPES_AVEC_ENTRETIEN.includes(suggestion.type)}
       />
     </li>
   );
@@ -181,6 +193,34 @@ export function PageAConfirmer() {
       )}
       <ul className="mt-4 flex flex-col gap-3">
         {suggestions.data?.map((p) => <Ligne key={p.id} suggestion={p} />)}
+      </ul>
+      <EmailsNonRattaches />
+    </section>
+  );
+}
+
+/** Les emails reçus qu'aucune Candidature ne réclame : visibles, jamais une suggestion. */
+function EmailsNonRattaches() {
+  const messages = useQuery({
+    queryKey: ["messages-non-rattaches"],
+    queryFn: async () => (await api.GET("/api/messages/non-rattaches")).data ?? [],
+  });
+  if (!Array.isArray(messages.data) || messages.data.length === 0) return null;
+  return (
+    <section aria-label="Emails non rattachés" className="mt-8">
+      <h2 className="text-lg font-semibold">Emails non rattachés</h2>
+      <p className="text-sm text-muted-foreground">
+        Reçus, mais liés à aucune Candidature : rien n'est suggéré.
+      </p>
+      <ul className="mt-2 flex flex-col gap-2">
+        {messages.data.map((m) => (
+          <li key={m.id} className="rounded-lg border border-border p-3 text-sm">
+            <span className="font-medium">{m.objet}</span>
+            <span className="block text-muted-foreground">
+              {m.expediteur} · {JOUR.format(new Date(m.recu_le))}
+            </span>
+          </li>
+        ))}
       </ul>
     </section>
   );
@@ -261,7 +301,7 @@ export function PageDetailAConfirmer({ id }: { id: string }) {
           </p>
           {p.statut !== "en_attente" ? (
             <p className="mt-4 text-sm font-medium">{STATUTS[p.statut]}</p>
-          ) : p.type === "entretien" ? (
+          ) : TYPES_AVEC_ENTRETIEN.includes(p.type) ? (
             <>
               <FormulaireEntretien
                 suggestion={p}
