@@ -18,11 +18,11 @@ from assistant_emploi.depot import brouillons as fichiers_brouillons
 from assistant_emploi.depot.compilation import (
     LIBELLES,
     REPERTOIRES,
-    TITRES_DES_PDF,
     ConfigCompilation,
     DocumentCompile,
     ResultatCompilation,
     compiler_documents,
+    nom_de_pdf,
 )
 from assistant_emploi.depot.fichiers import (
     AccesAts,
@@ -32,6 +32,7 @@ from assistant_emploi.depot.fichiers import (
     Coordonnees,
     DepotFileError,
     EntrepriseCible,
+    Envoi,
     Evenement,
     FicheProjet,
     GoldenSet,
@@ -483,6 +484,31 @@ class ServiceDepot:
             if transition.vers == "abandonnee" and avant == ["en_preparation"]:
                 self._supprimer_brouillons(dossier)
 
+    def marquer_envoyee(self, dossier: str, envoi: Envoi) -> None:
+        """Passe la Candidature « prête » à « envoyée » en un commit : `envoi` (date et Source
+        utilisée), la Variante CV (celle commitée à « prête » pour la Candidature, sinon celle
+        que le suivi nomme déjà) et un événement `envoi` au journal. Lève `EcritureRefusee` si la
+        machine à états refuse la transition."""
+
+        def envoyer(suivi: SuiviCandidature) -> dict[str, object]:
+            try:
+                etat = appliquer_transition(suivi.etat, "envoyee")
+            except TransitionRefusee as refus:
+                raise EcritureRefusee(str(refus)) from refus
+            variante = next(
+                (Path(v.chemin).name for v in self._variantes_cv() if v.candidature == dossier),
+                suivi.variante_cv,
+            )
+            return {
+                "etat": etat,
+                "envoi": envoi,
+                "variante_cv": variante,
+                "evenements": [*suivi.evenements, Evenement(date=envoi.date, type="envoi")],
+            }
+
+        with self._verrou:
+            self._modifier_suivi(dossier, f"Candidature {dossier} : envoyée", envoyer)
+
     def _supprimer_brouillons(self, dossier: str) -> None:
         brouillons = self.brouillons(dossier)
         for brouillon in (brouillons.cv, brouillons.lettre):
@@ -512,9 +538,7 @@ class ServiceDepot:
                             f"PDF absent pour {LIBELLES[document]} : compiler les brouillons"
                             " avant « prête »"
                         )
-                    copie = (
-                        Path(CANDIDATURES) / dossier / _nom_de_pdf(TITRES_DES_PDF[document], nom)
-                    )
+                    copie = Path(CANDIDATURES) / dossier / nom_de_pdf(document, nom)
                     (racine / copie).write_bytes((racine / brouillon.pdf).read_bytes())
                     source = racine / brouillon.chemin
                     source.write_text(
@@ -700,6 +724,14 @@ class ServiceDepot:
             if brouillon is None or brouillon.pdf is None:
                 return None
             return (self._racine / brouillon.pdf).read_bytes()
+
+    def pdf_du_dossier(self, dossier: str, document: DocumentCompile) -> bytes | None:
+        """Le PDF de la Variante CV (`cv`) ou de la lettre copié dans le dossier de la
+        Candidature à « prête », ou `None` s'il n'y est pas."""
+        nom = self.coordonnees().nom
+        with self._lecture():
+            chemin = self._chemin_suivi(dossier).parent / nom_de_pdf(document, nom)
+            return chemin.read_bytes() if chemin.is_file() else None
 
     def compiler(self, lettre_tex: str, cv_tex: str) -> list[ResultatCompilation]:
         """Compile la lettre et la Variante CV, sous le verrou unique, dans une copie temporaire
@@ -936,12 +968,6 @@ def _transition(transition: Transition) -> Callable[[SuiviCandidature], dict[str
         return champs
 
     return changer
-
-
-def _nom_de_pdf(titre: str, nom: str | None) -> str:
-    """`CV Camille Martin.pdf`, `Lettre de motivation Camille Martin.pdf` : les noms des PDF
-    envoyés jusqu'ici ; sans nom dans `profil.tex`, le titre seul."""
-    return f"{titre} {nom}.pdf" if nom else f"{titre}.pdf"
 
 
 def _nom_de_dossier(entreprise: str, jour: date) -> str:

@@ -17,6 +17,7 @@ from assistant_emploi.depot.fichiers import (
     Coordonnees,
     DepotFileError,
     EntrepriseCible,
+    Envoi,
     Evenement,
     FicheProjet,
     GoldenSet,
@@ -111,6 +112,10 @@ class ClientDepot:
         chemin = f"{_candidature(dossier)}/prete"
         self._verifier(self._http.post(chemin, json=prete.model_dump(mode="json")))
 
+    def marquer_envoyee(self, dossier: str, envoi: Envoi) -> None:
+        chemin = f"{_candidature(dossier)}/envoi"
+        self._verifier(self._http.post(chemin, json=envoi.model_dump(mode="json")))
+
     def ecrire_variante_cv(
         self, dossier: str, *, langue: Langue, contenu: str, jobtitle: str, cvaccroche: str
     ) -> str:
@@ -137,7 +142,13 @@ class ClientDepot:
         self._verifier(self._http.post(chemin, json=modification.model_dump()))
 
     def pdf_brouillon(self, dossier: str, document: DocumentCompile) -> bytes | None:
-        reponse = self._http.get(f"{_candidature(dossier)}/brouillons/{document}/pdf")
+        return self._pdf(f"{_candidature(dossier)}/brouillons/{document}/pdf")
+
+    def pdf_du_dossier(self, dossier: str, document: DocumentCompile) -> bytes | None:
+        return self._pdf(f"{_candidature(dossier)}/pdf/{document}")
+
+    def _pdf(self, chemin: str) -> bytes | None:
+        reponse = self._http.get(chemin)
         if reponse.status_code == 404 and _erreur(reponse) == "pdf_absent":
             return None
         self._verifier(reponse)

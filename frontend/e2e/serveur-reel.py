@@ -1,10 +1,11 @@
-"""Sert l'app web contre le vrai backend, pour l'e2e « réel » : le Dépôt emploi est le persona
-dans un dépôt git temporaire, la base un SQLite monté par les migrations, la SPA le build de
+"""Sert l'app web contre le vrai backend, pour l'e2e « réel » : le Dépôt emploi est le persona dans
+un dépôt git temporaire, la base un SQLite monté par les migrations, la SPA le build de
 `frontend/dist`. Une Candidature envoyée et sa suggestion « sans réponse » sont déjà là, une
 Candidature en préparation au Dossier prêt à relire, avec une Réponse générée à une Question de
-son formulaire, trois Offres évaluées (entreprises fictives) dans la pile de Tri, deux Offres à
-labelliser (les `annonce.md` des Candidatures du persona) dans l'onglet Labels, et deux autres,
-labellisées il y a trois semaines, pour son mode cohérence.
+son formulaire, une Candidature « prête » à soumettre depuis la vue Envoi, trois Offres évaluées
+(entreprises fictives) dans la pile de Tri, deux Offres à labelliser (les `annonce.md` des
+Candidatures du persona) dans l'onglet Labels, et deux autres, labellisées il y a trois
+semaines, pour son mode cohérence.
 
 Usage : `python serveur-reel.py <dossier de travail> <port>` ; le Dépôt est lu par le test dans
 `<dossier de travail>/depot/clone`.
@@ -160,6 +161,27 @@ lettre = depot.ecrire_lettre(
 clone = travail / "depot" / "clone"
 (clone / cv).with_suffix(".pdf").write_bytes(pdf_d_une_page("CV Orvanne"))
 (clone / lettre).with_suffix(".pdf").write_bytes(pdf_d_une_page("Lettre Orvanne"))
+# Une Candidature « prête » : brouillons écrits, PDF posés comme compilés, puis « prête », qui
+# copie les PDF dans son dossier ; la vue Envoi la soumet (#63).
+velmora = depot.creer_candidature(
+    NouvelleCandidature(
+        offre=OffreSuivie(
+            intitule="Data Scientist",
+            entreprise="Velmora",
+            url="https://example.com/velmora/1",
+            source="LinkedIn",
+        ),
+        date=dt.date(2026, 11, 25),
+    )
+)
+cv_velmora = depot.ecrire_variante_cv(
+    velmora, langue="fr", contenu="fr_content", jobtitle="Data Scientist", cvaccroche="Accroche."
+)
+lettre_velmora = depot.ecrire_lettre(velmora, macros={"entreprise": "Velmora"})
+(clone / cv_velmora).with_suffix(".pdf").write_bytes(pdf_d_une_page("CV Velmora"))
+(clone / lettre_velmora).with_suffix(".pdf").write_bytes(pdf_d_une_page("Lettre Velmora"))
+depot.marquer_prete(velmora, dt.date(2026, 11, 27))
+
 passe = RapportPasse(
     affirmations=[
         Affirmation(
@@ -214,6 +236,20 @@ with Session(engine) as session, session.begin():
             empreinte_passe=empreinte_des_brouillons(depot.brouillons(orvanne)),
             justifications={},
             citations=[],
+        )
+    )
+    # le Dossier de Velmora, généré puis relu : son formulaire (champs, lettre) se lit
+    session.add(
+        DossierEnBase(
+            dossier=velmora,
+            offre_id=None,
+            statut="pret_a_relire",
+            je_postule_le=horloge.maintenant(),
+            pret_a_relire_le=horloge.maintenant(),
+            langue="fr",
+            variante_cv=cv_velmora,
+            lettre=lettre_velmora,
+            reprises=0,
         )
     )
     session.add(

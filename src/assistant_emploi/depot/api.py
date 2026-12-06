@@ -17,6 +17,7 @@ from assistant_emploi.depot.fichiers import (
     Coordonnees,
     DepotFileError,
     EntrepriseCible,
+    Envoi,
     Evenement,
     FicheProjet,
     GoldenSet,
@@ -173,6 +174,10 @@ def create_app(service: ServiceDepot) -> FastAPI:
     def marquer_prete(dossier: str, prete: Prete) -> None:
         service.marquer_prete(dossier, prete.jour)
 
+    @app.post("/candidatures/{dossier}/envoi", status_code=204)
+    def marquer_envoyee(dossier: str, envoi: Envoi) -> None:
+        service.marquer_envoyee(dossier, envoi)
+
     @app.post("/candidatures/{dossier}/modifications-de-contenu", status_code=204)
     def appliquer_modification_de_contenu(dossier: str, modification: ModificationAcceptee) -> None:
         service.appliquer_modification_de_contenu(dossier, **modification.model_dump())
@@ -196,6 +201,13 @@ def create_app(service: ServiceDepot) -> FastAPI:
     @app.get("/candidatures/{dossier}/brouillons/{document}/pdf")
     def pdf_brouillon(dossier: str, document: DocumentCompile) -> Response:
         pdf = service.pdf_brouillon(dossier, document)
+        if pdf is None:
+            return JSONResponse({"erreur": "pdf_absent"}, status_code=404)
+        return Response(pdf, media_type="application/pdf")
+
+    @app.get("/candidatures/{dossier}/pdf/{document}")
+    def pdf_du_dossier(dossier: str, document: DocumentCompile) -> Response:
+        pdf = service.pdf_du_dossier(dossier, document)
         if pdf is None:
             return JSONResponse({"erreur": "pdf_absent"}, status_code=404)
         return Response(pdf, media_type="application/pdf")

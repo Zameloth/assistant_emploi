@@ -96,7 +96,7 @@ function Copier({
   );
 }
 
-function ChampsUsuelsDuProfil({ champs }: { champs: ChampsUsuels }) {
+export function ChampsUsuelsDuProfil({ champs }: { champs: ChampsUsuels }) {
   return (
     <section aria-label="Champs usuels" className="mt-4">
       <h3 className="text-sm font-semibold">Champs usuels</h3>
@@ -116,7 +116,7 @@ function ChampsUsuelsDuProfil({ champs }: { champs: ChampsUsuels }) {
   );
 }
 
-function Pretentions({ dossier, formulaire }: { dossier: string; formulaire: FormulaireLu }) {
+export function Pretentions({ dossier, formulaire }: { dossier: string; formulaire: FormulaireLu }) {
   const { proposition, plancher, retenues, figees } = formulaire.pretentions;
   const [montant, setMontant] = useState(String(retenues));
   const { action, erreur } = useAction(dossier, (valeur: number | null) =>
@@ -180,7 +180,7 @@ function Pretentions({ dossier, formulaire }: { dossier: string; formulaire: For
   );
 }
 
-function LettreEnTexte({ lettre }: { lettre: string | null }) {
+export function LettreEnTexte({ lettre }: { lettre: string | null }) {
   return (
     <section aria-label="Lettre en texte" className="mt-4">
       <div className="flex items-center justify-between gap-2">
@@ -432,10 +432,9 @@ function NouvelleQuestion({ dossier }: { dossier: string }) {
   );
 }
 
-/** Ce qu'il faut pour remplir le formulaire de l'Offre : latéral sur PC, plein écran sur
- * téléphone. Se relit tant qu'une Réponse est en cours de rédaction. */
-export function Formulaire({ dossier, surPc }: { dossier: string; surPc: boolean }) {
-  const lu = useQuery({
+/** Le formulaire lu de l'API ; relu tant qu'une Réponse est en cours de rédaction. */
+export function useFormulaire(dossier: string) {
+  return useQuery({
     queryKey: ["formulaire", dossier],
     queryFn: async () =>
       (
@@ -448,7 +447,48 @@ export function Formulaire({ dossier, surPc }: { dossier: string; surPc: boolean
         ? 5000
         : false,
   });
-  const f = lu.data;
+}
+
+/** Les Questions de formulaire et leurs Réponses, puis l'ajout d'une Question (rédaction,
+ * Passe de vérification, relecture rapide, puis validation qui commite `reponses.md`). */
+export function QuestionsDeFormulaire({
+  dossier,
+  formulaire: f,
+}: {
+  dossier: string;
+  formulaire: FormulaireLu;
+}) {
+  return (
+    <section aria-label="Questions de formulaire" className="mt-4">
+      <h3 className="text-sm font-semibold">Questions de formulaire</h3>
+      {!f.ouvert && (
+        <p className="mt-1 text-sm text-muted-foreground">
+          La Candidature a atteint son Issue : la liste est close.
+        </p>
+      )}
+      <div className="mt-2 flex flex-col gap-2">
+        {f.questions.map((q) => (
+          <CarteQuestion
+            key={`${q.id}-${q.statut}-${q.reponse ?? ""}`}
+            dossier={dossier}
+            question={q}
+            ouvert={f.ouvert}
+          />
+        ))}
+      </div>
+      {f.ouvert && (
+        <div className="mt-3">
+          <NouvelleQuestion dossier={dossier} />
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Ce qu'il faut pour remplir le formulaire de l'Offre : latéral sur PC, plein écran sur
+ * téléphone. */
+export function Formulaire({ dossier, surPc }: { dossier: string; surPc: boolean }) {
+  const f = useFormulaire(dossier).data;
   return (
     <aside
       aria-label="Formulaire de candidature"
@@ -482,29 +522,7 @@ export function Formulaire({ dossier, surPc }: { dossier: string; surPc: boolean
           <ChampsUsuelsDuProfil champs={f.champs_usuels} />
           <Pretentions dossier={dossier} formulaire={f} />
           <LettreEnTexte lettre={f.lettre_en_texte} />
-          <section aria-label="Questions de formulaire" className="mt-4">
-            <h3 className="text-sm font-semibold">Questions de formulaire</h3>
-            {!f.ouvert && (
-              <p className="mt-1 text-sm text-muted-foreground">
-                La Candidature a atteint son Issue : la liste est close.
-              </p>
-            )}
-            <div className="mt-2 flex flex-col gap-2">
-              {f.questions.map((q) => (
-                <CarteQuestion
-                  key={`${q.id}-${q.statut}-${q.reponse ?? ""}`}
-                  dossier={dossier}
-                  question={q}
-                  ouvert={f.ouvert}
-                />
-              ))}
-            </div>
-            {f.ouvert && (
-              <div className="mt-3">
-                <NouvelleQuestion dossier={dossier} />
-              </div>
-            )}
-          </section>
+          <QuestionsDeFormulaire dossier={dossier} formulaire={f} />
         </>
       )}
     </aside>

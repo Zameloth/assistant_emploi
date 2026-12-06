@@ -66,6 +66,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/candidatures/{dossier}/envoi": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Envoi
+         * @description Ce qu'il faut pour soumettre le Dossier, dans l'ordre de la vue Envoi.
+         */
+        get: operations["envoi_api_candidatures__dossier__envoi_get"];
+        put?: never;
+        /**
+         * Je L Ai Envoye
+         * @description « Je l'ai envoyé » : la Candidature passe à « envoyée », datée d'aujourd'hui, avec la
+         *     Source utilisée et la Variante CV. Refusé (409) hors de « prête ».
+         */
+        post: operations["je_l_ai_envoye_api_candidatures__dossier__envoi_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidatures/{dossier}/envoi/pdf/{document}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pdf
+         * @description Le PDF (`cv` ou `lettre`) copié dans le dossier à « prête », sous le nom envoyé, pour la
+         *     feuille de partage du téléphone.
+         */
+        get: operations["pdf_api_candidatures__dossier__envoi_pdf__document__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/candidatures/{dossier}/formulaire": {
         parameters: {
             query?: never;
@@ -1072,6 +1118,23 @@ export interface components {
             /** Segments */
             segments: components["schemas"]["Segment"][];
         };
+        /** DossierDEnvoi */
+        DossierDEnvoi: {
+            /** Dossier */
+            dossier: string;
+            /** Entreprise */
+            entreprise: string;
+            /** Etat */
+            etat: ("en_preparation" | "prete") | ("envoyee" | "en_entretien" | "offre_recue") | "abandonnee" | ("acceptee" | "refusee" | "declinee" | "sans_reponse");
+            /** Intitule */
+            intitule: string;
+            /** Pdfs */
+            pdfs: components["schemas"]["PdfDEnvoi"][];
+            /** Source Proposee */
+            source_proposee: string;
+            /** Url */
+            url: string | null;
+        };
         /** Evenement */
         Evenement: {
             /** Date */
@@ -1164,6 +1227,11 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** JeLAiEnvoye */
+        JeLAiEnvoye: {
+            /** Source */
+            source: string;
         };
         /** LabelAffiche */
         LabelAffiche: {
@@ -1326,6 +1394,19 @@ export interface components {
             cv: boolean;
             /** Lettre */
             lettre: boolean;
+        };
+        /**
+         * PdfDEnvoi
+         * @description Un PDF copié dans le dossier de la Candidature à « prête », à joindre.
+         */
+        PdfDEnvoi: {
+            /**
+             * Document
+             * @enum {string}
+             */
+            document: "lettre" | "cv";
+            /** Nom */
+            nom: string;
         };
         /** PileDeLabels */
         PileDeLabels: {
@@ -1749,6 +1830,102 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    envoi_api_candidatures__dossier__envoi_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DossierDEnvoi"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    je_l_ai_envoye_api_candidatures__dossier__envoi_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JeLAiEnvoye"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pdf_api_candidatures__dossier__envoi_pdf__document__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+                document: "lettre" | "cv";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": unknown;
+                };
             };
             /** @description Validation Error */
             422: {

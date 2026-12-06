@@ -212,6 +212,12 @@ class Depot(Protocol):
         préparation »."""
         ...
 
+    def marquer_envoyee(self, dossier: str, envoi: Envoi) -> None:
+        """« Je l'ai envoyé » : passe la Candidature « prête » à « envoyée » en un commit, avec
+        la date et la Source de l'Envoi, la Variante CV envoyée et un événement `envoi`. Lève
+        `EcritureRefusee` hors de « prête »."""
+        ...
+
     def ecrire_variante_cv(
         self, dossier: str, *, langue: Langue, contenu: str, jobtitle: str, cvaccroche: str
     ) -> str:
@@ -247,6 +253,11 @@ class Depot(Protocol):
     def pdf_brouillon(self, dossier: str, document: DocumentCompile) -> bytes | None:
         """Le PDF compilé du brouillon de la Variante CV (`cv`) ou de la lettre, ou `None` tant
         que ce brouillon n'est pas écrit ou compilé."""
+        ...
+
+    def pdf_du_dossier(self, dossier: str, document: DocumentCompile) -> bytes | None:
+        """Le PDF de la Variante CV (`cv`) ou de la lettre copié dans le dossier de la
+        Candidature à « prête », ou `None` s'il n'y est pas. Lève `CandidatureInconnue`."""
         ...
 
     def compiler_brouillons(self, dossier: str) -> list[ResultatCompilation]:

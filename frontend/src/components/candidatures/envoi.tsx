@@ -1,0 +1,233 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { type FormEvent, useState } from "react";
+import { Download, ExternalLink, Share, X } from "lucide-react";
+import { api } from "@/api/client";
+import type { components } from "@/api/schema";
+import { cn } from "@/lib/utils";
+import {
+  ChampsUsuelsDuProfil,
+  LettreEnTexte,
+  Pretentions,
+  QuestionsDeFormulaire,
+  useFormulaire,
+} from "./formulaire";
+
+type Pdf = components["schemas"]["PdfDEnvoi"];
+
+const BOUTON =
+  "flex items-center gap-2 rounded-md border border-border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50";
+
+/** Le téléphone sait-il partager des fichiers ? (iOS Safari : oui, depuis la PWA aussi) */
+function peutPartagerDesFichiers(): boolean {
+  return (
+    typeof navigator.canShare === "function" &&
+    navigator.canShare({ files: [new File([""], "test.pdf", { type: "application/pdf" })] })
+  );
+}
+
+const cheminDuPdf = (dossier: string, document: Pdf["document"]) =>
+  `/api/candidatures/${encodeURIComponent(dossier)}/envoi/pdf/${document}`;
+
+/** Un PDF à joindre par la feuille de partage : il est chargé d'avance, car iOS n'ouvre la
+ * feuille que dans le geste même de Théo, sans attente réseau entre les deux. */
+function PdfAPartager({ dossier, pdf }: { dossier: string; pdf: Pdf }) {
+  const fichier = useQuery({
+    queryKey: ["envoi", dossier, "pdf", pdf.document],
+    queryFn: async () => {
+      const { data } = await api.GET("/api/candidatures/{dossier}/envoi/pdf/{document}", {
+        params: { path: { dossier, document: pdf.document } },
+        parseAs: "blob",
+      });
+      return data ? new File([data], pdf.nom, { type: "application/pdf" }) : null;
+    },
+    staleTime: Infinity,
+  });
+  return (
+    <button
+      type="button"
+      className={BOUTON}
+      disabled={!fichier.data}
+      onClick={() => {
+        if (fichier.data) {
+          // Théo qui ferme la feuille sans choisir rejette la promesse : rien à signaler.
+          navigator.share({ files: [fichier.data] }).catch(() => {});
+        }
+      }}
+    >
+      <Share className="size-4" aria-hidden />
+      <span>
+        Partager <span className="sr-only">{pdf.nom}</span>
+      </span>
+      <span aria-hidden className="truncate text-muted-foreground">
+        {pdf.nom}
+      </span>
+    </button>
+  );
+}
+
+function PdfsAJoindre({ dossier, pdfs }: { dossier: string; pdfs: Pdf[] }) {
+  const partage = peutPartagerDesFichiers();
+  return (
+    <section aria-label="PDF" className="mt-4">
+      <h3 className="text-sm font-semibold">PDF</h3>
+      {pdfs.length === 0 && (
+        <p className="mt-1 text-sm text-muted-foreground">Aucun PDF dans le dossier.</p>
+      )}
+      <ul className="mt-1 flex flex-col gap-1">
+        {pdfs.map((pdf) => (
+          <li key={pdf.document}>
+            {partage ? (
+              <PdfAPartager dossier={dossier} pdf={pdf} />
+            ) : (
+              <a href={cheminDuPdf(dossier, pdf.document)} download={pdf.nom} className={BOUTON}>
+                <Download className="size-4" aria-hidden />
+                <span>
+                  Télécharger <span className="sr-only">{pdf.nom}</span>
+                </span>
+                <span aria-hidden className="truncate text-muted-foreground">
+                  {pdf.nom}
+                </span>
+              </a>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** « Je l'ai envoyé » : la Candidature passe à « envoyée », datée du jour, avec la Source
+ * utilisée (pré-remplie) ; le Dépôt y ajoute la Variante CV. */
+function JeLAiEnvoye({ dossier, sourceProposee }: { dossier: string; sourceProposee: string }) {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const [source, setSource] = useState(sourceProposee);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const envoyer = useMutation({
+    mutationFn: async (valeur: string) => {
+      const { response, error } = await api.POST("/api/candidatures/{dossier}/envoi", {
+        params: { path: { dossier } },
+        body: { source: valeur },
+      });
+      if (!response.ok) {
+        const detail = (error as { detail?: unknown } | undefined)?.detail;
+        throw new Error(typeof detail === "string" ? detail : `Échec (${response.status})`);
+      }
+    },
+    onMutate: () => setErreur(null),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["candidatures"] });
+      await queryClient.invalidateQueries({ queryKey: ["envoi", dossier] });
+      await navigate({ to: "/candidatures", search: { dossier } });
+    },
+    onError: (e: Error) => setErreur(e.message),
+  });
+  const soumettre = (e: FormEvent) => {
+    e.preventDefault();
+    if (source.trim()) envoyer.mutate(source.trim());
+  };
+  return (
+    <form aria-label="Je l'ai envoyé" onSubmit={soumettre} className="mt-6 flex flex-col gap-2">
+      <label className="flex flex-col gap-1 text-sm">
+        Source utilisée
+        <input
+          value={source}
+          onChange={(e) => setSource(e.target.value)}
+          className="rounded-md border border-border bg-background px-2 py-1.5 text-sm"
+        />
+      </label>
+      <button
+        type="submit"
+        disabled={!source.trim() || envoyer.isPending}
+        className="rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+      >
+        Je l'ai envoyé
+      </button>
+      {erreur && (
+        <p role="alert" className="text-sm text-destructive">
+          {erreur}
+        </p>
+      )}
+    </form>
+  );
+}
+
+/** La vue Envoi d'un Dossier « prête » (#63), dans l'ordre où Théo s'en sert sur le
+ * téléphone : ouvrir l'Offre, joindre les PDF, copier les champs, la lettre et les Réponses,
+ * puis « Je l'ai envoyé ». Latérale sur PC, plein écran sur téléphone. */
+export function Envoi({ dossier, surPc }: { dossier: string; surPc: boolean }) {
+  const lu = useQuery({
+    queryKey: ["envoi", dossier],
+    queryFn: async () =>
+      (await api.GET("/api/candidatures/{dossier}/envoi", { params: { path: { dossier } } }))
+        .data ?? null,
+  });
+  const e = lu.data;
+  const f = useFormulaire(dossier).data;
+  return (
+    <aside
+      aria-label={e ? `Envoi ${e.entreprise}` : "Envoi"}
+      className={cn(
+        "overflow-y-auto bg-background p-4",
+        surPc
+          ? "sticky top-0 h-dvh w-[28rem] shrink-0 self-start border-l border-border"
+          : "fixed inset-0 z-50",
+      )}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h2 className="text-lg font-semibold">Envoi</h2>
+          {e && (
+            <p className="text-sm text-muted-foreground">
+              {e.entreprise} · {e.intitule}
+            </p>
+          )}
+          <Link to="/candidatures" search={{ dossier }} className="text-sm text-primary underline">
+            Retour à la Candidature
+          </Link>
+        </div>
+        <Link
+          to="/candidatures"
+          search={{}}
+          aria-label="Fermer"
+          className="rounded-md p-1 hover:bg-muted"
+        >
+          <X className="size-5" aria-hidden />
+        </Link>
+      </div>
+      {e?.url && (
+        <a
+          href={e.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-4 flex items-center justify-center gap-2 rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground hover:bg-primary/90"
+        >
+          <ExternalLink className="size-4" aria-hidden />
+          Ouvrir l'Offre
+        </a>
+      )}
+      {e && <PdfsAJoindre dossier={dossier} pdfs={e.pdfs} />}
+      {f && (
+        <>
+          <ChampsUsuelsDuProfil champs={f.champs_usuels} />
+          <Pretentions dossier={dossier} formulaire={f} />
+          <LettreEnTexte lettre={f.lettre_en_texte} />
+          <QuestionsDeFormulaire dossier={dossier} formulaire={f} />
+        </>
+      )}
+      {e &&
+        (e.etat === "prete" ? (
+          <JeLAiEnvoye dossier={dossier} sourceProposee={e.source_proposee} />
+        ) : (
+          <p className="mt-6 text-sm font-medium">
+            {e.etat === "en_preparation"
+              ? "Le Dossier n'est pas encore prêt à envoyer."
+              : e.etat === "abandonnee"
+                ? "Candidature abandonnée."
+                : "Candidature envoyée."}
+          </p>
+        ))}
+    </aside>
+  );
+}

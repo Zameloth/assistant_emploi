@@ -110,6 +110,15 @@ export function Panneau({ dossier, surPc }: { dossier: string; surPc: boolean })
                 {c.a_relire ? "Relire le Dossier" : "Voir le Dossier"}
               </Link>
             )}
+            {c.etat === "prete" && (
+              <Link
+                to="/candidatures"
+                search={{ dossier, vue: "envoi" }}
+                className="text-sm text-primary underline"
+              >
+                Envoyer le Dossier
+              </Link>
+            )}
             <Link
               to="/candidatures"
               search={{ dossier, vue: "formulaire" }}

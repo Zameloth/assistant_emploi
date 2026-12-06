@@ -30,6 +30,15 @@ TITRES_DES_PDF: dict[DocumentCompile, str] = {"lettre": "Lettre de motivation", 
 LIBELLES: dict[DocumentCompile, str] = {"lettre": "la lettre", "cv": "le CV"}
 """Chaque document nommé dans un message en français."""
 
+
+def nom_de_pdf(document: DocumentCompile, nom: str | None) -> str:
+    """`CV Camille Martin.pdf`, `Lettre de motivation Camille Martin.pdf` : les noms des PDF
+    envoyés jusqu'ici, copiés dans le dossier de la Candidature à « prête » ; sans nom dans
+    `profil.tex`, le titre seul."""
+    titre = TITRES_DES_PDF[document]
+    return f"{titre} {nom}.pdf" if nom else f"{titre}.pdf"
+
+
 _NOM_DU_FICHIER = "_verification"
 _PAGES = re.compile(r"Output written on .*? \((\d+) pages?")
 _ERREUR = re.compile(r"^!.*(?:\n.*){0,2}", re.MULTILINE)

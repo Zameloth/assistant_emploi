@@ -47,6 +47,9 @@ function Coquille() {
   );
 }
 
+const VUES_CANDIDATURE = ["relecture", "formulaire", "envoi"] as const;
+type VueCandidature = (typeof VUES_CANDIDATURE)[number];
+
 const racine = createRootRoute({ component: Coquille });
 
 const accueil = createRoute({
@@ -61,14 +64,17 @@ const candidatures = createRoute({
   getParentRoute: () => racine,
   path: "/candidatures",
   // `vue=relecture` : le panneau de la Candidature s'élargit en écran de Relecture du Dossier ;
-  // `vue=formulaire` : ce qu'il faut pour remplir le formulaire de l'Offre (#62).
+  // `vue=formulaire` : ce qu'il faut pour remplir le formulaire de l'Offre (#62) ;
+  // `vue=envoi` : la vue Envoi d'un Dossier « prête » (#63).
   validateSearch: (
     search: Record<string, unknown>,
-  ): { dossier?: string; vue?: "relecture" | "formulaire" } =>
+  ): { dossier?: string; vue?: VueCandidature } =>
     typeof search.dossier === "string"
       ? {
           dossier: search.dossier,
-          ...(search.vue === "relecture" || search.vue === "formulaire" ? { vue: search.vue } : {}),
+          ...(VUES_CANDIDATURE.includes(search.vue as VueCandidature)
+            ? { vue: search.vue as VueCandidature }
+            : {}),
         }
       : {},
   component: PageCandidatures,

@@ -598,6 +598,13 @@ def _yaml_aller_retour(*, liste_a_la_racine: bool = False) -> YAML:
         yaml_.indent(mapping=2, sequence=4, offset=2)
     yaml_.preserve_quotes = True
     yaml_.width = 4096
+    # Une même date à deux endroits (la date de l'Envoi et celle de son événement) s'écrit
+    # deux fois, jamais en ancre `&id001` et alias `*id001`, illisibles pour Théo.
+    representer = yaml_.representer
+    ignore_aliases = representer.ignore_aliases
+    representer.ignore_aliases = lambda data: (  # type: ignore[method-assign]
+        isinstance(data, dt.date) or ignore_aliases(data)
+    )
     return yaml_
 
 
