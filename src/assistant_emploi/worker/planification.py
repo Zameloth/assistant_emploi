@@ -161,6 +161,7 @@ async def _polling_entreprises_cibles(app: App) -> None:
         processus.horloge_du_processus(),
         mettre_en_file=mettre_en_file,
         fenetre=timedelta(days=Settings().fenetre_deduplication_jours),
+        releves_avant_disparition=Settings().releves_avant_disparition,
     )
 
 

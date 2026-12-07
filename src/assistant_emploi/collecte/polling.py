@@ -15,7 +15,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Engine, select, update
+from sqlalchemy import Engine, exists, select, update
 from sqlalchemy.orm import Session
 
 from assistant_emploi.collecte.ats.adaptateurs import Lever, SmartRecruiters, registre_ats
@@ -23,11 +23,13 @@ from assistant_emploi.collecte.ats.client import Client, Reponse
 from assistant_emploi.collecte.ats.port import Ats, BoardInconnu, ErreurAts, OffreAts
 from assistant_emploi.collecte.ats.texte import extraire_ville, lieu_hors_france
 from assistant_emploi.collecte.dedup import FENETRE_PAR_DEFAUT
-from assistant_emploi.collecte.models import EtatEntrepriseCible, OffreCanonique
+from assistant_emploi.collecte.models import Apparition, EtatEntrepriseCible, OffreCanonique
 from assistant_emploi.collecte.service import en_utc, enregistrer_offre
+from assistant_emploi.config import RELEVES_AVANT_DISPARITION
 from assistant_emploi.depot.fichiers import AccesAts, EntrepriseCible
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge
+from assistant_emploi.suivi.suggestions import suggerer_abandons
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +55,7 @@ def poller_entreprises_cibles(
     *,
     mettre_en_file: Callable[[list[int]], None] = lambda _: None,
     fenetre: timedelta = FENETRE_PAR_DEFAUT,
+    releves_avant_disparition: int = RELEVES_AVANT_DISPARITION,
 ) -> ResultatPolling:
     """Lit le board de chaque Entreprise cible à accès ATS et enregistre ses nouvelles Offres.
 
@@ -73,7 +76,14 @@ def poller_entreprises_cibles(
         maintenant = horloge.maintenant()
         try:
             creees, a_evaluer = _poller_un_board(
-                engine, client, entreprise, acces, maintenant, fenetre
+                engine,
+                client,
+                entreprise,
+                acces,
+                horloge,
+                maintenant,
+                fenetre,
+                releves_avant_disparition,
             )
         except Exception as erreur:  # réponse illisible, Offre incomplète… : board suivant
             logger.exception("Polling de %s en échec", entreprise.nom)
@@ -93,8 +103,10 @@ def _poller_un_board(
     client: Client,
     entreprise: EntrepriseCible,
     acces: AccesAts,
+    horloge: Horloge,
     maintenant: datetime,
     fenetre: timedelta,
+    releves_avant_disparition: int,
 ) -> tuple[list[int], list[int]]:
     """Lit un board, enregistre ses nouvelles Offres et note le polling ; renvoie les Offres
     créées et, parmi elles, celles à mettre en file."""
@@ -123,6 +135,8 @@ def _poller_un_board(
     creees = _enregistrer_nouvelles(
         engine, acces.ats, offres, maintenant, fenetre, premier_passage=premier_passage
     )
+    if offres:  # un board vide ne compte jamais comme une absence
+        _suivre_presence(engine, acces, offres, horloge, maintenant, releves_avant_disparition)
     _noter(
         engine,
         entreprise,
@@ -134,6 +148,40 @@ def _poller_un_board(
         vide=not offres,
     )
     return [i for i, _ in creees], [i for i, motif in creees if motif is None]
+
+
+def _suivre_presence(
+    engine: Engine,
+    acces: AccesAts,
+    offres: Sequence[OffreAts],
+    horloge: Horloge,
+    maintenant: datetime,
+    releves_avant_disparition: int,
+) -> None:
+    """Après une lecture réussie et non vide du board : les Offres qui y figurent sont présentes
+    (compteur remis à zéro, plus disparues), celles qu'il montrait et qui n'y sont plus comptent
+    une relève sans l'Offre, et deviennent disparues au seuil. Les Offres disparues de ce board
+    donnent, pour leur Candidature en préparation ou prête, une Suggestion d'abandon."""
+    board = cle_entreprise(acces.ats, acces.slug)
+    presentes = {o.cle_ats for o in offres}
+    with Session(engine) as session, session.begin():
+        du_board = session.scalars(
+            select(OffreCanonique).where(
+                OffreCanonique.cle_ats.startswith(f"{board}:", autoescape=True),
+                exists().where(
+                    Apparition.offre_id == OffreCanonique.id, Apparition.source == acces.ats
+                ),
+            )
+        ).all()
+        for offre in du_board:
+            if offre.cle_ats in presentes:
+                offre.releves_sans_offre = 0
+                offre.disparue_le = offre.disparue_de = None
+                continue
+            offre.releves_sans_offre += 1
+            if offre.disparue_le is None and offre.releves_sans_offre >= releves_avant_disparition:
+                offre.disparue_le, offre.disparue_de = maintenant.astimezone(UTC), board
+        suggerer_abandons(session, [o.id for o in du_board if o.disparue_le], horloge)
 
 
 def _premier_passage(engine: Engine, acces: AccesAts) -> bool:

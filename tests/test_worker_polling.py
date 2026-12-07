@@ -15,10 +15,12 @@ import pytest
 from croniter import croniter
 from procrastinate import App
 from procrastinate.testing import InMemoryConnector
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.adequation.models import Adequation
 from assistant_emploi.collecte.ats import ClientEnregistre, Reponse
+from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.collecte.polling import poller_entreprises_cibles
 from assistant_emploi.db import get_engine
 from assistant_emploi.depot.factice import depot_factice
@@ -175,3 +177,24 @@ def test_les_offres_deja_evaluees_ne_sont_pas_remises_en_file(engine, board):
     _, connector = _passer_la_tache(engine, board)
 
     assert _adequations_en_file(connector) == []
+
+
+def test_la_tache_declare_disparue_une_offre_apres_le_nombre_de_releves_regle(
+    engine, board, monkeypatch
+):
+    monkeypatch.setenv("RELEVES_AVANT_DISPARITION", "1")
+    _passer_la_tache(engine, board)
+    corps = json.loads((FIXTURES / "greenhouse_board.json").read_text(encoding="utf-8"))
+    corps["jobs"] = corps["jobs"][:2]
+    monkeypatch.setattr(
+        processus, "client_ats_du_processus", lambda: ClientEnregistre({GH: Reponse(200, corps)})
+    )
+    board.avancer(timedelta(hours=2))
+
+    _passer_la_tache(engine, board)
+
+    with Session(engine) as session:
+        disparues = session.scalars(
+            select(OffreCanonique.cle_ats).where(OffreCanonique.disparue_le.is_not(None))
+        ).all()
+    assert disparues == ["greenhouse:exemple-robotique:7217924665"]
