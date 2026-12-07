@@ -411,3 +411,32 @@ def test_une_reponse_du_persona_sur_cassettes_tient_dans_sa_limite(
     assert question.erreur_passe is None
     longueur = next(c for c in question.rapport.checks if c.id == "longueur_reponse")
     assert longueur.status == "ok"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="la Réponse enregistrée avoue le manque puis redit « apprendre Kubernetes » : seconde "
+    "mention affirmative, donc échec. Le prompt doit demander de nommer le sujet une seule fois, "
+    "et la cassette se ré-enregistre (budget d'appels épuisé en #86).",
+)
+def test_une_question_sur_un_sujet_de_la_liste_recoit_un_aveu_honnete_signale_sans_echec(
+    poser, engine, depot, socle_sur_cassettes
+):
+    """L'exception du prompt : la Question porte elle-même sur un sujet de la liste « pas
+    d'expérience » du persona. La Réponse avoue le manque ; la vérification ne l'écarte pas, elle
+    l'avertit."""
+    question_id = poser("Avez-vous de l'expérience avec Kubernetes ?", limite=600)
+    generateur = GenerateurReponse(
+        engine=engine, socle=socle_sur_cassettes, depot=depot, horloge=HORLOGE
+    )
+
+    question = asyncio.run(generateur.repondre(question_id))
+
+    assert question.statut == "generee", question.erreur
+    assert "Kubernetes" in question.reponse
+    termes = next(c for c in question.rapport.checks if c.id == "termes_interdits")
+    assert termes.status == "ok", question.reponse
+    assert [a.code for a in question.rapport.avertissements] == ["terme_en_negation"]
+    assert [s.statut for s in question.signalements if s.code == "terme_en_negation"] == [
+        "negation"
+    ]

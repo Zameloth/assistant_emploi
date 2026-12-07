@@ -18,6 +18,10 @@ const GESTES: [Geste, string][] = [
   ["fait_nouveau", "Fait nouveau"],
 ];
 
+/** Une négation honnête n'est pas une faute à corriger : Théo l'assume, ce qui s'enregistre
+ * comme le geste existant le plus proche (le signalement n'est pas à corriger). */
+const GESTE_DE_NEGATION: [Geste, string][] = [["faux_signalement", "J'assume cette négation"]];
+
 export const LIBELLES_CHECK: Record<Check["id"], string> = {
   compilation: "Compilation LaTeX",
   une_page: "Une page par document",
@@ -42,8 +46,13 @@ const LIBELLES_STATUT: Record<Signalement["statut"], string> = {
 
 type Localisation = { document?: string | null; macro?: string | null; texte_libre?: string | null };
 
-/** L'emplacement d'un constat : `lettre / motivation`, `texte_libre / reponse_1`, ou rien. */
-function emplacement({ document, macro, texte_libre }: Localisation): string | null {
+/** L'emplacement d'un constat : `lettre / motivation`, ou `lieuTexteLibre` (« Réponse : … »)
+ * pour un texte libre dont le nom (`reponse_1`) ne dit rien à Théo, ou rien. */
+function emplacement(
+  { document, macro, texte_libre }: Localisation,
+  lieuTexteLibre?: string,
+): string | null {
+  if (document === "texte_libre" && lieuTexteLibre) return lieuTexteLibre;
   const nom = macro ?? texte_libre;
   return document ? (nom ? `${document} / ${nom}` : document) : null;
 }
@@ -57,13 +66,17 @@ export function LigneDeSignalement({
   modifiable,
   enregistrer,
   apres,
+  lieuTexteLibre,
 }: {
   signalement: Signalement;
   modifiable: boolean;
+  lieuTexteLibre?: string;
   enregistrer: (geste: Geste) => Promise<{ response: Response; error?: unknown }>;
   apres: () => Promise<unknown>;
 }) {
   const [erreur, setErreur] = useState<string | null>(null);
+  const negation = signalement.statut === "negation";
+  const gestes = negation ? GESTE_DE_NEGATION : GESTES;
   const action = useMutation({
     mutationFn: async (geste: Geste) => {
       const { response, error } = await enregistrer(geste);
@@ -82,18 +95,25 @@ export function LigneDeSignalement({
       aria-label={signalement.affirmation}
       className="rounded-md border border-border p-2"
     >
-      <span className="text-xs font-medium uppercase text-destructive">
+      <span
+        className={cn(
+          "text-xs font-medium uppercase",
+          negation ? "text-amber-800" : "text-destructive",
+        )}
+      >
         {LIBELLES_STATUT[signalement.statut]}
       </span>
-      {emplacement(signalement) && (
-        <span className="block text-xs text-muted-foreground">{emplacement(signalement)}</span>
+      {emplacement(signalement, lieuTexteLibre) && (
+        <span className="block text-xs text-muted-foreground">
+          {emplacement(signalement, lieuTexteLibre)}
+        </span>
       )}
       <q className="block">{signalement.affirmation}</q>
       {signalement.motif && (
         <span className="block text-sm text-muted-foreground">{signalement.motif}</span>
       )}
       <div className="mt-2 flex flex-wrap gap-2">
-        {GESTES.map(([geste, libelle]) => (
+        {gestes.map(([geste, libelle]) => (
           <button
             key={geste}
             type="button"
@@ -116,7 +136,13 @@ export function LigneDeSignalement({
 }
 
 /** Les vérifications déterministes : « Toutes réussies », ou celles en échec et pourquoi. */
-export function ChecksDuRapport({ rapport }: { rapport: Rapport | null }) {
+export function ChecksDuRapport({
+  rapport,
+  lieuTexteLibre,
+}: {
+  rapport: Rapport | null;
+  lieuTexteLibre?: string;
+}) {
   const enEchec = rapport?.checks.filter((c) => c.status !== "ok") ?? [];
   return (
     <div>
@@ -145,7 +171,9 @@ export function ChecksDuRapport({ rapport }: { rapport: Rapport | null }) {
           <ul className="text-sm text-amber-800">
             {rapport.avertissements.map((a, i) => (
               <li key={i}>
-                {emplacement(a) && <span className="mr-1 text-xs">{emplacement(a)}</span>}
+                {emplacement(a, lieuTexteLibre) && (
+                  <span className="mr-1 text-xs">{emplacement(a, lieuTexteLibre)}</span>
+                )}
                 {a.message}
               </li>
             ))}

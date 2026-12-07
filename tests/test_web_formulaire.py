@@ -21,7 +21,8 @@ from assistant_emploi.depot.fichiers import OffreSuivie
 from assistant_emploi.depot.port import NouvelleCandidature
 from assistant_emploi.horloge import PARIS, HorlogeReglable
 from assistant_emploi.redaction.dossier import inscrire_je_postule
-from assistant_emploi.redaction.models import QuestionEnBase
+from assistant_emploi.redaction.modeles import OffreVisee, TexteLibre
+from assistant_emploi.redaction.models import GesteSurSignalement, QuestionEnBase
 from assistant_emploi.redaction.rapport import (
     Affirmation,
     Check,
@@ -32,7 +33,8 @@ from assistant_emploi.redaction.rapport import (
     RapportVerification,
     StatutAffirmation,
 )
-from assistant_emploi.redaction.verifications import CHECKS_D_UNE_REPONSE
+from assistant_emploi.redaction.relecture import lister_gestes
+from assistant_emploi.redaction.verifications import CHECKS_D_UNE_REPONSE, verifier_texte_libre
 
 RACINE = Path(__file__).resolve().parents[1]
 PERSONA = RACINE / "tests" / "fixtures" / "persona"
@@ -456,3 +458,102 @@ def test_une_negation_honnete_dans_une_reponse_attend_un_geste_avant_la_validati
     [question] = _formulaire(client, dossier)["questions"]
     assert [s["geste"] for s in question["signalements"]] == ["faux_signalement"]
     assert _valider(client, dossier, question_id).status_code == 200
+
+
+def _rapport_de(texte: str) -> dict:
+    """Le rapport déterministe de la Réponse `texte`, tel que le worker l'enregistre."""
+    offre = OffreVisee(entreprise="Pixelia", intitule="Data Scientist", langue="fr", contrat="cdi")
+    return verifier_texte_libre(
+        TexteLibre(nom="reponse_1", texte=texte), offre=offre, termes_interdits=["Spark"]
+    ).model_dump(mode="json")
+
+
+def _remplacer_le_texte(engine, question_id: int, texte: str) -> None:
+    """La Réponse est régénérée ou retouchée : nouveau texte, nouveau rapport."""
+    with Session(engine) as session, session.begin():
+        ligne = session.get(QuestionEnBase, question_id)
+        ligne.reponse = texte
+        ligne.rapport = _rapport_de(texte)
+
+
+def _geste_sur_la_negation(client, dossier: str, question_id: int, geste="faux_signalement"):
+    [question] = _formulaire(client, dossier)["questions"]
+    [negation] = question["signalements"]
+    return client.put(
+        f"/api/candidatures/{dossier}/questions/{question_id}/signalements/{negation['id']}",
+        json={"geste": geste},
+    )
+
+
+def test_le_geste_sur_une_negation_ne_couvre_pas_un_texte_modifie(client, candidature, engine):
+    dossier = candidature()
+    sobre = "Je n'ai pas encore travaillé avec Spark."
+    question_id = _question_generee(engine, dossier, sobre, rapport=_rapport_de(sobre))
+    assert _geste_sur_la_negation(client, dossier, question_id).status_code == 204
+    assert _valider_apres(client, dossier, question_id) is True
+
+    prolongee = f"{sobre} Pourtant je le maîtrise parfaitement."
+    _remplacer_le_texte(engine, question_id, prolongee)
+
+    assert _valider(client, dossier, question_id).status_code == 409
+    [question] = _formulaire(client, dossier)["questions"]
+    assert [s["geste"] for s in question["signalements"]] == [None]
+
+
+def _valider_apres(client, dossier: str, question_id: int) -> bool:
+    [question] = _formulaire(client, dossier)["questions"]
+    return question["validable"]
+
+
+def test_un_geste_sur_une_negation_ne_depend_pas_de_la_passe(client, candidature, engine):
+    dossier = candidature()
+    texte = "Je n'ai pas encore travaillé avec Spark."
+    question_id = _question_generee(
+        engine, dossier, texte, rapport=_rapport_de(texte), erreur_passe="ModelHTTPError : 503"
+    )
+
+    assert _geste_sur_la_negation(client, dossier, question_id).status_code == 204
+
+    [question] = _formulaire(client, dossier)["questions"]
+    assert [s["geste"] for s in question["signalements"]] == ["faux_signalement"]
+    assert any("Passe de vérification" in m for m in question["motifs_de_refus"])
+
+
+def test_les_gestes_sur_une_negation_ne_sont_pas_des_donnees_d_evaluation_de_la_passe(
+    client, candidature, engine
+):
+    dossier = candidature()
+    texte = "Je n'ai pas encore travaillé avec Spark."
+    question_id = _question_generee(engine, dossier, texte, rapport=_rapport_de(texte))
+
+    _geste_sur_la_negation(client, dossier, question_id)
+
+    with Session(engine) as session:
+        assert lister_gestes(session) == []
+        [ligne] = session.query(GesteSurSignalement).all()
+    assert (ligne.statut, ligne.version_prompt, ligne.modele, ligne.trace) == (
+        "negation",
+        "",
+        "",
+        None,
+    )
+
+
+def test_une_negation_que_la_passe_classe_deja_interdite_n_attend_qu_un_geste(
+    client, candidature, engine
+):
+    dossier = candidature()
+    texte = "Je n'ai pas encore travaillé avec Spark."
+    deja = INVENTEE.model_copy(
+        update={
+            "affirmation": "Je n'ai pas encore travaillé avec Spark",
+            "statut": StatutAffirmation.INTERDITE,
+            "code": "terme_interdit",
+            "document": "texte_libre",
+        }
+    )
+    _question_generee(engine, dossier, texte, rapport=_rapport_de(texte), signalements=(deja,))
+
+    [question] = _formulaire(client, dossier)["questions"]
+
+    assert [(s["id"], s["statut"]) for s in question["signalements"]] == [("a1", "interdite")]

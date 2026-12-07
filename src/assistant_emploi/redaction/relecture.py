@@ -185,7 +185,7 @@ def _a_regarder(lu: DossierLu) -> list[Affirmation]:
     honnêtement des vérifications déterministes (#86)."""
     return [
         *(lu.passe.signalements if lu.passe else []),
-        *(lu.rapport.signalements_de_negation if lu.rapport else []),
+        *(lu.rapport.signalements_de_negation(lu.passe) if lu.rapport else []),
     ]
 
 
@@ -446,7 +446,7 @@ def enregistrer_geste(
         raise DossierInconnu(dossier)
     passe = lu.passe
     signalement = next((a for a in _a_regarder(lu) if a.id == affirmation_id), None)
-    if passe is None or signalement is None:
+    if signalement is None or (passe is None and signalement.statut != StatutAffirmation.NEGATION):
         raise SignalementInconnu(f"aucun signalement {affirmation_id} dans la passe de {dossier}")
     inscrire_geste(session, dossier, passe, signalement, geste, moment=moment)
 
@@ -454,7 +454,7 @@ def enregistrer_geste(
 def inscrire_geste(
     session: Session,
     dossier: str,
-    passe: RapportPasse,
+    passe: RapportPasse | None,
     signalement: Affirmation,
     geste: Geste,
     *,
@@ -462,8 +462,14 @@ def inscrire_geste(
 ) -> None:
     """Enregistre (ou remplace) le geste sur un signalement de `passe`, en un upsert : celui
     d'un brouillon du Dossier comme celui d'une Réponse de formulaire (#62), dont les
-    identifiants d'affirmation ne se recoupent pas (ils hachent l'emplacement)."""
+    identifiants d'affirmation ne se recoupent pas (ils hachent l'emplacement).
+
+    Le geste sur une négation honnête (statut `negation`) vient des vérifications déterministes,
+    pas de la Passe : il ne dépend pas d'elle et ne porte ni version de prompt, ni modèle, ni
+    trace, pour ne pas compter parmi les données d'évaluation de la Passe."""
     affirmation_id = signalement.id
+    if signalement.statut == StatutAffirmation.NEGATION:
+        passe = None
     valeurs = {
         "geste": geste,
         "affirmation": signalement.affirmation,
@@ -472,9 +478,9 @@ def inscrire_geste(
         "fiche_id": signalement.fiche_id,
         "document": signalement.document,
         "macro": signalement.macro,
-        "version_prompt": passe.version_prompt,
-        "modele": passe.modele,
-        "trace": passe.trace,
+        "version_prompt": passe.version_prompt if passe else "",
+        "modele": passe.modele if passe else "",
+        "trace": passe.trace if passe else None,
         "fait_le": moment.astimezone(UTC),
     }
     insert = (postgresql if session.get_bind().dialect.name == "postgresql" else sqlite).insert
@@ -487,8 +493,14 @@ def inscrire_geste(
 
 def lister_gestes(session: Session, dossier: str | None = None) -> list[GesteEnregistre]:
     """Les gestes enregistrés (ceux d'un Dossier si `dossier` est donné), dans l'ordre où ils
-    ont été faits la première fois : la vérité terrain de la Passe de vérification en live."""
-    requete = select(GesteSurSignalement).order_by(GesteSurSignalement.id)
+    ont été faits la première fois : la vérité terrain de la Passe de vérification en live. Les
+    gestes sur une négation honnête n'en sont pas (ils ne jugent pas la Passe) : ils manquent
+    ici."""
+    requete = (
+        select(GesteSurSignalement)
+        .where(GesteSurSignalement.statut != StatutAffirmation.NEGATION.value)
+        .order_by(GesteSurSignalement.id)
+    )
     if dossier is not None:
         requete = requete.where(GesteSurSignalement.dossier == dossier)
     return [

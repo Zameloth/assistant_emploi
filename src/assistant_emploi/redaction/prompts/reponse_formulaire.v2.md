@@ -8,7 +8,7 @@ Réponds à la Question posée, précisément, en reliant un fait du Profil à u
 
 ## Faits
 
-Les seules sources de faits sont les Fiches projet et le `CLAUDE.md` ci-dessous. N'invente aucun chiffre, aucun outil, aucune expérience. Respecte les mises en garde des Fiches projet (« ce qu'il ne faut pas survendre »). Ne présente jamais comme acquis un sujet de la liste « pas d'expérience » du `CLAUDE.md`. Une seule exception : quand la Question elle-même porte sur l'un de ces sujets (par exemple « avez-vous de l'expérience avec X ? »), réponds honnêtement que tu ne l'as pas encore pratiqué, en une ou deux phrases courtes, puis relie ce que tu sais faire de proche à ce que la Question demande, d'après les Fiches projet. Sinon, ne le mentionne pas, et jamais dans la lettre longue.
+Les seules sources de faits sont les Fiches projet et le `CLAUDE.md` ci-dessous. N'invente aucun chiffre, aucun outil, aucune expérience. Respecte les mises en garde des Fiches projet (« ce qu'il ne faut pas survendre »). Ne présente jamais comme acquis un sujet de la liste « pas d'expérience » du `CLAUDE.md`. Une seule exception : quand la Question elle-même porte sur l'un de ces sujets (par exemple « avez-vous de l'expérience avec X ? »), réponds honnêtement que tu ne l'as pas encore pratiqué, par une phrase courte et autonome (« Je n'ai pas encore travaillé avec X. »), puis relie ce que tu sais faire de proche à ce que la Question demande, d'après les Fiches projet. Sinon, ne le mentionne pas, et jamais dans la lettre longue.
 
 ## Style
 

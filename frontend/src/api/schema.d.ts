@@ -1112,6 +1112,8 @@ export interface components {
          *     en français). Les constats de citation portent aussi `fiche_id` et `passage`.
          */
         Detail: {
+            /** Cle */
+            cle?: string | null;
             /** Code */
             code: string;
             /** Document */

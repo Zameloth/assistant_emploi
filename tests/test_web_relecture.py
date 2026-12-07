@@ -21,7 +21,11 @@ from assistant_emploi.depot.fichiers import OffreSuivie
 from assistant_emploi.depot.port import CANDIDATURES, NouvelleCandidature
 from assistant_emploi.horloge import PARIS, HorlogeReglable
 from assistant_emploi.redaction.dossier import empreinte_des_brouillons
-from assistant_emploi.redaction.models import DossierEnBase, ModificationDeContenu
+from assistant_emploi.redaction.models import (
+    DossierEnBase,
+    GesteSurSignalement,
+    ModificationDeContenu,
+)
 from assistant_emploi.redaction.rapport import (
     Affirmation,
     Check,
@@ -92,7 +96,8 @@ AVEC_NEGATION = RapportVerification(
             message="« Spark » figure dans la liste « pas d'expérience », mais dans une négation.",
             document="lettre",
             macro="motivation",
-            extrait="Je n'ai jamais utilisé Spark",
+            extrait="Je n'ai jamais utilisé Spark.",
+            cle="c1",
         )
     ],
 )
@@ -621,7 +626,7 @@ def test_une_negation_honnete_est_un_signalement_qui_attend_un_geste(client, pre
     negation = _signalement_de_negation(client, dossier)
     assert (negation["statut"], negation["affirmation"], negation["geste"]) == (
         "negation",
-        "Je n'ai jamais utilisé Spark",
+        "Je n'ai jamais utilisé Spark.",
         None,
     )
     assert (negation["document"], negation["macro"]) == ("lettre", "motivation")
@@ -639,9 +644,55 @@ def test_le_geste_sur_une_negation_honnete_permet_de_marquer_prete(client, prepa
     assert _relecture(client, dossier)["prete_possible"] is True
     assert client.post(f"/api/candidatures/{dossier}/prete").status_code == 204
     with Session(engine) as session:
-        [enregistre] = lister_gestes(session)
+        [enregistre] = session.query(GesteSurSignalement).all()
     assert (enregistre.statut, enregistre.code, enregistre.geste) == (
         "negation",
         "terme_en_negation",
         "faux_signalement",
     )
+
+
+def test_le_geste_sur_une_negation_ne_couvre_pas_un_texte_modifie(client, preparer, engine):
+    dossier = preparer(rapport=AVEC_NEGATION, affirmations=(ETAYEE,))
+    negation = _signalement_de_negation(client, dossier)
+    _geste(client, dossier, negation["id"], "faux_signalement")
+    assert _relecture(client, dossier)["prete_possible"] is True
+
+    modifie = AVEC_NEGATION.model_copy(deep=True)
+    modifie.avertissements[0].cle = "c2"
+    with Session(engine) as session, session.begin():
+        session.get(DossierEnBase, dossier).rapport = modifie.model_dump(mode="json")
+
+    relecture = _relecture(client, dossier)
+    assert relecture["prete_possible"] is False
+    assert client.post(f"/api/candidatures/{dossier}/prete").status_code == 409
+    assert [s["geste"] for s in relecture["signalements"]] == [None]
+
+
+def test_un_geste_sur_une_negation_ne_depend_pas_de_la_passe(client, preparer):
+    dossier = preparer(rapport=AVEC_NEGATION, affirmations=(), passe=False)
+
+    negation = _signalement_de_negation(client, dossier)
+
+    assert _geste(client, dossier, negation["id"], "faux_signalement").status_code == 204
+
+
+def test_les_gestes_sur_une_negation_ne_sont_pas_des_donnees_d_evaluation_de_la_passe(
+    client, preparer, engine
+):
+    dossier = preparer(rapport=AVEC_NEGATION, affirmations=(ETAYEE,))
+    negation = _signalement_de_negation(client, dossier)
+
+    _geste(client, dossier, negation["id"], "faux_signalement")
+
+    with Session(engine) as session:
+        assert lister_gestes(session) == []
+
+
+def test_une_negation_que_la_passe_classe_deja_interdite_n_attend_qu_un_geste(client, preparer):
+    deja = INTERDITE.model_copy(update={"affirmation": "Je n'ai jamais utilisé Spark"})
+    dossier = preparer(rapport=AVEC_NEGATION, affirmations=(deja,))
+
+    ids = [(s["id"], s["statut"]) for s in _relecture(client, dossier)["signalements"]]
+
+    assert ids == [("a2", "interdite")]

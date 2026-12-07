@@ -869,7 +869,7 @@ def test_une_negation_honnete_dans_le_dossier_est_un_avertissement_et_non_un_ech
     assert _termes_interdits_de(rapport).status == CheckStatus.OK
     [avertissement] = rapport.avertissements
     assert (avertissement.code, avertissement.macro) == ("terme_en_negation", "motivation")
-    assert avertissement.extrait == "Je n'ai pas encore travaillé avec Spark"
+    assert avertissement.extrait == "Je n'ai pas encore travaillé avec Spark."
     assert "« Spark »" in avertissement.message
 
 
@@ -901,6 +901,12 @@ NEGATIONS_HONNETES = [
     "I don't have experience with Spark.",
     "I have not yet had the chance to use Spark.",
     "I do not know Spark yet.",
+    "Je n'ai pas encore d'expérience pratique avec Kubernetes.",
+    "Je n'ai pas encore utilisé Kubernetes dans un projet.",
+    "Je n'ai jamais utilisé Kubernetes directement.",
+    "I haven't had hands-on experience with Kubernetes yet.",
+    "I have not yet worked with Kubernetes in a professional setting.",
+    "I haven't used Kubernetes myself.",
 ]
 """Les négations d'expérience que la règle tolère (liste blanche de `occurrences_de_termes`)."""
 
@@ -954,6 +960,11 @@ AFFIRMATIONS_OU_NEGATIONS_DEGUISEES = [
     "I have never worked with anything but Spark.",
     "Je n'ai jamais travaillé avec Spark sans succès.",
     "I have no experience with Spark: I have years of it.",
+    "Je n'ai jamais utilisé Spark que pour des projets en production.",
+    "Je n'ai jamais travaillé avec Spark que sur des clusters de 100 nœuds.",
+    "I have not worked with Spark that much.",
+    "I have not used Spark as much as I would like.",
+    "I haven't used Spark as often as pandas.",
     "J'ai travaillé sans Spark.",
     "I built the pipeline without Spark.",
     "Je n'ai jamais utilisé Kubernetes ni Spark.",
@@ -1002,7 +1013,7 @@ def test_la_negation_d_un_autre_terme_ne_couvre_pas_un_terme_affirme_dans_la_mem
 
     assert [d.extrait for d in _termes_interdits_de(rapport).details] == ["Spark"]
     assert [a.extrait for a in rapport.avertissements] == [
-        "Je n'ai pas d'expérience en management d'équipe"
+        "Je n'ai pas d'expérience en management d'équipe mais je pratique Spark."
     ]
 
 
@@ -1015,3 +1026,24 @@ def test_la_negation_honnete_est_toleree_dans_le_cv_comme_dans_la_lettre():
     assert [(a.code, a.document, a.macro) for a in rapport.avertissements] == [
         ("terme_en_negation", "cv", "cvaccroche")
     ]
+
+
+def test_l_avertissement_montre_la_phrase_entiere_et_sa_cle_change_avec_le_texte():
+    sobre = _rapport_persona("Je n'ai jamais utilisé Spark.")
+    prolongee = _rapport_persona("Je n'ai jamais utilisé Spark, j'en ai la maîtrise complète.")
+    entre_parentheses = _rapport_persona("Je n'ai jamais utilisé Spark (c'est faux : je l'adore).")
+
+    [a], [b], [c] = (r.avertissements for r in (sobre, prolongee, entre_parentheses))
+
+    assert b.extrait == "Je n'ai jamais utilisé Spark, j'en ai la maîtrise complète."
+    assert c.extrait == "Je n'ai jamais utilisé Spark (c'est faux : je l'adore)."
+    assert len({a.cle, b.cle, c.cle}) == 3
+    assert a.cle == _rapport_persona("Je n'ai jamais utilisé Spark.").avertissements[0].cle
+
+
+def test_la_cle_d_un_avertissement_change_quand_le_texte_autour_change():
+    avant = _rapport_persona("Bonjour. Je n'ai jamais utilisé Spark.")
+    apres = _rapport_persona("Bonjour à tous. Je n'ai jamais utilisé Spark.")
+
+    assert avant.avertissements[0].extrait == apres.avertissements[0].extrait
+    assert avant.avertissements[0].cle != apres.avertissements[0].cle

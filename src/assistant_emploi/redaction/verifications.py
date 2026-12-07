@@ -5,6 +5,7 @@ templates. La compilation n'est pas lancée ici : le service Dépôt compile (AD
 résultats sont jugés avec les autres vérifications.
 """
 
+import hashlib
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -347,6 +348,13 @@ def _fiches_citees(entree: EntreeVerification) -> Check:
     return _check(CheckId.FICHES_CITEES, details)
 
 
+def _cle_de_negation(texte: TexteAgent, rang: int) -> str:
+    """L'identité d'une négation tolérée : l'emplacement, le texte entier et le rang de
+    l'occurrence. Tout changement du texte donne une autre clé, donc exige un nouveau geste."""
+    empreinte = hashlib.sha256(f"{texte.emplacement}\n{texte.valeur}\n{rang}".encode())
+    return empreinte.hexdigest()[:12]
+
+
 def _termes_interdits(
     entree: EntreeVerification, textes: list[TexteAgent]
 ) -> tuple[Check, list[Detail]]:
@@ -376,7 +384,8 @@ def _termes_interdits(
                         code="terme_en_negation",
                         message=f"« {terme} » figure dans la liste « pas d'expérience », "
                         "mais dans une négation : à relire.",
-                        extrait=occurrence.proposition,
+                        extrait=occurrence.phrase,
+                        cle=_cle_de_negation(texte, occurrence.rang),
                         **texte.localisation(),
                     )
                 )

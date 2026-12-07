@@ -238,6 +238,7 @@ function CarteQuestion({
   const trop = question.limite !== null && longueur > question.limite;
   const enCours = question.statut === "a_generer" || question.statut === "a_verifier";
   const aUnTexte = question.reponse !== null && question.statut !== "echec";
+  const lieu = `Réponse : ${question.question.length > 60 ? `${question.question.slice(0, 60)}…` : question.question}`;
   const retouchee = texte.trim() !== (question.reponse ?? "").trim();
   return (
     <article
@@ -289,6 +290,7 @@ function CarteQuestion({
                 <LigneDeSignalement
                   key={s.id}
                   signalement={s}
+                  lieuTexteLibre={lieu}
                   modifiable={ouvert}
                   enregistrer={(geste) =>
                     api.PUT(
@@ -301,7 +303,7 @@ function CarteQuestion({
               ))}
             </ul>
           )}
-          <ChecksDuRapport rapport={question.rapport} />
+          <ChecksDuRapport rapport={question.rapport} lieuTexteLibre={lieu} />
           {question.statut === "generee" && !question.validable && (
             <ul aria-label="Avant de valider" className="text-sm text-amber-900">
               {question.motifs_de_refus.map((m) => (

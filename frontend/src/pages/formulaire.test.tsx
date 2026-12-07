@@ -316,6 +316,52 @@ describe("formulaire de candidature", () => {
     );
   });
 
+  it("une négation honnête se confirme d'un bouton, avec la Question pour emplacement", async () => {
+    const negation = {
+      id: "n1",
+      affirmation: "Je n'ai pas encore travaillé avec Kubernetes.",
+      statut: "negation" as const,
+      motif: "« Kubernetes » figure dans la liste « pas d'expérience », mais dans une négation.",
+      fiche_id: null,
+      passage: null,
+      code: "terme_en_negation",
+      document: "texte_libre" as const,
+      macro: null,
+      texte_libre: "reponse_1",
+      geste: null,
+    };
+    faux.formulaire = {
+      ...formulaire(),
+      questions: [
+        question(1, "Avez-vous de l'expérience avec Kubernetes ?", "Texte.", "generee", null, {
+          signalements: [negation],
+          validable: false,
+          motifs_de_refus: ["1 signalement(s) sans geste"],
+        }),
+      ],
+    };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 390);
+
+    const carteQuestion = await screen.findByRole("article", {
+      name: "Avez-vous de l'expérience avec Kubernetes ?",
+    });
+    const signalement = within(carteQuestion).getByRole("group", { name: /pas encore travaillé/ });
+    expect(within(signalement).queryByRole("button", { name: "À corriger" })).toBeNull();
+    expect(within(signalement).getByText(/Réponse : Avez-vous de l'expérience/)).toBeInTheDocument();
+    expect(within(signalement).queryByText("texte_libre / reponse_1")).toBeNull();
+    await userEvent.click(
+      within(signalement).getByRole("button", { name: "J'assume cette négation" }),
+    );
+
+    await waitFor(() =>
+      expect(faux.appels).toContainEqual({
+        methode: "PUT",
+        chemin: `/api/candidatures/${DOSSIER}/questions/1/signalements/n1`,
+        corps: { geste: "faux_signalement" },
+      }),
+    );
+  });
+
   it("une Réponse en cours de rédaction peut être relancée", async () => {
     faux.formulaire = { ...formulaire(), questions: [question(1, "Pourquoi Pixelia ?", null, "a_generer")] };
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 390);
