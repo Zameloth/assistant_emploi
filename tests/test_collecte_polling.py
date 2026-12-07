@@ -7,26 +7,33 @@ emploi factice, une base migrée et l'horloge réglable.
 """
 
 import copy
+import datetime as dt
 import json
 import shutil
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.adequation.models import Adequation
 from assistant_emploi.collecte.ats import ClientEnregistre, Reponse
 from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.collecte.polling import poller_entreprises_cibles
-from assistant_emploi.collecte.service import enregistrer_offre
+from assistant_emploi.collecte.service import en_utc, enregistrer_offre
 from assistant_emploi.depot.factice import depot_factice
+from assistant_emploi.depot.fichiers import Envoi
+from assistant_emploi.depot.port import Transition
 from assistant_emploi.exploitation.entreprises_cibles import (
     compter_entreprises_cassees,
     etats_entreprises_cibles,
 )
 from assistant_emploi.horloge import PARIS, HorlogeReglable
+from assistant_emploi.suivi.cache import mettre_a_jour_cache
+from assistant_emploi.suivi.candidatures import creer_candidature
+from assistant_emploi.suivi.models import CandidatureEnCache, SuggestionEnBase
+from assistant_emploi.suivi.suggestions import ecarter_suggestion, lister_suggestions
 
 RACINE = Path(__file__).resolve().parents[1]
 PERSONA = RACINE / "tests" / "fixtures" / "persona"
@@ -470,3 +477,383 @@ def test_une_offre_hors_de_france_est_enregistree_sans_partir_en_file(engine, en
         "greenhouse:exemple-robotique:2106255280",
         "greenhouse:exemple-robotique:7217924665",
     ]
+
+
+# --- Offres disparues de leur Source ---
+
+
+def _board_sans_la_derniere() -> dict:
+    board = copy.deepcopy(_json("greenhouse_board.json"))
+    board["jobs"] = board["jobs"][:2]
+    return board
+
+
+def _lire(depot, engine, horloge, board, **options):
+    horloge.avancer(timedelta(hours=2))
+    client = ClientEnregistre({GH: Reponse(200, board)})
+    return poller_entreprises_cibles(depot, engine, client, horloge, **options)
+
+
+def _offre_par_cle(engine, cle_ats: str) -> OffreCanonique:
+    with Session(engine) as session:
+        return session.scalar(select(OffreCanonique).where(OffreCanonique.cle_ats == cle_ats))
+
+
+MANQUANTE = "greenhouse:exemple-robotique:7217924665"
+
+
+def test_une_offre_absente_de_trois_releves_reussies_de_suite_est_disparue(
+    engine, entreprises, horloge
+):
+    depot = entreprises(ROBOTIQUE)
+    _lire(depot, engine, horloge, _json("greenhouse_board.json"))
+
+    _lire(depot, engine, horloge, _board_sans_la_derniere())
+    _lire(depot, engine, horloge, _board_sans_la_derniere())
+    assert _offre_par_cle(engine, MANQUANTE).disparue_le is None
+
+    _lire(depot, engine, horloge, _board_sans_la_derniere())
+
+    offre = _offre_par_cle(engine, MANQUANTE)
+    assert en_utc(offre.disparue_le) == horloge.maintenant()
+    assert offre.disparue_de == "greenhouse:exemple-robotique"
+    assert _offre_par_cle(engine, "greenhouse:exemple-robotique:1083376959").disparue_le is None
+
+
+def _lire_sans_effet(depot, engine, horloge):
+    """Les lectures qui ne comptent jamais comme une absence : un board vide, une 404 (Board
+    inconnu), une panne de l'ATS, puis un ETag inchangé (304)."""
+    avec_etag = Reponse(200, _board_sans_la_derniere(), {"ETag": 'W/"v1"'})
+    for reponse in (
+        Reponse(200, {"jobs": []}),
+        Reponse(404, None),
+        Reponse(500, None),
+        avec_etag,  # nouvel ETag : une lecture réussie, qui compte (voir l'appelant)
+        avec_etag,  # même ETag : 304
+    ):
+        horloge.avancer(timedelta(hours=2))
+        client = ClientEnregistre({GH: reponse})
+        poller_entreprises_cibles(depot, engine, client, horloge)
+
+
+def test_un_board_vide_une_404_une_panne_ou_un_etag_inchange_ne_comptent_pas_comme_absence(
+    engine, entreprises, horloge
+):
+    depot = entreprises(ROBOTIQUE)
+    _lire(depot, engine, horloge, _json("greenhouse_board.json"))
+
+    _lire_sans_effet(depot, engine, horloge)
+
+    # Seule la lecture réussie à nouvel ETag a compté : une absence, pas trois.
+    offre = _offre_par_cle(engine, MANQUANTE)
+    assert (offre.disparue_le, offre.lectures_sans_offre) == (None, 1)
+
+
+def test_une_releve_neutre_ne_remet_pas_le_compteur_a_zero(engine, entreprises, horloge):
+    depot = entreprises(ROBOTIQUE)
+    _lire(depot, engine, horloge, _json("greenhouse_board.json"))
+    _lire(depot, engine, horloge, _board_sans_la_derniere())
+    _lire(depot, engine, horloge, _board_sans_la_derniere())
+
+    for reponse in (Reponse(200, {"jobs": []}), Reponse(500, None)):
+        horloge.avancer(timedelta(hours=2))
+        poller_entreprises_cibles(depot, engine, ClientEnregistre({GH: reponse}), horloge)
+    assert _offre_par_cle(engine, MANQUANTE).lectures_sans_offre == 2
+
+    _lire(depot, engine, horloge, _board_sans_la_derniere())
+
+    assert _offre_par_cle(engine, MANQUANTE).disparue_le is not None
+
+
+def test_une_offre_qui_reapparait_n_est_plus_disparue_et_son_compteur_repart_de_zero(
+    engine, entreprises, horloge
+):
+    depot = entreprises(ROBOTIQUE)
+    _lire(depot, engine, horloge, _json("greenhouse_board.json"))
+    _lire(depot, engine, horloge, _board_sans_la_derniere())
+    _lire(depot, engine, horloge, _board_sans_la_derniere())
+
+    _lire(depot, engine, horloge, _json("greenhouse_board.json"))  # elle revient à temps
+    _lire(depot, engine, horloge, _board_sans_la_derniere())
+    _lire(depot, engine, horloge, _board_sans_la_derniere())
+    assert _offre_par_cle(engine, MANQUANTE).disparue_le is None
+
+    _lire(depot, engine, horloge, _board_sans_la_derniere())  # disparue...
+    assert _offre_par_cle(engine, MANQUANTE).disparue_le is not None
+    _lire(depot, engine, horloge, _json("greenhouse_board.json"))  # ...puis de retour
+
+    offre = _offre_par_cle(engine, MANQUANTE)
+    assert (offre.disparue_le, offre.disparue_de, offre.lectures_sans_offre) == (None, None, 0)
+
+
+def test_le_nombre_de_lectures_avant_disparition_se_regle(engine, entreprises, horloge):
+    depot = entreprises(ROBOTIQUE)
+    _lire(depot, engine, horloge, _json("greenhouse_board.json"))
+
+    _lire(depot, engine, horloge, _board_sans_la_derniere(), lectures_avant_disparition=1)
+
+    assert _offre_par_cle(engine, MANQUANTE).disparue_le is not None
+
+
+def _disparaitre(depot, engine, horloge, *, cle=MANQUANTE) -> None:
+    _lire(depot, engine, horloge, _json("greenhouse_board.json"))
+    with Session(engine) as session:
+        offre_id = _offre_par_cle(engine, cle).id
+        creer_candidature(session, depot, offre_id, dt.date(2026, 12, 7))
+        session.commit()
+    for _ in range(3):
+        _lire(depot, engine, horloge, _board_sans_la_derniere())
+
+
+def test_la_disparition_d_une_offre_en_preparation_suggere_l_abandon(engine, entreprises, horloge):
+    depot = entreprises(ROBOTIQUE)
+
+    _disparaitre(depot, engine, horloge)
+
+    with Session(engine) as session:
+        suggestions = lister_suggestions(session)
+    assert [(s.type, s.statut) for s in suggestions] == [("abandon", "en_attente")]
+    assert suggestions[0].creee_le == horloge.maintenant()
+
+
+def test_la_disparition_ne_suggere_rien_sans_candidature_et_une_seule_fois(
+    engine, entreprises, horloge
+):
+    depot = entreprises(ROBOTIQUE)
+    _lire(depot, engine, horloge, _json("greenhouse_board.json"))
+    for _ in range(3):
+        _lire(depot, engine, horloge, _board_sans_la_derniere())
+    with Session(engine) as session:
+        assert lister_suggestions(session) == []
+
+    _disparaitre(depot, engine, horloge)  # la Candidature vient après la disparition
+    _lire(depot, engine, horloge, _board_sans_la_derniere())
+
+    with Session(engine) as session:
+        assert [s.type for s in lister_suggestions(session)] == ["abandon"]
+
+
+def test_seules_les_offres_vues_sur_le_board_disparaissent(engine, entreprises, horloge):
+    depot = entreprises(ROBOTIQUE)
+    with Session(engine) as session:
+        manuelle = enregistrer_offre(
+            session,
+            vue_le=horloge.maintenant(),
+            entreprise="Exemple Robotique",
+            titre="Technicien collé à la main",
+            ville="Paris",
+        ).offre.id
+        session.commit()
+    _lire(depot, engine, horloge, _json("greenhouse_board.json"))
+    with Session(engine) as session:
+        # Une Offre du board vue aussi par une alerte email : elle disparaît tout de même du board.
+        enregistrer_offre(
+            session,
+            vue_le=horloge.maintenant(),
+            source="alerte email",
+            entreprise="Exemple Robotique",
+            titre="Responsable Partenariats (H/F)",
+            ville="Paris",
+        )
+        session.commit()
+
+    for _ in range(3):
+        _lire(depot, engine, horloge, _board_sans_la_derniere())
+
+    with Session(engine) as session:
+        assert session.get(OffreCanonique, manuelle).disparue_le is None
+    assert _offre_par_cle(engine, MANQUANTE).disparue_le is not None
+
+
+def test_une_offre_a_url_d_ats_collee_a_la_main_que_le_board_n_a_jamais_listee_ne_disparait_pas(
+    engine, entreprises, horloge
+):
+    depot = entreprises(ROBOTIQUE)
+    with Session(engine) as session:
+        collee = enregistrer_offre(
+            session,
+            vue_le=horloge.maintenant(),
+            entreprise="Exemple Robotique",
+            titre="Poste non listé",
+            ville="Paris",
+            url="https://boards.greenhouse.io/exemple-robotique/jobs/999",
+        ).offre.id
+        creer_candidature(session, depot, collee, dt.date(2026, 12, 7))
+        session.commit()
+
+    for _ in range(4):
+        _lire(depot, engine, horloge, _json("greenhouse_board.json"))
+
+    with Session(engine) as session:
+        assert session.get(OffreCanonique, collee).disparue_le is None
+        assert lister_suggestions(session) == []
+
+
+def test_un_board_en_double_dans_le_fichier_n_est_lu_qu_une_fois_par_tache(
+    engine, entreprises, horloge
+):
+    depot = entreprises(ROBOTIQUE + ROBOTIQUE.replace("Exemple Robotique", "Exemple Robotique FR"))
+    _lire(depot, engine, horloge, _json("greenhouse_board.json"))
+
+    _lire(depot, engine, horloge, _board_sans_la_derniere())
+    _lire(depot, engine, horloge, _board_sans_la_derniere())
+
+    offre = _offre_par_cle(engine, MANQUANTE)
+    assert (offre.disparue_le, offre.lectures_sans_offre) == (None, 2)
+
+
+def test_un_slug_n_en_capte_pas_un_autre_dont_il_est_le_prefixe(engine, entreprises, horloge):
+    autre = ROBOTIQUE.replace("exemple-robotique", "exemple-robotique-labs").replace(
+        "Exemple Robotique", "Atelier Labs"
+    )
+    depot = entreprises(ROBOTIQUE + autre)
+    labs = "https://boards-api.greenhouse.io/v1/boards/exemple-robotique-labs/jobs?content=true"
+    board_labs = _json("greenhouse_board.json")
+    board_labs["jobs"] = [
+        dict(
+            board_labs["jobs"][0],
+            id=424242,
+            title="Mécanicien du labo",
+            company_name="Atelier Labs",
+            absolute_url="https://job-boards.greenhouse.io/exemple-robotique-labs/jobs/424242",
+        )
+    ]
+    horloge.avancer(timedelta(hours=2))
+    client = ClientEnregistre(
+        {GH: Reponse(200, _json("greenhouse_board.json")), labs: Reponse(200, board_labs)}
+    )
+    poller_entreprises_cibles(depot, engine, client, horloge)
+
+    for _ in range(3):  # `exemple-robotique` perd une Offre, `exemple-robotique-labs` est en panne
+        horloge.avancer(timedelta(hours=2))
+        client = ClientEnregistre(
+            {GH: Reponse(200, _board_sans_la_derniere()), labs: Reponse(500, None)}
+        )
+        poller_entreprises_cibles(depot, engine, client, horloge)
+
+    assert _offre_par_cle(engine, MANQUANTE).disparue_le is not None
+    de_labs = _offre_par_cle(engine, "greenhouse:exemple-robotique-labs:424242")
+    assert (de_labs.disparue_le, de_labs.lectures_sans_offre) == (None, 0)
+
+
+def test_un_board_smartrecruiters_vide_suspect_ne_fait_disparaitre_aucune_offre(
+    engine, entreprises, horloge
+):
+    depot = entreprises(CONSEIL)
+    page = Reponse(200, _json("smartrecruiters_board.json"))
+    poller_entreprises_cibles(
+        depot, engine, ClientEnregistre({SR_PAGE: page, **SR_DETAILS}), horloge
+    )
+
+    for _ in range(4):  # vide en France comme dans le monde : le board est suspect, pas absent
+        horloge.avancer(timedelta(hours=2))
+        vide = ClientEnregistre({SR_PAGE: SR_VIDE, SR_MONDE: SR_VIDE})
+        poller_entreprises_cibles(depot, engine, vide, horloge)
+
+    offre = _offre_par_cle(engine, "smartrecruiters:conseilexemple:602465370084639")
+    assert (offre.disparue_le, offre.lectures_sans_offre) == (None, 0)
+
+
+def test_la_disparition_suggere_l_abandon_d_une_candidature_prete_pas_d_une_envoyee(
+    engine, entreprises, horloge
+):
+    depot = entreprises(ROBOTIQUE)
+    _lire(depot, engine, horloge, _json("greenhouse_board.json"))
+    prete, envoyee = (
+        _offre_par_cle(engine, f"greenhouse:exemple-robotique:{i}").id
+        for i in (1083376959, 2106255280)
+    )
+    jour = dt.date(2026, 12, 7)
+    with Session(engine) as session:
+        for offre_id in (prete, envoyee):
+            dossier = creer_candidature(session, depot, offre_id, jour).dossier
+            depot.appliquer_transition(dossier, Transition(vers="prete", date=jour))
+            if offre_id == envoyee:
+                envoi = Envoi(date=jour, source="Greenhouse")
+                depot.appliquer_transition(
+                    dossier, Transition(vers="envoyee", date=jour, envoi=envoi)
+                )
+        session.commit()
+    mettre_a_jour_cache(depot, engine)
+    seule = _json("greenhouse_board.json")
+    seule["jobs"] = seule["jobs"][2:]
+
+    for _ in range(3):
+        _lire(depot, engine, horloge, seule)
+
+    with Session(engine) as session:
+        (suggestion,) = lister_suggestions(session)
+        dossier_prete = session.scalar(
+            select(CandidatureEnCache.dossier).where(CandidatureEnCache.offre_id == prete)
+        )
+    assert (suggestion.type, suggestion.dossier) == ("abandon", dossier_prete)
+
+
+def _suggestions_d_abandon(engine) -> list[tuple[str, str]]:
+    with Session(engine) as session:
+        lignes = session.scalars(select(SuggestionEnBase).where(SuggestionEnBase.type == "abandon"))
+        return [(ligne.dossier, ligne.statut) for ligne in lignes]
+
+
+def test_l_offre_qui_reapparait_rend_caduque_la_suggestion_d_abandon_en_attente(
+    engine, entreprises, horloge
+):
+    depot = entreprises(ROBOTIQUE)
+    _disparaitre(depot, engine, horloge)
+    with Session(engine) as session:
+        assert [s.type for s in lister_suggestions(session)] == ["abandon"]
+
+    _lire(depot, engine, horloge, _json("greenhouse_board.json"))
+
+    with Session(engine) as session:
+        assert lister_suggestions(session) == []
+    assert [statut for _, statut in _suggestions_d_abandon(engine)] == ["caduque"]
+
+
+def test_l_offre_qui_reapparait_ne_touche_pas_une_suggestion_deja_traitee(
+    engine, entreprises, horloge
+):
+    depot = entreprises(ROBOTIQUE)
+    _disparaitre(depot, engine, horloge)
+    with Session(engine) as session:
+        (suggestion,) = lister_suggestions(session)
+        ecarter_suggestion(session, suggestion.id, horloge)
+        session.commit()
+
+    _lire(depot, engine, horloge, _json("greenhouse_board.json"))
+
+    assert [statut for _, statut in _suggestions_d_abandon(engine)] == ["ecartee"]
+
+
+def test_une_suggestion_d_abandon_ecartee_n_est_jamais_reproposee_a_une_deuxieme_disparition(
+    engine, entreprises, horloge
+):
+    depot = entreprises(ROBOTIQUE)
+    _disparaitre(depot, engine, horloge)
+    with Session(engine) as session:
+        (suggestion,) = lister_suggestions(session)
+        ecarter_suggestion(session, suggestion.id, horloge)
+        session.commit()
+    _lire(depot, engine, horloge, _json("greenhouse_board.json"))
+
+    for _ in range(4):
+        _lire(depot, engine, horloge, _board_sans_la_derniere())
+
+    assert _offre_par_cle(engine, MANQUANTE).disparue_le is not None
+    with Session(engine) as session:
+        assert lister_suggestions(session) == []
+    assert [statut for _, statut in _suggestions_d_abandon(engine)] == ["ecartee"]
+
+
+def test_un_board_entierement_vide_ne_suggere_aucun_abandon(engine, entreprises, horloge):
+    depot = entreprises(ROBOTIQUE)
+    _disparaitre(depot, engine, horloge, cle="greenhouse:exemple-robotique:1083376959")
+    with Session(engine) as session:
+        session.execute(delete(SuggestionEnBase))
+        session.commit()
+
+    for _ in range(5):
+        _lire(depot, engine, horloge, {"jobs": []})
+
+    with Session(engine) as session:
+        assert lister_suggestions(session) == []

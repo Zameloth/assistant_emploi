@@ -16,6 +16,10 @@ _Avoid_: site, plateforme, job board (trop restrictif)
 La présence d'une Offre sur une Source donnée ; une même Offre peut avoir plusieurs Apparitions.
 _Avoid_: doublon, listing
 
+**Offre disparue**:
+Une Offre que le board de sa Source listait et ne liste plus, lu avec succès plusieurs fois de suite (trois par défaut) ; elle n'est plus disparue si elle réapparaît. Seule une lecture réussie et non vide du board compte : une lecture en erreur, un board vide ou un ETag inchangé ne comptent jamais comme une absence. Elle suggère l'abandon d'une Candidature en préparation ou prête.
+_Avoid_: expirée, retirée (réservé au retrait d'une Entreprise cible)
+
 **Offre canonique**:
 L'enregistrement unique qui représente une Offre dans l'assistant, quelle que soit la Source : la déduplication y rattache chaque Apparition. C'est elle qu'on évalue, qu'on trie et à laquelle on candidate. Elle porte le contrat et le télétravail trouvés à la collecte (inconnus tant qu'aucune Apparition ne les apporte) ; une valeur connue n'est jamais écrasée.
 _Avoid_: offre maître, offre dédupliquée

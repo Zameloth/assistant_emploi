@@ -131,8 +131,9 @@ def suggerer_abandons(
     session: Session, offre_ids: Iterable[int], horloge: Horloge
 ) -> list[SuggestionResumee]:
     """Suggère l'abandon des Candidatures encore avant l'Envoi dont l'Offre a disparu de sa
-    Source. Le point d'entrée de la détection de disparition, qui n'existe pas encore : la
-    collecte (#41) ne note que `derniere_vue_le`. L'appelant valide la session."""
+    Source. Appelée par le polling des Entreprises cibles (`collecte.polling`) après chaque lecture
+    réussie et non vide d'un board, avec les Offres disparues de ce board. L'appelant valide la
+    session."""
     dossiers = session.scalars(
         select(CandidatureEnCache.dossier)
         .where(
@@ -147,6 +148,24 @@ def suggerer_abandons(
         if not _deja_suggeree(session, dossier, "abandon")
     ]
     return [_resume(ligne) for ligne in creees]
+
+
+def rendre_caduques_abandons(session: Session, offre_ids: Iterable[int], horloge: Horloge) -> int:
+    """Marque `caduque` la Suggestion d'abandon en attente des Candidatures de ces Offres, qui
+    figurent de nouveau sur leur Source ; renvoie leur nombre. Une Suggestion confirmée ou
+    écartée n'est pas touchée. L'appelant valide la session."""
+    lignes = session.scalars(
+        select(SuggestionEnBase)
+        .join(CandidatureEnCache, CandidatureEnCache.dossier == SuggestionEnBase.dossier)
+        .where(
+            CandidatureEnCache.offre_id.in_(list(offre_ids)),
+            SuggestionEnBase.type == "abandon",
+            SuggestionEnBase.statut == "en_attente",
+        )
+    ).all()
+    for ligne in lignes:
+        _marquer_caduque(ligne, horloge)
+    return len(lignes)
 
 
 def _relancable(suivi: SuiviCandidature) -> bool:

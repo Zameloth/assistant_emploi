@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Contrat, Teletravail
@@ -27,6 +27,14 @@ class OffreCanonique(Base):
     passage…) ; `None` pour toute autre Offre."""
     creee_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     derniere_vue_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    lectures_sans_offre: Mapped[int | None] = mapped_column(Integer)
+    """Les lectures réussies de suite du board d'où l'Offre manquait ; vide tant que le board ne
+    l'a jamais listée (une Offre collée à la main, hors du filtre de l'API : jamais disparue) ;
+    remis à zéro quand elle y figure."""
+    disparue_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """Quand l'Offre a été déclarée disparue de sa Source ; vide si elle y figure (réversible)."""
+    disparue_de: Mapped[str | None] = mapped_column(String)
+    """Le board d'où elle a disparu (`<ats>:<slug>`) ; vide si elle n'est pas disparue."""
 
     apparitions: Mapped[list["Apparition"]] = relationship(
         back_populates="offre", order_by="Apparition.id"
