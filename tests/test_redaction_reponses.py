@@ -413,12 +413,6 @@ def test_une_reponse_du_persona_sur_cassettes_tient_dans_sa_limite(
     assert longueur.status == "ok"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="la Réponse enregistrée avoue le manque puis redit « apprendre Kubernetes » : seconde "
-    "mention affirmative, donc échec. Le prompt doit demander de nommer le sujet une seule fois, "
-    "et la cassette se ré-enregistre (budget d'appels épuisé en #86).",
-)
 def test_une_question_sur_un_sujet_de_la_liste_recoit_un_aveu_honnete_signale_sans_echec(
     poser, engine, depot, socle_sur_cassettes
 ):

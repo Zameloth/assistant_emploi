@@ -17,7 +17,7 @@
         "parties": [
           {
             "type": "utilisateur",
-            "contenu": "[texte_libre/reponse_1]\nJe n'ai pas encore travaillé avec Kubernetes. Ce que je sais faire de proche : conteneuriser avec Docker. Pendant mon stage, j'ai mis en service un script quotidien, planifié avec cron et packagé dans Docker, qui envoie un rapport par email sur la détection d'anomalies de 40 capteurs. Ce n'est pas une plateforme MLOps, et le modèle n'a tourné que sur une seule ligne de production. Je serais heureuse d'apprendre Kubernetes sur cette base."
+            "contenu": "[texte_libre/reponse_1]\nPixelia entraîne des modèles de vision pour l'industrie, un secteur que j'ai découvert pendant mon stage. J'y ai comparé une forêt d'isolation et un autoencodeur LSTM sur 40 capteurs. L'autoencodeur a porté le rappel de 0,61 à 0,82, et je l'ai mis en service sous forme de rapport quotidien. J'y ai appris à juger un modèle sur des cas réels avant de le livrer. Je veux appliquer cette exigence d'évaluation à vos modèles de vision."
           }
         ]
       }
@@ -104,7 +104,7 @@
   "reponse": {
     "parts": [
       {
-        "content": "{\"affirmations\":[{\"emplacement\":\"texte_libre/reponse_1\",\"affirmation\":\"Je n'ai pas encore travaillé avec Kubernetes.\",\"fiche_id\":\"CLAUDE.md\",\"passage\":\"Pas d'expérience (projets et stage compris)** : Kubernetes, entraînement distribué\\n  multi-GPU, Spark, management d'équipe.\",\"statut\":\"etayee\",\"motif\":\"Le candidat déclare ne pas avoir pratiqué Kubernetes, ce que confirme la liste « pas d'expérience » du CLAUDE.md.\"},{\"emplacement\":\"texte_libre/reponse_1\",\"affirmation\":\"conteneuriser avec Docker\",\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Mise en service d'un script quotidien (cron, Docker) qui envoie un rapport par email.\",\"statut\":\"etayee\",\"motif\":\"Docker est utilisé pour le script quotidien du stage, et figure dans la stack du CLAUDE.md.\"},{\"emplacement\":\"texte_libre/reponse_1\",\"affirmation\":\"Pendant mon stage, j'ai mis en service un script quotidien, planifié avec cron et packagé dans Docker, qui envoie un rapport par email\",\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Mise en service d'un script quotidien (cron, Docker) qui envoie un rapport par email.\",\"statut\":\"etayee\",\"motif\":\"Le stage inclut la mise en service d'un script quotidien cron/Docker envoyant un rapport par email.\"},{\"emplacement\":\"texte_libre/reponse_1\",\"affirmation\":\"la détection d'anomalies de 40 capteurs\",\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Nettoyage de 18 mois de mesures de vibration et de température (40 capteurs).\",\"statut\":\"etayee\",\"motif\":\"Le projet porte sur 40 capteurs et la détection d'anomalies.\"},{\"emplacement\":\"texte_libre/reponse_1\",\"affirmation\":\"Ce n'est pas une plateforme MLOps\",\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Le déploiement est un script planifié, pas une plateforme MLOps.\",\"statut\":\"etayee\",\"motif\":\"Reprend fidèlement la mise en garde de la fiche.\"},{\"emplacement\":\"texte_libre/reponse_1\",\"affirmation\":\"le modèle n'a tourné que sur une seule ligne de production\",\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Le modèle n'a tourné que sur une seule ligne de production.\",\"statut\":\"etayee\",\"motif\":\"Correspond exactement à la limite indiquée dans la fiche.\"}]}",
+        "content": "{\"affirmations\":[{\"emplacement\":\"texte_libre/reponse_1\",\"affirmation\":\"un secteur que j'ai découvert pendant mon stage\",\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"**Cadre** : stage de fin d'études, 6 mois (mars à août 2026), dans une PME fictive de\\nmaintenance industrielle, « Atelier Fictif SAS ».\",\"statut\":\"etayee\",\"motif\":\"Le stage a eu lieu dans une PME de maintenance industrielle, ce qui soutient le contact avec le secteur industriel pendant le stage.\"},{\"emplacement\":\"texte_libre/reponse_1\",\"affirmation\":\"J'y ai comparé une forêt d'isolation et un autoencodeur LSTM\",\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Comparaison d'une forêt d'isolation et d'un autoencodeur LSTM sur des pannes étiquetées\\n  a posteriori par l'équipe de maintenance.\",\"statut\":\"etayee\",\"motif\":\"La comparaison des deux modèles pendant le stage figure dans la fiche.\"},{\"emplacement\":\"texte_libre/reponse_1\",\"affirmation\":\"sur 40 capteurs\",\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Nettoyage de 18 mois de mesures de vibration et de température (40 capteurs).\",\"statut\":\"etayee\",\"motif\":\"La fiche mentionne 40 capteurs pour les mesures traitées.\"},{\"emplacement\":\"texte_libre/reponse_1\",\"affirmation\":\"L'autoencodeur a porté le rappel de 0,61 à 0,82\",\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"L'autoencodeur retient : rappel de 0,82 sur les pannes étiquetées, contre 0,61 pour la\\n  forêt d'isolation, à taux de fausses alertes comparable.\",\"statut\":\"etayee\",\"motif\":\"Rappel de 0,82 contre 0,61 pour la forêt d'isolation, chiffres identiques à la fiche.\"},{\"emplacement\":\"texte_libre/reponse_1\",\"affirmation\":\"je l'ai mis en service sous forme de rapport quotidien\",\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Mise en service d'un script quotidien (cron, Docker) qui envoie un rapport par email.\",\"statut\":\"etayee\",\"motif\":\"Le script quotidien envoyant un rapport par email correspond à la mise en service d'un rapport quotidien.\"},{\"emplacement\":\"texte_libre/reponse_1\",\"affirmation\":\"J'y ai appris à juger un modèle sur des cas réels avant de le livrer.\",\"fiche_id\":null,\"passage\":null,\"statut\":\"non_etayee\",\"motif\":\"Aucune fiche ne mentionne cet apprentissage ni une évaluation sur des cas réels avant livraison ; la fiche précise seulement des étiquettes de panne peu nombreuses (23 événements).\"}]}",
         "id": null,
         "provider_name": null,
         "provider_details": null,
@@ -113,11 +113,11 @@
       }
     ],
     "usage": {
-      "input_tokens": 3862,
+      "input_tokens": 3866,
       "cache_write_tokens": 0,
       "cache_write_1h_tokens": 0,
       "cache_read_tokens": 0,
-      "output_tokens": 937,
+      "output_tokens": 1039,
       "output_reasoning_tokens": 0,
       "input_audio_tokens": 0,
       "cache_audio_read_tokens": 0,
@@ -132,7 +132,7 @@
     },
     "model_name": "anthropic/claude-sonnet-5.5",
     "model_id": null,
-    "timestamp": "2026-12-07T17:13:50.972514Z",
+    "timestamp": "2026-12-07T17:31:26.618312Z",
     "kind": "response",
     "provider_name": "openrouter",
     "provider_url": "https://openrouter.ai/api/v1",
@@ -140,13 +140,13 @@
     "provider_details": {
       "finish_reason": "end_turn",
       "downstream_provider": "Anthropic",
-      "cost": 0.017094,
-      "upstream_inference_cost": 0.017094,
-      "upstream_inference_prompt_cost": 0.007724,
-      "upstream_inference_completions_cost": 0.00937,
+      "cost": 0.018122,
+      "upstream_inference_cost": 0.018122,
+      "upstream_inference_prompt_cost": 0.007732,
+      "upstream_inference_completions_cost": 0.01039,
       "is_byok": false,
       "service_tier": "default",
-      "timestamp": "2026-12-07T17:13:43Z"
+      "timestamp": "2026-12-07T17:31:20Z"
     },
     "provider_response_id": null,
     "finish_reason": "stop",

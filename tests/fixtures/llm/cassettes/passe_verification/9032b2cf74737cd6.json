@@ -17,7 +17,7 @@
         "parties": [
           {
             "type": "utilisateur",
-            "contenu": "[texte_libre/reponse_1]\nPixelia entraîne des modèles de vision pour l'industrie, un terrain que j'ai abordé pendant mon stage sur des capteurs industriels. J'y ai comparé une forêt d'isolation et un autoencodeur LSTM sur des pannes étiquetées par l'équipe de maintenance : l'autoencodeur atteint un rappel de 0,82, contre 0,61 pour la forêt. J'ai aussi construit un jeu de 60 questions pour évaluer un assistant documentaire. J'aimerais mettre cette habitude d'évaluer avant de livrer au service de vos modèles."
+            "contenu": "[texte_libre/reponse_1]\nJe n'ai pas encore travaillé avec Kubernetes. Je sais en revanche conteneuriser et planifier un traitement. Pendant mon stage dans la maintenance industrielle, j'ai mis en service un script quotidien, sous Docker et cron, qui envoie un rapport par email. Il n'a tourné que sur une seule ligne de production et ce n'est pas une plateforme MLOps. J'ai aussi exposé un projet personnel via une API FastAPI minimale. Je pars de ces bases pour des déploiements plus ambitieux."
           }
         ]
       }
@@ -104,7 +104,7 @@
   "reponse": {
     "parts": [
       {
-        "content": "{\"affirmations\":[{\"emplacement\":\"texte_libre/reponse_1\",\"affirmation\":\"un terrain que j'ai abordé pendant mon stage sur des capteurs industriels\",\"fiche_id\":null,\"passage\":null,\"statut\":\"non_etayee\",\"motif\":\"Le stage portait sur des capteurs (vibration, température) et de la détection d'anomalies, pas sur des modèles de vision ; aucune source n'indique un travail sur la vision par ordinateur.\"},{\"emplacement\":\"texte_libre/reponse_1\",\"affirmation\":\"J'y ai comparé une forêt d'isolation et un autoencodeur LSTM\",\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Comparaison d'une forêt d'isolation et d'un autoencodeur LSTM sur des pannes étiquetées\\n  a posteriori par l'équipe de maintenance.\",\"statut\":\"etayee\",\"motif\":\"La fiche décrit cette comparaison dans le cadre du stage.\"},{\"emplacement\":\"texte_libre/reponse_1\",\"affirmation\":\"sur des pannes étiquetées par l'équipe de maintenance\",\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Comparaison d'une forêt d'isolation et d'un autoencodeur LSTM sur des pannes étiquetées\\n  a posteriori par l'équipe de maintenance.\",\"statut\":\"etayee\",\"motif\":\"Les pannes étaient étiquetées par l'équipe de maintenance, comme dans la fiche.\"},{\"emplacement\":\"texte_libre/reponse_1\",\"affirmation\":\"l'autoencodeur atteint un rappel de 0,82, contre 0,61 pour la forêt\",\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"L'autoencodeur retient : rappel de 0,82 sur les pannes étiquetées, contre 0,61 pour la\\n  forêt d'isolation, à taux de fausses alertes comparable.\",\"statut\":\"etayee\",\"motif\":\"Les chiffres 0,82 et 0,61 correspondent à la fiche.\"},{\"emplacement\":\"texte_libre/reponse_1\",\"affirmation\":\"J'ai aussi construit un jeu de 60 questions pour évaluer un assistant documentaire.\",\"fiche_id\":\"assistant_recherche_documentaire\",\"passage\":\"Jeu d'évaluation de 60 questions écrites à la main, avec la section attendue.\",\"statut\":\"etayee\",\"motif\":\"La fiche mentionne ce jeu d'évaluation de 60 questions pour l'assistant de recherche documentaire.\"}]}",
+        "content": "{\"affirmations\":[{\"emplacement\":\"texte_libre/reponse_1\",\"affirmation\":\"Je n'ai pas encore travaillé avec Kubernetes.\",\"fiche_id\":\"CLAUDE.md\",\"passage\":\"Kubernetes, entraînement distribué\\n  multi-GPU, Spark, management d'équipe. Camille n'a jamais pratiqué ces sujets en contexte\\n  professionnel ou de projet\",\"statut\":\"etayee\",\"motif\":\"Le CLAUDE.md confirme l'absence d'expérience sur Kubernetes ; l'affirmation la reconnaît honnêtement.\"},{\"emplacement\":\"texte_libre/reponse_1\",\"affirmation\":\"Je sais en revanche conteneuriser et planifier un traitement.\",\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Mise en service d'un script quotidien (cron, Docker) qui envoie un rapport par email.\",\"statut\":\"etayee\",\"motif\":\"Docker et cron ont été utilisés pour un script planifié dans le stage.\"},{\"emplacement\":\"texte_libre/reponse_1\",\"affirmation\":\"Pendant mon stage dans la maintenance industrielle, j'ai mis en service un script quotidien, sous Docker et cron, qui envoie un rapport par email.\",\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Mise en service d'un script quotidien (cron, Docker) qui envoie un rapport par email.\",\"statut\":\"etayee\",\"motif\":\"Même fait, même cadre (stage en PME de maintenance industrielle).\"},{\"emplacement\":\"texte_libre/reponse_1\",\"affirmation\":\"Il n'a tourné que sur une seule ligne de production\",\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Le modèle n'a tourné que sur une seule ligne de production.\",\"statut\":\"etayee\",\"motif\":\"Conforme à la mise en garde de la fiche.\"},{\"emplacement\":\"texte_libre/reponse_1\",\"affirmation\":\"ce n'est pas une plateforme MLOps\",\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Le déploiement est un script planifié, pas une plateforme MLOps.\",\"statut\":\"etayee\",\"motif\":\"Reprend fidèlement la limite indiquée dans la fiche.\"},{\"emplacement\":\"texte_libre/reponse_1\",\"affirmation\":\"J'ai aussi exposé un projet personnel via une API FastAPI minimale.\",\"fiche_id\":\"assistant_recherche_documentaire\",\"passage\":\"Interface en ligne de commande et API FastAPI minimale.\",\"statut\":\"etayee\",\"motif\":\"Le projet personnel RAG comporte une API FastAPI minimale.\"}]}",
         "id": null,
         "provider_name": null,
         "provider_details": null,
@@ -113,11 +113,11 @@
       }
     ],
     "usage": {
-      "input_tokens": 3885,
+      "input_tokens": 3866,
       "cache_write_tokens": 0,
       "cache_write_1h_tokens": 0,
       "cache_read_tokens": 0,
-      "output_tokens": 891,
+      "output_tokens": 934,
       "output_reasoning_tokens": 0,
       "input_audio_tokens": 0,
       "cache_audio_read_tokens": 0,
@@ -132,7 +132,7 @@
     },
     "model_name": "anthropic/claude-sonnet-5.5",
     "model_id": null,
-    "timestamp": "2026-12-07T17:13:38.449726Z",
+    "timestamp": "2026-12-07T17:31:42.945010Z",
     "kind": "response",
     "provider_name": "openrouter",
     "provider_url": "https://openrouter.ai/api/v1",
@@ -140,13 +140,13 @@
     "provider_details": {
       "finish_reason": "end_turn",
       "downstream_provider": "Anthropic",
-      "cost": 0.01668,
-      "upstream_inference_cost": 0.01668,
-      "upstream_inference_prompt_cost": 0.00777,
-      "upstream_inference_completions_cost": 0.00891,
+      "cost": 0.017072,
+      "upstream_inference_cost": 0.017072,
+      "upstream_inference_prompt_cost": 0.007732,
+      "upstream_inference_completions_cost": 0.00934,
       "is_byok": false,
       "service_tier": "default",
-      "timestamp": "2026-12-07T17:13:32Z"
+      "timestamp": "2026-12-07T17:31:36Z"
     },
     "provider_response_id": null,
     "finish_reason": "stop",
