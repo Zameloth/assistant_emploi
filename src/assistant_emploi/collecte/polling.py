@@ -31,7 +31,7 @@ from assistant_emploi.collecte.service import en_utc, enregistrer_offre
 from assistant_emploi.depot.fichiers import AccesAts, EntrepriseCible
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge
-from assistant_emploi.suivi.suggestions import suggerer_abandons
+from assistant_emploi.suivi.suggestions import rendre_caduques_abandons, suggerer_abandons
 
 logger = logging.getLogger(__name__)
 
@@ -175,7 +175,8 @@ def _suivre_presence(
     (compteur à zéro, plus disparues) ; celles que le board listait déjà (compteur renseigné) et
     qui n'y sont plus comptent une lecture sans l'Offre, et deviennent disparues au seuil. Une Offre
     jamais listée par ce board (collée à la main, hors du filtre de l'API) n'est jamais comptée
-    absente. Une Offre déjà disparue n'est plus touchée. Les Offres disparues du board donnent, pour
+    absente. Une Offre déjà disparue n'est plus touchée ; celle qui réapparaît rend caduque la
+    Suggestion d'abandon encore en attente de sa disparition. Les Offres disparues du board donnent, pour
     leur Candidature en préparation ou prête, une Suggestion d'abandon."""
     maintenant = horloge.maintenant().astimezone(UTC)
     board = cle_entreprise(acces.ats, acces.slug)
@@ -190,6 +191,8 @@ def _suivre_presence(
                 ),
             )
         ).all()
+        revenues = [o.id for o in du_board if o.cle_ats in presentes and o.disparue_le]
+        rendre_caduques_abandons(session, revenues, horloge)
         for offre in du_board:
             if offre.cle_ats in presentes:
                 offre.lectures_sans_offre = 0

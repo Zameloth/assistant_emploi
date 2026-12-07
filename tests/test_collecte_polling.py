@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.adequation.models import Adequation
@@ -32,8 +32,8 @@ from assistant_emploi.exploitation.entreprises_cibles import (
 from assistant_emploi.horloge import PARIS, HorlogeReglable
 from assistant_emploi.suivi.cache import mettre_a_jour_cache
 from assistant_emploi.suivi.candidatures import creer_candidature
-from assistant_emploi.suivi.models import CandidatureEnCache
-from assistant_emploi.suivi.suggestions import lister_suggestions
+from assistant_emploi.suivi.models import CandidatureEnCache, SuggestionEnBase
+from assistant_emploi.suivi.suggestions import ecarter_suggestion, lister_suggestions
 
 RACINE = Path(__file__).resolve().parents[1]
 PERSONA = RACINE / "tests" / "fixtures" / "persona"
@@ -787,3 +787,73 @@ def test_la_disparition_suggere_l_abandon_d_une_candidature_prete_pas_d_une_envo
             select(CandidatureEnCache.dossier).where(CandidatureEnCache.offre_id == prete)
         )
     assert (suggestion.type, suggestion.dossier) == ("abandon", dossier_prete)
+
+
+def _suggestions_d_abandon(engine) -> list[tuple[str, str]]:
+    with Session(engine) as session:
+        lignes = session.scalars(select(SuggestionEnBase).where(SuggestionEnBase.type == "abandon"))
+        return [(ligne.dossier, ligne.statut) for ligne in lignes]
+
+
+def test_l_offre_qui_reapparait_rend_caduque_la_suggestion_d_abandon_en_attente(
+    engine, entreprises, horloge
+):
+    depot = entreprises(ROBOTIQUE)
+    _disparaitre(depot, engine, horloge)
+    with Session(engine) as session:
+        assert [s.type for s in lister_suggestions(session)] == ["abandon"]
+
+    _lire(depot, engine, horloge, _json("greenhouse_board.json"))
+
+    with Session(engine) as session:
+        assert lister_suggestions(session) == []
+    assert [statut for _, statut in _suggestions_d_abandon(engine)] == ["caduque"]
+
+
+def test_l_offre_qui_reapparait_ne_touche_pas_une_suggestion_deja_traitee(
+    engine, entreprises, horloge
+):
+    depot = entreprises(ROBOTIQUE)
+    _disparaitre(depot, engine, horloge)
+    with Session(engine) as session:
+        (suggestion,) = lister_suggestions(session)
+        ecarter_suggestion(session, suggestion.id, horloge)
+        session.commit()
+
+    _lire(depot, engine, horloge, _json("greenhouse_board.json"))
+
+    assert [statut for _, statut in _suggestions_d_abandon(engine)] == ["ecartee"]
+
+
+def test_une_suggestion_d_abandon_ecartee_n_est_jamais_reproposee_a_une_deuxieme_disparition(
+    engine, entreprises, horloge
+):
+    depot = entreprises(ROBOTIQUE)
+    _disparaitre(depot, engine, horloge)
+    with Session(engine) as session:
+        (suggestion,) = lister_suggestions(session)
+        ecarter_suggestion(session, suggestion.id, horloge)
+        session.commit()
+    _lire(depot, engine, horloge, _json("greenhouse_board.json"))
+
+    for _ in range(4):
+        _lire(depot, engine, horloge, _board_sans_la_derniere())
+
+    assert _offre_par_cle(engine, MANQUANTE).disparue_le is not None
+    with Session(engine) as session:
+        assert lister_suggestions(session) == []
+    assert [statut for _, statut in _suggestions_d_abandon(engine)] == ["ecartee"]
+
+
+def test_un_board_entierement_vide_ne_suggere_aucun_abandon(engine, entreprises, horloge):
+    depot = entreprises(ROBOTIQUE)
+    _disparaitre(depot, engine, horloge, cle="greenhouse:exemple-robotique:1083376959")
+    with Session(engine) as session:
+        session.execute(delete(SuggestionEnBase))
+        session.commit()
+
+    for _ in range(5):
+        _lire(depot, engine, horloge, {"jobs": []})
+
+    with Session(engine) as session:
+        assert lister_suggestions(session) == []

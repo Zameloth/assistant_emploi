@@ -150,6 +150,24 @@ def suggerer_abandons(
     return [_resume(ligne) for ligne in creees]
 
 
+def rendre_caduques_abandons(session: Session, offre_ids: Iterable[int], horloge: Horloge) -> int:
+    """Marque `caduque` la Suggestion d'abandon en attente des Candidatures de ces Offres, qui
+    figurent de nouveau sur leur Source ; renvoie leur nombre. Une Suggestion confirmée ou
+    écartée n'est pas touchée. L'appelant valide la session."""
+    lignes = session.scalars(
+        select(SuggestionEnBase)
+        .join(CandidatureEnCache, CandidatureEnCache.dossier == SuggestionEnBase.dossier)
+        .where(
+            CandidatureEnCache.offre_id.in_(list(offre_ids)),
+            SuggestionEnBase.type == "abandon",
+            SuggestionEnBase.statut == "en_attente",
+        )
+    ).all()
+    for ligne in lignes:
+        _marquer_caduque(ligne, horloge)
+    return len(lignes)
+
+
 def _relancable(suivi: SuiviCandidature) -> bool:
     """Un contact à relancer, aucune réponse de l'employeur (un Entretien en est une), aucune
     Relance déjà faite."""
