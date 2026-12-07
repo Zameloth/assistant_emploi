@@ -254,6 +254,36 @@ def test_une_offre_eliminee_au_pre_tri_ne_passe_pas_en_adequation_complete(engin
         assert derniere_adequation(session, offre_id) == adequation
 
 
+def test_le_texte_complet_d_une_offre_a_l_aveugle_est_recupere_meme_si_le_pre_tri_l_elimine(
+    engine, evaluer, a_l_aveugle
+):
+    """La carte à l'aveugle montre le texte : s'il n'était complet que pour les Offres qui passent
+    le Pré-tri, il trahirait l'élimination."""
+    pre_tri = {**PRE_TRI_RETENUE, "contrat": "stage", "estimation": 10}
+    offre_id = a_l_aveugle(_offre(engine, titre="Stage B", url=URL_GREENHOUSE))
+
+    adequation, modeles = evaluer(
+        offre_id, {"pre_tri": pre_tri}, registre_ats=greenhouse(TEXTE_LUMEN)
+    )
+
+    assert adequation.etape_elimination == "pre_tri"
+    assert modeles.appels == ["pre_tri"]
+    with Session(engine) as session:
+        assert session.get(OffreCanonique, offre_id).texte_le_plus_long == TEXTE_LUMEN
+
+
+def test_une_offre_ordinaire_eliminee_au_pre_tri_n_a_pas_son_texte_complet_recupere(
+    engine, evaluer
+):
+    pre_tri = {**PRE_TRI_RETENUE, "contrat": "stage", "estimation": 10}
+    offre_id = _offre(engine, titre="Stage A", url=URL_GREENHOUSE)
+
+    evaluer(offre_id, {"pre_tri": pre_tri}, registre_ats=greenhouse(TEXTE_LUMEN))
+
+    with Session(engine) as session:
+        assert session.get(OffreCanonique, offre_id).texte_le_plus_long is None
+
+
 def test_une_offre_sans_texte_complet_passe_en_adequation_complete_sur_son_resume(engine, evaluer):
     offre_id = _offre(engine, titre="ML Engineer junior")
 

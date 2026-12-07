@@ -1,4 +1,4 @@
-"""Offres d'alerte labellisées à l'aveugle : origine et date de dévoilement dans offre_golden.
+"""Offres d'alerte à l'aveugle : origine, Source, jour du tirage et dévoilement (offre_golden).
 
 Revision ID: 0021
 Revises: 0020
@@ -21,10 +21,14 @@ def upgrade() -> None:
         lot.add_column(
             sa.Column("origine", sa.String(16), nullable=False, server_default="candidature")
         )
+        lot.add_column(sa.Column("source", sa.String(), nullable=True))
+        lot.add_column(sa.Column("tiree_le_jour", sa.Date(), nullable=True))
         lot.add_column(sa.Column("devoilee_le", sa.DateTime(timezone=True), nullable=True))
 
 
 def downgrade() -> None:
     with op.batch_alter_table("offre_golden") as lot:
         lot.drop_column("devoilee_le")
+        lot.drop_column("tiree_le_jour")
+        lot.drop_column("source")
         lot.drop_column("origine")

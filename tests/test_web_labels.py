@@ -4,12 +4,15 @@ import datetime as dt
 from pathlib import Path
 
 import pytest
+from procrastinate import App
+from procrastinate.testing import InMemoryConnector
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.db import get_session
 from assistant_emploi.depot.factice import depot_factice
 from assistant_emploi.evaluation.golden_set import importer_annonces
+from assistant_emploi.evaluation.models import OffreGolden
 from assistant_emploi.horloge import PARIS, HorlogeReglable
 
 RACINE = Path(__file__).resolve().parents[1]
@@ -30,7 +33,7 @@ def depot(tmp_path):
 def client(engine, client_web, depot, horloge):
     with Session(engine) as session, session.begin():
         importer_annonces(session, depot, horloge)
-    client = client_web(depot=depot, horloge=horloge)
+    client = client_web(depot=depot, horloge=horloge, job_queue=App(connector=InMemoryConnector()))
 
     def session_de_test():
         with Session(engine) as session:
@@ -215,3 +218,33 @@ def test_un_second_label_de_coherence_repond_409(client, horloge):
     reponse = client.post(f"/api/labels/coherence/{premiere['id']}", json={"valeur": "no_go"})
 
     assert reponse.status_code == 409
+
+
+def test_le_label_d_une_offre_d_alerte_remet_son_adequation_en_file_pour_son_entreprise_cible(
+    client, evaluer, a_l_aveugle
+):
+    offre = a_l_aveugle(evaluer("Pixelia"))
+    connecteur = client.app.state.job_queue.connector
+
+    assert client.post(f"/api/labels/{offre}", json={"valeur": "go"}).status_code == 204
+
+    assert [(j["task_name"], j["args"]) for j in connecteur.jobs.values()] == [
+        ("adequation.evaluer", {"offre_id": offre})
+    ]
+
+
+def test_un_409_d_une_offre_d_alerte_dont_le_fichier_existe_la_devoile(
+    client, depot, engine, evaluer, a_l_aveugle
+):
+    from assistant_emploi.evaluation.alerte_aveugle import est_a_l_aveugle
+
+    offre = a_l_aveugle(evaluer("Pixelia"))
+    assert client.post(f"/api/labels/{offre}", json={"valeur": "go"}).status_code == 204
+    with Session(engine) as session, session.begin():
+        golden = session.get(OffreGolden, offre)
+        golden.devoilee_le = None  # le commit après l'écriture du Dépôt s'est perdu
+
+    assert client.post(f"/api/labels/{offre}", json={"valeur": "go"}).status_code == 409
+
+    with Session(engine) as session:
+        assert not est_a_l_aveugle(session, offre)

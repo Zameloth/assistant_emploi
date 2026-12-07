@@ -33,7 +33,9 @@ def depot(tmp_path):
     return depot_factice(PERSONA, tmp_path / "depot")
 
 
-def _labelliser_le(engine, depot, entreprise: str, jours_avant: int, valeur="go") -> int:
+def _labelliser_le(
+    engine, depot, entreprise: str, jours_avant: int, valeur="go", origine="candidature"
+) -> int:
     """Une Offre fictive, labellisée il y a `jours_avant` jours ; renvoie son identifiant."""
     jour = HorlogeReglable(AUJOURD_HUI - dt.timedelta(days=jours_avant))
     with Session(engine) as session, session.begin():
@@ -47,7 +49,9 @@ def _labelliser_le(engine, depot, entreprise: str, jours_avant: int, valeur="go"
             url=f"https://example.com/{entreprise.lower()}/1",
             texte=f"Offre de {entreprise}.",
         ).offre
-        ajouter_a_labelliser(session, offre.id, f"offre_{entreprise.lower()}", jour)
+        ajouter_a_labelliser(
+            session, offre.id, f"offre_{entreprise.lower()}", jour, origine=origine
+        )
         session.flush()
         labelliser(session, depot, offre.id, valeur, jour)
         return offre.id
@@ -67,6 +71,13 @@ def test_seules_les_offres_labellisees_depuis_deux_semaines_reviennent(engine, d
     _labelliser_le(engine, depot, "Recente", 13)
 
     assert sorted(_presentees(engine, depot)) == ["Ancienne", "Limite"]
+
+
+def test_une_offre_d_alerte_ne_revient_pas_car_theo_a_vu_son_score(engine, depot):
+    _labelliser_le(engine, depot, "Ancienne", 20)
+    _labelliser_le(engine, depot, "Alertee", 20, origine="alerte")
+
+    assert _presentees(engine, depot) == ["Ancienne"]
 
 
 def test_au_plus_dix_offres_sont_representees(engine, depot):

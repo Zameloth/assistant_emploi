@@ -6,6 +6,8 @@ Rien ici ne lit ni n'expose une Adéquation : ni score, ni Verdict, ni citations
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi.concurrency import run_in_threadpool
+from procrastinate import App
 from pydantic import BaseModel
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -25,10 +27,11 @@ from assistant_emploi.evaluation.golden_set import (
     offres_a_labelliser,
     stratification,
 )
-from assistant_emploi.evaluation.models import MotifNoGo, ValeurLabel
+from assistant_emploi.evaluation.models import MotifNoGo, OffreGolden, ValeurLabel
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.suivi.candidatures import OffreInconnue
 from assistant_emploi.web.candidatures import get_depot, get_horloge
+from assistant_emploi.web.offres import get_job_queue, mettre_en_file_adequation_sans_echec
 
 router = APIRouter()
 
@@ -127,28 +130,53 @@ def pile_de_labels(
 
 
 @router.post("/labels/{offre_id}", status_code=204)
-def donner_un_label(
+async def donner_un_label(
     offre_id: int,
     label: LabelDonne,
     session: Annotated[Session, Depends(get_session)],
     depot: Annotated[Depot, Depends(get_depot)],
     horloge: Annotated[Horloge, Depends(get_horloge)],
+    job_queue: Annotated[App, Depends(get_job_queue)],
 ) -> Response:
+    """Écrit le Label du golden set. Pour une Offre d'alerte, c'est le dévoilement : son
+    Adéquation est remise en file (idempotent), ce qui retente l'ajout de son Entreprise cible,
+    différé tant qu'elle était à l'aveugle."""
+    try:
+        d_alerte = await run_in_threadpool(
+            _ecrire_le_label, offre_id, label, session, depot, horloge
+        )
+    except OffreInconnue as erreur:
+        raise HTTPException(404, "Offre inconnue") from erreur
+    except LabelDejaDonne as erreur:
+        raise HTTPException(409, "Cette Offre a déjà son Label") from erreur
+    except ValueError as erreur:
+        raise HTTPException(422, str(erreur)) from erreur
+    if d_alerte:
+        await mettre_en_file_adequation_sans_echec(job_queue, offre_id)
+    return Response(status_code=204)
+
+
+def _ecrire_le_label(
+    offre_id: int,
+    label: LabelDonne,
+    session: Session,
+    depot: Depot,
+    horloge: Horloge,
+) -> bool:
+    """Vrai si l'Offre est une Offre d'alerte."""
+    golden = session.get(OffreGolden, offre_id)
+    d_alerte = golden is not None and golden.origine == "alerte"
     try:
         labelliser(
             session, depot, offre_id, label.valeur, horloge, motif=label.motif, note=label.note
         )
-        session.commit()  # le dévoilement d'une Offre d'alerte à l'aveugle
-    except OffreInconnue as erreur:
-        raise HTTPException(404, "Offre inconnue") from erreur
-    except LabelDejaDonne as erreur:
+    except LabelDejaDonne:
         # Le fichier existe : si l'écriture précédente n'a pas pu noter le dévoilement, il l'est.
         devoiler(session, offre_id, horloge)
         session.commit()
-        raise HTTPException(409, "Cette Offre a déjà son Label") from erreur
-    except ValueError as erreur:
-        raise HTTPException(422, str(erreur)) from erreur
-    return Response(status_code=204)
+        raise
+    session.commit()  # le dévoilement d'une Offre d'alerte à l'aveugle
+    return d_alerte
 
 
 @router.get("/labels/coherence")

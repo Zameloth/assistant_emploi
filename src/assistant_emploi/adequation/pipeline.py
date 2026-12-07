@@ -272,6 +272,10 @@ class PipelineAdequation:
         if en_cours is None:
             en_cours = await self._pre_trier(offre, contexte)
             if en_cours.etape == "terminee":
+                if await asyncio.to_thread(self._a_l_aveugle, offre_id):
+                    # La carte à l'aveugle montre le texte : complet pour toutes les Offres tirées,
+                    # sinon son état dirait si le Pré-tri a éliminé l'Offre.
+                    await asyncio.to_thread(self._texte_complet, offre_id)
                 return en_cours
         texte = await asyncio.to_thread(self._texte_complet, offre_id)
         offre = await asyncio.to_thread(self._offre, offre_id)  # l'ATS a pu compléter ses champs
@@ -366,6 +370,13 @@ class PipelineAdequation:
     def _derniere(self, offre_id: int) -> AdequationLue | None:
         with Session(self._engine) as session:
             return derniere_adequation(session, offre_id)
+
+    def _a_l_aveugle(self, offre_id: int) -> bool:
+        # Import tardif : `evaluation.alerte_aveugle` lit lui-même les Adéquations de ce module.
+        from assistant_emploi.evaluation.alerte_aveugle import est_a_l_aveugle
+
+        with Session(self._engine) as session:
+            return est_a_l_aveugle(session, offre_id)
 
     def _offre(self, offre_id: int) -> _Offre:
         with Session(self._engine) as session:

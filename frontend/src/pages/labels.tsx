@@ -14,6 +14,13 @@ import {
   ToastAnnuler,
   useGestesDifferes,
 } from "@/components/tri/gestes";
+import {
+  BoutonsLabel,
+  ecrireLabel,
+  type GesteLabel,
+  LIBELLES_LABEL,
+  RACCOURCIS_LABEL,
+} from "@/components/tri/labels";
 import { Jauge, ListeDePile, useClavierDePile } from "@/components/tri/pile";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
@@ -22,28 +29,12 @@ type Offre = components["schemas"]["OffreSansAvis"];
 type Stratification = components["schemas"]["StratificationAffichee"];
 type Accord = components["schemas"]["AccordAffiche"];
 
-/** Le Label donné : go, ou no-go avec son motif facultatif. */
-type GesteLabel = "go" | "no_go";
-
-const LIBELLES: Record<GesteLabel, string> = { go: "Go", no_go: "No-go" };
-const TOUCHES: Record<GesteLabel, string> = { go: "G", no_go: "N" };
-const RACCOURCIS: Record<string, GesteLabel> = { g: "go", n: "no_go" };
-
 const PIEGES: Record<string, string> = {
   esn_client_final: "ESN avec client final nommé",
   fourchette_experience: "Fourchette d'expérience",
   full_remote_hors_idf: "Full remote hors Île-de-France",
   senior_sans_chiffre: "Séniorité sans chiffre",
 };
-
-/** Écrit le Label dans le golden set du Dépôt emploi, par le service Dépôt. */
-async function ecrireLabel({ offre, geste, motif }: GesteEnAttente<Offre, GesteLabel>) {
-  const { error, response } = await api.POST("/api/labels/{offre_id}", {
-    params: { path: { offre_id: offre.id } },
-    body: { valeur: geste, ...motif },
-  });
-  if (!response.ok) throw new Error(detail(error, response.status));
-}
 
 /** L'Offre à juger : son texte entier, et rien de ce que l'assistant en pense. */
 function Carte({ offre, onSwipe }: { offre: Offre; onSwipe?: (geste: GesteLabel) => void }) {
@@ -56,33 +47,6 @@ function Carte({ offre, onSwipe }: { offre: Offre; onSwipe?: (geste: GesteLabel)
       <EnTeteOffre offre={offre} alerte={false} />
       <TexteDeLOffre offre={offre} />
     </CarteGlissante>
-  );
-}
-
-function BoutonsLabel({
-  onGeste,
-  avecRaccourcis,
-}: {
-  onGeste: (geste: GesteLabel) => void;
-  avecRaccourcis: boolean;
-}) {
-  return (
-    <div className="flex gap-2">
-      {(["no_go", "go"] as const).map((geste) => (
-        <button
-          key={geste}
-          type="button"
-          aria-keyshortcuts={avecRaccourcis ? TOUCHES[geste] : undefined}
-          onClick={() => onGeste(geste)}
-          className={cn(
-            "flex-1 rounded-md border border-border px-3 py-2 text-sm hover:bg-muted",
-            geste === "go" && "bg-primary text-primary-foreground hover:bg-primary/90",
-          )}
-        >
-          {LIBELLES[geste]}
-        </button>
-      ))}
-    </div>
   );
 }
 
@@ -196,7 +160,7 @@ function Labellisation({
     index,
     courante,
     onChoisir: (o) => setChoisie(o.id),
-    raccourcis: RACCOURCIS,
+    raccourcis: RACCOURCIS_LABEL,
     onGeste: faire,
   });
 
@@ -255,7 +219,7 @@ function Labellisation({
         attente={gestes.enAttente}
         onAnnuler={annuler}
         onAjouterMotif={ajouterUnMotif}
-        libelles={LIBELLES}
+        libelles={LIBELLES_LABEL}
         gesteSansMotif="no_go"
       />
     </>
@@ -295,7 +259,7 @@ function Coherence() {
     index: 0,
     courante,
     onChoisir: () => {},
-    raccourcis: RACCOURCIS,
+    raccourcis: RACCOURCIS_LABEL,
     onGeste: labelliser,
   });
 

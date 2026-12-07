@@ -306,7 +306,8 @@ def _marquer_ignorees(session: Session, horloge: Horloge, delai_jours: int) -> i
     ignorees = [
         e.offre.offre.id
         for e in _en_attente(session)
-        if not e.offre.adequation.eliminee
+        if not e.offre.a_l_aveugle  # elle attend son Label ; l'« ignorer » trahirait son Pré-tri
+        and not e.offre.adequation.eliminee
         and e.entree_le.astimezone(PARIS).date() + timedelta(days=delai_jours) <= aujourd_hui
     ]
     for offre_id in ignorees:

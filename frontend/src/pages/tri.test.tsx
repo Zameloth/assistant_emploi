@@ -289,8 +289,9 @@ describe("fin de pile", () => {
   });
 });
 
+const PC = 1280;
+
 describe("sur PC", () => {
-  const PC = 1280;
 
   it("la pile est une liste à gauche et le détail, avec le texte de l'Offre, à droite", async () => {
     faux.pile = [offre(1, "Pixelia"), offre(2, "Cobaltix")];
@@ -383,14 +384,18 @@ describe("Offre d'alerte à l'aveugle", () => {
     expect(screen.queryByText(/Postuler|Alerte immédiate|Python et SQL au quotidien/)).not.toBeInTheDocument();
   });
 
-  it("le go s'écrit aussitôt comme Label, puis l'Adéquation s'affiche et le Tri continue", async () => {
-    const user = userEvent.setup();
+  it("le go s'écrit après le toast Annuler comme Label, puis l'Adéquation s'affiche", async () => {
+    const user = horlogeFactice();
     faux.pile = [aveugle(1, "Pixelia")];
     faux.fiches[1] = { adequation: offre(1, "Pixelia", { score: 87 }).adequation };
     await afficher("/tri");
 
     await user.click(await screen.findByRole("button", { name: "Go" }));
 
+    expect(screen.getByRole("status")).toHaveTextContent(/Go · Pixelia/);
+    expect(screen.getByRole("button", { name: "Go" })).toBeDisabled();
+    expect(ecrits()).toEqual([]);
+    await act(() => vi.advanceTimersByTimeAsync(5100));
     const carte = await screen.findByRole("article", { name: /Pixelia/ });
     expect(await within(carte).findByText("87")).toBeInTheDocument();
     expect(within(carte).getByText("Postuler")).toBeInTheDocument();
@@ -399,15 +404,31 @@ describe("Offre d'alerte à l'aveugle", () => {
     expect(screen.queryByRole("button", { name: "Go" })).not.toBeInTheDocument();
   });
 
-  it("le no-go propose un motif facultatif avant d'écrire le Label", async () => {
-    const user = userEvent.setup();
+  it("« Annuler » retire le geste sans rien écrire et l'Offre reste à l'aveugle", async () => {
+    const user = horlogeFactice();
+    faux.pile = [aveugle(1, "Pixelia")];
+    await afficher("/tri");
+
+    await user.click(await screen.findByRole("button", { name: "Go" }));
+    await user.click(screen.getByRole("button", { name: "Annuler" }));
+    await act(() => vi.advanceTimersByTimeAsync(6000));
+
+    expect(ecrits()).toEqual([]);
+    expect(screen.getByRole("button", { name: "Go" })).toBeEnabled();
+    expect(screen.queryByLabelText("Score")).not.toBeInTheDocument();
+  });
+
+  it("le no-go reçoit son motif facultatif depuis le toast avant d'être écrit", async () => {
+    const user = horlogeFactice();
     faux.pile = [aveugle(1, "Pixelia")];
     faux.fiches[1] = { adequation: offre(1, "Pixelia", { score: 31, verdict: "passer" }).adequation };
     await afficher("/tri");
 
     await user.click(await screen.findByRole("button", { name: "No-go" }));
+    await user.click(screen.getByRole("button", { name: "Ajouter un motif" }));
     await user.click(screen.getByText("Lieu", { exact: true }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "No-go" }));
+    await act(() => vi.advanceTimersByTimeAsync(5100));
 
     expect(await screen.findByText("31")).toBeInTheDocument();
     expect(ecrits()).toEqual([
@@ -415,16 +436,44 @@ describe("Offre d'alerte à l'aveugle", () => {
     ]);
   });
 
-  it("un refus de l'API garde l'Offre à l'aveugle et affiche l'erreur", async () => {
-    const user = userEvent.setup();
+  it("G et N sont les raccourcis du Label d'une Offre à l'aveugle, pas X, L ni P", async () => {
+    const user = horlogeFactice();
     faux.pile = [aveugle(1, "Pixelia")];
+    await afficher("/tri", PC);
+    await screen.findByRole("article", { name: /Pixelia/ });
+
+    await user.keyboard("xlp");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    await user.keyboard("g");
+
+    expect(screen.getByRole("status")).toHaveTextContent(/Go · Pixelia/);
+  });
+
+  it("un 409 « déjà son Label » relit la fiche et dévoile l'Offre au lieu de la bloquer", async () => {
+    const user = horlogeFactice();
+    faux.pile = [aveugle(1, "Pixelia")];
+    faux.fiches[1] = { adequation: offre(1, "Pixelia", { score: 66 }).adequation };
     faux.refuser = { statut: 409, detail: "Cette Offre a déjà son Label" };
     await afficher("/tri");
 
     await user.click(await screen.findByRole("button", { name: "Go" }));
+    await act(() => vi.advanceTimersByTimeAsync(5100));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Cette Offre a déjà son Label");
+    expect(await screen.findByText("66")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("un refus de l'API garde l'Offre à l'aveugle et affiche l'erreur", async () => {
+    const user = horlogeFactice();
+    faux.pile = [aveugle(1, "Pixelia")];
+    faux.refuser = { statut: 422, detail: "Label incohérent" };
+    await afficher("/tri");
+
+    await user.click(await screen.findByRole("button", { name: "Go" }));
+    await act(() => vi.advanceTimersByTimeAsync(5100));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Label incohérent");
     expect(screen.queryByLabelText("Score")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Go" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Go" })).toBeEnabled();
   });
 });

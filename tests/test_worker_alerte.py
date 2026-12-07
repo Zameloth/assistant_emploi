@@ -88,6 +88,24 @@ def test_une_offre_marquee_declenche_l_alerte_immediate_apres_son_adequation(eng
     assert envoi.notification.url == f"/offres/{offre}"
 
 
+def test_une_offre_a_l_aveugle_met_la_notification_neutre_en_file_quel_que_soit_son_score(
+    engine, evaluer, a_l_aveugle, push
+):
+    haute = a_l_aveugle(evaluer("Pixelia", score=91.0, alerte=True))
+    basse = a_l_aveugle(evaluer("Cobaltix", verdict="passer", score=12.0))
+
+    for offre in (haute, basse):
+        travaux = _evaluer_dans_le_worker(engine, offre)
+        assert travaux["notifications.alerte_immediate"]["status"] == "succeeded"
+
+    titres = {e.notification.titre for e in push.envoyees}
+    assert titres == {"Une Offre à labelliser"}
+    assert [e.notification.corps for e in push.envoyees] == [
+        "Ingénieur data · Pixelia",
+        "Ingénieur data · Cobaltix",
+    ]
+
+
 def test_une_offre_non_marquee_ne_met_aucune_alerte_en_file(engine, evaluer, push):
     offre = evaluer("Pixelia", score=60.0, alerte=False)
 

@@ -243,25 +243,20 @@ def test_un_digest_qui_n_atteint_aucun_appareil_ne_presente_pas_ses_offres(evalu
     assert retour.envoyees[0].notification.titre == "1 Offre à regarder"
 
 
-def _a_l_aveugle(session, offre_id: int) -> None:
-    from assistant_emploi.evaluation.golden_set import ajouter_a_labelliser
-
-    ajouter_a_labelliser(session, offre_id, f"alerte_{offre_id}", LE_4_DECEMBRE, origine="alerte")
-    session.commit()
-
-
-def test_le_digest_cite_une_offre_a_l_aveugle_sans_son_score_et_sans_la_ranger_par_score(
-    evaluer, session, push
+def test_le_digest_garde_les_meilleures_offres_et_compte_celles_a_labelliser_sans_score(
+    evaluer, a_l_aveugle, session, push
 ):
     evaluer("Cobaltix", score=88.0)
-    faible = evaluer("Pixelia", score=41.0)
-    _a_l_aveugle(session, faible)
+    evaluer("Verdalia", score=71.0)
+    a_l_aveugle(evaluer("Pixelia", score=41.0))
+    a_l_aveugle(evaluer("Lumidoc", verdict="passer", score=20.0))
 
     envoyer_digest(session, push, horloge=LE_4_DECEMBRE)
 
     [envoi] = push.envoyees
-    assert envoi.notification.titre == "2 Offres à regarder"
+    assert envoi.notification.titre == "4 Offres à regarder"
     assert envoi.notification.corps.splitlines() == [
-        "Ingénieur data · Pixelia",
         "88 · Ingénieur data · Cobaltix",
+        "71 · Ingénieur data · Verdalia",
+        "+ 2 Offres à labelliser",
     ]

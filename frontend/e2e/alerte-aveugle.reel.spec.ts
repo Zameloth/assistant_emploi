@@ -9,7 +9,8 @@ import { expect, test } from "@playwright/test";
 test.use({ viewport: { width: 1280, height: 800 } });
 
 const GOLDEN_SET = ".e2e-depot/depot/clone/evaluation/golden_set";
-const TRAHISONS = /score|verdict|adequation|alerte_immediate|synthese|eliminations|criteres|passer|postuler/i;
+const TRAHISONS =
+  /score|verdict|adequation|alerte_immediate|synthese|eliminations|criteres|passer|postuler/i;
 
 test("une Offre d'alerte tirée n'expose ni score ni Verdict avant le geste, puis les affiche", async ({
   page,
@@ -21,7 +22,8 @@ test("une Offre d'alerte tirée n'expose ni score ni Verdict avant le geste, pui
     if (chemin === "/api/tri") {
       // Ce que l'écran a reçu de la pile, pour l'Offre à l'aveugle seulement.
       const { pile } = await reponse.json();
-      reponsesAvant.push(JSON.stringify(pile.find((o: { entreprise: string }) => o.entreprise === "Verdalia")));
+      const verdalia = pile.find((o: { entreprise: string }) => o.entreprise === "Verdalia");
+      reponsesAvant.push(JSON.stringify(verdalia));
     }
   });
 
@@ -46,12 +48,17 @@ test("une Offre d'alerte tirée n'expose ni score ni Verdict avant le geste, pui
   const corps = [JSON.stringify(tri.pile[0]), await fiche.text(), ...reponsesAvant];
   expect(reponsesAvant.length).toBeGreaterThan(0);
   for (const texte of corps) {
-    expect(texte.replace(/"a_l_aveugle"|"adequation":null|"etat_adequation":"terminee"/g, "")).not.toMatch(TRAHISONS);
+    const sansCles = texte.replace(/"a_l_aveugle"|"adequation":null|"etat_adequation"/g, "");
+    expect(sansCles).not.toMatch(TRAHISONS);
     expect(texte).not.toContain("38");
   }
 
-  // Le geste : G (go), écrit aussitôt comme Label du golden set par le service Dépôt.
+  // Le geste : G (go), annulable 5 s puis écrit comme Label du golden set par le service Dépôt.
   await page.keyboard.press("g");
+  const toast = page.getByRole("status");
+  await expect(toast).toContainText("Go · Verdalia");
+  await expect(page.getByLabel("Score")).toHaveCount(0);
+  await expect(toast).toBeHidden({ timeout: 10_000 });
   await expect(carte.getByLabel("Score")).toHaveText("38");
   await expect(carte.getByText("Passer", { exact: true })).toBeVisible();
   expect(readFileSync(`${GOLDEN_SET}/alerte_${aveugle.id}.md`, "utf8")).toContain("valeur: go");
@@ -65,7 +72,6 @@ test("une Offre d'alerte tirée n'expose ni score ni Verdict avant le geste, pui
 
   // Le Tri continue normalement : « Pas intéressé » écarte l'Offre.
   await page.getByRole("button", { name: "Pas intéressé" }).click();
-  const toast = page.getByRole("status");
   await expect(toast).toContainText("Pas intéressé · Verdalia");
   await expect(toast).toBeHidden({ timeout: 10_000 });
   await expect

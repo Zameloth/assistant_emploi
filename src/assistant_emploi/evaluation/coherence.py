@@ -59,10 +59,15 @@ def offres_de_coherence(
         for o in golden.offres
         if o.label.donne_le is not None and o.label.donne_le <= limite
     }
+    # Pas les Offres d'alerte : Théo a vu leur score juste après leur Label, il ne les relit plus
+    # à l'aveugle.
+    alertes = set(
+        session.scalars(select(OffreGolden.id_golden).where(OffreGolden.origine == "alerte"))
+    )
     candidates = [
         o
         for o in offres_du_golden_set(session)
-        if o.id_golden in anciennes and o.id_golden not in deja
+        if o.id_golden in anciennes and o.id_golden not in deja and o.id_golden not in alertes
     ]
     return sorted(candidates, key=_ordre)[: max(restantes, 0)]
 

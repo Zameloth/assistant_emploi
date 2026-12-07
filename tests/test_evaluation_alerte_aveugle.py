@@ -14,6 +14,9 @@ from assistant_emploi.collecte.service import enregistrer_offre
 from assistant_emploi.depot.factice import depot_factice
 from assistant_emploi.evaluation.alerte_aveugle import (
     CIBLE_OFFRES_ALERTE,
+    PART_TIREE,
+    dans_le_tirage,
+    empreinte_du_tirage,
     est_a_l_aveugle,
     tirer_pour_l_aveugle,
 )
@@ -44,59 +47,87 @@ def _offres(session: Session, nombre: int) -> list[int]:
     return ids
 
 
-def _tirees(session: Session, ids: list[int], **options) -> list[int]:
-    return [i for i in ids if tirer_pour_l_aveugle(session, i, HORLOGE, **options)]
+def _tirees(session: Session, ids: list[int], source="LinkedIn", horloge=HORLOGE, **options):
+    return [i for i in ids if tirer_pour_l_aveugle(session, i, source, horloge, **options)]
 
 
 def test_la_cible_est_celle_du_protocole_d_evaluation():
     assert CIBLE_OFFRES_ALERTE == 45
+    assert PART_TIREE == 15
 
 
-def test_le_tirage_est_deterministe_et_ne_prend_qu_une_partie_des_offres(engine):
+def test_le_hachage_du_tirage_est_stable():
+    # Valeurs calculées à part (sha256 de « offre-d-alerte:<id> », 8 premiers octets, modulo 100).
+    attendues = [65, 36, 37, 97, 31, 57, 2, 98, 67, 42, 92, 85]
+    assert [empreinte_du_tirage(i) for i in range(1, 13)] == attendues
+    assert [dans_le_tirage(i) for i in range(1, 13)] == [e < PART_TIREE for e in attendues]
+
+
+def test_le_tirage_ne_prend_qu_une_partie_des_offres(engine):
     with Session(engine) as session, session.begin():
-        ids = _offres(session, 60)
-        premier = _tirees(session, ids, cible=1000)
-    with Session(engine) as session, session.begin():
-        # Un second passage ne change aucune décision : l'Offre déjà tirée l'est toujours.
-        second = _tirees(session, ids, cible=1000)
+        ids = _offres(session, 100)
+        tirees = _tirees(session, ids, cible=1000, par_source_et_jour=1000)
 
-    assert second == premier
-    assert 15 <= len(premier) <= 45  # environ la moitié de 60, ni toutes ni aucune
-
-
-def test_une_offre_deja_tiree_n_est_pas_tiree_deux_fois(engine):
-    with Session(engine) as session, session.begin():
-        [premiere, *_] = _tirees(session, _offres(session, 10), cible=1000)
-        assert tirer_pour_l_aveugle(session, premiere, HORLOGE, cible=1000)
-
-    with Session(engine) as session:
-        ids = [o.offre_id for o in offres_du_golden_set(session)]
-        assert ids.count(premiere) == 1
+    assert tirees == [i for i in ids if dans_le_tirage(i)]
+    assert 0 < len(tirees) < 40
 
 
 def test_le_tirage_s_arrete_quand_la_cible_est_atteinte(engine):
     with Session(engine) as session, session.begin():
         ids = _offres(session, 60)
-        tirees = _tirees(session, ids, cible=5)
+        tirees = _tirees(session, ids, cible=5, part=100, par_source_et_jour=1000)
 
-    assert len(tirees) == 5
+    assert tirees == ids[:5]
     with Session(engine) as session:
         assert len(offres_du_golden_set(session)) == 5
+
+
+def test_une_source_ne_tire_pas_plus_de_trois_offres_par_jour(engine):
+    lendemain = HorlogeReglable(dt.datetime(2026, 12, 7, 9, tzinfo=PARIS))
+    with Session(engine) as session, session.begin():
+        ids = _offres(session, 30)
+        linkedin = _tirees(session, ids[:10], "LinkedIn", part=100)
+        wttj = _tirees(session, ids[10:20], "Welcome to the Jungle", part=100)
+        encore = _tirees(session, ids[20:], "LinkedIn", lendemain, part=100)
+
+    assert linkedin == ids[:3]
+    assert wttj == ids[10:13]
+    assert encore == ids[20:23]
+
+
+def test_une_offre_deja_tiree_n_est_pas_tiree_deux_fois_et_reste_tiree(engine, depot):
+    with Session(engine) as session, session.begin():
+        [premiere, *_] = _tirees(session, _offres(session, 10), part=100)
+        assert tirer_pour_l_aveugle(session, premiere, "LinkedIn", HORLOGE, part=100)
+    with Session(engine) as session, session.begin():
+        labelliser(session, depot, premiere, "go", HORLOGE)
+    with Session(engine) as session, session.begin():
+        assert tirer_pour_l_aveugle(session, premiere, "LinkedIn", HORLOGE, part=100)
+    with Session(engine) as session:
+        ids = [o.offre_id for o in offres_du_golden_set(session)]
+        assert ids.count(premiere) == 1
+
+
+def test_une_cible_nulle_ne_tire_rien(engine):
+    with Session(engine) as session, session.begin():
+        assert _tirees(session, _offres(session, 10), cible=0, part=100) == []
+
+
+def test_une_offre_deja_vue_avec_son_score_n_est_jamais_tiree(engine, evaluer):
+    deja_evaluee = evaluer("Pixelia", score=80.0)
+    with Session(engine) as session, session.begin():
+        assert not tirer_pour_l_aveugle(session, deja_evaluee, "LinkedIn", HORLOGE, part=100)
+        assert not est_a_l_aveugle(session, deja_evaluee)
 
 
 def test_une_offre_tiree_est_a_l_aveugle_jusqu_a_son_label(engine):
     with Session(engine) as session, session.begin():
         ids = _offres(session, 10)
-        [premiere, *_] = _tirees(session, ids, cible=1000)
+        [premiere, *autres] = tirees = _tirees(session, ids, part=100)
     with Session(engine) as session:
         assert est_a_l_aveugle(session, premiere)
-        autre = next(i for i in ids if i != premiere and not est_a_l_aveugle(session, i))
+        autre = next(i for i in ids if i not in tirees)
         assert not est_a_l_aveugle(session, autre)
-
-
-def test_une_cible_nulle_ne_tire_rien(engine):
-    with Session(engine) as session, session.begin():
-        assert _tirees(session, _offres(session, 10), cible=0) == []
 
 
 @pytest.fixture
@@ -106,7 +137,7 @@ def depot(tmp_path):
 
 def test_le_label_donne_devoile_l_offre_et_la_stratification_le_compte(engine, depot):
     with Session(engine) as session, session.begin():
-        [tiree, *_] = _tirees(session, _offres(session, 10), cible=1000)
+        [tiree, *_] = _tirees(session, _offres(session, 10), part=100)
 
     avant = stratification(depot.golden_set().offres)
     with Session(engine) as session, session.begin():

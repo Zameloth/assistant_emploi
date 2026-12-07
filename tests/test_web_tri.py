@@ -220,26 +220,6 @@ def test_une_candidature_a_la_main_n_ecrit_aucun_label(client, evaluer):
 # Offres d'alerte labellisées à l'aveugle (#87)
 
 
-@pytest.fixture
-def a_l_aveugle(engine):
-    """Fait tirer au sort une Offre d'alerte : elle est montrée sans rien de son Adéquation
-    jusqu'à son premier geste."""
-    from assistant_emploi.evaluation.golden_set import ajouter_a_labelliser
-
-    def _tirer(offre_id: int) -> int:
-        with Session(engine) as session, session.begin():
-            ajouter_a_labelliser(
-                session,
-                offre_id,
-                f"alerte_{offre_id}",
-                HorlogeReglable(datetime(2026, 12, 3, 9, tzinfo=PARIS)),
-                origine="alerte",
-            )
-        return offre_id
-
-    return _tirer
-
-
 def test_une_offre_d_alerte_tiree_n_expose_ni_score_ni_verdict_ni_rien_qui_les_trahit(
     client, evaluer, a_l_aveugle
 ):
@@ -294,6 +274,7 @@ def test_la_fiche_d_une_offre_a_l_aveugle_cache_son_adequation(client, evaluer, 
 
     fiche = reponse.json()
     assert (fiche["a_l_aveugle"], fiche["adequation"]) == (True, None)
+    assert fiche["etat_adequation"] == "absente"  # ni l'état ni le délai ne trahissent le Pré-tri
     assert "87.5" not in reponse.text
     assert "postuler" not in reponse.text
 
@@ -325,3 +306,27 @@ def test_ni_ecarter_ni_plus_tard_ni_postuler_avant_le_label_d_une_offre_a_l_aveu
     assert client.post("/api/candidatures", json={"offre_id": offre_id}).status_code == 409
     [offre] = client.get("/api/tri").json()["pile"]
     assert offre["a_l_aveugle"] is True
+
+
+def test_une_offre_dont_le_fichier_de_label_existe_dans_le_depot_n_est_plus_a_l_aveugle(
+    client, depot, evaluer, a_l_aveugle
+):
+    from assistant_emploi.depot.fichiers import Label, OffreLabellisee
+
+    offre_id = a_l_aveugle(evaluer("Pixelia", score=87.5))
+    depot.ecrire_offre_labellisee(
+        OffreLabellisee(
+            id=f"alerte_{offre_id}",
+            intitule="Ingénieur data",
+            entreprise="Pixelia",
+            lieu="Paris",
+            source="Welcome to the Jungle",
+            url=None,
+            label=Label(valeur="go", motif=None, note=None, donne_le=datetime(2026, 12, 2).date()),
+            texte="Nous cherchons un ingénieur data.",
+        )
+    )  # le Dépôt l'emporte : Théo l'a poussé à la main, ou la base a été restaurée
+
+    [offre] = client.get("/api/tri").json()["pile"]
+
+    assert (offre["a_l_aveugle"], offre["adequation"]["score"]) == (False, 87.5)
