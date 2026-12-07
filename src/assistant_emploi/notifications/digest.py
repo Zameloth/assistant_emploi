@@ -125,7 +125,8 @@ def compter_digests_envoyes(session: Session) -> int:
 
 
 def _ligne(session: Session, a_trier: OffreATrier) -> str:
-    ligne = intitule_offre(a_trier.adequation.score, a_trier.offre.titre, a_trier.offre.entreprise)
+    score = None if a_trier.a_l_aveugle else (a_trier.adequation.score or 0.0)
+    ligne = intitule_offre(score, a_trier.offre.titre, a_trier.offre.entreprise)
     historique = historique_entreprise(session, a_trier.offre.entreprise)
     if historique:
         derniere = historique[-1]

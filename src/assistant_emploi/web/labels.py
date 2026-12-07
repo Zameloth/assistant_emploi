@@ -20,6 +20,7 @@ from assistant_emploi.evaluation.coherence import (
 from assistant_emploi.evaluation.golden_set import (
     LabelDejaDonne,
     OffreALabelliser,
+    devoiler,
     labelliser,
     offres_a_labelliser,
     stratification,
@@ -137,9 +138,13 @@ def donner_un_label(
         labelliser(
             session, depot, offre_id, label.valeur, horloge, motif=label.motif, note=label.note
         )
+        session.commit()  # le dévoilement d'une Offre d'alerte à l'aveugle
     except OffreInconnue as erreur:
         raise HTTPException(404, "Offre inconnue") from erreur
     except LabelDejaDonne as erreur:
+        # Le fichier existe : si l'écriture précédente n'a pas pu noter le dévoilement, il l'est.
+        devoiler(session, offre_id, horloge)
+        session.commit()
         raise HTTPException(409, "Cette Offre a déjà son Label") from erreur
     except ValueError as erreur:
         raise HTTPException(422, str(erreur)) from erreur

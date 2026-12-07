@@ -14,6 +14,7 @@ from assistant_emploi.db import Base
 from assistant_emploi.depot.fichiers import NomCritereEliminatoire
 
 ValeurLabel = Literal["go", "no_go"]
+OrigineGolden = Literal["candidature", "alerte"]
 
 MotifNoGo = NomCritereEliminatoire | Literal["autre"]
 """Comme pour le golden set : un Critère éliminatoire, ou « autre » précisé par une note."""
@@ -46,6 +47,12 @@ class OffreGolden(Base):
     offre_id: Mapped[int] = mapped_column(ForeignKey("offre_canonique.id"), primary_key=True)
     id_golden: Mapped[str] = mapped_column(String(128), unique=True)
     ajoutee_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    origine: Mapped[OrigineGolden] = mapped_column(String(16), server_default="candidature")
+    """`candidature` : l'`annonce.md` d'une Candidature passée ; `alerte` : une Offre d'alerte
+    tirée au sort, labellisée à l'aveugle depuis le Tri (#87)."""
+    devoilee_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """Quand son Label du golden set a été donné : jusque-là, une Offre d'alerte cache au Tri son
+    score, son Verdict et tout ce qui les trahit."""
 
 
 class LabelCoherence(Base):

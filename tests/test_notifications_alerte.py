@@ -154,3 +154,16 @@ def test_une_alerte_sans_appareil_atteint_ne_presente_pas_l_offre(evaluer, sessi
     session.commit()
 
     assert offres_presentees(session) == set()
+
+
+def test_une_offre_a_l_aveugle_ne_declenche_pas_d_alerte_immediate(evaluer, session, push):
+    from assistant_emploi.evaluation.golden_set import ajouter_a_labelliser
+
+    offre = evaluer("Pixelia", score=91.0, alerte=True)
+    ajouter_a_labelliser(session, offre, f"alerte_{offre}", LE_4_DECEMBRE, origine="alerte")
+    session.commit()
+
+    assert envoyer_alerte_immediate(session, push, offre, horloge=LE_4_DECEMBRE) is None
+
+    assert push.envoyees == []
+    assert offre not in offres_presentees(session)

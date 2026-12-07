@@ -1174,6 +1174,8 @@ export interface components {
         };
         /** FicheAffichee */
         FicheAffichee: {
+            /** A L Aveugle */
+            a_l_aveugle: boolean;
             adequation: components["schemas"]["AdequationAffichee"] | null;
             /** Decision */
             decision: ("plus_tard" | "ecartee" | "postulee" | "ignoree") | null;
@@ -1363,7 +1365,9 @@ export interface components {
         };
         /** OffreDuTri */
         OffreDuTri: {
-            adequation: components["schemas"]["AdequationAffichee"];
+            /** A L Aveugle */
+            a_l_aveugle: boolean;
+            adequation: components["schemas"]["AdequationAffichee"] | null;
             /** Entreprise */
             entreprise: string;
             /** Id */

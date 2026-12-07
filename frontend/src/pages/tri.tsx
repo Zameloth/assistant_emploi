@@ -18,6 +18,7 @@ import {
   type Geste,
   type GesteEnAttente,
   type Motif,
+  detail,
   ToastAnnuler,
   useGestesDifferes,
 } from "@/components/tri/gestes";
@@ -26,8 +27,61 @@ import { Jauge, ListeDePile, useClavierDePile } from "@/components/tri/pile";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 
-/** Les raccourcis clavier des gestes (J et K servent à se déplacer). */
-const RACCOURCIS: Record<string, Geste> = { x: "ecarter", l: "plus_tard", p: "postuler" };
+/** Le premier geste d'une Offre d'alerte à l'aveugle : son Label du golden set. */
+type GesteAveugle = "go" | "no_go";
+type GesteDuTri = Geste | GesteAveugle;
+
+/** Les raccourcis clavier des gestes (J et K servent à se déplacer) ; G et N ne valent que sur
+ * une Offre à l'aveugle, X, L et P que sur les autres. */
+const RACCOURCIS: Record<string, GesteDuTri> = {
+  x: "ecarter",
+  l: "plus_tard",
+  p: "postuler",
+  g: "go",
+  n: "no_go",
+};
+
+const LIBELLES_AVEUGLE: Record<GesteAveugle, string> = { go: "Go", no_go: "No-go" };
+
+/** Écrit le Label du golden set d'une Offre d'alerte à l'aveugle, puis relit l'Adéquation que
+ * l'API ne montrait pas jusque-là. */
+async function labelliserALAveugle(
+  offre: Offre,
+  geste: GesteAveugle,
+  motif?: Motif,
+): Promise<Offre> {
+  const ecrit = await api.POST("/api/labels/{offre_id}", {
+    params: { path: { offre_id: offre.id } },
+    body: { valeur: geste, ...motif },
+  });
+  if (!ecrit.response.ok) throw new Error(detail(ecrit.error, ecrit.response.status));
+  const lue = await api.GET("/api/offres/{offre_id}", {
+    params: { path: { offre_id: offre.id } },
+  });
+  if (!lue.data?.adequation) throw new Error(detail(lue.error, lue.response.status));
+  return { ...offre, a_l_aveugle: false, adequation: lue.data.adequation };
+}
+
+function BoutonsAveugle({ onGeste, avecRaccourcis }: { onGeste: (geste: GesteAveugle) => void; avecRaccourcis: boolean }) {
+  return (
+    <div className="flex gap-2">
+      {(["no_go", "go"] as const).map((geste) => (
+        <button
+          key={geste}
+          type="button"
+          aria-keyshortcuts={avecRaccourcis ? (geste === "go" ? "G" : "N") : undefined}
+          onClick={() => onGeste(geste)}
+          className={cn(
+            "flex-1 rounded-md border border-border px-3 py-2 text-sm hover:bg-muted",
+            geste === "go" && "bg-primary text-primary-foreground hover:bg-primary/90",
+          )}
+        >
+          {LIBELLES_AVEUGLE[geste]}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function Carte({
   offre,
@@ -36,17 +90,18 @@ function Carte({
 }: {
   offre: Offre;
   avecTexte: boolean;
-  onSwipe?: (geste: Geste) => void;
+  onSwipe?: (geste: GesteDuTri) => void;
 }) {
+  const { adequation } = offre;
   return (
     <CarteGlissante
       nom={`${offre.entreprise} · ${offre.titre}`}
-      onDroite={onSwipe && (() => onSwipe("postuler"))}
-      onGauche={onSwipe && (() => onSwipe("ecarter"))}
+      onDroite={onSwipe && (() => onSwipe(adequation ? "postuler" : "go"))}
+      onGauche={onSwipe && (() => onSwipe(adequation ? "ecarter" : "no_go"))}
     >
-      <EnTeteOffre offre={offre} alerte={offre.adequation.alerte_immediate} />
-      <AdequationDepliee adequation={offre.adequation} />
-      {avecTexte && <TexteDeLOffre offre={offre} />}
+      <EnTeteOffre offre={offre} alerte={adequation?.alerte_immediate ?? false} />
+      {adequation && <AdequationDepliee adequation={adequation} />}
+      {(avecTexte || !adequation) && <TexteDeLOffre offre={offre} />}
       <Link
         to="/offres/$id"
         params={{ id: String(offre.id) }}
@@ -96,7 +151,7 @@ function pileDeLaSeance(pileInitiale: Offre[], faits: GesteEnAttente<Offre>[]): 
 }
 
 /** Le motif demandé avant le geste (Verdict « postuler »), ou ajouté depuis le toast. */
-type DemandeDeMotif = { offre: Offre; suspendu?: GesteEnAttente<Offre> };
+type DemandeDeMotif = { offre: Offre; suspendu?: GesteEnAttente<Offre>; aveugle?: boolean };
 
 export function PageTri() {
   const surPc = useMediaQuery(QUERY_PC);
@@ -120,7 +175,10 @@ export function PageTri() {
     },
   });
 
-  const pileInitiale = tri.data?.pile ?? [];
+  // Les Offres à l'aveugle dont Théo a donné le Label : leur Adéquation est maintenant lue.
+  const [devoilees, setDevoilees] = useState<Record<number, Offre>>({});
+  const [occupee, setOccupee] = useState(false);
+  const pileInitiale = (tri.data?.pile ?? []).map((o) => devoilees[o.id] ?? o);
   const pile = pileDeLaSeance(pileInitiale, faits);
   const index = Math.max(
     0,
@@ -136,8 +194,29 @@ export function PageTri() {
     setFaits((f) => [...f, attente]);
     gestes.lancer(attente);
   };
-  const demander = (offre: Offre, geste: Geste) =>
-    demandeUnMotif(offre.adequation.verdict, geste) ? setMotifPour({ offre }) : faire(offre, geste);
+  const labelliser = async (offre: Offre, geste: GesteAveugle, motif?: Motif) => {
+    setErreur(null);
+    setOccupee(true);
+    try {
+      const devoilee = await labelliserALAveugle(offre, geste, motif);
+      setDevoilees((d) => ({ ...d, [offre.id]: devoilee }));
+    } catch (e) {
+      setErreur(`${offre.entreprise} : ${(e as Error).message}`);
+    } finally {
+      setOccupee(false);
+    }
+  };
+  const demander = (offre: Offre, geste: GesteDuTri) => {
+    if (geste === "go" || geste === "no_go") {
+      // Les gestes de l'Offre à l'aveugle : le premier est le Label, les autres attendent.
+      if (!offre.a_l_aveugle || occupee) return;
+      return geste === "no_go" ? setMotifPour({ offre, aveugle: true }) : void labelliser(offre, "go");
+    }
+    if (offre.a_l_aveugle) return;
+    return demandeUnMotif(offre.adequation?.verdict ?? null, geste)
+      ? setMotifPour({ offre })
+      : faire(offre, geste);
+  };
   const annuler = () => {
     const annule = gestes.annuler();
     if (!annule) return;
@@ -151,7 +230,8 @@ export function PageTri() {
   const motifSaisi = (motif: Motif | undefined) => {
     if (!motifPour) return;
     setMotifPour(null);
-    const { offre, suspendu } = motifPour;
+    const { offre, suspendu, aveugle } = motifPour;
+    if (aveugle) return void labelliser(offre, "no_go", motif);
     if (!suspendu) return faire(offre, "ecarter", motif);
     const repris = { ...suspendu, motif };
     setFaits((f) => f.map((x) => (x === suspendu ? repris : x)));
@@ -200,11 +280,11 @@ export function PageTri() {
               pile={pile}
               courante={courante}
               onChoisir={(o) => setChoisie(o.id)}
-              avant={(o) => o.adequation.alerte_immediate && <span aria-hidden>⚡ </span>}
+              avant={(o) => o.adequation?.alerte_immediate && <span aria-hidden>⚡ </span>}
               detail={(o) => (
                 <>
                   {o.titre}
-                  {o.adequation.score !== null && ` · ${Math.round(o.adequation.score)}`}
+                  {o.adequation?.score != null && ` · ${Math.round(o.adequation.score)}`}
                 </>
               )}
             />
@@ -218,14 +298,22 @@ export function PageTri() {
                 onSwipe={surPc ? undefined : (geste) => demander(courante, geste)}
               />
             </AnimatePresence>
-            <BoutonsGestes
-              avecRaccourcis={surPc}
-              onGeste={(geste) => demander(courante, geste)}
-            />
+            {courante.a_l_aveugle ? (
+              <BoutonsAveugle
+                avecRaccourcis={surPc}
+                onGeste={(geste) => demander(courante, geste)}
+              />
+            ) : (
+              <BoutonsGestes
+                avecRaccourcis={surPc}
+                onGeste={(geste) => demander(courante, geste)}
+              />
+            )}
             {surPc && (
               <p className="text-xs text-muted-foreground">
-                J / K : Offre suivante ou précédente · X : pas intéressé · L : plus tard · P : je
-                postule
+                {courante.a_l_aveugle
+                  ? "J / K : Offre suivante ou précédente · G : go · N : no-go"
+                  : "J / K : Offre suivante ou précédente · X : pas intéressé · L : plus tard · P : je postule"}
               </p>
             )}
           </div>
@@ -241,7 +329,13 @@ export function PageTri() {
       {motifPour && (
         <DialogueMotif
           offre={motifPour.offre}
-          conseillee={motifPour.offre.adequation.verdict === "postuler"}
+          conseillee={motifPour.offre.adequation?.verdict === "postuler"}
+          titre={
+            motifPour.aveugle
+              ? `Un motif pour le no-go de ${motifPour.offre.entreprise} ?`
+              : undefined
+          }
+          validation={motifPour.aveugle ? "No-go" : undefined}
           onRetour={retourDuMotif}
           onEcarter={motifSaisi}
         />

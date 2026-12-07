@@ -47,6 +47,7 @@ function fiche(reste: Partial<Fiche> = {}): Fiche {
     url: "https://example.com/pixelia/1",
     texte: "Nous cherchons un ingénieur data.\nPython, SQL.",
     etat_adequation: "terminee",
+    a_l_aveugle: false,
     adequation: {
       score: 72,
       verdict: "postuler_sous_condition",
@@ -86,6 +87,18 @@ describe("fiche de l'Offre", () => {
       "href",
       "https://example.com/pixelia/1",
     );
+  });
+
+  it("une Offre d'alerte à l'aveugle ne montre ni Adéquation ni geste, et renvoie au Tri", async () => {
+    faux.fiche = fiche({ a_l_aveugle: true, adequation: null });
+    await afficher("/offres/4");
+
+    expect(await screen.findByRole("heading", { name: "Pixelia" })).toBeInTheDocument();
+
+    expect(screen.getByText(/attend votre Label/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Score")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Je postule" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Donner mon Label au Tri" })).toBeInTheDocument();
   });
 
   it("une Offre écartée montre son Label et son motif, sans les gestes", async () => {

@@ -19,6 +19,7 @@ from assistant_emploi.horloge import Horloge
 from assistant_emploi.redaction.dossier import inscrire_je_postule
 from assistant_emploi.suivi import tri
 from assistant_emploi.suivi.candidatures import CandidatureExistante, OffreInconnue
+from assistant_emploi.suivi.tri import OffreAAveugle
 from assistant_emploi.travaux import (
     mettre_en_file_generation_dossier,
     mettre_en_file_prechargement_questions,
@@ -38,6 +39,7 @@ router = APIRouter()
 _STATUTS: dict[type[Exception], int] = {
     OffreInconnue: 404,
     CandidatureExistante: 409,
+    OffreAAveugle: 409,
     **STATUTS_DU_DEPOT,
 }
 
@@ -138,7 +140,7 @@ def _postuler(
         inscrire_je_postule(
             session, candidature.dossier, offre_id=offre_id, moment=horloge.maintenant()
         )
-    except (OffreInconnue, CandidatureExistante, *ERREURS_DU_DEPOT) as erreur:
+    except (OffreInconnue, CandidatureExistante, OffreAAveugle, *ERREURS_DU_DEPOT) as erreur:
         session.rollback()
         raise HTTPException(_STATUTS[type(erreur)], str(erreur)) from erreur
     session.commit()

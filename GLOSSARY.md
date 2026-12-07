@@ -62,6 +62,10 @@ _Avoid_: étiquette, annotation
 L'ensemble figé d'Offres labellisées à l'aveugle par Théo, qui sert à mesurer l'Adéquation à chaque changement de prompt ou de modèle.
 _Avoid_: jeu doré, dataset, jeu de test
 
+**Offre d'alerte à l'aveugle**:
+Une Offre arrivée par l'email d'alerte d'une Source, tirée au sort (de façon déterministe, jusqu'à la cible d'environ 45 du Protocole d'évaluation) pour entrer dans le golden set. Elle arrive dans le Tri tout de suite, comme les autres, mais sans score, Verdict, Alerte immédiate ni motifs du Pré-tri, et sans rang qui les trahisse, jusqu'au premier geste de Théo : ce go ou no-go est son Label du golden set. Ensuite son Adéquation s'affiche et le Tri continue normalement.
+_Avoid_: Offre cachée, Offre test
+
 **Live set**:
 Les Labels donnés par Théo en triant les Offres après le Digest ; biaisé par ce que l'assistant a laissé passer, il sert à repérer une dérive, pas à mesurer.
 _Avoid_: jeu vivant, feedback

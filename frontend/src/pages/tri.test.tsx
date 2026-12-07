@@ -14,6 +14,7 @@ const faux = vi.hoisted(() => ({
   nbEliminees: 0,
   appels: [] as { methode: string; chemin: string; corps: unknown }[],
   refuser: null as null | { statut: number; detail: string },
+  fiches: {} as Record<number, { adequation: Offre["adequation"] }>,
 }));
 
 vi.mock("@/api/client", async (original) => {
@@ -29,6 +30,8 @@ vi.mock("@/api/client", async (original) => {
       return Response.json({ dossier: "x", offre_id: (corps as { offre_id: number }).offre_id }, { status: 201 });
     }
     if (requete.method === "POST") return new Response(null, { status: 204 });
+    const fiche = chemin.match(/^\/api\/offres\/(\d+)$/);
+    if (fiche) return Response.json(faux.fiches[Number(fiche[1])]);
     return Response.json({
       pile: faux.pile,
       plus_tard: faux.plusTard,
@@ -39,7 +42,9 @@ vi.mock("@/api/client", async (original) => {
   return { api: creerClient(fetchFaux) };
 });
 
-function offre(id: number, entreprise: string, reste: Partial<Offre["adequation"]> = {}): Offre {
+type Adequation = NonNullable<Offre["adequation"]>;
+
+function offre(id: number, entreprise: string, reste: Partial<Adequation> = {}): Offre {
   return {
     id,
     entreprise,
@@ -47,6 +52,7 @@ function offre(id: number, entreprise: string, reste: Partial<Offre["adequation"
     ville: "Paris",
     url: `https://example.com/${entreprise.toLowerCase()}/1`,
     texte: `Offre de ${entreprise} : Python, SQL.`,
+    a_l_aveugle: false,
     adequation: {
       score: 72,
       verdict: "postuler",
@@ -87,6 +93,7 @@ beforeEach(() => {
   faux.nbEliminees = 0;
   faux.appels = [];
   faux.refuser = null;
+  faux.fiches = {};
 });
 
 describe("pile de Tri", () => {
@@ -349,5 +356,75 @@ describe("sur PC", () => {
 
     expect(screen.getByLabelText(/Précision/)).toHaveValue("plj");
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+});
+
+describe("Offre d'alerte à l'aveugle", () => {
+  /** L'Offre tirée au sort : ni Adéquation, ni rien qui la trahisse. */
+  const aveugle = (id: number, entreprise: string): Offre => ({
+    ...offre(id, entreprise),
+    a_l_aveugle: true,
+    adequation: null,
+  });
+
+  it("montre le texte et un seul choix, go ou no-go, sans score ni Verdict ni geste du Tri", async () => {
+    faux.pile = [aveugle(1, "Pixelia"), offre(2, "Cobaltix")];
+    await afficher("/tri");
+
+    const carte = await screen.findByRole("article", { name: /Pixelia/ });
+
+    expect(within(carte).getByText(/Offre de Pixelia : Python, SQL/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Go" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "No-go" })).toBeVisible();
+    for (const interdit of ["Je postule", "Pas intéressé", "Je vois plus tard"]) {
+      expect(screen.queryByRole("button", { name: interdit })).not.toBeInTheDocument();
+    }
+    expect(screen.queryByLabelText("Score")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Postuler|Alerte immédiate|Python et SQL au quotidien/)).not.toBeInTheDocument();
+  });
+
+  it("le go s'écrit aussitôt comme Label, puis l'Adéquation s'affiche et le Tri continue", async () => {
+    const user = userEvent.setup();
+    faux.pile = [aveugle(1, "Pixelia")];
+    faux.fiches[1] = { adequation: offre(1, "Pixelia", { score: 87 }).adequation };
+    await afficher("/tri");
+
+    await user.click(await screen.findByRole("button", { name: "Go" }));
+
+    const carte = await screen.findByRole("article", { name: /Pixelia/ });
+    expect(await within(carte).findByText("87")).toBeInTheDocument();
+    expect(within(carte).getByText("Postuler")).toBeInTheDocument();
+    expect(ecrits()).toEqual([{ methode: "POST", chemin: "/api/labels/1", corps: { valeur: "go" } }]);
+    expect(screen.getByRole("button", { name: "Je postule" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Go" })).not.toBeInTheDocument();
+  });
+
+  it("le no-go propose un motif facultatif avant d'écrire le Label", async () => {
+    const user = userEvent.setup();
+    faux.pile = [aveugle(1, "Pixelia")];
+    faux.fiches[1] = { adequation: offre(1, "Pixelia", { score: 31, verdict: "passer" }).adequation };
+    await afficher("/tri");
+
+    await user.click(await screen.findByRole("button", { name: "No-go" }));
+    await user.click(screen.getByText("Lieu", { exact: true }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "No-go" }));
+
+    expect(await screen.findByText("31")).toBeInTheDocument();
+    expect(ecrits()).toEqual([
+      { methode: "POST", chemin: "/api/labels/1", corps: { valeur: "no_go", motif: "lieu" } },
+    ]);
+  });
+
+  it("un refus de l'API garde l'Offre à l'aveugle et affiche l'erreur", async () => {
+    const user = userEvent.setup();
+    faux.pile = [aveugle(1, "Pixelia")];
+    faux.refuser = { statut: 409, detail: "Cette Offre a déjà son Label" };
+    await afficher("/tri");
+
+    await user.click(await screen.findByRole("button", { name: "Go" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Cette Offre a déjà son Label");
+    expect(screen.queryByLabelText("Score")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Go" })).toBeVisible();
   });
 });
