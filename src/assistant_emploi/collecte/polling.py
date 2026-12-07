@@ -176,8 +176,8 @@ def _suivre_presence(
     qui n'y sont plus comptent une lecture sans l'Offre, et deviennent disparues au seuil. Une Offre
     jamais listée par ce board (collée à la main, hors du filtre de l'API) n'est jamais comptée
     absente. Une Offre déjà disparue n'est plus touchée ; celle qui réapparaît rend caduque la
-    Suggestion d'abandon encore en attente de sa disparition. Les Offres disparues du board donnent, pour
-    leur Candidature en préparation ou prête, une Suggestion d'abandon."""
+    Suggestion d'abandon encore en attente de sa disparition. Les Offres disparues du board
+    donnent, pour leur Candidature en préparation ou prête, une Suggestion d'abandon."""
     maintenant = horloge.maintenant().astimezone(UTC)
     board = cle_entreprise(acces.ats, acces.slug)
     presentes = {o.cle_ats for o in offres}
