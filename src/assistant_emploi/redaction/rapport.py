@@ -7,6 +7,8 @@ from typing import Literal
 
 from pydantic import BaseModel, computed_field
 
+from assistant_emploi.texte import normaliser_pour_comparaison
+
 
 class CheckId(StrEnum):
     """Identifiants stables des vérifications : l'API et l'écran de Relecture s'y réfèrent."""
@@ -47,6 +49,9 @@ class Detail(BaseModel):
     texte_libre: str | None = None
     """Le nom du texte libre concerné (`document` vaut alors `texte_libre`)."""
     extrait: str | None = None
+    cle: str | None = None
+    """L'identité d'un constat qui attend un geste de Théo (`terme_en_negation`) : un hash de
+    l'emplacement, du texte entier et du rang de l'occurrence, qui change avec le texte."""
     fiche_id: str | None = None
     passage: str | None = None
 
@@ -69,19 +74,20 @@ class RapportVerification(BaseModel):
         """Vrai si chaque vérification passe : un échec ou une vérification non évaluée bloque."""
         return all(c.status == CheckStatus.OK for c in self.checks)
 
-    @property
-    def signalements_de_negation(self) -> list["Affirmation"]:
+    def signalements_de_negation(self, passe: "RapportPasse | None" = None) -> list["Affirmation"]:
         """Les avertissements `terme_en_negation`, présentés comme des signalements : Théo les
         regarde et y fait un geste (le même mécanisme que ceux de la Passe) avant « prête » ou
-        la validation d'une Réponse. L'identifiant hache l'emplacement et la proposition."""
+        la validation d'une Réponse. L'identifiant est la `cle` de l'avertissement, qui change avec
+        le texte. Une phrase que la `passe` signale déjà ne l'est pas deux fois : un seul geste."""
         signalements: dict[str, Affirmation] = {}
         for a in self.avertissements:
             if a.code != "terme_en_negation":
                 continue
             emplacement = f"{a.document}/{a.macro or a.texte_libre}"
-            identifiant = hashlib.sha256(
-                f"negation\n{emplacement}\n{a.extrait}".encode()
-            ).hexdigest()[:12]
+            identifiant = (
+                a.cle
+                or hashlib.sha256(f"negation\n{emplacement}\n{a.extrait}".encode()).hexdigest()[:12]
+            )
             signalements[identifiant] = Affirmation(
                 id=identifiant,
                 affirmation=a.extrait or "",
@@ -92,7 +98,7 @@ class RapportVerification(BaseModel):
                 macro=a.macro,
                 texte_libre=a.texte_libre,
             )
-        return list(signalements.values())
+        return [s for s in signalements.values() if not (passe and passe.signale_deja(s))]
 
 
 # --- Passe de vérification -------------------------------------------------------------------
@@ -178,6 +184,18 @@ class RapportPasse(BaseModel):
     @property
     def signalements(self) -> list[Affirmation]:
         return [a for a in self.affirmations if a.signalee]
+
+    def signale_deja(self, negation: Affirmation) -> bool:
+        """Vrai si un signalement de la passe porte sur la même phrase, au même emplacement :
+        une négation que la Passe a déjà classée n'attend pas un second geste."""
+        phrase = normaliser_pour_comparaison(negation.affirmation)
+        emplacement = (negation.document, negation.macro, negation.texte_libre)
+        return any(
+            (a.document, a.macro, a.texte_libre) == emplacement
+            and (a_norm := normaliser_pour_comparaison(a.affirmation))
+            and (a_norm in phrase or phrase in a_norm)
+            for a in self.signalements
+        )
 
     @computed_field
     @property

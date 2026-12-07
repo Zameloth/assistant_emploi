@@ -45,6 +45,7 @@ from assistant_emploi.redaction.rapport import (
     CheckStatus,
     RapportPasse,
     RapportVerification,
+    StatutAffirmation,
 )
 from assistant_emploi.redaction.relecture import Signalement, SignalementInconnu, inscrire_geste
 from assistant_emploi.suivi.etats import EtatCandidature, message_formulaire_clos
@@ -286,7 +287,7 @@ def _a_regarder(
     honnêtement des vérifications déterministes (#86)."""
     return [
         *(passe.signalements if passe else []),
-        *(rapport.signalements_de_negation if rapport else []),
+        *(rapport.signalements_de_negation(passe) if rapport else []),
     ]
 
 
@@ -476,7 +477,7 @@ def enregistrer_geste_sur_reponse(
     passe = RapportPasse.model_validate(ligne.passe) if ligne.passe else None
     rapport = RapportVerification.model_validate(ligne.rapport) if ligne.rapport else None
     signalement = next((a for a in _a_regarder(passe, rapport) if a.id == affirmation_id), None)
-    if passe is None or signalement is None:
+    if signalement is None or (passe is None and signalement.statut != StatutAffirmation.NEGATION):
         raise SignalementInconnu(
             f"aucun signalement {affirmation_id} dans la passe de la Réponse {question_id}"
         )

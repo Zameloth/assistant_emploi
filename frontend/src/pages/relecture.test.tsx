@@ -196,8 +196,15 @@ describe("écran de Relecture", () => {
     within(negation).getByText("lettre / motivation");
     within(rapport).getByRole("heading", { name: "Avertissements" });
     expect(within(rapport).getAllByText("lettre / motivation")).toHaveLength(2);
-    await userEvent.click(within(negation).getByRole("button", { name: "Faux signalement" }));
+    expect(within(negation).queryByRole("button", { name: "À corriger" })).toBeNull();
+    expect(within(negation).getByText("Négation honnête")).not.toHaveClass("text-destructive");
+    await userEvent.click(within(negation).getByRole("button", { name: "J'assume cette négation" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Marquer prête" })).toBeEnabled());
+    expect(faux.appels).toContainEqual({
+      methode: "PUT",
+      chemin: `/api/candidatures/${DOSSIER}/signalements/n1`,
+      corps: { geste: "faux_signalement" },
+    });
   });
 
   it("montre les PDF compilés et le diff de l'accroche", async () => {

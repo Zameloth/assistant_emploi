@@ -111,11 +111,14 @@ class ModificationDeContenu(Base):
 
 class GesteSurSignalement(Base):
     """Le geste de Théo sur un signalement de la Passe de vérification : une donnée
-    d'évaluation de la passe (#14), avec l'affirmation signalée telle qu'elle était.
+    d'évaluation de la passe (#14), avec l'affirmation signalée telle qu'elle était. Il porte
+    aussi sur une négation honnête (statut `negation`, #86), qui vient des vérifications
+    déterministes et n'est pas une donnée d'évaluation de la Passe.
 
-    Un signalement est désigné par l'`id` de son affirmation dans le rapport de la passe : une
-    nouvelle passe donne d'autres identifiants, et ses signalements attendent leurs gestes ; ceux
-    des passes précédentes restent ici.
+    Un signalement est désigné par l'`id` de son affirmation : pour la Passe, un hash de
+    l'emplacement et du fragment (une nouvelle passe peut en donner d'autres, et ses
+    signalements attendent leurs gestes ; ceux des passes précédentes restent ici) ; pour une
+    négation, la `cle` de l'avertissement, qui change avec le texte entier.
     """
 
     __tablename__ = "geste_sur_signalement"
@@ -127,7 +130,7 @@ class GesteSurSignalement(Base):
     geste: Mapped[Geste] = mapped_column(String(16))
     affirmation: Mapped[str] = mapped_column(Text)
     statut: Mapped[StatutAffirmation] = mapped_column(String(16))
-    """Le statut de l'affirmation signalée : `non_etayee` ou `interdite`."""
+    """Le statut de l'affirmation signalée : `non_etayee`, `interdite` ou `negation`."""
     code: Mapped[str | None] = mapped_column(String(32))
     fiche_id: Mapped[str | None] = mapped_column(String)
     document: Mapped[str | None] = mapped_column(String(16))
