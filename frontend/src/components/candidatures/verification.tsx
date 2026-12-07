@@ -37,7 +37,16 @@ const LIBELLES_STATUT: Record<Signalement["statut"], string> = {
   etayee: "Étayée",
   non_etayee: "Non étayée",
   interdite: "Interdite",
+  negation: "Négation honnête",
 };
+
+type Localisation = { document?: string | null; macro?: string | null; texte_libre?: string | null };
+
+/** L'emplacement d'un constat : `lettre / motivation`, `texte_libre / reponse_1`, ou rien. */
+function emplacement({ document, macro, texte_libre }: Localisation): string | null {
+  const nom = macro ?? texte_libre;
+  return document ? (nom ? `${document} / ${nom}` : document) : null;
+}
 
 const BOUTON =
   "rounded-md border border-border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50";
@@ -76,6 +85,9 @@ export function LigneDeSignalement({
       <span className="text-xs font-medium uppercase text-destructive">
         {LIBELLES_STATUT[signalement.statut]}
       </span>
+      {emplacement(signalement) && (
+        <span className="block text-xs text-muted-foreground">{emplacement(signalement)}</span>
+      )}
       <q className="block">{signalement.affirmation}</q>
       {signalement.motif && (
         <span className="block text-sm text-muted-foreground">{signalement.motif}</span>
@@ -127,11 +139,19 @@ export function ChecksDuRapport({ rapport }: { rapport: Rapport | null }) {
           ))}
         </ul>
       )}
-      {rapport?.avertissements.map((a, i) => (
-        <p key={i} className="text-sm text-amber-800">
-          {a.message}
-        </p>
-      ))}
+      {rapport && rapport.avertissements.length > 0 && (
+        <div>
+          <h4 className="text-sm font-semibold">Avertissements</h4>
+          <ul className="text-sm text-amber-800">
+            {rapport.avertissements.map((a, i) => (
+              <li key={i}>
+                {emplacement(a) && <span className="mr-1 text-xs">{emplacement(a)}</span>}
+                {a.message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

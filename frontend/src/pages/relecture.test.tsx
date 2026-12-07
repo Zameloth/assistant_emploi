@@ -162,6 +162,44 @@ describe("écran de Relecture", () => {
     });
   });
 
+  it("une négation honnête est un signalement localisé qui attend un geste, sous « Avertissements »", async () => {
+    faux.relecture = {
+      ...relecture(),
+      signalements: [
+        {
+          ...signalement("n1", "Je n'ai jamais utilisé Spark"),
+          statut: "negation",
+          code: "terme_en_negation",
+          motif: "« Spark » figure dans la liste « pas d'expérience », mais dans une négation.",
+        },
+      ],
+      rapport: {
+        checks: [{ id: "compilation", status: "ok", details: [] }],
+        avertissements: [
+          {
+            code: "terme_en_negation",
+            message: "« Spark » figure dans la liste « pas d'expérience », mais dans une négation.",
+            document: "lettre",
+            macro: "motivation",
+            extrait: "Je n'ai jamais utilisé Spark",
+          },
+        ],
+        reussi: true,
+      },
+      motifs_de_refus: ["1 signalement(s) sans geste"],
+    };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+
+    const rapport = await screen.findByRole("region", { name: "Rapport de vérification" });
+    const negation = within(rapport).getByRole("group", { name: /jamais utilisé Spark/ });
+    within(negation).getByText("Négation honnête");
+    within(negation).getByText("lettre / motivation");
+    within(rapport).getByRole("heading", { name: "Avertissements" });
+    expect(within(rapport).getAllByText("lettre / motivation")).toHaveLength(2);
+    await userEvent.click(within(negation).getByRole("button", { name: "Faux signalement" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Marquer prête" })).toBeEnabled());
+  });
+
   it("montre les PDF compilés et le diff de l'accroche", async () => {
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
 

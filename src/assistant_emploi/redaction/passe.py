@@ -34,7 +34,7 @@ from assistant_emploi.redaction.rapport import (
     RapportPasse,
     StatutAffirmation,
 )
-from assistant_emploi.redaction.termes import termes_pas_d_experience, termes_presents
+from assistant_emploi.redaction.termes import occurrences_de_termes, termes_pas_d_experience
 from assistant_emploi.redaction.verifications import (
     TexteAgent,
     constat_de_citation,
@@ -163,7 +163,9 @@ class _Constats:
     def appliquer(self, affirmation: Affirmation, texte: TexteAgent | None) -> Affirmation:
         """Un seul constat par affirmation, le premier qui s'applique dans cet ordre :
 
-        1. la liste « pas d'expérience » : l'affirmation devient interdite ;
+        1. la liste « pas d'expérience » : l'affirmation devient interdite, sauf si chaque
+           mention est une négation honnête (#86, `occurrences_de_termes`) : le statut du
+           modèle reste, la Passe ne refuse pas « je n'ai jamais utilisé X » ;
         2. la citation d'une affirmation étayée : absente, ou introuvable mot pour mot dans sa
            source, l'affirmation devient non étayée ;
         3. le passage cité à l'appui d'un signalement (la mise en garde, la source que
@@ -172,13 +174,17 @@ class _Constats:
            ne figure pas dans son texte ; le statut reste, le code le dit.
         """
         if affirmation.statut != StatutAffirmation.INTERDITE and (
-            termes := termes_presents(self.termes_interdits, affirmation.affirmation)
+            affirmees := [
+                o
+                for o in occurrences_de_termes(self.termes_interdits, affirmation.affirmation)
+                if not o.nie
+            ]
         ):
             return _requalifier(
                 affirmation,
                 StatutAffirmation.INTERDITE,
                 "terme_interdit",
-                f"« {termes[0]} » figure dans la liste « pas d'expérience ».",
+                f"« {affirmees[0].terme} » figure dans la liste « pas d'expérience ».",
             )
         if affirmation.statut == StatutAffirmation.ETAYEE:
             if affirmation.fiche_id is None or not affirmation.passage:

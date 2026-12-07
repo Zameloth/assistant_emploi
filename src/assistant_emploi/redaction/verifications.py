@@ -25,7 +25,7 @@ from assistant_emploi.redaction.rapport import (
     Document,
     RapportVerification,
 )
-from assistant_emploi.redaction.termes import termes_presents
+from assistant_emploi.redaction.termes import occurrences_de_termes
 from assistant_emploi.texte import NOMS_DE_LANGUE, Langue, detecter_langue
 
 OBLIGATOIRES_LETTRE = frozenset({"motivation", "entreprise", "poste"})
@@ -72,14 +72,15 @@ def verifier_redaction(
     config = config or ConfigVerification()
     analyses = {document: analyser_source(source) for document, source in entree.sources().items()}
     textes = textes_agent(analyses, entree.textes_libres)
+    termes_interdits, avertissements_termes = _termes_interdits(entree, textes)
     return RapportVerification(
-        avertissements=_avertissements(entree),
+        avertissements=[*_avertissements(entree), *avertissements_termes],
         checks=[
             _compilation(entree.compilations),
             _une_page(entree.compilations),
             _macros_autorisees(entree, analyses),
             _fiches_citees(entree),
-            _termes_interdits(entree, textes),
+            termes_interdits,
             _entreprise_poste(entree, textes, config),
             _langue(entree, textes),
             _longueur_motivation(textes, config),
@@ -118,14 +119,16 @@ def verifier_texte_libre(
         termes_interdits=list(termes_interdits),
     )
     textes = textes_agent({}, [texte])
+    check_termes, avertissements = _termes_interdits(entree, textes)
     return RapportVerification(
+        avertissements=avertissements,
         checks=[
-            _termes_interdits(entree, textes),
+            check_termes,
             _langue(entree, textes),
             _tirets(textes),
             _listes(textes),
             _longueur_reponse(texte, limite),
-        ]
+        ],
     )
 
 
@@ -344,25 +347,49 @@ def _fiches_citees(entree: EntreeVerification) -> Check:
     return _check(CheckId.FICHES_CITEES, details)
 
 
-def _termes_interdits(entree: EntreeVerification, textes: list[TexteAgent]) -> Check:
+def _termes_interdits(
+    entree: EntreeVerification, textes: list[TexteAgent]
+) -> tuple[Check, list[Detail]]:
+    """Le check `termes_interdits` et ses avertissements `terme_en_negation`.
+
+    Toute occurrence affirmative d'un terme de la liste fait échouer le check ; une occurrence
+    niée dans sa proposition (règle dans `occurrences_de_termes`) est un avertissement non
+    bloquant. Un terme nié une fois et affirmé une autre fois échoue, et avertit aussi.
+    """
     if not entree.termes_interdits:
-        return _non_evalue(
-            CheckId.TERMES_INTERDITS,
-            "liste_vide",
-            "La liste « pas d'expérience » est vide : section introuvable dans le CLAUDE.md ?",
+        return (
+            _non_evalue(
+                CheckId.TERMES_INTERDITS,
+                "liste_vide",
+                "La liste « pas d'expérience » est vide : section introuvable dans le CLAUDE.md ?",
+            ),
+            [],
         )
     details = []
+    avertissements = []
     for texte in textes:
-        for terme in termes_presents(entree.termes_interdits, texte_brut(texte.valeur)):
-            details.append(
-                Detail(
-                    code="terme_interdit",
-                    message=f"« {terme} » figure dans la liste « pas d'expérience ».",
-                    extrait=terme,
-                    **texte.localisation(),
+        for occurrence in occurrences_de_termes(entree.termes_interdits, texte_brut(texte.valeur)):
+            terme = occurrence.terme
+            if occurrence.nie:
+                avertissements.append(
+                    Detail(
+                        code="terme_en_negation",
+                        message=f"« {terme} » figure dans la liste « pas d'expérience », "
+                        "mais dans une négation : à relire.",
+                        extrait=occurrence.proposition,
+                        **texte.localisation(),
+                    )
                 )
-            )
-    return _check(CheckId.TERMES_INTERDITS, details)
+            else:
+                details.append(
+                    Detail(
+                        code="terme_interdit",
+                        message=f"« {terme} » figure dans la liste « pas d'expérience ».",
+                        extrait=terme,
+                        **texte.localisation(),
+                    )
+                )
+    return _check(CheckId.TERMES_INTERDITS, details), avertissements
 
 
 # --- Offre : entreprise, poste, langue, longueur ----------------------------------------------

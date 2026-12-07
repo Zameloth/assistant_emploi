@@ -1,0 +1,289 @@
+{
+  "appel": {
+    "tache": "redaction_dossier",
+    "version_prompt": "v2",
+    "etage": "redaction",
+    "modele": "anthropic/claude-sonnet-5.5"
+  },
+  "requete": {
+    "modele": "anthropic/claude-sonnet-5.5",
+    "reglages": {
+      "temperature": 0
+    },
+    "messages": [
+      {
+        "role": "requete",
+        "instructions": "Tu rédiges le Dossier de candidature d'un candidat pour une Offre d'emploi : une Variante CV et une lettre de motivation en LaTeX, écrites en brouillon dans son Dépôt emploi avec les outils à ta disposition.\n\n## Ce que tu écris, et rien d'autre\n\n1. **La Variante CV**, avec `ecrire_variante_cv` : choisis le fichier de contenu de base parmi ceux donnés plus bas (ils sont tous dans la langue de l'Offre), puis écris `jobtitle` (l'intitulé visé, proche de celui de l'Offre) et `cvaccroche` (deux phrases au plus, qui relient le Profil à l'Offre).\n2. **La lettre**, avec `ecrire_lettre` : écris toujours `motivation` (le paragraphe qui relie un fait précis du Profil à un besoin précis de l'Offre, de 60 à 240 mots), `entreprise`, `poste` (l'intitulé de l'Offre), `formuleappel` et `dateenvoi` ; `recruteur` seulement si l'Offre nomme la personne. Les paragraphes `accroche`, `valeur` et `conclusion` ont des valeurs par défaut dans le template : ne les surcharge qu'avec une raison explicite, donnée dans `justifications` (par nom de macro). Quand le contrat n'est pas un CDI, surcharge d'office `conclusion` pour l'adapter au contrat.\n3. **La compilation**, avec `compiler_brouillons` : chaque document doit compiler et tenir sur une page. Si ce n'est pas le cas, corrige le brouillon fautif en le réécrivant, puis recompile.\n\nLes valeurs des macros sont du LaTeX : échappe `%`, `&`, `$`, `#` et `_`, et garde les accolades équilibrées. N'écris que les macros nommées ci-dessus, et aucune commande qui lit, écrit ou définit quelque chose (`\\input`, `\\write`, `\\def`…) : l'outil refuse ces valeurs. Le template de lettre, le template de CV et le fichier de profil ne se modifient jamais.\n\nLes fichiers de contenu du CV ne se modifient pas non plus. Si l'un d'eux mérite une correction ou un ajout pour cette Offre, propose-la dans `modifications_de_contenu` : le nom du fichier (sans `.tex`), le passage actuel recopié mot pour mot (`avant`), le passage proposé (`apres`) et la raison. Le candidat l'acceptera ou la refusera.\n\n## Langue\n\nÉcris dans la langue de l'Offre, donnée avec elle : la Variante CV comme la lettre.\n\n## Faits\n\nLes seules sources de faits sont les Fiches projet et le `CLAUDE.md` ci-dessous. N'invente aucun chiffre, aucun outil, aucune expérience. Chaque affirmation factuelle de la lettre ou de l'accroche s'appuie sur un passage de Fiche projet : recopie ce passage mot pour mot dans `citations`, avec l'identifiant de la Fiche projet. Respecte les mises en garde des Fiches projet (« ce qu'il ne faut pas survendre »). Ne mentionne jamais un sujet de la liste « pas d'expérience » du `CLAUDE.md`, ni pour l'affirmer ni pour avouer que tu ne le maîtrises pas : ni la lettre, ni l'accroche, ni le CV n'en parlent.\n\n## Style\n\nSuis les règles de style et les interdits stylistiques du `CLAUDE.md`. Pas de tiret d'incise (ni `—`, ni `--` hors d'un intervalle de nombres), pas de liste à puces : de la prose. Les lettres validées ci-dessous sont des exemples du style attendu ; ne recopie pas leur contenu.\n\n## CLAUDE.md du Dépôt emploi\n\n# Dépôt emploi de Camille Martin (persona inventé)\n\nCe dépôt est un Dépôt emploi factice : il sert aux tests, à la CI et à la démo de\nl'assistant. Camille Martin n'existe pas.\n\n## Profil en bref\n\nData scientist junior, diplômée d'un master en science des données en 2026. Deux projets\nde référence, décrits dans `projets/` : la détection d'anomalies sur des capteurs\nindustriels (stage) et un assistant de recherche documentaire (projet personnel).\n\n## Règles de style\n\n- Phrases courtes, une idée par phrase.\n- Chaque affirmation sur un projet renvoie à une Fiche projet de `projets/`.\n- Donner des chiffres seulement s'ils figurent dans une Fiche projet.\n- Vouvoyer le recruteur ; formule d'appel neutre si le nom du recruteur est inconnu.\n- Une lettre tient sur une page : accroche, valeur, conclusion.\n\n## Stack technique\n\n- **Python** : langage principal, pandas, scikit-learn, PyTorch pour les modèles.\n- **Outils** : Docker, FastAPI, pytest, cron pour les tâches planifiées.\n- **Pas d'expérience (projets et stage compris)** : Kubernetes, entraînement distribué\n  multi-GPU, Spark, management d'équipe. Camille n'a jamais pratiqué ces sujets en contexte\n  professionnel ou de projet : ne pas les présenter comme acquis (lecture de documentation\n  seulement).\n\n## Interdits stylistiques\n\n- « passionnée », « dynamique », « rigoureuse » sans exemple à l'appui\n- « n'hésitez pas à me contacter »\n- « je me permets de »\n- les superlatifs sur l'entreprise (« leader incontesté », « acteur incontournable »)\n- les tirets cadratins en cascade et les listes à puces dans le corps de la lettre\n\n## Fiches projet\n\n### Fiche projet `assistant_recherche_documentaire` : Assistant de recherche documentaire (RAG)\n\n# Assistant de recherche documentaire (RAG)\n\n**Cadre** : projet personnel, environ 3 mois (septembre à novembre 2026).\n**Rôle** : conception et réalisation, seule.\n\n## Ce qui a été fait\n\n- Indexation de la documentation publique de trois bibliothèques Python open source.\n- Pipeline RAG : découpage par section, embeddings, base vectorielle locale, génération\n  par un modèle de langage via une API.\n- Jeu d'évaluation de 60 questions écrites à la main, avec la section attendue.\n- Le passage au découpage par section fait passer le taux de bonne section retrouvée\n  de 0,58 à 0,74 sur ce jeu.\n- Interface en ligne de commande et API FastAPI minimale.\n\n## Ce qu'il ne faut pas survendre\n\n- Projet personnel, sans utilisateurs réels.\n- Pas de mise en production ni de suivi de coûts.\n- L'évaluation porte sur la recherche de la section, pas sur la qualité des réponses.\n\n## Stack\n\nPython, FastAPI, sentence-transformers, base vectorielle locale, pytest.\n\n### Fiche projet `detection_anomalies_capteurs` : Détection d'anomalies sur des capteurs industriels\n\n# Détection d'anomalies sur des capteurs industriels\n\n**Cadre** : stage de fin d'études, 6 mois (mars à août 2026), dans une PME fictive de\nmaintenance industrielle, « Atelier Fictif SAS ».\n**Rôle** : seule data scientist du projet, encadrée par le responsable technique.\n\n## Ce qui a été fait\n\n- Nettoyage de 18 mois de mesures de vibration et de température (40 capteurs).\n- Comparaison d'une forêt d'isolation et d'un autoencodeur LSTM sur des pannes étiquetées\n  a posteriori par l'équipe de maintenance.\n- L'autoencodeur retient : rappel de 0,82 sur les pannes étiquetées, contre 0,61 pour la\n  forêt d'isolation, à taux de fausses alertes comparable.\n- Mise en service d'un script quotidien (cron, Docker) qui envoie un rapport par email.\n\n## Ce qu'il ne faut pas survendre\n\n- Le modèle n'a tourné que sur une seule ligne de production.\n- Le déploiement est un script planifié, pas une plateforme MLOps.\n- Les étiquettes de panne sont peu nombreuses (23 événements).\n\n## Stack\n\nPython, pandas, scikit-learn, PyTorch, Docker.\n\n## Fichiers de contenu du CV dans la langue de l'Offre\n\n### `fr_content`\n\n```latex\n\\columnratio{1}\n\\cvsection{Compétences}\n\n\\begin{multicols}{2}\n\\begin{itemize}[noitemsep]\n  \\item Python, SQL\n  \\item scikit-learn, PyTorch\n  \\columnbreak\n  \\item Docker, FastAPI, pytest\n  \\item Français (natif), anglais (B2)\n\\end{itemize}\n\\end{multicols}\n\n\\cvsection{Expériences et projets}\n\\cvevent{Stage de data science}{Atelier Fictif SAS}{mars 2026 -- août 2026}{Paris}\n\\begin{itemize}[noitemsep]\n  \\item Détection d'anomalies sur 40 capteurs de vibration et de température.\n  \\item Autoencodeur LSTM retenu : rappel de 0,82 contre 0,61 pour une forêt d'isolation.\n  \\item Rapport quotidien automatisé (Docker, tâche planifiée).\n\\end{itemize}\n\n\\divider\n\n\\cvevent{Assistant de recherche documentaire}{Projet personnel}{sept. 2026 -- nov. 2026}{}\n\\begin{itemize}[noitemsep]\n  \\item Pipeline RAG sur la documentation de trois bibliothèques Python.\n  \\item Jeu d'évaluation de 60 questions ; bonne section retrouvée de 0,58 à 0,74.\n\\end{itemize}\n\n\\cvsection{Formation}\n\\cvevent{Master science des données}{Université fictive de Paris}{2024 -- 2026}{}\n\n\\divider\n\n\\cvevent{Licence mathématiques appliquées}{Université fictive de Paris}{2021 -- 2024}{}\n```\n\n## Lettres validées (exemples de style)\n\n(Aucune lettre validée.)",
+        "parties": [
+          {
+            "type": "utilisateur",
+            "contenu": "Intitulé : ML Engineer junior\nEntreprise : Lumen Analytics\nLieu : Paris\nLangue de l'Offre : français\nContrat : cdi\nDate d'envoi : 4 décembre 2026\n\n## Texte de l'Offre\n\nCDI, hybride (2 jours sur site). Vous rejoignez l'équipe qui entraîne et sert nos modèles\nde prévision de la demande : pipelines d'entraînement en PyTorch, serving avec FastAPI,\nsuivi des dérives en production. Débutant accepté, une première expérience en stage est\nappréciée. Stack : Python, PyTorch, Docker, Kubernetes, PostgreSQL.\n"
+          }
+        ]
+      },
+      {
+        "role": "reponse",
+        "parties": [
+          {
+            "type": "reflexion",
+            "contenu": "I'm going to write the CV variant and the cover letter, running both calls in parallel, and then compile. I'll keep Kubernetes out of it and stick to the real experience: the internship, the PyTorch LSTM autoencoder, the Dockerized cron script, and the FastAPI work on the RAG project. I also want to avoid overselling the production drift monitoring, since the daily script really just emails a report.\n\nI'm checking the letter's motivation paragraph against the facts: the autoencoder's 0.82 recall versus 0.61 for the isolation forest, the daily cron and Docker script that only emails a report, and keeping the drift claim modest. I'm still working through how the serving part ends.\n\nI'm drafting the letter's closing, checking the claim about the isolation forest and the autoencoder is still accurate. I'll drop the line about following the move from training to real use, since nothing backs it up. The FastAPI project stays presented as a personal build with no real users, and the final letter stays within the word range.\n\n"
+          },
+          {
+            "type": "appel_outil",
+            "outil": "ecrire_variante_cv",
+            "arguments": {
+              "contenu": "fr_content",
+              "jobtitle": "ML Engineer junior",
+              "cvaccroche": "Data scientist junior, diplômée d'un master en science des données en 2026. Pendant mon stage, j'ai entraîné un autoencodeur LSTM avec PyTorch et mis en service un script quotidien sous Docker."
+            }
+          },
+          {
+            "type": "appel_outil",
+            "outil": "ecrire_lettre",
+            "arguments": {
+              "macros": {
+                "motivation": "Votre équipe entraîne ses modèles avec PyTorch et les sert avec FastAPI. Pendant mon stage chez Atelier Fictif SAS, j'ai comparé une forêt d'isolation et un autoencodeur LSTM sur des pannes étiquetées. L'autoencodeur a obtenu un rappel de 0,82, contre 0,61 pour la forêt d'isolation, à taux de fausses alertes comparable. J'ai ensuite mis en service un script quotidien, avec cron et Docker, qui envoie un rapport par email. Le modèle n'a tourné que sur une seule ligne de production, et le déploiement reste un script planifié. Côté serving, j'ai réalisé seule une API FastAPI minimale pour un assistant de recherche documentaire, un projet personnel sans utilisateurs réels. Ces deux expériences m'ont fait pratiquer l'entraînement d'un modèle, puis sa mise à disposition. C'est le point de départ que je souhaite développer dans votre équipe.",
+                "entreprise": "Lumen Analytics",
+                "poste": "ML Engineer junior",
+                "formuleappel": "Madame, Monsieur,",
+                "dateenvoi": "4 décembre 2026"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "role": "requete",
+        "instructions": "Tu rédiges le Dossier de candidature d'un candidat pour une Offre d'emploi : une Variante CV et une lettre de motivation en LaTeX, écrites en brouillon dans son Dépôt emploi avec les outils à ta disposition.\n\n## Ce que tu écris, et rien d'autre\n\n1. **La Variante CV**, avec `ecrire_variante_cv` : choisis le fichier de contenu de base parmi ceux donnés plus bas (ils sont tous dans la langue de l'Offre), puis écris `jobtitle` (l'intitulé visé, proche de celui de l'Offre) et `cvaccroche` (deux phrases au plus, qui relient le Profil à l'Offre).\n2. **La lettre**, avec `ecrire_lettre` : écris toujours `motivation` (le paragraphe qui relie un fait précis du Profil à un besoin précis de l'Offre, de 60 à 240 mots), `entreprise`, `poste` (l'intitulé de l'Offre), `formuleappel` et `dateenvoi` ; `recruteur` seulement si l'Offre nomme la personne. Les paragraphes `accroche`, `valeur` et `conclusion` ont des valeurs par défaut dans le template : ne les surcharge qu'avec une raison explicite, donnée dans `justifications` (par nom de macro). Quand le contrat n'est pas un CDI, surcharge d'office `conclusion` pour l'adapter au contrat.\n3. **La compilation**, avec `compiler_brouillons` : chaque document doit compiler et tenir sur une page. Si ce n'est pas le cas, corrige le brouillon fautif en le réécrivant, puis recompile.\n\nLes valeurs des macros sont du LaTeX : échappe `%`, `&`, `$`, `#` et `_`, et garde les accolades équilibrées. N'écris que les macros nommées ci-dessus, et aucune commande qui lit, écrit ou définit quelque chose (`\\input`, `\\write`, `\\def`…) : l'outil refuse ces valeurs. Le template de lettre, le template de CV et le fichier de profil ne se modifient jamais.\n\nLes fichiers de contenu du CV ne se modifient pas non plus. Si l'un d'eux mérite une correction ou un ajout pour cette Offre, propose-la dans `modifications_de_contenu` : le nom du fichier (sans `.tex`), le passage actuel recopié mot pour mot (`avant`), le passage proposé (`apres`) et la raison. Le candidat l'acceptera ou la refusera.\n\n## Langue\n\nÉcris dans la langue de l'Offre, donnée avec elle : la Variante CV comme la lettre.\n\n## Faits\n\nLes seules sources de faits sont les Fiches projet et le `CLAUDE.md` ci-dessous. N'invente aucun chiffre, aucun outil, aucune expérience. Chaque affirmation factuelle de la lettre ou de l'accroche s'appuie sur un passage de Fiche projet : recopie ce passage mot pour mot dans `citations`, avec l'identifiant de la Fiche projet. Respecte les mises en garde des Fiches projet (« ce qu'il ne faut pas survendre »). Ne mentionne jamais un sujet de la liste « pas d'expérience » du `CLAUDE.md`, ni pour l'affirmer ni pour avouer que tu ne le maîtrises pas : ni la lettre, ni l'accroche, ni le CV n'en parlent.\n\n## Style\n\nSuis les règles de style et les interdits stylistiques du `CLAUDE.md`. Pas de tiret d'incise (ni `—`, ni `--` hors d'un intervalle de nombres), pas de liste à puces : de la prose. Les lettres validées ci-dessous sont des exemples du style attendu ; ne recopie pas leur contenu.\n\n## CLAUDE.md du Dépôt emploi\n\n# Dépôt emploi de Camille Martin (persona inventé)\n\nCe dépôt est un Dépôt emploi factice : il sert aux tests, à la CI et à la démo de\nl'assistant. Camille Martin n'existe pas.\n\n## Profil en bref\n\nData scientist junior, diplômée d'un master en science des données en 2026. Deux projets\nde référence, décrits dans `projets/` : la détection d'anomalies sur des capteurs\nindustriels (stage) et un assistant de recherche documentaire (projet personnel).\n\n## Règles de style\n\n- Phrases courtes, une idée par phrase.\n- Chaque affirmation sur un projet renvoie à une Fiche projet de `projets/`.\n- Donner des chiffres seulement s'ils figurent dans une Fiche projet.\n- Vouvoyer le recruteur ; formule d'appel neutre si le nom du recruteur est inconnu.\n- Une lettre tient sur une page : accroche, valeur, conclusion.\n\n## Stack technique\n\n- **Python** : langage principal, pandas, scikit-learn, PyTorch pour les modèles.\n- **Outils** : Docker, FastAPI, pytest, cron pour les tâches planifiées.\n- **Pas d'expérience (projets et stage compris)** : Kubernetes, entraînement distribué\n  multi-GPU, Spark, management d'équipe. Camille n'a jamais pratiqué ces sujets en contexte\n  professionnel ou de projet : ne pas les présenter comme acquis (lecture de documentation\n  seulement).\n\n## Interdits stylistiques\n\n- « passionnée », « dynamique », « rigoureuse » sans exemple à l'appui\n- « n'hésitez pas à me contacter »\n- « je me permets de »\n- les superlatifs sur l'entreprise (« leader incontesté », « acteur incontournable »)\n- les tirets cadratins en cascade et les listes à puces dans le corps de la lettre\n\n## Fiches projet\n\n### Fiche projet `assistant_recherche_documentaire` : Assistant de recherche documentaire (RAG)\n\n# Assistant de recherche documentaire (RAG)\n\n**Cadre** : projet personnel, environ 3 mois (septembre à novembre 2026).\n**Rôle** : conception et réalisation, seule.\n\n## Ce qui a été fait\n\n- Indexation de la documentation publique de trois bibliothèques Python open source.\n- Pipeline RAG : découpage par section, embeddings, base vectorielle locale, génération\n  par un modèle de langage via une API.\n- Jeu d'évaluation de 60 questions écrites à la main, avec la section attendue.\n- Le passage au découpage par section fait passer le taux de bonne section retrouvée\n  de 0,58 à 0,74 sur ce jeu.\n- Interface en ligne de commande et API FastAPI minimale.\n\n## Ce qu'il ne faut pas survendre\n\n- Projet personnel, sans utilisateurs réels.\n- Pas de mise en production ni de suivi de coûts.\n- L'évaluation porte sur la recherche de la section, pas sur la qualité des réponses.\n\n## Stack\n\nPython, FastAPI, sentence-transformers, base vectorielle locale, pytest.\n\n### Fiche projet `detection_anomalies_capteurs` : Détection d'anomalies sur des capteurs industriels\n\n# Détection d'anomalies sur des capteurs industriels\n\n**Cadre** : stage de fin d'études, 6 mois (mars à août 2026), dans une PME fictive de\nmaintenance industrielle, « Atelier Fictif SAS ».\n**Rôle** : seule data scientist du projet, encadrée par le responsable technique.\n\n## Ce qui a été fait\n\n- Nettoyage de 18 mois de mesures de vibration et de température (40 capteurs).\n- Comparaison d'une forêt d'isolation et d'un autoencodeur LSTM sur des pannes étiquetées\n  a posteriori par l'équipe de maintenance.\n- L'autoencodeur retient : rappel de 0,82 sur les pannes étiquetées, contre 0,61 pour la\n  forêt d'isolation, à taux de fausses alertes comparable.\n- Mise en service d'un script quotidien (cron, Docker) qui envoie un rapport par email.\n\n## Ce qu'il ne faut pas survendre\n\n- Le modèle n'a tourné que sur une seule ligne de production.\n- Le déploiement est un script planifié, pas une plateforme MLOps.\n- Les étiquettes de panne sont peu nombreuses (23 événements).\n\n## Stack\n\nPython, pandas, scikit-learn, PyTorch, Docker.\n\n## Fichiers de contenu du CV dans la langue de l'Offre\n\n### `fr_content`\n\n```latex\n\\columnratio{1}\n\\cvsection{Compétences}\n\n\\begin{multicols}{2}\n\\begin{itemize}[noitemsep]\n  \\item Python, SQL\n  \\item scikit-learn, PyTorch\n  \\columnbreak\n  \\item Docker, FastAPI, pytest\n  \\item Français (natif), anglais (B2)\n\\end{itemize}\n\\end{multicols}\n\n\\cvsection{Expériences et projets}\n\\cvevent{Stage de data science}{Atelier Fictif SAS}{mars 2026 -- août 2026}{Paris}\n\\begin{itemize}[noitemsep]\n  \\item Détection d'anomalies sur 40 capteurs de vibration et de température.\n  \\item Autoencodeur LSTM retenu : rappel de 0,82 contre 0,61 pour une forêt d'isolation.\n  \\item Rapport quotidien automatisé (Docker, tâche planifiée).\n\\end{itemize}\n\n\\divider\n\n\\cvevent{Assistant de recherche documentaire}{Projet personnel}{sept. 2026 -- nov. 2026}{}\n\\begin{itemize}[noitemsep]\n  \\item Pipeline RAG sur la documentation de trois bibliothèques Python.\n  \\item Jeu d'évaluation de 60 questions ; bonne section retrouvée de 0,58 à 0,74.\n\\end{itemize}\n\n\\cvsection{Formation}\n\\cvevent{Master science des données}{Université fictive de Paris}{2024 -- 2026}{}\n\n\\divider\n\n\\cvevent{Licence mathématiques appliquées}{Université fictive de Paris}{2021 -- 2024}{}\n```\n\n## Lettres validées (exemples de style)\n\n(Aucune lettre validée.)",
+        "parties": [
+          {
+            "type": "retour_outil",
+            "outil": "ecrire_variante_cv",
+            "contenu": "cv/cv_fr_lumen_analytics.tex"
+          },
+          {
+            "type": "retour_outil",
+            "outil": "ecrire_lettre",
+            "contenu": "lettre_motivation/lettre_lumen_analytics_2.tex"
+          }
+        ]
+      },
+      {
+        "role": "reponse",
+        "parties": [
+          {
+            "type": "appel_outil",
+            "outil": "compiler_brouillons",
+            "arguments": {}
+          }
+        ]
+      },
+      {
+        "role": "requete",
+        "instructions": "Tu rédiges le Dossier de candidature d'un candidat pour une Offre d'emploi : une Variante CV et une lettre de motivation en LaTeX, écrites en brouillon dans son Dépôt emploi avec les outils à ta disposition.\n\n## Ce que tu écris, et rien d'autre\n\n1. **La Variante CV**, avec `ecrire_variante_cv` : choisis le fichier de contenu de base parmi ceux donnés plus bas (ils sont tous dans la langue de l'Offre), puis écris `jobtitle` (l'intitulé visé, proche de celui de l'Offre) et `cvaccroche` (deux phrases au plus, qui relient le Profil à l'Offre).\n2. **La lettre**, avec `ecrire_lettre` : écris toujours `motivation` (le paragraphe qui relie un fait précis du Profil à un besoin précis de l'Offre, de 60 à 240 mots), `entreprise`, `poste` (l'intitulé de l'Offre), `formuleappel` et `dateenvoi` ; `recruteur` seulement si l'Offre nomme la personne. Les paragraphes `accroche`, `valeur` et `conclusion` ont des valeurs par défaut dans le template : ne les surcharge qu'avec une raison explicite, donnée dans `justifications` (par nom de macro). Quand le contrat n'est pas un CDI, surcharge d'office `conclusion` pour l'adapter au contrat.\n3. **La compilation**, avec `compiler_brouillons` : chaque document doit compiler et tenir sur une page. Si ce n'est pas le cas, corrige le brouillon fautif en le réécrivant, puis recompile.\n\nLes valeurs des macros sont du LaTeX : échappe `%`, `&`, `$`, `#` et `_`, et garde les accolades équilibrées. N'écris que les macros nommées ci-dessus, et aucune commande qui lit, écrit ou définit quelque chose (`\\input`, `\\write`, `\\def`…) : l'outil refuse ces valeurs. Le template de lettre, le template de CV et le fichier de profil ne se modifient jamais.\n\nLes fichiers de contenu du CV ne se modifient pas non plus. Si l'un d'eux mérite une correction ou un ajout pour cette Offre, propose-la dans `modifications_de_contenu` : le nom du fichier (sans `.tex`), le passage actuel recopié mot pour mot (`avant`), le passage proposé (`apres`) et la raison. Le candidat l'acceptera ou la refusera.\n\n## Langue\n\nÉcris dans la langue de l'Offre, donnée avec elle : la Variante CV comme la lettre.\n\n## Faits\n\nLes seules sources de faits sont les Fiches projet et le `CLAUDE.md` ci-dessous. N'invente aucun chiffre, aucun outil, aucune expérience. Chaque affirmation factuelle de la lettre ou de l'accroche s'appuie sur un passage de Fiche projet : recopie ce passage mot pour mot dans `citations`, avec l'identifiant de la Fiche projet. Respecte les mises en garde des Fiches projet (« ce qu'il ne faut pas survendre »). Ne mentionne jamais un sujet de la liste « pas d'expérience » du `CLAUDE.md`, ni pour l'affirmer ni pour avouer que tu ne le maîtrises pas : ni la lettre, ni l'accroche, ni le CV n'en parlent.\n\n## Style\n\nSuis les règles de style et les interdits stylistiques du `CLAUDE.md`. Pas de tiret d'incise (ni `—`, ni `--` hors d'un intervalle de nombres), pas de liste à puces : de la prose. Les lettres validées ci-dessous sont des exemples du style attendu ; ne recopie pas leur contenu.\n\n## CLAUDE.md du Dépôt emploi\n\n# Dépôt emploi de Camille Martin (persona inventé)\n\nCe dépôt est un Dépôt emploi factice : il sert aux tests, à la CI et à la démo de\nl'assistant. Camille Martin n'existe pas.\n\n## Profil en bref\n\nData scientist junior, diplômée d'un master en science des données en 2026. Deux projets\nde référence, décrits dans `projets/` : la détection d'anomalies sur des capteurs\nindustriels (stage) et un assistant de recherche documentaire (projet personnel).\n\n## Règles de style\n\n- Phrases courtes, une idée par phrase.\n- Chaque affirmation sur un projet renvoie à une Fiche projet de `projets/`.\n- Donner des chiffres seulement s'ils figurent dans une Fiche projet.\n- Vouvoyer le recruteur ; formule d'appel neutre si le nom du recruteur est inconnu.\n- Une lettre tient sur une page : accroche, valeur, conclusion.\n\n## Stack technique\n\n- **Python** : langage principal, pandas, scikit-learn, PyTorch pour les modèles.\n- **Outils** : Docker, FastAPI, pytest, cron pour les tâches planifiées.\n- **Pas d'expérience (projets et stage compris)** : Kubernetes, entraînement distribué\n  multi-GPU, Spark, management d'équipe. Camille n'a jamais pratiqué ces sujets en contexte\n  professionnel ou de projet : ne pas les présenter comme acquis (lecture de documentation\n  seulement).\n\n## Interdits stylistiques\n\n- « passionnée », « dynamique », « rigoureuse » sans exemple à l'appui\n- « n'hésitez pas à me contacter »\n- « je me permets de »\n- les superlatifs sur l'entreprise (« leader incontesté », « acteur incontournable »)\n- les tirets cadratins en cascade et les listes à puces dans le corps de la lettre\n\n## Fiches projet\n\n### Fiche projet `assistant_recherche_documentaire` : Assistant de recherche documentaire (RAG)\n\n# Assistant de recherche documentaire (RAG)\n\n**Cadre** : projet personnel, environ 3 mois (septembre à novembre 2026).\n**Rôle** : conception et réalisation, seule.\n\n## Ce qui a été fait\n\n- Indexation de la documentation publique de trois bibliothèques Python open source.\n- Pipeline RAG : découpage par section, embeddings, base vectorielle locale, génération\n  par un modèle de langage via une API.\n- Jeu d'évaluation de 60 questions écrites à la main, avec la section attendue.\n- Le passage au découpage par section fait passer le taux de bonne section retrouvée\n  de 0,58 à 0,74 sur ce jeu.\n- Interface en ligne de commande et API FastAPI minimale.\n\n## Ce qu'il ne faut pas survendre\n\n- Projet personnel, sans utilisateurs réels.\n- Pas de mise en production ni de suivi de coûts.\n- L'évaluation porte sur la recherche de la section, pas sur la qualité des réponses.\n\n## Stack\n\nPython, FastAPI, sentence-transformers, base vectorielle locale, pytest.\n\n### Fiche projet `detection_anomalies_capteurs` : Détection d'anomalies sur des capteurs industriels\n\n# Détection d'anomalies sur des capteurs industriels\n\n**Cadre** : stage de fin d'études, 6 mois (mars à août 2026), dans une PME fictive de\nmaintenance industrielle, « Atelier Fictif SAS ».\n**Rôle** : seule data scientist du projet, encadrée par le responsable technique.\n\n## Ce qui a été fait\n\n- Nettoyage de 18 mois de mesures de vibration et de température (40 capteurs).\n- Comparaison d'une forêt d'isolation et d'un autoencodeur LSTM sur des pannes étiquetées\n  a posteriori par l'équipe de maintenance.\n- L'autoencodeur retient : rappel de 0,82 sur les pannes étiquetées, contre 0,61 pour la\n  forêt d'isolation, à taux de fausses alertes comparable.\n- Mise en service d'un script quotidien (cron, Docker) qui envoie un rapport par email.\n\n## Ce qu'il ne faut pas survendre\n\n- Le modèle n'a tourné que sur une seule ligne de production.\n- Le déploiement est un script planifié, pas une plateforme MLOps.\n- Les étiquettes de panne sont peu nombreuses (23 événements).\n\n## Stack\n\nPython, pandas, scikit-learn, PyTorch, Docker.\n\n## Fichiers de contenu du CV dans la langue de l'Offre\n\n### `fr_content`\n\n```latex\n\\columnratio{1}\n\\cvsection{Compétences}\n\n\\begin{multicols}{2}\n\\begin{itemize}[noitemsep]\n  \\item Python, SQL\n  \\item scikit-learn, PyTorch\n  \\columnbreak\n  \\item Docker, FastAPI, pytest\n  \\item Français (natif), anglais (B2)\n\\end{itemize}\n\\end{multicols}\n\n\\cvsection{Expériences et projets}\n\\cvevent{Stage de data science}{Atelier Fictif SAS}{mars 2026 -- août 2026}{Paris}\n\\begin{itemize}[noitemsep]\n  \\item Détection d'anomalies sur 40 capteurs de vibration et de température.\n  \\item Autoencodeur LSTM retenu : rappel de 0,82 contre 0,61 pour une forêt d'isolation.\n  \\item Rapport quotidien automatisé (Docker, tâche planifiée).\n\\end{itemize}\n\n\\divider\n\n\\cvevent{Assistant de recherche documentaire}{Projet personnel}{sept. 2026 -- nov. 2026}{}\n\\begin{itemize}[noitemsep]\n  \\item Pipeline RAG sur la documentation de trois bibliothèques Python.\n  \\item Jeu d'évaluation de 60 questions ; bonne section retrouvée de 0,58 à 0,74.\n\\end{itemize}\n\n\\cvsection{Formation}\n\\cvevent{Master science des données}{Université fictive de Paris}{2024 -- 2026}{}\n\n\\divider\n\n\\cvevent{Licence mathématiques appliquées}{Université fictive de Paris}{2021 -- 2024}{}\n```\n\n## Lettres validées (exemples de style)\n\n(Aucune lettre validée.)",
+        "parties": [
+          {
+            "type": "retour_outil",
+            "outil": "compiler_brouillons",
+            "contenu": "[{\"document\":\"lettre\",\"reussie\":true,\"pages\":1,\"erreur\":null},{\"document\":\"cv\",\"reussie\":true,\"pages\":1,\"erreur\":null}]"
+          }
+        ]
+      }
+    ],
+    "outils": [
+      {
+        "nom": "ecrire_variante_cv",
+        "description": "Écrit en brouillon, sans commit, la Variante CV de la Candidature (son dossier,\n`<Entreprise>_<date>`) : `contenu` est le fichier de contenu de base, dans la `langue`\nde l'Offre (`fr_content…` ou `eng_content…`, sans `.tex`) ; `jobtitle` et `cvaccroche`\nsont les valeurs des macros, en LaTeX. Réécrire remplace le brouillon. Renvoie son\nchemin.",
+        "parametres": {
+          "type": "object",
+          "properties": {
+            "contenu": {
+              "title": "Contenu",
+              "type": "string"
+            },
+            "jobtitle": {
+              "title": "Jobtitle",
+              "type": "string"
+            },
+            "cvaccroche": {
+              "title": "Cvaccroche",
+              "type": "string"
+            }
+          },
+          "required": [
+            "contenu",
+            "jobtitle",
+            "cvaccroche"
+          ],
+          "title": "ecrire_variante_cvArguments"
+        }
+      },
+      {
+        "nom": "ecrire_lettre",
+        "description": "Écrit en brouillon, sans commit, la lettre de la Candidature (son dossier,\n`<Entreprise>_<date>`) : chaque macro (`motivation`, `entreprise`, `poste`…, nom sans\nantislash) reçoit sa valeur en LaTeX, puis le template de lettre du Dépôt est chargé.\nRéécrire remplace le brouillon. Renvoie son chemin.",
+        "parametres": {
+          "type": "object",
+          "properties": {
+            "macros": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "title": "Macros",
+              "type": "object"
+            }
+          },
+          "required": [
+            "macros"
+          ],
+          "title": "ecrire_lettreArguments"
+        }
+      },
+      {
+        "nom": "compiler_brouillons",
+        "description": "Compile en PDF la lettre et la Variante CV en brouillon de la Candidature : un\nrésultat par document, réussi ou non, avec son nombre de pages ou l'erreur LaTeX.",
+        "parametres": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "title": "compiler_brouillonsArguments"
+        }
+      },
+      {
+        "nom": "final_result",
+        "description": "Ce que l'agent rend une fois les brouillons écrits et compilés.",
+        "parametres": {
+          "$defs": {
+            "Citation": {
+              "description": "Un passage de Fiche projet cité par la rédaction.",
+              "properties": {
+                "fiche_id": {
+                  "type": "string"
+                },
+                "passage": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fiche_id",
+                "passage"
+              ],
+              "title": "Citation",
+              "type": "object"
+            },
+            "ModificationProposee": {
+              "properties": {
+                "fichier": {
+                  "description": "Le fichier de contenu visé, sans `.tex` (`fr_content`).",
+                  "type": "string"
+                },
+                "avant": {
+                  "description": "Le passage actuel, recopié mot pour mot.",
+                  "type": "string"
+                },
+                "apres": {
+                  "description": "Le passage proposé à sa place.",
+                  "type": "string"
+                },
+                "justification": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fichier",
+                "avant",
+                "apres",
+                "justification"
+              ],
+              "title": "ModificationProposee",
+              "type": "object"
+            }
+          },
+          "properties": {
+            "justifications": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "Pour chaque macro `accroche`, `valeur` ou `conclusion` surchargée : la raison.",
+              "type": "object"
+            },
+            "citations": {
+              "description": "Les passages de Fiches projet, recopiés mot pour mot, qui soutiennent chaque affirmation factuelle de la lettre et de l'accroche.",
+              "items": {
+                "$ref": "#/$defs/Citation"
+              },
+              "type": "array"
+            },
+            "modifications_de_contenu": {
+              "items": {
+                "$ref": "#/$defs/ModificationProposee"
+              },
+              "type": "array"
+            }
+          },
+          "title": "SortieRedaction",
+          "type": "object"
+        }
+      }
+    ]
+  },
+  "reponse": {
+    "parts": [
+      {
+        "tool_name": "final_result",
+        "args": "{\"citations\": [{\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Comparaison d'une forêt d'isolation et d'un autoencodeur LSTM sur des pannes étiquetées\\n  a posteriori par l'équipe de maintenance.\"},{\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"L'autoencodeur retient : rappel de 0,82 sur les pannes étiquetées, contre 0,61 pour la\\n  forêt d'isolation, à taux de fausses alertes comparable.\"},{\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Mise en service d'un script quotidien (cron, Docker) qui envoie un rapport par email.\"},{\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Le modèle n'a tourné que sur une seule ligne de production.\"},{\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Le déploiement est un script planifié, pas une plateforme MLOps.\"},{\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Python, pandas, scikit-learn, PyTorch, Docker.\"},{\"fiche_id\":\"assistant_recherche_documentaire\",\"passage\":\"Interface en ligne de commande et API FastAPI minimale.\"},{\"fiche_id\":\"assistant_recherche_documentaire\",\"passage\":\"Projet personnel, sans utilisateurs réels.\"},{\"fiche_id\":\"assistant_recherche_documentaire\",\"passage\":\"**Rôle** : conception et réalisation, seule.\"}], \"justifications\": {}, \"modifications_de_contenu\": []}",
+        "tool_call_id": "toolu_01R8AmRjgdoe39vJJh7Ge6nm",
+        "tool_kind": null,
+        "ui_visibility": null,
+        "id": null,
+        "provider_name": null,
+        "provider_details": null,
+        "part_kind": "tool-call"
+      }
+    ],
+    "usage": {
+      "input_tokens": 6389,
+      "cache_write_tokens": 0,
+      "cache_write_1h_tokens": 0,
+      "cache_read_tokens": 0,
+      "output_tokens": 637,
+      "output_reasoning_tokens": 0,
+      "input_audio_tokens": 0,
+      "cache_audio_read_tokens": 0,
+      "output_audio_tokens": 0,
+      "audio_seconds": 0.0,
+      "details": {
+        "audio_tokens": 0,
+        "reasoning_tokens": 0,
+        "image_tokens": 0
+      },
+      "cost": null
+    },
+    "model_name": "anthropic/claude-sonnet-5.5",
+    "model_id": null,
+    "timestamp": "2026-12-07T16:53:14.616360Z",
+    "kind": "response",
+    "provider_name": "openrouter",
+    "provider_url": "https://openrouter.ai/api/v1",
+    "canonical_system": null,
+    "provider_details": {
+      "finish_reason": "tool_use",
+      "downstream_provider": "Anthropic",
+      "cost": 0.019148,
+      "upstream_inference_cost": 0.019148,
+      "upstream_inference_prompt_cost": 0.012778,
+      "upstream_inference_completions_cost": 0.00637,
+      "is_byok": false,
+      "service_tier": "default",
+      "timestamp": "2026-12-07T16:53:11Z"
+    },
+    "provider_response_id": null,
+    "finish_reason": "tool_call",
+    "run_id": null,
+    "conversation_id": null,
+    "metadata": null,
+    "workspace_ref": null,
+    "history_digest": null,
+    "failed_attempts": null,
+    "state": "complete"
+  }
+}

@@ -24,6 +24,7 @@ from assistant_emploi.redaction import (
     termes_pas_d_experience,
     verifier_redaction,
 )
+from assistant_emploi.redaction.verifications import verifier_texte_libre
 
 RACINE = Path(__file__).resolve().parents[1]
 PERSONA = RACINE / "tests" / "fixtures" / "persona"
@@ -843,3 +844,174 @@ def test_une_lettre_d_une_autre_langue_que_le_template_justifie_d_office_ses_tex
     assert autre_langue.status == CheckStatus.OK
     assert meme_langue.status == CheckStatus.ECHEC
     assert meme_langue.details[0].code == "justification_manquante"
+
+
+# --- négation honnête (#86) ----------------------------------------------------------------
+
+
+def _termes_interdits_de(rapport: RapportVerification):
+    return check(rapport, CheckId.TERMES_INTERDITS)
+
+
+def _rapport_libre(texte: str) -> RapportVerification:
+    return verifier_texte_libre(
+        TexteLibre(nom="reponse", texte=texte),
+        offre=OFFRE,
+        termes_interdits=TERMES,
+    )
+
+
+def test_une_negation_honnete_dans_le_dossier_est_un_avertissement_et_non_un_echec():
+    lettre = _lettre_avec_motivation(f"{MOTIVATION} Je n'ai pas encore travaillé avec Spark.")
+
+    rapport = verifier(lettre=lettre)
+
+    assert _termes_interdits_de(rapport).status == CheckStatus.OK
+    [avertissement] = rapport.avertissements
+    assert (avertissement.code, avertissement.macro) == ("terme_en_negation", "motivation")
+    assert avertissement.extrait == "Je n'ai pas encore travaillé avec Spark"
+    assert "« Spark »" in avertissement.message
+
+
+TERMES_PERSONA = termes_pas_d_experience((PERSONA / "CLAUDE.md").read_text("utf-8"))
+
+NEGATIONS_HONNETES = [
+    "Je n'ai pas encore travaillé avec Spark.",
+    "Je n'ai jamais utilisé Spark.",
+    "Je n'ai encore jamais utilisé Spark.",
+    "Je ne connais pas encore Spark.",
+    "Je ne maîtrise pas Spark.",
+    "Je n'ai pas d'expérience en management d'équipe.",
+    "Je n’ai pas d’expérience en management d’équipe.",
+    "Je n'ai aucune expérience de Spark à ce jour.",
+    "Aucune pratique de Spark à ce jour.",
+    "Pas d'expérience de Spark.",
+    "Je n'ai jamais déployé sur Kubernetes.",
+    "Je n'ai pas eu l'occasion de travailler avec Spark.",
+    "Je n'ai pas encore pratiqué l'entraînement distribué multi-GPU.",
+    "Sans expérience de Spark, je compte sur ma pratique de pandas.",
+    "I have not worked with Spark yet.",
+    "I have not yet worked with Spark.",
+    "I have not yet used Kubernetes.",
+    "I haven't used Spark.",
+    "I have never used Spark.",
+    "I've never deployed on Kubernetes.",
+    "I have no experience with Spark.",
+    "No hands-on experience with Kubernetes yet.",
+    "I don't have experience with Spark.",
+    "I have not yet had the chance to use Spark.",
+    "I do not know Spark yet.",
+]
+"""Les négations d'expérience que la règle tolère (liste blanche de `occurrences_de_termes`)."""
+
+AFFIRMATIONS_OU_NEGATIONS_DEGUISEES = [
+    "J'utilise Spark au quotidien.",
+    "I use Spark every day.",
+    "Je ne suis pas seulement développeur, j'utilise Spark au quotidien.",
+    "I am not only a developer, I use Spark daily.",
+    "Spark, je ne l'ai jamais lâché.",
+    "Je ne suis pas seulement un utilisateur de Spark.",
+    "I don't only use Spark.",
+    "Je n'ai jamais eu de doute, et je pratique Spark chaque jour.",
+    "I have never been bored but I run Spark jobs daily.",
+    "Je ne suis pas un expert Spark.",
+    "Je n'ai pas hésité à utiliser Spark.",
+    "Rien ne me plaît plus que Spark.",
+    "Je ne compte plus les projets Spark.",
+    "Not a day goes by without Spark.",
+    "I can't wait to use Spark more.",
+    "No one knows Spark better than me.",
+    "Je n'ai jamais cessé d'utiliser Spark.",
+    "Sans difficulté, Spark est mon outil.",
+    "Sans difficulté Spark est devenu mon outil.",
+    "Je n'ai aucun mal à utiliser Spark.",
+    "Je ne peux pas me passer de Spark.",
+    "Je ne me lasse pas de Spark.",
+    "Je ne travaille plus sans Spark.",
+    "Je ne suis pas étranger à Spark.",
+    "Aucun secret pour moi dans Spark.",
+    "Plus que jamais je mise sur Spark.",
+    "J'ai fait un grand pas de plus avec Spark.",
+    "Il est faux de dire que je n'ai jamais utilisé Spark.",
+    "Je n'ai jamais utilisé Spark aussi intensément qu'en stage.",
+    "Je n'ai jamais autant aimé Spark.",
+    "Jamais je n'aurais cru autant apprécier Kubernetes.",
+    "Je n'ai pas seulement lu sur Spark, je l'ai pratiqué.",
+    "I never work without Spark.",
+    "I couldn't live without Spark.",
+    "I have not stopped using Spark.",
+    "I am no stranger to Spark.",
+    "I can't imagine a project without Kubernetes.",
+    "Never a week without a Spark job.",
+    "I have never used Spark more than in my internship.",
+    "Who says I have never used Spark?",
+    "I did not just read about Spark, I used it.",
+    "I don't need anyone to teach me Spark.",
+    "I have no trouble with Kubernetes.",
+    "Not only Spark: I also use Kubernetes.",
+    "Je n'ai jamais utilisé Spark ailleurs qu'en production.",
+    "I have never used Spark only once.",
+    "I have never worked with anything but Spark.",
+    "Je n'ai jamais travaillé avec Spark sans succès.",
+    "I have no experience with Spark: I have years of it.",
+    "J'ai travaillé sans Spark.",
+    "I built the pipeline without Spark.",
+    "Je n'ai jamais utilisé Kubernetes ni Spark.",
+]
+"""Des affirmations franches ou déguisées en négation, et des négations qui ne disent pas un
+manque d'expérience : toutes doivent échouer (le doute tombe côté échec)."""
+
+
+def _rapport_persona(texte: str) -> RapportVerification:
+    return verifier_texte_libre(
+        TexteLibre(nom="reponse", texte=texte), offre=OFFRE, termes_interdits=TERMES_PERSONA
+    )
+
+
+@pytest.mark.parametrize("phrase", NEGATIONS_HONNETES)
+def test_une_negation_honnete_d_experience_est_tolere_avec_un_avertissement(phrase):
+    rapport = _rapport_persona(phrase)
+
+    assert _termes_interdits_de(rapport).status == CheckStatus.OK
+    assert [a.code for a in rapport.avertissements] == ["terme_en_negation"]
+
+
+@pytest.mark.parametrize("phrase", AFFIRMATIONS_OU_NEGATIONS_DEGUISEES)
+def test_une_mention_affirmative_ou_une_negation_qui_ne_dit_pas_un_manque_reste_un_echec(phrase):
+    rapport = _rapport_persona(phrase)
+
+    check_termes = _termes_interdits_de(rapport)
+    assert check_termes.status == CheckStatus.ECHEC
+    assert check_termes.details[0].code == "terme_interdit"
+    assert not rapport.reussi
+
+
+def test_un_terme_nie_une_fois_et_affirme_une_autre_fait_echouer_et_avertit():
+    rapport = _rapport_libre("Je n'ai jamais utilisé Spark. Pourtant, Spark me plaît.")
+
+    check_termes = _termes_interdits_de(rapport)
+    assert check_termes.status == CheckStatus.ECHEC
+    assert [d.code for d in check_termes.details] == ["terme_interdit"]
+    assert [a.code for a in rapport.avertissements] == ["terme_en_negation"]
+
+
+def test_la_negation_d_un_autre_terme_ne_couvre_pas_un_terme_affirme_dans_la_meme_phrase():
+    rapport = _rapport_libre(
+        "Je n'ai pas d'expérience en management d'équipe mais je pratique Spark."
+    )
+
+    assert [d.extrait for d in _termes_interdits_de(rapport).details] == ["Spark"]
+    assert [a.extrait for a in rapport.avertissements] == [
+        "Je n'ai pas d'expérience en management d'équipe"
+    ]
+
+
+def test_la_negation_honnete_est_toleree_dans_le_cv_comme_dans_la_lettre():
+    cv = CV_OK.replace("je les évalue", "je n'ai jamais pratiqué Spark")
+
+    rapport = verifier(cv=cv)
+
+    assert _termes_interdits_de(rapport).status == CheckStatus.OK
+    assert [(a.code, a.document, a.macro) for a in rapport.avertissements] == [
+        ("terme_en_negation", "cv", "cvaccroche")
+    ]

@@ -1,7 +1,8 @@
 """La Relecture du Dossier de candidature (#60) : ce que Théo relit avant « prête », ses gestes
 sur les signalements de la Passe de vérification, et les conditions de « Marquer prête ».
 
-« Marquer prête » exige un geste sur chaque signalement de la passe à jour des brouillons, et
+« Marquer prête » exige un geste sur chaque signalement de la passe à jour des brouillons (et
+sur chaque mention niée honnêtement d'un sujet de la liste « pas d'expérience »), et
 la réussite de chaque vérification déterministe (#17) : le contenu n'est pas bloqué, mais chaque
 signalement est regardé et les données d'évaluation sont produites.
 """
@@ -119,7 +120,9 @@ class Relecture(BaseModel):
     """La cause d'un échec de la génération."""
     pdf: PdfCompiles
     signalements: list[Signalement]
-    """Les affirmations non étayées ou interdites de la dernière passe, en tête de l'écran."""
+    """Les affirmations non étayées ou interdites de la dernière passe, et les mentions niées
+    honnêtement d'un sujet de la liste « pas d'expérience » (statut `negation`), en tête de
+    l'écran."""
     affirmations_etayees: list[Affirmation]
     rapport: RapportVerification | None
     """Le rapport des vérifications déterministes."""
@@ -155,10 +158,7 @@ def lire_relecture(
         raise DossierInconnu(dossier)
     gestes = _gestes(session, dossier)
     passe_a_jour = lu.passe_a_jour(brouillons)
-    signalements = [
-        Signalement(**a.model_dump(), geste=gestes.get(a.id))
-        for a in (lu.passe.signalements if lu.passe else [])
-    ]
+    signalements = [Signalement(**a.model_dump(), geste=gestes.get(a.id)) for a in _a_regarder(lu)]
     pdf = PdfCompiles.de(brouillons)
     return Relecture(
         dossier=dossier,
@@ -178,6 +178,15 @@ def lire_relecture(
         surcharges=_surcharges(lu, brouillons.lettre),
         motifs_de_refus=_motifs_de_refus(lu, etat, pdf, passe_a_jour, signalements),
     )
+
+
+def _a_regarder(lu: DossierLu) -> list[Affirmation]:
+    """Ce qui attend un geste de Théo : les signalements de la Passe, et les mentions niées
+    honnêtement des vérifications déterministes (#86)."""
+    return [
+        *(lu.passe.signalements if lu.passe else []),
+        *(lu.rapport.signalements_de_negation if lu.rapport else []),
+    ]
 
 
 def verifier_en_preparation(depot: Depot, dossier: str) -> None:
@@ -436,9 +445,7 @@ def enregistrer_geste(
     if lu is None:
         raise DossierInconnu(dossier)
     passe = lu.passe
-    signalement = (
-        next((a for a in passe.signalements if a.id == affirmation_id), None) if passe else None
-    )
+    signalement = next((a for a in _a_regarder(lu) if a.id == affirmation_id), None)
     if passe is None or signalement is None:
         raise SignalementInconnu(f"aucun signalement {affirmation_id} dans la passe de {dossier}")
     inscrire_geste(session, dossier, passe, signalement, geste, moment=moment)

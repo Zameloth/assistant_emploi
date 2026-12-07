@@ -850,7 +850,7 @@ def test_de_bout_en_bout_deux_pdf_compiles_passent_les_verifications_sans_touche
     assert _templates(clone) == _templates(PERSONA)
     suivis = service.modifications_depuis(None).chemins
     assert not {brouillons.cv.chemin, brouillons.lettre.chemin} & set(suivis)
-    assert lu.version_prompt == "v1"
+    assert lu.version_prompt == "v2"
     assert lu.modele == "anthropic/claude-sonnet-5.5"
     assert lu.premier_jet.motivation and lu.premier_jet.cvaccroche and lu.premier_jet.jobtitle
     assert lu.premier_jet.motivation in brouillons.lettre.tex

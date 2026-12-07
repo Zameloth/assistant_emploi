@@ -73,7 +73,7 @@ from assistant_emploi.texte import NOMS_DE_LANGUE, detecter_langue
 logger = logging.getLogger(__name__)
 
 DOSSIER_PROMPTS = Path(__file__).parent / "prompts"
-PROMPT_PAR_DEFAUT = DOSSIER_PROMPTS / "redaction_dossier.v1.md"
+PROMPT_PAR_DEFAUT = DOSSIER_PROMPTS / "redaction_dossier.v2.md"
 
 NOMBRE_D_EXEMPLES = 3
 """Les lettres validées les plus récentes données en exemples de style (#8 : 2 ou 3)."""
