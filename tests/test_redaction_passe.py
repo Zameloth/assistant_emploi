@@ -301,3 +301,24 @@ def test_une_negation_honnete_d_un_sujet_de_la_liste_n_est_pas_requalifiee_d_off
     [affirmation] = _verifier(_passe(engine, modele), lettre).affirmations
 
     assert (affirmation.statut, affirmation.code) == ("etayee", None)
+
+
+def test_une_affirmation_qui_nie_un_sujet_de_la_liste_et_en_affirme_un_autre_est_interdite(engine):
+    modele = ExtractionJouee(
+        [
+            _extraite(
+                affirmation="je n'ai jamais utilisé Spark mais je déploie sur Kubernetes",
+                fiche_id="CLAUDE.md",
+                passage="Docker, FastAPI, pytest",
+            )
+        ]
+    )
+    lettre = LETTRE.replace(
+        "Dans un projet",
+        "Ici je n'ai jamais utilisé Spark mais je déploie sur Kubernetes. Dans un projet",
+    )
+
+    [affirmation] = _verifier(_passe(engine, modele), lettre).affirmations
+
+    assert (affirmation.statut, affirmation.code) == ("interdite", "terme_interdit")
+    assert "Kubernetes" in affirmation.motif

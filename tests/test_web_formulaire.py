@@ -27,6 +27,7 @@ from assistant_emploi.redaction.rapport import (
     Check,
     CheckId,
     CheckStatus,
+    Detail,
     RapportPasse,
     RapportVerification,
     StatutAffirmation,
@@ -416,3 +417,42 @@ def test_une_question_se_retire_de_la_liste(client, candidature, engine):
     assert reponse.status_code == 204, reponse.text
     assert _formulaire(client, dossier)["questions"] == []
     assert client.delete(f"/api/candidatures/{dossier}/questions/{question_id}").status_code == 404
+
+
+NEGATION_HONNETE = RapportVerification(
+    checks=[Check(id=i, status=CheckStatus.OK) for i in CHECKS_D_UNE_REPONSE],
+    avertissements=[
+        Detail(
+            code="terme_en_negation",
+            message="« Spark » figure dans la liste « pas d'expérience », mais dans une négation.",
+            document="texte_libre",
+            texte_libre="reponse_1",
+            extrait="Je n'ai pas encore travaillé avec Spark",
+        )
+    ],
+).model_dump(mode="json")
+
+
+def test_une_negation_honnete_dans_une_reponse_attend_un_geste_avant_la_validation(
+    client, candidature, engine
+):
+    dossier = candidature()
+    question_id = _question_generee(
+        engine, dossier, "Je n'ai pas encore travaillé avec Spark.", rapport=NEGATION_HONNETE
+    )
+
+    [question] = _formulaire(client, dossier)["questions"]
+    [negation] = question["signalements"]
+    assert (negation["statut"], negation["geste"]) == ("negation", None)
+    assert not question["validable"]
+    assert _valider(client, dossier, question_id).status_code == 409
+
+    geste = client.put(
+        f"/api/candidatures/{dossier}/questions/{question_id}/signalements/{negation['id']}",
+        json={"geste": "faux_signalement"},
+    )
+
+    assert geste.status_code == 204, geste.text
+    [question] = _formulaire(client, dossier)["questions"]
+    assert [s["geste"] for s in question["signalements"]] == ["faux_signalement"]
+    assert _valider(client, dossier, question_id).status_code == 200

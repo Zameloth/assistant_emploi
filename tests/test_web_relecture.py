@@ -84,6 +84,20 @@ EN_ECHEC = RapportVerification(
 )
 
 
+AVEC_NEGATION = RapportVerification(
+    checks=[Check(id=CheckId.COMPILATION, status=CheckStatus.OK)],
+    avertissements=[
+        Detail(
+            code="terme_en_negation",
+            message="« Spark » figure dans la liste « pas d'expérience », mais dans une négation.",
+            document="lettre",
+            macro="motivation",
+            extrait="Je n'ai jamais utilisé Spark",
+        )
+    ],
+)
+
+
 @pytest.fixture
 def clone(tmp_path) -> Path:
     return tmp_path / "depot" / "clone"
@@ -590,3 +604,44 @@ def test_un_refus_de_surcharge_deja_ecrit_dans_le_depot_se_reprend(client, prepa
 def test_la_verification_d_un_dossier_inconnu_n_est_pas_mise_en_file(client, file_de_travaux):
     assert client.post("/api/candidatures/Inconnue_2026-12-01/verification").status_code == 404
     assert _travaux(file_de_travaux) == []
+
+
+def _signalement_de_negation(client, dossier: str) -> dict:
+    [negation] = [
+        s for s in _relecture(client, dossier)["signalements"] if s["code"] == "terme_en_negation"
+    ]
+    return negation
+
+
+def test_une_negation_honnete_est_un_signalement_qui_attend_un_geste(client, preparer):
+    dossier = preparer(rapport=AVEC_NEGATION, affirmations=(ETAYEE,))
+
+    relecture = _relecture(client, dossier)
+
+    negation = _signalement_de_negation(client, dossier)
+    assert (negation["statut"], negation["affirmation"], negation["geste"]) == (
+        "negation",
+        "Je n'ai jamais utilisé Spark",
+        None,
+    )
+    assert (negation["document"], negation["macro"]) == ("lettre", "motivation")
+    assert "Spark" in negation["motif"]
+    assert relecture["prete_possible"] is False
+    assert "1 signalement(s) sans geste" in relecture["motifs_de_refus"]
+
+
+def test_le_geste_sur_une_negation_honnete_permet_de_marquer_prete(client, preparer, depot, engine):
+    dossier = preparer(rapport=AVEC_NEGATION, affirmations=(ETAYEE,))
+    negation = _signalement_de_negation(client, dossier)
+
+    assert _geste(client, dossier, negation["id"], "faux_signalement").status_code == 204
+
+    assert _relecture(client, dossier)["prete_possible"] is True
+    assert client.post(f"/api/candidatures/{dossier}/prete").status_code == 204
+    with Session(engine) as session:
+        [enregistre] = lister_gestes(session)
+    assert (enregistre.statut, enregistre.code, enregistre.geste) == (
+        "negation",
+        "terme_en_negation",
+        "faux_signalement",
+    )

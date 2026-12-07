@@ -1,6 +1,7 @@
 """La liste « pas d'expérience » du `CLAUDE.md` du Dépôt emploi."""
 
 import re
+from bisect import bisect_right
 from dataclasses import dataclass
 
 from assistant_emploi.texte import normaliser_pour_comparaison
@@ -55,53 +56,118 @@ def _termes_de_la_section(claude_md: str) -> list[str]:
 
 @dataclass(frozen=True)
 class OccurrenceTerme:
-    """Une occurrence d'un terme dans un texte, et si une négation la précède dans sa
-    proposition (voir `occurrences_de_termes`)."""
+    """Une occurrence d'un terme dans un texte, si elle est niée, et sa proposition telle
+    qu'elle est écrite (voir `occurrences_de_termes`)."""
 
     terme: str
     nie: bool
+    proposition: str
 
 
-_FRONTIERE_DE_PROPOSITION = re.compile(
-    r"[.!?;:,()\n]"
-    r"|(?<!\w)(?:mais|et|ou|car|donc|or|puis|que|qui|dont|"
-    r"but|and|because|while|whilst|although|though|yet|so|then|whereas|since|which|who|that)(?!\w)"
+_DEBUT_DE_PROPOSITION = re.compile(r"[.!?;:,()\n]|(?<!\w)(?:mais|et|but|and)(?!\w)")
+"""Ce qui ouvre une proposition. Pas une subordonnée (« que », « qui », « that »…) : « il est
+faux de dire que je n'ai jamais utilisé X » doit rester une seule proposition, et échouer."""
+_FIN_DE_PROPOSITION = re.compile(
+    r"[.!?;,()\n]|(?<!\w)(?:mais|et|ou|ni|car|donc|que|qu'|qui|comme|"
+    r"but|and|or|nor|because|than|as|that|which|who)(?!\w)"
 )
-_AUTRE_MOT_NIE = r"(?!\s+(?:seulement|uniquement|que|only|just|merely)(?!\w))"
-_NEGATION = re.compile(
-    r"(?<!\w)(?:ne|n')[^,]*?(?<!\w)(?:pas|jamais|plus|rien|aucun|aucune|nullement)(?!\w)"
-    + _AUTRE_MOT_NIE
-    + r"|(?<!\w)(?:jamais|sans|aucun|aucune|ni|never|without|no|cannot|"
-    r"not|pas\s+encore|pas\s+d(?:e|'))(?!\w)" + _AUTRE_MOT_NIE + r"|n't(?!\w)"
+_ARTICLE = r"(?:\s+(?:la|le|les|l'|du|des|de|d'|the|a|an))?"
+_VERBE_FR = (
+    r"(?:utilise|travaille(?:\s+(?:avec|sur|en))?|pratique|deploye(?:\s+(?:sur|avec))?|manipule|"
+    r"mis\s+en\s+(?:oeuvre|place)|eu\s+l'occasion\s+(?:de|d')\s*"
+    r"(?:travailler\s+(?:avec|sur)|utiliser|pratiquer))"
 )
+_VERBE_EN = (
+    r"(?:used|worked\s+(?:with|on)|deployed(?:\s+(?:on|to|with))?|practi[cs]ed|touched|"
+    r"had\s+the\s+(?:chance|opportunity)\s+to\s+(?:use|work\s+with))"
+)
+_EXPERIENCE_FR = (
+    r"(?:experience|pratique|connaissance)s?(?:\s+professionnelles?)?"
+    r"\s+(?:en|avec|de|du|des|d'|sur)"
+)
+_EXPERIENCE_EN = (
+    r"(?:(?:prior|professional|hands-on|practical)\s+)*experience\s+(?:with|in|of|using)"
+)
+_TOURNURES_DE_NEGATION = [
+    rf"(?:je\s+)?n'ai\s+(?:pas|jamais|encore\s+jamais)(?:\s+encore|\s+jamais)?\s+{_VERBE_FR}",
+    rf"(?:je\s+)?n'ai\s+(?:pas|jamais|encore\s+jamais)(?:\s+encore)?\s+"
+    rf"(?:d'|de\s+|aucune\s+)?{_EXPERIENCE_FR}",
+    rf"(?:je\s+)?n'ai\s+aucune\s+{_EXPERIENCE_FR}",
+    r"(?:je\s+)?ne\s+(?:connais|maitrise|pratique)\s+pas(?:\s+encore)?",
+    rf"(?:(?:aucune|sans)\s+|pas\s+d'|pas\s+de\s+){_EXPERIENCE_FR}",
+    rf"i(?:\s+have|'ve)?\s+(?:not|never|n't)(?:\s+yet)?\s+{_VERBE_EN}",
+    rf"i\s+haven't(?:\s+yet)?\s+{_VERBE_EN}",
+    rf"i(?:\s+have|'ve)\s+no\s+{_EXPERIENCE_EN}",
+    rf"i\s+(?:do\s+not|don't)\s+(?:know|have(?:\s+any)?\s+{_EXPERIENCE_EN})",
+    rf"(?:no|without(?:\s+any)?)\s+{_EXPERIENCE_EN}",
+]
+_AVANT_LE_TERME = re.compile(rf"^\s*(?:{'|'.join(_TOURNURES_DE_NEGATION)}){_ARTICLE}\s*$")
+_APRES_LE_TERME = re.compile(
+    r"^\s*(?:yet|so\s+far|to\s+date|professionally|in\s+production|a\s+ce\s+jour|encore|"
+    r"pour\s+l'instant|professionnellement|en\s+production|en\s+contexte\s+professionnel)?\s*$"
+)
+
+
+def _normaliser_avec_positions(texte: str) -> tuple[str, list[int]]:
+    """Le texte normalisé, et pour chacun de ses caractères sa position dans `texte` : la
+    normalisation retire des caractères, les indices ne se correspondent plus."""
+    caracteres, positions = [], []
+    for i, caractere in enumerate(texte):
+        normalise = normaliser_pour_comparaison(caractere)
+        caracteres.append(normalise)
+        positions.extend([i] * len(normalise))
+    return "".join(caracteres), positions
+
+
+def _position_dans(texte: str, positions: list[int], indice: int) -> int:
+    return positions[indice] if indice < len(positions) else len(texte)
 
 
 def occurrences_de_termes(termes_recherches: list[str], texte: str) -> list[OccurrenceTerme]:
     """Chaque occurrence d'un terme dans `texte` (mots entiers, accents et casse ignorés), dans
     l'ordre du texte, marquée `nie` ou non.
 
-    Règle de la négation honnête, volontairement simple et sans LLM : une occurrence est niée
-    quand, dans sa proposition, une marque de négation (« ne … pas/jamais/plus/rien », « n' …
-    pas », « jamais », « pas encore », « pas de/d' », « sans », « aucun(e) », « ni », « not »,
-    « n't », « never », « no », « without ») la précède. Une proposition va d'une ponctuation
-    forte, d'une virgule, d'une parenthèse ou d'une conjonction de coordination ou de
-    subordination (« mais », « et », « car », « que », « but », « and », « which »…) à la
-    suivante. « pas seulement », « not only » et leurs proches ne comptent pas comme une
-    négation du terme.
+    Règle de la négation honnête : une liste blanche, déterministe et sans LLM. Une occurrence
+    est niée seulement si les deux conditions tiennent dans sa proposition :
 
+    - tout ce qui va du début de la proposition au terme est une tournure de négation
+      d'expérience connue : « je n'ai pas/jamais (encore) utilisé/travaillé avec/pratiqué/
+      déployé… », « je n'ai pas d'/aucune expérience en/de/avec », « je ne connais/maîtrise pas
+      (encore) », « aucune/sans expérience de… », « I have not/haven't/never (yet) used/worked
+      with… », « I have no (prior) experience with/in », « I don't have (any) experience
+      with », « no experience with/in » ;
+    - ce qui suit le terme jusqu'à la fin de la proposition est vide ou un complément neutre
+      (« yet », « so far », « à ce jour », « pour l'instant », « en production »…).
+
+    Une proposition commence après une ponctuation forte, une virgule, une parenthèse, ou
+    « mais », « et », « but », « and ». Elle s'arrête aussi à « ou », « ni », « car », « que »,
+    « qui », « as », « than », « which »… Toute autre construction n'est pas niée : une négation
+    d'un autre mot (« je ne suis pas un expert X »), une énumération (« jamais utilisé X ni Y »),
+    « sans X » ou « pas seulement X » échouent, comme tout ce qui n'est pas reconnu.
+    Le « : » ne ferme pas la proposition après le terme (« no experience with X: I have years of
+    it » échoue). Limite connue : une contradiction dans une autre proposition (« je n'ai pas
+    d'expérience en X, j'en ai la maîtrise complète ») n'est pas détectée ; l'avertissement
+    exige un geste de Théo en Relecture.
     En cas de doute, l'occurrence n'est pas niée : c'est le côté sûr, elle fait échouer la
-    vérification. Une négation qui porte sur un autre mot de la même proposition que le terme
-    (« je ne suis pas un expert Spark ») est tolérée à tort ; elle reste visible comme
-    avertissement en Relecture. Les énumérations (« je n'ai jamais utilisé Kubernetes et
-    Spark ») échouent pour tous les termes après la conjonction.
+    vérification.
     """
-    normalise = normaliser_pour_comparaison(texte)
-    debuts = [0, *(m.end() for m in _FRONTIERE_DE_PROPOSITION.finditer(normalise))]
+    normalise, positions = _normaliser_avec_positions(texte)
+    debuts = [0, *(m.end() for m in _DEBUT_DE_PROPOSITION.finditer(normalise))]
     trouvees: list[tuple[int, OccurrenceTerme]] = []
     for terme in termes_recherches:
         motif = rf"(?<!\w){re.escape(normaliser_pour_comparaison(terme))}(?!\w)"
         for m in re.finditer(motif, normalise):
-            debut = max(d for d in debuts if d <= m.start())
-            avant = normalise[debut : m.start()]
-            trouvees.append((m.start(), OccurrenceTerme(terme, bool(_NEGATION.search(avant)))))
+            debut = debuts[bisect_right(debuts, m.start()) - 1]
+            fin = _FIN_DE_PROPOSITION.search(normalise, m.end())
+            apres = normalise[m.end() : fin.start() if fin else len(normalise)]
+            nie = bool(
+                _AVANT_LE_TERME.match(normalise[debut : m.start()]) and _APRES_LE_TERME.match(apres)
+            )
+            fin_de_proposition = m.end() + len(apres)
+            proposition = texte[
+                _position_dans(texte, positions, debut) : _position_dans(
+                    texte, positions, fin_de_proposition
+                )
+            ].strip()
+            trouvees.append((m.start(), OccurrenceTerme(terme, nie, proposition)))
     return [occurrence for _, occurrence in sorted(trouvees, key=lambda t: t[0])]

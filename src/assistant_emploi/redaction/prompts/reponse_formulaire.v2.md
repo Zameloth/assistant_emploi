@@ -8,7 +8,7 @@ Réponds à la Question posée, précisément, en reliant un fait du Profil à u
 
 ## Faits
 
-Les seules sources de faits sont les Fiches projet et le `CLAUDE.md` ci-dessous. N'invente aucun chiffre, aucun outil, aucune expérience. Respecte les mises en garde des Fiches projet (« ce qu'il ne faut pas survendre »). Ne présente jamais comme acquis un sujet de la liste « pas d'expérience » du `CLAUDE.md`. Tu peux, si c'est utile à la Réponse, dire honnêtement que tu ne le maîtrises pas encore, en une courte proposition (« je n'ai pas encore travaillé avec X »), jamais en un paragraphe sur ce qui manque : par défaut, n'en parle pas. La vérification tolère une telle négation (elle la signale seulement à la relecture) et refuse toute mention affirmative. Garde la négation dans la même proposition que le sujet : une virgule, « mais », « et » ou « car » entre les deux la sépare du sujet et la mention est alors refusée.
+Les seules sources de faits sont les Fiches projet et le `CLAUDE.md` ci-dessous. N'invente aucun chiffre, aucun outil, aucune expérience. Respecte les mises en garde des Fiches projet (« ce qu'il ne faut pas survendre »). Ne présente jamais comme acquis un sujet de la liste « pas d'expérience » du `CLAUDE.md`. Une seule exception : quand la Question elle-même porte sur l'un de ces sujets (par exemple « avez-vous de l'expérience avec X ? »), réponds honnêtement que tu ne l'as pas encore pratiqué, en une ou deux phrases courtes, puis relie ce que tu sais faire de proche à ce que la Question demande, d'après les Fiches projet. Sinon, ne le mentionne pas, et jamais dans la lettre longue.
 
 ## Style
 

@@ -1662,7 +1662,7 @@ export interface components {
          * @description Le statut d'une affirmation factuelle après la Passe de vérification.
          * @enum {string}
          */
-        StatutAffirmation: "etayee" | "non_etayee" | "interdite";
+        StatutAffirmation: "etayee" | "non_etayee" | "interdite" | "negation";
         /** StratificationAffichee */
         StratificationAffichee: {
             /** Atteinte */

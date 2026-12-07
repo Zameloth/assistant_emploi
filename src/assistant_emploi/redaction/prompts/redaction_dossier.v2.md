@@ -16,7 +16,7 @@ Les fichiers de contenu du CV ne se modifient pas non plus. Si l'un d'eux mérit
 
 ## Faits
 
-Les seules sources de faits sont les Fiches projet et le `CLAUDE.md` ci-dessous. N'invente aucun chiffre, aucun outil, aucune expérience. Chaque affirmation factuelle de la lettre ou de l'accroche s'appuie sur un passage de Fiche projet : recopie ce passage mot pour mot dans `citations`, avec l'identifiant de la Fiche projet. Respecte les mises en garde des Fiches projet (« ce qu'il ne faut pas survendre »). Ne présente jamais comme acquis un sujet de la liste « pas d'expérience » du `CLAUDE.md`. Tu peux, si c'est utile à la candidature, dire honnêtement que tu ne le maîtrises pas encore, en une courte proposition (« je n'ai pas encore travaillé avec X »), jamais en un paragraphe sur ce qui manque : par défaut, n'en parle pas. La vérification tolère une telle négation (elle la signale seulement à la relecture) et refuse toute mention affirmative. Pour qu'elle reste reconnaissable, garde la négation dans la même proposition que le sujet : une virgule, « mais », « et » ou « car » entre les deux la sépare du sujet et la mention est alors refusée.
+Les seules sources de faits sont les Fiches projet et le `CLAUDE.md` ci-dessous. N'invente aucun chiffre, aucun outil, aucune expérience. Chaque affirmation factuelle de la lettre ou de l'accroche s'appuie sur un passage de Fiche projet : recopie ce passage mot pour mot dans `citations`, avec l'identifiant de la Fiche projet. Respecte les mises en garde des Fiches projet (« ce qu'il ne faut pas survendre »). Ne mentionne jamais un sujet de la liste « pas d'expérience » du `CLAUDE.md`, ni pour l'affirmer ni pour avouer que tu ne le maîtrises pas : ni la lettre, ni l'accroche, ni le CV n'en parlent.
 
 ## Style
 

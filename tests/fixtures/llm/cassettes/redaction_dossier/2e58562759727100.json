@@ -1,0 +1,244 @@
+{
+  "appel": {
+    "tache": "redaction_dossier",
+    "version_prompt": "v2",
+    "etage": "redaction",
+    "modele": "anthropic/claude-sonnet-5.5"
+  },
+  "requete": {
+    "modele": "anthropic/claude-sonnet-5.5",
+    "reglages": {
+      "temperature": 0
+    },
+    "messages": [
+      {
+        "role": "requete",
+        "instructions": "Tu rédiges le Dossier de candidature d'un candidat pour une Offre d'emploi : une Variante CV et une lettre de motivation en LaTeX, écrites en brouillon dans son Dépôt emploi avec les outils à ta disposition.\n\n## Ce que tu écris, et rien d'autre\n\n1. **La Variante CV**, avec `ecrire_variante_cv` : choisis le fichier de contenu de base parmi ceux donnés plus bas (ils sont tous dans la langue de l'Offre), puis écris `jobtitle` (l'intitulé visé, proche de celui de l'Offre) et `cvaccroche` (deux phrases au plus, qui relient le Profil à l'Offre).\n2. **La lettre**, avec `ecrire_lettre` : écris toujours `motivation` (le paragraphe qui relie un fait précis du Profil à un besoin précis de l'Offre, de 60 à 240 mots), `entreprise`, `poste` (l'intitulé de l'Offre), `formuleappel` et `dateenvoi` ; `recruteur` seulement si l'Offre nomme la personne. Les paragraphes `accroche`, `valeur` et `conclusion` ont des valeurs par défaut dans le template : ne les surcharge qu'avec une raison explicite, donnée dans `justifications` (par nom de macro). Quand le contrat n'est pas un CDI, surcharge d'office `conclusion` pour l'adapter au contrat. Le template de lettre `template` est en français : ses valeurs par défaut le sont aussi. Surcharge d'office `accroche`, `valeur` et `conclusion` pour les réécrire en anglais.\n3. **La compilation**, avec `compiler_brouillons` : chaque document doit compiler et tenir sur une page. Si ce n'est pas le cas, corrige le brouillon fautif en le réécrivant, puis recompile.\n\nLes valeurs des macros sont du LaTeX : échappe `%`, `&`, `$`, `#` et `_`, et garde les accolades équilibrées. N'écris que les macros nommées ci-dessus, et aucune commande qui lit, écrit ou définit quelque chose (`\\input`, `\\write`, `\\def`…) : l'outil refuse ces valeurs. Le template de lettre, le template de CV et le fichier de profil ne se modifient jamais.\n\nLes fichiers de contenu du CV ne se modifient pas non plus. Si l'un d'eux mérite une correction ou un ajout pour cette Offre, propose-la dans `modifications_de_contenu` : le nom du fichier (sans `.tex`), le passage actuel recopié mot pour mot (`avant`), le passage proposé (`apres`) et la raison. Le candidat l'acceptera ou la refusera.\n\n## Langue\n\nÉcris dans la langue de l'Offre, donnée avec elle : la Variante CV comme la lettre.\n\n## Faits\n\nLes seules sources de faits sont les Fiches projet et le `CLAUDE.md` ci-dessous. N'invente aucun chiffre, aucun outil, aucune expérience. Chaque affirmation factuelle de la lettre ou de l'accroche s'appuie sur un passage de Fiche projet : recopie ce passage mot pour mot dans `citations`, avec l'identifiant de la Fiche projet. Respecte les mises en garde des Fiches projet (« ce qu'il ne faut pas survendre »). Ne mentionne jamais un sujet de la liste « pas d'expérience » du `CLAUDE.md`, ni pour l'affirmer ni pour avouer que tu ne le maîtrises pas : ni la lettre, ni l'accroche, ni le CV n'en parlent.\n\n## Style\n\nSuis les règles de style et les interdits stylistiques du `CLAUDE.md`. Pas de tiret d'incise (ni `—`, ni `--` hors d'un intervalle de nombres), pas de liste à puces : de la prose. Les lettres validées ci-dessous sont des exemples du style attendu ; ne recopie pas leur contenu.\n\n## CLAUDE.md du Dépôt emploi\n\n# Dépôt emploi de Camille Martin (persona inventé)\n\nCe dépôt est un Dépôt emploi factice : il sert aux tests, à la CI et à la démo de\nl'assistant. Camille Martin n'existe pas.\n\n## Profil en bref\n\nData scientist junior, diplômée d'un master en science des données en 2026. Deux projets\nde référence, décrits dans `projets/` : la détection d'anomalies sur des capteurs\nindustriels (stage) et un assistant de recherche documentaire (projet personnel).\n\n## Règles de style\n\n- Phrases courtes, une idée par phrase.\n- Chaque affirmation sur un projet renvoie à une Fiche projet de `projets/`.\n- Donner des chiffres seulement s'ils figurent dans une Fiche projet.\n- Vouvoyer le recruteur ; formule d'appel neutre si le nom du recruteur est inconnu.\n- Une lettre tient sur une page : accroche, valeur, conclusion.\n\n## Stack technique\n\n- **Python** : langage principal, pandas, scikit-learn, PyTorch pour les modèles.\n- **Outils** : Docker, FastAPI, pytest, cron pour les tâches planifiées.\n- **Pas d'expérience (projets et stage compris)** : Kubernetes, entraînement distribué\n  multi-GPU, Spark, management d'équipe. Camille n'a jamais pratiqué ces sujets en contexte\n  professionnel ou de projet : ne pas les présenter comme acquis (lecture de documentation\n  seulement).\n\n## Interdits stylistiques\n\n- « passionnée », « dynamique », « rigoureuse » sans exemple à l'appui\n- « n'hésitez pas à me contacter »\n- « je me permets de »\n- les superlatifs sur l'entreprise (« leader incontesté », « acteur incontournable »)\n- les tirets cadratins en cascade et les listes à puces dans le corps de la lettre\n\n## Fiches projet\n\n### Fiche projet `assistant_recherche_documentaire` : Assistant de recherche documentaire (RAG)\n\n# Assistant de recherche documentaire (RAG)\n\n**Cadre** : projet personnel, environ 3 mois (septembre à novembre 2026).\n**Rôle** : conception et réalisation, seule.\n\n## Ce qui a été fait\n\n- Indexation de la documentation publique de trois bibliothèques Python open source.\n- Pipeline RAG : découpage par section, embeddings, base vectorielle locale, génération\n  par un modèle de langage via une API.\n- Jeu d'évaluation de 60 questions écrites à la main, avec la section attendue.\n- Le passage au découpage par section fait passer le taux de bonne section retrouvée\n  de 0,58 à 0,74 sur ce jeu.\n- Interface en ligne de commande et API FastAPI minimale.\n\n## Ce qu'il ne faut pas survendre\n\n- Projet personnel, sans utilisateurs réels.\n- Pas de mise en production ni de suivi de coûts.\n- L'évaluation porte sur la recherche de la section, pas sur la qualité des réponses.\n\n## Stack\n\nPython, FastAPI, sentence-transformers, base vectorielle locale, pytest.\n\n### Fiche projet `detection_anomalies_capteurs` : Détection d'anomalies sur des capteurs industriels\n\n# Détection d'anomalies sur des capteurs industriels\n\n**Cadre** : stage de fin d'études, 6 mois (mars à août 2026), dans une PME fictive de\nmaintenance industrielle, « Atelier Fictif SAS ».\n**Rôle** : seule data scientist du projet, encadrée par le responsable technique.\n\n## Ce qui a été fait\n\n- Nettoyage de 18 mois de mesures de vibration et de température (40 capteurs).\n- Comparaison d'une forêt d'isolation et d'un autoencodeur LSTM sur des pannes étiquetées\n  a posteriori par l'équipe de maintenance.\n- L'autoencodeur retient : rappel de 0,82 sur les pannes étiquetées, contre 0,61 pour la\n  forêt d'isolation, à taux de fausses alertes comparable.\n- Mise en service d'un script quotidien (cron, Docker) qui envoie un rapport par email.\n\n## Ce qu'il ne faut pas survendre\n\n- Le modèle n'a tourné que sur une seule ligne de production.\n- Le déploiement est un script planifié, pas une plateforme MLOps.\n- Les étiquettes de panne sont peu nombreuses (23 événements).\n\n## Stack\n\nPython, pandas, scikit-learn, PyTorch, Docker.\n\n## Fichiers de contenu du CV dans la langue de l'Offre\n\n### `eng_content`\n\n```latex\n\\columnratio{1}\n\\cvsection{Skills}\n\n\\begin{multicols}{2}\n\\begin{itemize}[noitemsep]\n  \\item Python, SQL\n  \\item scikit-learn, PyTorch\n  \\columnbreak\n  \\item Docker, FastAPI, pytest\n  \\item French (native), English (B2)\n\\end{itemize}\n\\end{multicols}\n\n\\cvsection{Experience and projects}\n\\cvevent{Data science intern}{Atelier Fictif SAS}{Mar 2026 -- Aug 2026}{Paris}\n\\begin{itemize}[noitemsep]\n  \\item Anomaly detection on 40 vibration and temperature sensors.\n  \\item LSTM autoencoder selected: recall of 0.82 versus 0.61 for an isolation forest.\n  \\item Automated daily report (Docker, scheduled job).\n\\end{itemize}\n\n\\divider\n\n\\cvevent{Documentation search assistant}{Personal project}{Sep 2026 -- Nov 2026}{}\n\\begin{itemize}[noitemsep]\n  \\item RAG pipeline over the documentation of three Python libraries.\n  \\item Hand-written evaluation set of 60 questions; correct section retrieved from 0.58 to 0.74.\n\\end{itemize}\n\n\\cvsection{Education}\n\\cvevent{MSc in Data Science}{Fictional University of Paris}{2024 -- 2026}{}\n```\n\n## Lettres validées (exemples de style)\n\n### `lettre_motivation/lettre_lumen_analytics.tex`\n\n```latex\n\\def\\entreprise{Lumen Analytics}\n\\def\\poste{Data Scientist junior}\n\\def\\recruteur{l'équipe recrutement}\n\\def\\formuleappel{Madame, Monsieur}\n\\def\\dateenvoi{14 octobre 2026}\n\\def\\accroche{Prévoir la demande d'un magasin, c'est accepter qu'un modèle se trompe et\nmesurer de combien : c'est ce qui m'attire dans le poste de Data Scientist junior chez\nLumen Analytics.}\n\\def\\valeur{Pendant mon stage, j'ai comparé une forêt d'isolation et un autoencodeur LSTM\npour détecter des pannes sur 40 capteurs. L'autoencodeur a porté le rappel de 0,61 à 0,82,\net je l'ai mis en service sous forme de rapport quotidien.}\n\\def\\motivation{Dans un projet personnel, j'ai construit un jeu de 60 questions pour\névaluer un assistant de recherche documentaire. Juger un modèle sur des cas écrits à la\nmain est ce que je voudrais faire sur vos prévisions.}\n\\def\\conclusion{Je serais heureuse d'échanger avec votre équipe sur la manière dont vous\névaluez vos prévisions en production.}\n\\input{template}\n```",
+        "parties": [
+          {
+            "type": "utilisateur",
+            "contenu": "Intitulé : Junior Machine Learning Engineer\nEntreprise : Pixelia\nLieu : Paris\nLangue de l'Offre : anglais\nContrat : cdi\nDate d'envoi : 4 December 2026\n\n## Texte de l'Offre\n\nPixelia builds computer vision models for retail shelves. As a Junior Machine Learning Engineer in our Paris team (permanent contract, hybrid), you will train and evaluate image models in PyTorch, build evaluation sets with the product team, and ship models as tested Python services with FastAPI and Docker. Junior profiles with an internship in machine learning are welcome. The team works in English."
+          }
+        ]
+      }
+    ],
+    "outils": [
+      {
+        "nom": "ecrire_variante_cv",
+        "description": "Écrit en brouillon, sans commit, la Variante CV de la Candidature (son dossier,\n`<Entreprise>_<date>`) : `contenu` est le fichier de contenu de base, dans la `langue`\nde l'Offre (`fr_content…` ou `eng_content…`, sans `.tex`) ; `jobtitle` et `cvaccroche`\nsont les valeurs des macros, en LaTeX. Réécrire remplace le brouillon. Renvoie son\nchemin.",
+        "parametres": {
+          "type": "object",
+          "properties": {
+            "contenu": {
+              "title": "Contenu",
+              "type": "string"
+            },
+            "jobtitle": {
+              "title": "Jobtitle",
+              "type": "string"
+            },
+            "cvaccroche": {
+              "title": "Cvaccroche",
+              "type": "string"
+            }
+          },
+          "required": [
+            "contenu",
+            "jobtitle",
+            "cvaccroche"
+          ],
+          "title": "ecrire_variante_cvArguments"
+        }
+      },
+      {
+        "nom": "ecrire_lettre",
+        "description": "Écrit en brouillon, sans commit, la lettre de la Candidature (son dossier,\n`<Entreprise>_<date>`) : chaque macro (`motivation`, `entreprise`, `poste`…, nom sans\nantislash) reçoit sa valeur en LaTeX, puis le template de lettre du Dépôt est chargé.\nRéécrire remplace le brouillon. Renvoie son chemin.",
+        "parametres": {
+          "type": "object",
+          "properties": {
+            "macros": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "title": "Macros",
+              "type": "object"
+            }
+          },
+          "required": [
+            "macros"
+          ],
+          "title": "ecrire_lettreArguments"
+        }
+      },
+      {
+        "nom": "compiler_brouillons",
+        "description": "Compile en PDF la lettre et la Variante CV en brouillon de la Candidature : un\nrésultat par document, réussi ou non, avec son nombre de pages ou l'erreur LaTeX.",
+        "parametres": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "title": "compiler_brouillonsArguments"
+        }
+      },
+      {
+        "nom": "final_result",
+        "description": "Ce que l'agent rend une fois les brouillons écrits et compilés.",
+        "parametres": {
+          "$defs": {
+            "Citation": {
+              "description": "Un passage de Fiche projet cité par la rédaction.",
+              "properties": {
+                "fiche_id": {
+                  "type": "string"
+                },
+                "passage": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fiche_id",
+                "passage"
+              ],
+              "title": "Citation",
+              "type": "object"
+            },
+            "ModificationProposee": {
+              "properties": {
+                "fichier": {
+                  "description": "Le fichier de contenu visé, sans `.tex` (`fr_content`).",
+                  "type": "string"
+                },
+                "avant": {
+                  "description": "Le passage actuel, recopié mot pour mot.",
+                  "type": "string"
+                },
+                "apres": {
+                  "description": "Le passage proposé à sa place.",
+                  "type": "string"
+                },
+                "justification": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fichier",
+                "avant",
+                "apres",
+                "justification"
+              ],
+              "title": "ModificationProposee",
+              "type": "object"
+            }
+          },
+          "properties": {
+            "justifications": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "Pour chaque macro `accroche`, `valeur` ou `conclusion` surchargée : la raison.",
+              "type": "object"
+            },
+            "citations": {
+              "description": "Les passages de Fiches projet, recopiés mot pour mot, qui soutiennent chaque affirmation factuelle de la lettre et de l'accroche.",
+              "items": {
+                "$ref": "#/$defs/Citation"
+              },
+              "type": "array"
+            },
+            "modifications_de_contenu": {
+              "items": {
+                "$ref": "#/$defs/ModificationProposee"
+              },
+              "type": "array"
+            }
+          },
+          "title": "SortieRedaction",
+          "type": "object"
+        }
+      }
+    ]
+  },
+  "reponse": {
+    "parts": [
+      {
+        "content": "I'm writing the English version of the CV letter, since the template is in French, and I'm overriding the accroche, valeur, and conclusion sections. The contract is a CDI, so the conclusion needs rewriting in English regardless. I also need to keep the facts straight: leave out Kubernetes and computer vision, and focus on PyTorch, evaluation sets, FastAPI, Docker, and pytest. Next I'll make the tool calls and then compile.\n\nNow I'm drafting the JSON fields, starting with the job title and a two-sentence accroche about the internship and the evaluation set.\n\nI'm drafting the motivation paragraph now, tying the evaluation-set work to the offer and keeping the claims to what I actually did: a hand-written set of 60 questions and a retrieval score moving from 0.58 to 0.74.\n\nNext I'm filling in the closing paragraph and the greeting, using a conclusion about discussing evaluation sets with the team and the date and company fields. After that I'll compile.\n\n",
+        "id": null,
+        "signature": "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.eyJlbmRwb2ludF9zbHVnIjoiYW50aHJvcGljL2NsYXVkZS1zb25uZXQtNS41LTIwMjYwOTI4fGFudGhyb3BpYyJ9",
+        "provider_name": "openrouter",
+        "provider_details": {
+          "format": "anthropic-claude-v1",
+          "index": 0,
+          "type": "reasoning.text"
+        },
+        "part_kind": "thinking"
+      },
+      {
+        "tool_name": "ecrire_variante_cv",
+        "args": "{\"contenu\": \"eng_content\", \"jobtitle\": \"Junior Machine Learning Engineer\", \"cvaccroche\": \"Data scientist who spent a six-month internship comparing PyTorch models and putting one into service as a daily Docker job. I also built a hand-written evaluation set of 60 questions for a personal project.\"}",
+        "tool_call_id": "toolu_013yNSzuFZVSYsLCCgRtZS1h",
+        "tool_kind": null,
+        "ui_visibility": null,
+        "id": null,
+        "provider_name": null,
+        "provider_details": null,
+        "part_kind": "tool-call"
+      },
+      {
+        "tool_name": "ecrire_lettre",
+        "args": "{\"macros\": {\"entreprise\":\"Pixelia\",\"poste\":\"Junior Machine Learning Engineer\",\"formuleappel\":\"Dear Sir or Madam\",\"dateenvoi\":\"4 December 2026\",\"accroche\":\"Models for retail shelves have to be judged on real cases, and that is what draws me to the Junior Machine Learning Engineer role at Pixelia.\",\"valeur\":\"During my internship, I compared an isolation forest and an LSTM autoencoder in PyTorch on 40 vibration and temperature sensors. The autoencoder reached a recall of 0.82 against 0.61, at a comparable false alarm rate. I then put it into service as a daily script, run with cron and Docker, that sends a report by email.\",\"motivation\":\"Your offer asks for evaluation sets built with the product team. In a personal project, I wrote by hand a set of 60 questions, each with its expected section, to test a documentation search assistant. Switching to section-based chunking raised the rate of correct section retrieved from 0.58 to 0.74 on this set. That set measures retrieval, not the quality of the answers, and I kept that limit in mind when reading the results. I also exposed the project through a minimal FastAPI API, with pytest in the stack. I would like to bring the same habit of judging a model on cases written by hand to your team.\",\"conclusion\":\"I would be glad to talk with your team about how you build evaluation sets with the product team and ship models as tested services.\"}}",
+        "tool_call_id": "toolu_01TRMPMEqzgQc4vUGz3LYGSR",
+        "tool_kind": null,
+        "ui_visibility": null,
+        "id": null,
+        "provider_name": null,
+        "provider_details": null,
+        "part_kind": "tool-call"
+      }
+    ],
+    "usage": {
+      "input_tokens": 6050,
+      "cache_write_tokens": 0,
+      "cache_write_1h_tokens": 0,
+      "cache_read_tokens": 0,
+      "output_tokens": 1743,
+      "output_reasoning_tokens": 1041,
+      "input_audio_tokens": 0,
+      "cache_audio_read_tokens": 0,
+      "output_audio_tokens": 0,
+      "audio_seconds": 0.0,
+      "details": {
+        "audio_tokens": 0,
+        "reasoning_tokens": 1041,
+        "image_tokens": 0
+      },
+      "cost": null
+    },
+    "model_name": "anthropic/claude-sonnet-5.5",
+    "model_id": null,
+    "timestamp": "2026-12-07T16:53:59.421438Z",
+    "kind": "response",
+    "provider_name": "openrouter",
+    "provider_url": "https://openrouter.ai/api/v1",
+    "canonical_system": null,
+    "provider_details": {
+      "finish_reason": "tool_use",
+      "downstream_provider": "Anthropic",
+      "cost": 0.02953,
+      "upstream_inference_cost": 0.02953,
+      "upstream_inference_prompt_cost": 0.0121,
+      "upstream_inference_completions_cost": 0.01743,
+      "is_byok": false,
+      "service_tier": "default",
+      "timestamp": "2026-12-07T16:53:46Z"
+    },
+    "provider_response_id": null,
+    "finish_reason": "tool_call",
+    "run_id": null,
+    "conversation_id": null,
+    "metadata": null,
+    "workspace_ref": null,
+    "history_digest": null,
+    "failed_attempts": null,
+    "state": "complete"
+  }
+}

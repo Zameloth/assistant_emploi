@@ -119,11 +119,11 @@ def verifier_texte_libre(
         termes_interdits=list(termes_interdits),
     )
     textes = textes_agent({}, [texte])
-    termes, avertissements = _termes_interdits(entree, textes)
+    check_termes, avertissements = _termes_interdits(entree, textes)
     return RapportVerification(
         avertissements=avertissements,
         checks=[
-            termes,
+            check_termes,
             _langue(entree, textes),
             _tirets(textes),
             _listes(textes),
@@ -376,7 +376,7 @@ def _termes_interdits(
                         code="terme_en_negation",
                         message=f"« {terme} » figure dans la liste « pas d'expérience », "
                         "mais dans une négation : à relire.",
-                        extrait=terme,
+                        extrait=occurrence.proposition,
                         **texte.localisation(),
                     )
                 )

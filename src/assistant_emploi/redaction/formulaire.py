@@ -40,7 +40,12 @@ from assistant_emploi.redaction.pretentions import (
     fourchette_annoncee,
     proposer_pretentions,
 )
-from assistant_emploi.redaction.rapport import CheckStatus, RapportPasse, RapportVerification
+from assistant_emploi.redaction.rapport import (
+    Affirmation,
+    CheckStatus,
+    RapportPasse,
+    RapportVerification,
+)
 from assistant_emploi.redaction.relecture import Signalement, SignalementInconnu, inscrire_geste
 from assistant_emploi.suivi.etats import EtatCandidature, message_formulaire_clos
 
@@ -219,11 +224,9 @@ def lister_questions(session: Session, dossier: str) -> list[QuestionLue]:
 def question_lue(session: Session, ligne: QuestionEnBase) -> QuestionLue:
     passe = RapportPasse.model_validate(ligne.passe) if ligne.passe else None
     rapport = RapportVerification.model_validate(ligne.rapport) if ligne.rapport else None
-    gestes = _gestes(session, ligne.dossier, passe)
-    signalements = [
-        Signalement(**a.model_dump(), geste=gestes.get(a.id))
-        for a in (passe.signalements if passe else [])
-    ]
+    a_regarder = _a_regarder(passe, rapport)
+    gestes = _gestes(session, ligne.dossier, a_regarder)
+    signalements = [Signalement(**a.model_dump(), geste=gestes.get(a.id)) for a in a_regarder]
     return QuestionLue(
         id=ligne.id,
         dossier=ligne.dossier,
@@ -276,8 +279,19 @@ def _motifs_de_refus(
     return motifs
 
 
-def _gestes(session: Session, dossier: str, passe: RapportPasse | None) -> dict[str, Geste]:
-    ids = [a.id for a in passe.signalements] if passe else []
+def _a_regarder(
+    passe: RapportPasse | None, rapport: RapportVerification | None
+) -> list[Affirmation]:
+    """Ce qui attend un geste de Théo : les signalements de la Passe, et les mentions niées
+    honnêtement des vérifications déterministes (#86)."""
+    return [
+        *(passe.signalements if passe else []),
+        *(rapport.signalements_de_negation if rapport else []),
+    ]
+
+
+def _gestes(session: Session, dossier: str, a_regarder: Sequence[Affirmation]) -> dict[str, Geste]:
+    ids = [a.id for a in a_regarder]
     if not ids:
         return {}
     lignes = session.execute(
@@ -460,9 +474,8 @@ def enregistrer_geste_sur_reponse(
     verifier_ouvert(depot, dossier)
     ligne = _question(session, dossier, question_id)
     passe = RapportPasse.model_validate(ligne.passe) if ligne.passe else None
-    signalement = (
-        next((a for a in passe.signalements if a.id == affirmation_id), None) if passe else None
-    )
+    rapport = RapportVerification.model_validate(ligne.rapport) if ligne.rapport else None
+    signalement = next((a for a in _a_regarder(passe, rapport) if a.id == affirmation_id), None)
     if passe is None or signalement is None:
         raise SignalementInconnu(
             f"aucun signalement {affirmation_id} dans la passe de la Réponse {question_id}"

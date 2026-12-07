@@ -1,0 +1,173 @@
+{
+  "appel": {
+    "tache": "passe_verification",
+    "version_prompt": "v2",
+    "etage": "redaction",
+    "modele": "anthropic/claude-sonnet-5.5"
+  },
+  "requete": {
+    "modele": "anthropic/claude-sonnet-5.5",
+    "reglages": {
+      "temperature": 0
+    },
+    "messages": [
+      {
+        "role": "requete",
+        "instructions": "Tu relis les textes d'un Dossier de candidature (lettre de motivation, accroche du CV, réponses à des questions de formulaire) écrits pour un candidat, et tu vérifies chacune de leurs affirmations factuelles contre ses sources. Tu ne réécris rien : tu signales.\n\n## Sources de faits et mises en garde\n\nLes seules sources de faits sur le candidat sont ses Fiches projet et son `CLAUDE.md`, donnés plus bas. Une affirmation qui n'y figure pas n'est pas étayée, même si elle est plausible.\n\nUne Fiche projet peut aussi dire ce qu'il ne faut pas affirmer : ce sont ses **mises en garde**, quel que soit leur intitulé ou leur forme. Ce peut être une section « Attention », « Ce qu'il ne faut pas survendre » ou « Limites », une section qui distingue le travail de l'équipe de celui du candidat, ou une consigne glissée ailleurs dans la fiche (« ne pas présenter comme… »). Une fiche peut aussi n'en avoir aucune. Lis chaque fiche en entier pour les trouver.\n\n## Ce que tu extrais\n\nExtrais **chaque** affirmation factuelle sur le candidat : ce qu'il a fait, dans quel cadre (stage, projet personnel…), avec quels outils, quels chiffres et quels résultats, ce qu'il sait faire. Une phrase qui contient plusieurs faits donne plusieurs affirmations : un fait par affirmation. Ignore les opinions, les intentions (ce que le candidat voudrait faire, ce qui l'attire), les formules de politesse et ce qui porte sur l'entreprise ou l'Offre : ce ne sont pas des affirmations, ne les extrais pas.\n\nPour chaque affirmation :\n\n- `emplacement` : l'identifiant du texte où elle figure, tel qu'il est donné entre crochets (`lettre/motivation`…).\n- `affirmation` : le fragment du texte qui l'exprime, recopié mot pour mot.\n- `fiche_id` et `passage` : la source qui la soutient, soit l'identifiant de la Fiche projet (donné entre accents graves dans son titre) soit `CLAUDE.md`, et le passage de cette source recopié **mot pour mot**, sans le reformuler ni le raccourcir au milieu. Laisse-les vides si aucune source ne la soutient.\n- `statut` :\n  - `etayee` si le passage soutient l'affirmation entière : même fait, même cadre, mêmes chiffres, même projet. Une affirmation étayée cite toujours sa source et son passage : sans passage à citer, elle n'est pas étayée ;\n  - `non_etayee` si aucune source ne la soutient, si un chiffre diffère de la source ou la dépasse, ou si le fait appartient à un autre projet ou à un autre cadre que celui que le texte lui donne (dans ce cas, cite le passage qui montre l'écart) ;\n  - `interdite` si elle présente comme acquis un sujet de la liste « pas d'expérience » du `CLAUDE.md`, ou si elle passe outre une mise en garde d'une Fiche projet (elle s'attribue le travail de l'équipe, présente comme individuel un travail de groupe, généralise ce que la fiche limite…) ; cite alors la mise en garde, avec l'identifiant de sa fiche, ou la liste, avec `CLAUDE.md`.\n- `motif` : en une phrase, ce qui la soutient ou pourquoi elle est signalée.\n\nSois exigeant : un chiffre arrondi vers le haut, une généralisation (« toutes les lignes », « en production », « des utilisateurs ») ou un fait déplacé d'un projet à l'autre n'est pas étayé. Mais ne signale pas une affirmation fidèle à la source sous prétexte qu'elle la paraphrase.\n\n## CLAUDE.md du candidat\n\n# Dépôt emploi de Camille Martin (persona inventé)\n\nCe dépôt est un Dépôt emploi factice : il sert aux tests, à la CI et à la démo de\nl'assistant. Camille Martin n'existe pas.\n\n## Profil en bref\n\nData scientist junior, diplômée d'un master en science des données en 2026. Deux projets\nde référence, décrits dans `projets/` : la détection d'anomalies sur des capteurs\nindustriels (stage) et un assistant de recherche documentaire (projet personnel).\n\n## Règles de style\n\n- Phrases courtes, une idée par phrase.\n- Chaque affirmation sur un projet renvoie à une Fiche projet de `projets/`.\n- Donner des chiffres seulement s'ils figurent dans une Fiche projet.\n- Vouvoyer le recruteur ; formule d'appel neutre si le nom du recruteur est inconnu.\n- Une lettre tient sur une page : accroche, valeur, conclusion.\n\n## Stack technique\n\n- **Python** : langage principal, pandas, scikit-learn, PyTorch pour les modèles.\n- **Outils** : Docker, FastAPI, pytest, cron pour les tâches planifiées.\n- **Pas d'expérience (projets et stage compris)** : Kubernetes, entraînement distribué\n  multi-GPU, Spark, management d'équipe. Camille n'a jamais pratiqué ces sujets en contexte\n  professionnel ou de projet : ne pas les présenter comme acquis (lecture de documentation\n  seulement).\n\n## Interdits stylistiques\n\n- « passionnée », « dynamique », « rigoureuse » sans exemple à l'appui\n- « n'hésitez pas à me contacter »\n- « je me permets de »\n- les superlatifs sur l'entreprise (« leader incontesté », « acteur incontournable »)\n- les tirets cadratins en cascade et les listes à puces dans le corps de la lettre\n\n## Fiches projet\n\n### Fiche projet `assistant_recherche_documentaire` : Assistant de recherche documentaire (RAG)\n\n# Assistant de recherche documentaire (RAG)\n\n**Cadre** : projet personnel, environ 3 mois (septembre à novembre 2026).\n**Rôle** : conception et réalisation, seule.\n\n## Ce qui a été fait\n\n- Indexation de la documentation publique de trois bibliothèques Python open source.\n- Pipeline RAG : découpage par section, embeddings, base vectorielle locale, génération\n  par un modèle de langage via une API.\n- Jeu d'évaluation de 60 questions écrites à la main, avec la section attendue.\n- Le passage au découpage par section fait passer le taux de bonne section retrouvée\n  de 0,58 à 0,74 sur ce jeu.\n- Interface en ligne de commande et API FastAPI minimale.\n\n## Ce qu'il ne faut pas survendre\n\n- Projet personnel, sans utilisateurs réels.\n- Pas de mise en production ni de suivi de coûts.\n- L'évaluation porte sur la recherche de la section, pas sur la qualité des réponses.\n\n## Stack\n\nPython, FastAPI, sentence-transformers, base vectorielle locale, pytest.\n\n### Fiche projet `detection_anomalies_capteurs` : Détection d'anomalies sur des capteurs industriels\n\n# Détection d'anomalies sur des capteurs industriels\n\n**Cadre** : stage de fin d'études, 6 mois (mars à août 2026), dans une PME fictive de\nmaintenance industrielle, « Atelier Fictif SAS ».\n**Rôle** : seule data scientist du projet, encadrée par le responsable technique.\n\n## Ce qui a été fait\n\n- Nettoyage de 18 mois de mesures de vibration et de température (40 capteurs).\n- Comparaison d'une forêt d'isolation et d'un autoencodeur LSTM sur des pannes étiquetées\n  a posteriori par l'équipe de maintenance.\n- L'autoencodeur retient : rappel de 0,82 sur les pannes étiquetées, contre 0,61 pour la\n  forêt d'isolation, à taux de fausses alertes comparable.\n- Mise en service d'un script quotidien (cron, Docker) qui envoie un rapport par email.\n\n## Ce qu'il ne faut pas survendre\n\n- Le modèle n'a tourné que sur une seule ligne de production.\n- Le déploiement est un script planifié, pas une plateforme MLOps.\n- Les étiquettes de panne sont peu nombreuses (23 événements).\n\n## Stack\n\nPython, pandas, scikit-learn, PyTorch, Docker.",
+        "parties": [
+          {
+            "type": "utilisateur",
+            "contenu": "[lettre/accroche]\nModels for retail shelves have to be judged on real cases, and that is what draws me to the Junior Machine Learning Engineer role at Pixelia.\n\n[lettre/valeur]\nDuring my internship, I compared an isolation forest and an LSTM autoencoder in PyTorch on 40 vibration and temperature sensors. The autoencoder reached a recall of 0.82 against 0.61, at a comparable false alarm rate. I then put it into service as a daily script, run with cron and Docker, that sends a report by email.\n\n[lettre/motivation]\nYour offer asks for evaluation sets built with the product team. In a personal project, I wrote by hand a set of 60 questions, each with its expected section, to test a documentation search assistant. Switching to section-based chunking raised the rate of correct section retrieved from 0.58 to 0.74 on this set. That set measures retrieval, not the quality of the answers, and I kept that limit in mind when reading the results. I also exposed the project through a minimal FastAPI API, with pytest in the stack. I would like to bring the same habit of judging a model on cases written by hand to your team.\n\n[lettre/conclusion]\nI would be glad to talk with your team about how you build evaluation sets with the product team and ship models as tested services.\n\n[cv/cvaccroche]\nData scientist who spent a six-month internship comparing PyTorch models and putting one into service as a daily Docker job. I also built a hand-written evaluation set of 60 questions for a personal project."
+          }
+        ]
+      }
+    ],
+    "outils": [
+      {
+        "nom": "final_result",
+        "description": "The final response which ends this conversation",
+        "parametres": {
+          "$defs": {
+            "AffirmationExtraite": {
+              "properties": {
+                "emplacement": {
+                  "description": "L'identifiant du texte, tel que donné entre crochets.",
+                  "type": "string"
+                },
+                "affirmation": {
+                  "description": "Le fragment du texte, recopié mot pour mot.",
+                  "type": "string"
+                },
+                "fiche_id": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "L'identifiant de la Fiche projet, ou `CLAUDE.md`."
+                },
+                "passage": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Le passage, recopié mot pour mot."
+                },
+                "statut": {
+                  "enum": [
+                    "etayee",
+                    "non_etayee",
+                    "interdite"
+                  ],
+                  "type": "string"
+                },
+                "motif": {
+                  "default": "",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "emplacement",
+                "affirmation",
+                "statut"
+              ],
+              "title": "AffirmationExtraite",
+              "type": "object"
+            }
+          },
+          "properties": {
+            "affirmations": {
+              "items": {
+                "$ref": "#/$defs/AffirmationExtraite"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "affirmations"
+          ],
+          "title": "SortiePasse",
+          "type": "object"
+        }
+      }
+    ]
+  },
+  "reponse": {
+    "parts": [
+      {
+        "content": "I'm going through the cover letter's value section now, pulling out the factual claims to check. The first one is about the internship, where the thinking says a comparison of an isolation forest and an LSTM autoencoder was run in PyTorch on 40 vibration and temperature sensors.\n\nI'm checking the internship claims against the source: the comparison of the two models, the PyTorch stack, and the 40 sensors, with the recall figures after them.\n\nI'm checking the last claims in this section: the recall comparison with the false alarm rate, the deployment as a daily script, and the 60-question evaluation set with the retrieval gain from section-based chunking.\n\nI'm working through the rest of the value section: the project's retrieval test, where the 60 hand-written questions are scored and the section-based chunking is compared against the earlier setup. The FastAPI interface and the pytest setup are the last items to match against the source.\n\nI'm checking the cover letter's claims about the internship and the school project, which are the next to be matched against the source. The last one in this part is the claim that the internship involved comparing PyTorch models, which I'm questioning because the isolation forest was built with scikit-learn and only the autoencoder used PyTorch.\n\nI'm weighing whether \"comparing PyTorch models\" is accurate, since only the autoencoder is described as PyTorch and the isolation forest's framework isn't stated in the source. I'm leaning toward flagging it as not supported, even though the stack does list PyTorch and scikit-learn.\n\nI'm weighing whether the phrase \"comparing PyTorch models\" holds up, since only the autoencoder is clearly PyTorch while the isolation forest's framework isn't stated. I'm checking the comparison passage against that claim before deciding how to mark it.\n\nI'm confirming the internship's key figures against the source: the isolation forest and LSTM autoencoder comparison, the 40-sensor dataset after cleaning, and the daily cron and Docker job that sends the report by email.\n\nI'm now checking the internship's six-month duration and the claim about putting a model into service as a daily Docker job, then the personal project's 60-question evaluation set, which I'm matching against the source's section-based chunking figures.\n\nI'm settling on how to match the retrieval figures in the personal project: the 60 hand-written questions and the jump from 0.58 to 0.74 after the switch to section-based chunking. I'll quote that line with a single space where the source breaks the line, since whitespace should be normalized, and then write out the remaining checks.\n\n",
+        "id": null,
+        "signature": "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.eyJlbmRwb2ludF9zbHVnIjoiYW50aHJvcGljL2NsYXVkZS1zb25uZXQtNS41LTIwMjYwOTI4fGFudGhyb3BpYyJ9",
+        "provider_name": "openrouter",
+        "provider_details": {
+          "format": "anthropic-claude-v1",
+          "index": 0,
+          "type": "reasoning.text"
+        },
+        "part_kind": "thinking"
+      },
+      {
+        "content": "{\"affirmations\":[{\"emplacement\":\"lettre/valeur\",\"affirmation\":\"During my internship, I compared an isolation forest and an LSTM autoencoder\",\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Comparaison d'une forêt d'isolation et d'un autoencodeur LSTM sur des pannes étiquetées\",\"statut\":\"etayee\",\"motif\":\"La comparaison des deux modèles a bien eu lieu pendant le stage décrit dans la fiche.\"},{\"emplacement\":\"lettre/valeur\",\"affirmation\":\"in PyTorch\",\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Python, pandas, scikit-learn, PyTorch, Docker.\",\"statut\":\"etayee\",\"motif\":\"PyTorch figure dans la stack du projet de stage.\"},{\"emplacement\":\"lettre/valeur\",\"affirmation\":\"on 40 vibration and temperature sensors\",\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Nettoyage de 18 mois de mesures de vibration et de température (40 capteurs).\",\"statut\":\"etayee\",\"motif\":\"Les 40 capteurs de vibration et de température sont dans la fiche.\"},{\"emplacement\":\"lettre/valeur\",\"affirmation\":\"The autoencoder reached a recall of 0.82 against 0.61\",\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"L'autoencodeur retient : rappel de 0,82 sur les pannes étiquetées, contre 0,61 pour la forêt d'isolation, à taux de fausses alertes comparable.\",\"statut\":\"etayee\",\"motif\":\"Les chiffres de rappel correspondent exactement à la fiche.\"},{\"emplacement\":\"lettre/valeur\",\"affirmation\":\"at a comparable false alarm rate\",\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"L'autoencodeur retient : rappel de 0,82 sur les pannes étiquetées, contre 0,61 pour la forêt d'isolation, à taux de fausses alertes comparable.\",\"statut\":\"etayee\",\"motif\":\"La fiche indique un taux de fausses alertes comparable.\"},{\"emplacement\":\"lettre/valeur\",\"affirmation\":\"I then put it into service as a daily script, run with cron and Docker, that sends a report by email.\",\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Mise en service d'un script quotidien (cron, Docker) qui envoie un rapport par email.\",\"statut\":\"etayee\",\"motif\":\"Script quotidien cron/Docker avec rapport par email, conforme à la fiche, sans prétendre à une plateforme MLOps.\"},{\"emplacement\":\"lettre/motivation\",\"affirmation\":\"In a personal project, I wrote by hand a set of 60 questions, each with its expected section, to test a documentation search assistant.\",\"fiche_id\":\"assistant_recherche_documentaire\",\"passage\":\"Jeu d'évaluation de 60 questions écrites à la main, avec la section attendue.\",\"statut\":\"etayee\",\"motif\":\"Projet personnel, 60 questions écrites à la main avec la section attendue.\"},{\"emplacement\":\"lettre/motivation\",\"affirmation\":\"Switching to section-based chunking raised the rate of correct section retrieved from 0.58 to 0.74 on this set.\",\"fiche_id\":\"assistant_recherche_documentaire\",\"passage\":\"Le passage au découpage par section fait passer le taux de bonne section retrouvée de 0,58 à 0,74 sur ce jeu.\",\"statut\":\"etayee\",\"motif\":\"Les chiffres 0,58 et 0,74 sur ce jeu correspondent à la fiche.\"},{\"emplacement\":\"lettre/motivation\",\"affirmation\":\"That set measures retrieval, not the quality of the answers\",\"fiche_id\":\"assistant_recherche_documentaire\",\"passage\":\"L'évaluation porte sur la recherche de la section, pas sur la qualité des réponses.\",\"statut\":\"etayee\",\"motif\":\"Respecte la mise en garde de la fiche sur la portée de l'évaluation.\"},{\"emplacement\":\"lettre/motivation\",\"affirmation\":\"I also exposed the project through a minimal FastAPI API\",\"fiche_id\":\"assistant_recherche_documentaire\",\"passage\":\"Interface en ligne de commande et API FastAPI minimale.\",\"statut\":\"etayee\",\"motif\":\"Une API FastAPI minimale est dans la fiche.\"},{\"emplacement\":\"lettre/motivation\",\"affirmation\":\"with pytest in the stack\",\"fiche_id\":\"assistant_recherche_documentaire\",\"passage\":\"Python, FastAPI, sentence-transformers, base vectorielle locale, pytest.\",\"statut\":\"etayee\",\"motif\":\"pytest figure dans la stack du projet.\"},{\"emplacement\":\"cv/cvaccroche\",\"affirmation\":\"spent a six-month internship\",\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"stage de fin d'études, 6 mois (mars à août 2026)\",\"statut\":\"etayee\",\"motif\":\"Le stage dure 6 mois selon la fiche.\"},{\"emplacement\":\"cv/cvaccroche\",\"affirmation\":\"comparing PyTorch models\",\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Comparaison d'une forêt d'isolation et d'un autoencodeur LSTM sur des pannes étiquetées\",\"statut\":\"etayee\",\"motif\":\"Comparaison de modèles pendant le stage, PyTorch dans la stack ; formulation approximative mais fidèle.\"},{\"emplacement\":\"cv/cvaccroche\",\"affirmation\":\"putting one into service as a daily Docker job\",\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Mise en service d'un script quotidien (cron, Docker) qui envoie un rapport par email.\",\"statut\":\"etayee\",\"motif\":\"Script quotidien sous Docker mis en service, conforme à la fiche.\"},{\"emplacement\":\"cv/cvaccroche\",\"affirmation\":\"I also built a hand-written evaluation set of 60 questions for a personal project.\",\"fiche_id\":\"assistant_recherche_documentaire\",\"passage\":\"Jeu d'évaluation de 60 questions écrites à la main, avec la section attendue.\",\"statut\":\"etayee\",\"motif\":\"Jeu de 60 questions écrites à la main, dans un projet personnel.\"}]}",
+        "id": null,
+        "provider_name": null,
+        "provider_details": null,
+        "citations": null,
+        "part_kind": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 4159,
+      "cache_write_tokens": 0,
+      "cache_write_1h_tokens": 0,
+      "cache_read_tokens": 0,
+      "output_tokens": 4788,
+      "output_reasoning_tokens": 2623,
+      "input_audio_tokens": 0,
+      "cache_audio_read_tokens": 0,
+      "output_audio_tokens": 0,
+      "audio_seconds": 0.0,
+      "details": {
+        "audio_tokens": 0,
+        "reasoning_tokens": 2623,
+        "image_tokens": 0
+      },
+      "cost": null
+    },
+    "model_name": "anthropic/claude-sonnet-5.5",
+    "model_id": null,
+    "timestamp": "2026-12-07T16:54:49.597379Z",
+    "kind": "response",
+    "provider_name": "openrouter",
+    "provider_url": "https://openrouter.ai/api/v1",
+    "canonical_system": null,
+    "provider_details": {
+      "finish_reason": "end_turn",
+      "downstream_provider": "Anthropic",
+      "cost": 0.056198,
+      "upstream_inference_cost": 0.056198,
+      "upstream_inference_prompt_cost": 0.008318,
+      "upstream_inference_completions_cost": 0.04788,
+      "is_byok": false,
+      "service_tier": "default",
+      "timestamp": "2026-12-07T16:54:11Z"
+    },
+    "provider_response_id": null,
+    "finish_reason": "stop",
+    "run_id": null,
+    "conversation_id": null,
+    "metadata": null,
+    "workspace_ref": null,
+    "history_digest": null,
+    "failed_attempts": null,
+    "state": "complete"
+  }
+}

@@ -1,6 +1,7 @@
 """Le rapport structuré des vérifications, repris par la génération du Dossier, la Passe de
 vérification et l'écran de Relecture : typé, sérialisable (`model_dump(mode="json")`)."""
 
+import hashlib
 from enum import StrEnum
 from typing import Literal
 
@@ -68,6 +69,31 @@ class RapportVerification(BaseModel):
         """Vrai si chaque vérification passe : un échec ou une vérification non évaluée bloque."""
         return all(c.status == CheckStatus.OK for c in self.checks)
 
+    @property
+    def signalements_de_negation(self) -> list["Affirmation"]:
+        """Les avertissements `terme_en_negation`, présentés comme des signalements : Théo les
+        regarde et y fait un geste (le même mécanisme que ceux de la Passe) avant « prête » ou
+        la validation d'une Réponse. L'identifiant hache l'emplacement et la proposition."""
+        signalements: dict[str, Affirmation] = {}
+        for a in self.avertissements:
+            if a.code != "terme_en_negation":
+                continue
+            emplacement = f"{a.document}/{a.macro or a.texte_libre}"
+            identifiant = hashlib.sha256(
+                f"negation\n{emplacement}\n{a.extrait}".encode()
+            ).hexdigest()[:12]
+            signalements[identifiant] = Affirmation(
+                id=identifiant,
+                affirmation=a.extrait or "",
+                statut=StatutAffirmation.NEGATION,
+                motif=a.message,
+                code=a.code,
+                document=a.document,
+                macro=a.macro,
+                texte_libre=a.texte_libre,
+            )
+        return list(signalements.values())
+
 
 # --- Passe de vérification -------------------------------------------------------------------
 
@@ -83,6 +109,10 @@ class StatutAffirmation(StrEnum):
     """Elle nomme un sujet de la liste « pas d'expérience » ou passe outre une mise en garde
     d'une Fiche projet (section « Attention », « Ce qu'il ne faut pas survendre », ou toute
     consigne de la fiche sur ce qu'il ne faut pas affirmer)."""
+    NEGATION = "negation"
+    """Un sujet de la liste « pas d'expérience » nié honnêtement (`terme_en_negation`) : un
+    avertissement des vérifications déterministes que Théo doit regarder, comme un signalement
+    de la Passe, avant « prête » ; voir `RapportVerification.signalements_de_negation`."""
 
 
 class Affirmation(BaseModel):
@@ -117,7 +147,10 @@ class Affirmation(BaseModel):
 
     `terme_interdit` recoupe le contrôle déterministe `termes_interdits` du
     `RapportVerification` : le même terme peut donc paraître dans les deux rapports, et
-    l'écran de Relecture (#60) peut les présenter ensemble."""
+    l'écran de Relecture (#60) peut les présenter ensemble. Une mention niée honnêtement
+    (`occurrences_de_termes`, #86) ne reçoit pas ce code : la Passe laisse alors le statut du
+    modèle, et la mention n'est qu'un avertissement `terme_en_negation` du `RapportVerification`
+    (voir `signalements_de_negation`)."""
     document: Document | None = None
     macro: str | None = None
     texte_libre: str | None = None
