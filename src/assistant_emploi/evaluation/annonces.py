@@ -9,6 +9,8 @@ import re
 import unicodedata
 from datetime import date
 
+from assistant_emploi.texte import sans_accents_minuscules
+
 _TITRES_D_APPRECIATION = {
     "fort",
     "point fort",
@@ -76,3 +78,71 @@ def date_du_dossier(dossier: str) -> date | None:
     """La date en suffixe du nom d'un dossier de Candidature (`Entreprise_2026-10-14`)."""
     trouve = _DATE_DU_DOSSIER.search(dossier)
     return date.fromisoformat(trouve[1]) if trouve else None
+
+
+def sans_date_du_dossier(dossier: str) -> str:
+    """Le nom d'un dossier de Candidature sans son suffixe de date (`Entreprise`)."""
+    return _DATE_DU_DOSSIER.sub("", dossier)
+
+
+_PRECISION = re.compile(r"\s*\([^)]*\)")
+"""Une précision entre parenthèses : « (cabinet) », « (Paris 9e, 42-46 k€) »."""
+
+
+def sans_precision(texte: str) -> str:
+    """Le texte sans ses précisions entre parenthèses."""
+    return _PRECISION.sub("", texte).strip()
+
+
+def cle_de_nom(nom: str) -> str:
+    """Un nom d'entreprise ou de dossier réduit à ses lettres et chiffres, sans précision entre
+    parenthèses : `Atelier Nébulon (cabinet)` et `atelier_nebulon` se rejoignent."""
+    return re.sub(r"[^a-z0-9]", "", sans_accents_minuscules(sans_precision(nom)))
+
+
+_PREMIER_TITRE = re.compile(r"^#\s+(?P<titre>.+?)\s*$", re.MULTILINE)
+_SEPARATEUR_DE_TITRE = re.compile(r"\s+[—–]\s+|\s*:\s+")
+"""Entre l'entreprise et l'intitulé : un tiret cadratin ou demi-cadratin, ou deux-points. Un
+simple trait d'union reste dans l'intitulé (« Data Engineer - Big Data »)."""
+
+
+def intitule_de(texte: str, entreprise: str) -> str | None:
+    """L'intitulé du premier titre de l'annonce, dans un ordre ou l'autre (`# Entreprise —
+    Intitulé (détails)`, `# Entreprise : Intitulé`, `# Intitulé — Entreprise`), sans précision
+    entre parenthèses ; `None` sans titre, ou si le titre ne nomme que l'entreprise."""
+    trouve = _PREMIER_TITRE.search(texte)
+    if trouve is None:
+        return None
+    titre, cle = trouve["titre"], cle_de_nom(entreprise)
+    intitule = titre
+    for separateur in _SEPARATEUR_DE_TITRE.finditer(titre):
+        avant, apres = titre[: separateur.start()], titre[separateur.end() :]
+        if _nomme(avant, cle):
+            intitule = apres
+            break
+        if _nomme(apres, cle):
+            intitule = avant
+            break
+    intitule = sans_precision(intitule)
+    return None if not intitule or _nomme(intitule, cle) else intitule
+
+
+def _nomme(segment: str, cle: str) -> bool:
+    """Le segment de titre désigne l'entreprise (même clé, ou l'une contient l'autre)."""
+    segment_ = cle_de_nom(segment)
+    return bool(segment_ and cle) and (segment_ in cle or cle in segment_)
+
+
+_SOURCE = re.compile(r"^[*_]*Source[*_]*\s*:\s*[*_]*\s*(?P<source>.+)$", re.MULTILINE)
+_FIN_DE_SOURCE = re.compile(r"[,;(]|\.\s|\.$|\s+[—–-]\s+")
+"""Ce qui suit la Source sur sa ligne : « , publiée le … », « (alerte) », « . Candidature… »."""
+
+
+def source_de(texte: str) -> str | None:
+    """La Source de la ligne « Source : … » de l'annonce (deux-points dans le gras ou hors du
+    gras), sans ce qui la suit sur la ligne ; `None` sans cette ligne."""
+    trouve = _SOURCE.search(texte)
+    if trouve is None:
+        return None
+    source = _FIN_DE_SOURCE.split(trouve["source"], maxsplit=1)[0].strip(" *_")
+    return source or None

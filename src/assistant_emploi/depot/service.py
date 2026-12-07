@@ -434,8 +434,11 @@ class ServiceDepot:
 
     def candidatures_passees(self) -> CandidaturesPassees:
         """L'inventaire et les dossiers de `Candidatures/` (les fichiers à sa racine sont
-        ignorés), chacun avec le jour de son premier commit."""
+        ignorés), chacun avec le jour de son premier commit, après avoir tiré le Dépôt distant :
+        le plan d'import (et son `--dry-run`) voit ce que Théo vient de pousser. Lève
+        `CommandeGitEchouee` si le distant est injoignable."""
         with self._lecture():
+            self.synchroniser()
             racine = self._racine / CANDIDATURES
             inventaire = racine / INVENTAIRE
             premiers = self._premiers_commits()
@@ -447,22 +450,25 @@ class ServiceDepot:
                         nom=d.name,
                         premier_commit=premiers.get(d.name),
                         suivi=(d / "suivi.yaml").is_file(),
+                        importee=_importee(d / "suivi.yaml"),
                     )
                     for d in dossiers
                 ],
             )
 
     def _premiers_commits(self) -> dict[str, date]:
-        """Le jour (date d'auteur) du premier commit qui touche chaque dossier de Candidature."""
+        """La plus ancienne date d'auteur des commits qui touchent chaque dossier de Candidature
+        sous son nom actuel (un historique rebasé ne suit pas l'ordre des dates). Un dossier
+        renommé à la main prend la date de ce renommage."""
         premiers: dict[str, date] = {}
-        # Du plus récent au plus ancien : le dernier jour vu pour un dossier est le premier.
         sortie = self._git("log", "--format=%x00%as", "--name-only", "--", CANDIDATURES)
         for bloc in sortie.split("\0")[1:]:
             jour, *chemins = bloc.strip("\n").split("\n")
             for chemin in chemins:
                 parties = chemin.split("/")
                 if len(parties) > 2 and parties[0] == CANDIDATURES:
-                    premiers[parties[1]] = date.fromisoformat(jour)
+                    jour_ = date.fromisoformat(jour)
+                    premiers[parties[1]] = min(premiers.get(parties[1], jour_), jour_)
         return premiers
 
     def creer_candidature(self, nouvelle: NouvelleCandidature) -> str:
@@ -496,24 +502,37 @@ class ServiceDepot:
 
     def importer_candidatures(self, importees: list[CandidatureImportee]) -> None:
         """Importe les Candidatures passées en un commit « Import des Candidatures passées (N) » :
-        les dossiers sans date renommés, puis un `suivi.yaml` par Candidature. Tout est vérifié
-        avant la première écriture : un refus ne laisse rien."""
+        un `suivi.yaml` par Candidature, puis les dossiers sans date renommés. Tout est vérifié
+        avant la première écriture, et un échec en cours défait les renommages déjà faits : un
+        refus comme un échec ne laisse rien. Seuls les `suivi.yaml` et les fichiers suivis des
+        dossiers renommés entrent dans le commit."""
 
         def importer(racine: Path) -> list[str]:
             candidatures = racine / CANDIDATURES
             _verifier_import(candidatures, importees)
             chemins: list[str] = []
             for importee in importees:
-                source = candidatures / verifier_nom_de_dossier(importee.dossier)
-                cible = candidatures / verifier_nom_de_dossier(
-                    importee.renommer_en or importee.dossier
-                )
-                if importee.renommer_en:
-                    source.rename(cible)
-                    chemins.append(f"{CANDIDATURES}/{importee.dossier}")
-                suivi = cible / "suivi.yaml"
+                suivi = candidatures / importee.dossier / "suivi.yaml"
                 suivi.write_text(dump_suivi(importee.suivi), encoding="utf-8")
-                chemins.append(cible.relative_to(racine).as_posix())
+            renommes: list[tuple[Path, Path]] = []
+            try:
+                for importee in importees:
+                    nom = importee.renommer_en or importee.dossier
+                    if importee.renommer_en:
+                        ancien = f"{CANDIDATURES}/{importee.dossier}"
+                        suivis = self._liste("ls-files", "-z", "--", ancien)
+                        source, cible = candidatures / importee.dossier, candidatures / nom
+                        source.rename(cible)
+                        renommes.append((source, cible))
+                        chemins += [
+                            ancien,
+                            *(c.replace(ancien, f"{CANDIDATURES}/{nom}", 1) for c in suivis),
+                        ]
+                    chemins.append(f"{CANDIDATURES}/{nom}/suivi.yaml")
+            except BaseException:
+                for source, cible in reversed(renommes):
+                    cible.rename(source)
+                raise
             return chemins
 
         self.ecrire(f"Import des Candidatures passées ({len(importees)})", importer)
@@ -1058,6 +1077,17 @@ def _transition(transition: Transition) -> Callable[[SuiviCandidature], dict[str
         return champs
 
     return changer
+
+
+def _importee(chemin: Path) -> bool:
+    """Le `suivi.yaml` porte le drapeau `importee` ; faux s'il manque ou s'il est illisible (un
+    suivi illisible n'est jamais rapproché d'une ligne de l'inventaire, ni réécrit)."""
+    if not chemin.is_file():
+        return False
+    try:
+        return "importee" in load_suivi(chemin).drapeaux
+    except DepotFileError:
+        return False
 
 
 def _verifier_import(candidatures: Path, importees: list[CandidatureImportee]) -> None:

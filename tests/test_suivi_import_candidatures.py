@@ -49,8 +49,12 @@ def _plan(inventaire: str, *dossiers: DossierExistant, annonces: dict[str, str] 
     )
 
 
-def _dossier(nom: str, premier_commit: dt.date | None = None, suivi: bool = False):
-    return DossierExistant(nom=nom, premier_commit=premier_commit, suivi=suivi)
+def _dossier(
+    nom: str, premier_commit: dt.date | None = None, suivi: bool = False, importee: bool = False
+):
+    return DossierExistant(
+        nom=nom, premier_commit=premier_commit, suivi=suivi or importee, importee=importee
+    )
 
 
 def test_une_candidature_recente_sans_reponse_est_importee_envoyee_avec_une_source_inconnue():
@@ -79,15 +83,16 @@ def test_une_candidature_recente_sans_reponse_est_importee_envoyee_avec_une_sour
 
 def test_une_candidature_de_plus_de_trente_jours_sans_reponse_est_importee_sans_reponse():
     plan = _plan(
-        _inventaire("| Brumeval | 2026-11-07 | oui | non | cv_fr_data.tex | sans réponse |"),
-        _dossier("Brumeval_2026-11-07", dt.date(2026, 11, 7)),
+        _inventaire("| Brumeval | 2026-10-02 | oui | non | cv_fr_data.tex | sans réponse |"),
+        _dossier("Brumeval_2026-10-02", dt.date(2026, 10, 2)),
     )
 
     [importee] = plan.imports
     assert importee.suivi.etat == "sans_reponse"
     assert importee.suivi.evenements[-1].type == "changement_etat"
     assert importee.suivi.evenements[-1].vers == "sans_reponse"
-    assert importee.suivi.evenements[-1].date == AUJOURD_HUI
+    # Comme si le délai avait couru : Envoi + sans_reponse_jours.
+    assert importee.suivi.evenements[-1].date == dt.date(2026, 11, 1)
 
 
 def test_un_refus_connu_est_importe_refusee_quelle_que_soit_sa_date():
@@ -105,6 +110,8 @@ def test_un_refus_connu_est_importe_refusee_quelle_que_soit_sa_date():
         "envoyee",
         "refusee",
     ]
+    refus = plan.imports[1].suivi.evenements[-1]
+    assert (refus.date, refus.note) == (AUJOURD_HUI, "date inconnue, importée")
 
 
 def test_un_profil_transmis_devient_un_evenement_date_sans_changer_la_regle_des_trente_jours():
@@ -188,8 +195,8 @@ def test_une_ligne_dont_le_dossier_a_deja_un_suivi_est_deja_importee_et_sautee()
             "| Brumeval | 2026-11-21 | oui | non | cv_fr_data.tex | sans réponse |",
             "| Cobaltix | inconnue | oui | non | cv_fr_data.tex | sans réponse |",
         ),
-        _dossier("Brumeval_2026-11-21", dt.date(2026, 11, 21), suivi=True),
-        _dossier("Cobaltix_2026-11-02", dt.date(2026, 11, 2), suivi=True),
+        _dossier("Brumeval_2026-11-21", dt.date(2026, 11, 21), importee=True),
+        _dossier("Cobaltix_2026-11-02", dt.date(2026, 11, 2), importee=True),
     )
 
     assert not plan.bloque
@@ -337,19 +344,38 @@ def test_sans_inventaire_l_import_est_bloque():
 
 # --- La commande, sur un Dépôt emploi à l'historique daté ------------------------------------
 
-INVENTAIRE_PERSONA = _inventaire(
-    "| Brumeval | 2026-06-02 | oui | lettre.txt | cv_fr_data.tex | refus |",
-    "| Cobaltix | inconnue | non | non | non | sans réponse |",
-    "| Ferrolis | 2026-11-20 | oui | Lettre de motivation Ferrolis.pdf | cv_fr_ml.tex"
-    " | sans réponse |",
-    "| Atelier Nébulon | 2026-10-01 | non | message.txt | cv_fr_ml.tex"
-    " | profil transmis au recruteur le 2026-10-12, sans suite |",
-)
+INVENTAIRE_PERSONA = """# Inventaire des Candidatures
+
+Dates : date d'Envoi d'après l'historique git, « inconnue » sinon. Variante CV : exacte si
+identifiée par son hash, « ≈ » si approchée par similarité.
+
+| Entreprise | Date | annonce.md | Lettre | Variante CV | Statut |
+|---|---|---|---|---|---|
+| Brumeval | 2026-06-02 | oui | lettre.txt | cv_fr_data (hash 3f2a9c1) | refus |
+| Cobaltix (via un cabinet) | inconnue | non | non | ≈ cv_fr_ml (similarité 0,82) | sans réponse |
+| Ferrolis | 2026-11-20 | oui | Lettre de motivation Ferrolis.pdf | cv_fr_ml | sans réponse |
+| Atelier Nébulon (cabinet) | 2026-10-01 | non | message.txt | cv_fr_ml | {profil} |
+| Orbelia | inconnue | — (pas de dossier) | non | non | refus |
+
+La plupart des Candidatures sont restées sans réponse. Les lettres en texte libre ne sont pas
+des lettres LaTeX.
+""".format(profil="profil transmis au recruteur le 2026-10-12, sans suite")
+ANNONCE_BRUMEVAL = """# Brumeval — Analyste données (Paris 9e, 42-46 k€)
+
+Source : HelloWork, publiée le 2026-05-28. Candidature par le formulaire du site.
+
+## Missions
+
+- Construire des tableaux de bord.
+"""
 HISTORIQUE = [
-    (dt.date(2026, 6, 2), {"Candidatures/Brumeval_2026-06-02/annonce.md": ANNONCE}),
+    (dt.date(2026, 6, 2), {"Candidatures/Brumeval_2026-06-02/annonce.md": ANNONCE_BRUMEVAL}),
     (dt.date(2026, 6, 20), {"Candidatures/Cobaltix/lettre.txt": "Madame, Monsieur,\n"}),
     (dt.date(2026, 10, 1), {"Candidatures/Atelier-Nebulon_2026-10-01/message.txt": "Bonjour,\n"}),
-    (dt.date(2026, 11, 24), {"Candidatures/Ferrolis_2026-11-20/annonce.md": "# Data Engineer\n"}),
+    (
+        dt.date(2026, 11, 24),
+        {"Candidatures/Ferrolis_2026-11-20/annonce.md": "# Ferrolis : Data Engineer - Big Data\n"},
+    ),
     (
         dt.date(2026, 11, 30),
         {
@@ -387,11 +413,13 @@ def test_le_dry_run_affiche_le_plan_et_n_ecrit_rien(depot, distant, capsys):
     for attendu in (
         "4 Candidatures à importer",
         "Atelier-Nebulon_2026-10-01 : sans réponse, Envoi le 2026-10-01,"
-        " profil transmis le 2026-10-12",
-        "Brumeval_2026-06-02 : refusée, Envoi le 2026-06-02",
+        " profil transmis le 2026-10-12 ; « Intitulé inconnu », Source de l'Offre inconnue",
+        "Brumeval_2026-06-02 : refusée, Envoi le 2026-06-02 ; « Analyste données »,"
+        " Source de l'Offre HelloWork",
         "Cobaltix → Cobaltix_2026-06-20 : sans réponse, Envoi le 2026-06-20",
-        "Ferrolis_2026-11-20 : envoyée, Envoi le 2026-11-20",
+        "Ferrolis_2026-11-20 : envoyée, Envoi le 2026-11-20 ; « Data Engineer - Big Data »",
         "Ferrolis_2026-11-20 : date du nom 2026-11-20, premier commit le 2026-11-24 (nom gardé)",
+        "Non importables (sans dossier ni date) :\n  Orbelia : ni dossier ni date, non importée",
         "--dry-run : rien n'a été écrit",
     ):
         assert attendu in sortie
@@ -416,13 +444,13 @@ def test_l_import_reel_ecrit_toutes_les_candidatures_en_un_seul_commit(depot, di
 
 
 def test_un_dossier_sans_ligne_fait_refuser_l_import_reel_que_le_dry_run_signale(tmp_path, capsys):
-    sans_ligne = [*HISTORIQUE, (dt.date(2026, 12, 1), {"Candidatures/Orbelia/notes.md": "…\n"})]
+    sans_ligne = [*HISTORIQUE, (dt.date(2026, 12, 1), {"Candidatures/Quartzia/notes.md": "…\n"})]
     distant = depot_historique(tmp_path, sans_ligne)
     depot = ServiceDepot.ouvrir(tmp_path / "clone", distant)
     avant = _commits(distant)
 
     assert main(["--dry-run"], depot=depot, horloge=HORLOGE) == 1
-    assert "dossier sans ligne dans l'inventaire : Orbelia" in capsys.readouterr().out
+    assert "dossier sans ligne dans l'inventaire : Quartzia" in capsys.readouterr().out
     assert main([], depot=depot, horloge=HORLOGE) == 1
     assert "Import refusé" in capsys.readouterr().out
     assert _commits(distant) == avant
@@ -509,8 +537,186 @@ def test_l_import_des_annonces_lit_les_suivis_importes(depot, engine):
 
     assert {"brumeval_2026_06_02", "ferrolis_2026_11_20"} <= set(rapport.ajoutees)
     assert offres["brumeval_2026_06_02"] == ("Analyste données", "Brumeval")
-    assert offres["ferrolis_2026_11_20"] == ("Data Engineer", "Ferrolis")
+    assert offres["ferrolis_2026_11_20"] == ("Data Engineer - Big Data", "Ferrolis")
     assert rapport.ignorees == {
         "Atelier-Nebulon_2026-10-01": "suivi.yaml sans annonce.md",
         "Cobaltix_2026-06-20": "suivi.yaml sans annonce.md",
     }
+
+
+def test_la_precision_entre_parentheses_de_l_entreprise_est_ignoree_et_absente_du_suivi():
+    plan = _plan(
+        _inventaire(
+            "| Ferrolis (cabinet) | 2026-11-20 | oui | non | cv_fr_ml | sans réponse |",
+            "| Cobaltix (via un cabinet) | 2026-11-21 | oui | non | cv_fr_ml | sans réponse |",
+        ),
+        _dossier("Ferrolis_2026-11-20", dt.date(2026, 11, 20)),
+        _dossier("Cobaltix_2026-11-21", dt.date(2026, 11, 21)),
+    )
+
+    assert not plan.bloque
+    assert {i.dossier: i.suivi.offre.entreprise for i in plan.imports} == {
+        "Ferrolis_2026-11-20": "Ferrolis",
+        "Cobaltix_2026-11-21": "Cobaltix",
+    }
+
+
+def test_l_intitule_se_lit_dans_les_deux_ordres_du_titre_et_ne_vaut_jamais_l_entreprise():
+    annonces = {
+        "Brumeval_2026-11-20": "# Brumeval — Analyste données (Paris 9e, 42-46 k€)\n",
+        "Cobaltix_2026-11-21": "# Cobaltix : Data Engineer - Big Data\n",
+        "Ferrolis_2026-11-22": "# Data Engineer - Big Data — Ferrolis\n",
+        "Orbelia_2026-11-23": "# Orbelia (cabinet)\n\nTexte de l'annonce.\n",
+    }
+    plan = _plan(
+        _inventaire(
+            *(
+                f"| {nom} | 2026-11-2{rang} | oui | non | non | sans réponse |"
+                for rang, nom in enumerate(("Brumeval", "Cobaltix", "Ferrolis", "Orbelia"))
+            )
+        ),
+        *(_dossier(dossier, dt.date(2026, 11, 20 + rang)) for rang, dossier in enumerate(annonces)),
+        annonces=annonces,
+    )
+
+    assert {i.dossier: i.suivi.offre.intitule for i in plan.imports} == {
+        "Brumeval_2026-11-20": "Analyste données",
+        "Cobaltix_2026-11-21": "Data Engineer - Big Data",
+        "Ferrolis_2026-11-22": "Data Engineer - Big Data",
+        "Orbelia_2026-11-23": "Intitulé inconnu",
+    }
+
+
+def test_la_source_de_l_offre_ne_garde_que_la_source_de_la_ligne_de_l_annonce():
+    annonces = {
+        "Brumeval_2026-11-20": "# Brumeval — Analyste\n\nSource : HelloWork, publiée le 2026-11-02."
+        " Candidature par le site.\n",
+        "Cobaltix_2026-11-21": "# Cobaltix — Analyste\n\n**Source :** Welcome to the Jungle\n",
+        "Ferrolis_2026-11-22": "# Ferrolis — Analyste\n\n**Source** : hellowork.com (alerte)\n",
+    }
+    plan = _plan(
+        _inventaire(
+            *(
+                f"| {nom} | 2026-11-2{rang} | oui | non | non | sans réponse |"
+                for rang, nom in enumerate(("Brumeval", "Cobaltix", "Ferrolis"))
+            )
+        ),
+        *(_dossier(dossier, dt.date(2026, 11, 20 + rang)) for rang, dossier in enumerate(annonces)),
+        annonces=annonces,
+    )
+
+    assert {i.dossier: i.suivi.offre.source for i in plan.imports} == {
+        "Brumeval_2026-11-20": "HelloWork",
+        "Cobaltix_2026-11-21": "Welcome to the Jungle",
+        "Ferrolis_2026-11-22": "hellowork.com",
+    }
+
+
+def test_une_ligne_sans_dossier_ni_date_est_non_importable_sans_bloquer_l_import():
+    plan = _plan(
+        _inventaire(
+            "| Brumeval | 2026-11-21 | oui | non | non | sans réponse |",
+            "| Orbelia | inconnue | — (pas de dossier) | non | non | refus |",
+        ),
+        _dossier("Brumeval_2026-11-21", dt.date(2026, 11, 21)),
+    )
+
+    assert not plan.bloque
+    assert [i.dossier for i in plan.imports] == ["Brumeval_2026-11-21"]
+    assert plan.non_importables == ["Orbelia : ni dossier ni date, non importée"]
+    assert "Non importables (sans dossier ni date) :\n  Orbelia" in plan.texte()
+
+
+def test_seules_les_variantes_cv_exactes_sont_gardees():
+    cellules = {
+        "Brumeval": "cv_fr_data",
+        "Cobaltix": "cv_fr_ml (hash 3f2a9c1)",
+        "Ferrolis": "≈ cv_fr_ml (similarité 0,82)",
+        "Orbelia": "cv_fr_ml / cv_fr_data",
+    }
+    plan = _plan(
+        _inventaire(
+            *(
+                f"| {nom} | 2026-11-2{rang} | oui | non | {cellule} | sans réponse |"
+                for rang, (nom, cellule) in enumerate(cellules.items())
+            )
+        ),
+        *(
+            _dossier(f"{nom}_2026-11-2{rang}", dt.date(2026, 11, 20 + rang))
+            for rang, nom in enumerate(cellules)
+        ),
+    )
+
+    assert {i.suivi.offre.entreprise: i.suivi.variante_cv for i in plan.imports} == {
+        "Brumeval": "cv_fr_data",
+        "Cobaltix": "cv_fr_ml",
+        "Ferrolis": None,
+        "Orbelia": None,
+    }
+
+
+def test_un_profil_transmis_sans_refus_n_est_pas_refusee():
+    plan = _plan(
+        _inventaire(
+            "| Brumeval | 2026-11-20 | oui | non | non"
+            " | profil transmis au recruteur le 2026-11-24, pas de refus |",
+            "| Cobaltix | 2026-11-21 | oui | non | non"
+            " | profil transmis au recruteur le 2026-11-25, sans refus à ce jour |",
+        ),
+        _dossier("Brumeval_2026-11-20", dt.date(2026, 11, 20)),
+        _dossier("Cobaltix_2026-11-21", dt.date(2026, 11, 21)),
+    )
+
+    assert [i.suivi.etat for i in plan.imports] == ["envoyee", "envoyee"]
+
+
+def test_un_profil_transmis_anterieur_a_l_envoi_est_signale():
+    plan = _plan(
+        _inventaire(
+            "| Brumeval | 2026-11-20 | oui | non | non"
+            " | profil transmis au recruteur le 2026-11-10 |"
+        ),
+        _dossier("Brumeval_2026-11-20", dt.date(2026, 11, 20)),
+    )
+
+    assert not plan.bloque
+    assert plan.ecarts == [
+        "Brumeval_2026-11-20 : profil transmis le 2026-11-10, avant l'Envoi du 2026-11-20"
+    ]
+
+
+def test_les_ecarts_des_dossiers_arrives_dans_un_meme_commit_tiennent_en_une_ligne():
+    noms = ("Brumeval", "Cobaltix", "Ferrolis")
+    plan = _plan(
+        _inventaire(
+            *(
+                f"| {n} | 2026-10-0{r} | oui | non | non | sans réponse |"
+                for r, n in enumerate(noms, 1)
+            ),
+            "| Orbelia | 2026-11-20 | oui | non | non | sans réponse |",
+        ),
+        *(_dossier(f"{n}_2026-10-0{r}", dt.date(2026, 11, 30)) for r, n in enumerate(noms, 1)),
+        _dossier("Orbelia_2026-11-20", dt.date(2026, 11, 22)),
+    )
+
+    assert plan.ecarts == [
+        "3 dossiers ont leur premier commit le 2026-11-30 (ajout groupé), noms gardés :"
+        " Brumeval_2026-10-01, Cobaltix_2026-10-02, Ferrolis_2026-10-03",
+        "Orbelia_2026-11-20 : date du nom 2026-11-20, premier commit le 2026-11-22 (nom gardé)",
+    ]
+
+
+def test_une_candidature_creee_par_l_assistant_n_est_jamais_rapprochee_d_une_ligne():
+    ligne = "| Cobaltix | inconnue | oui | non | non | refus |"
+    assistant = _dossier("Cobaltix_2026-11-01", dt.date(2026, 11, 1), suivi=True)
+
+    premier_import = _plan(_inventaire(ligne), _dossier("Cobaltix", dt.date(2026, 5, 3)), assistant)
+    importee = DossierExistant(
+        nom="Cobaltix_2026-05-03", premier_commit=dt.date(2026, 5, 3), suivi=True, importee=True
+    )
+    rejeu = _plan(_inventaire(ligne), importee, assistant)
+
+    assert not premier_import.bloque
+    assert [i.dossier for i in premier_import.imports] == ["Cobaltix"]
+    assert not rejeu.bloque
+    assert rejeu.deja_importees == ["Cobaltix_2026-05-03"]

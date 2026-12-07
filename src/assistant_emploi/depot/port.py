@@ -151,6 +151,9 @@ class DossierExistant(BaseModel):
     """Le jour du premier commit qui l'a ajouté (date d'auteur), `None` s'il n'est pas commité."""
     suivi: bool = False
     """Vrai s'il a déjà un `suivi.yaml` (déjà importé, ou créé par l'assistant)."""
+    importee: bool = False
+    """Vrai si ce `suivi.yaml` porte le drapeau `importee` : une Candidature passée déjà
+    importée, et non une Candidature créée par l'assistant."""
 
 
 class CandidaturesPassees(BaseModel):

@@ -6,19 +6,21 @@
 Lit le Dépôt emploi et écrit par le service Dépôt (`DEPOT_API_URL`), seul écrivain (ADR 0001),
 en un seul commit. Chaque ligne de l'inventaire devient un `suivi.yaml` « envoyée », drapeau
 `importee`, Source de l'Envoi « inconnue » ; puis les règles : refus → « refusée », Envoi d'au
-moins `sans_reponse_jours` (attentes.yaml) → « sans réponse » sans Suggestion, profil transmis →
-événement daté. Seuls les dossiers sans suffixe de date sont renommés (`<nom>_<date d'Envoi>`).
+moins `sans_reponse_jours` (attentes.yaml) → « sans réponse » sans Suggestion, daté comme si le
+délai avait couru ; profil transmis → événement daté. Le refus, de date inconnue, est daté du
+jour de l'import avec une note. L'intitulé et la Source de l'Offre viennent de `annonce.md`.
+Seuls les dossiers sans suffixe de date sont renommés (`<nom>_<date d'Envoi>`).
 
 Une ligne sans dossier, un dossier sans ligne ou une ligne illisible : le plan le dit et
-l'exécution réelle refuse de partir (code 1). Idempotente : un dossier qui a déjà un
-`suivi.yaml` est « déjà importé » et n'est jamais réécrit ; relancée sur un Dépôt importé, elle
-n'écrit rien.
+l'exécution réelle refuse de partir (code 1). Une ligne sans dossier ni date n'est pas importée,
+sans bloquer. Un dossier créé par l'assistant (`suivi.yaml` sans le drapeau) n'est jamais
+rapproché d'une ligne. Idempotente : un dossier dont le `suivi.yaml` porte le drapeau est
+« déjà importé » et n'est jamais réécrit ; relancée sur un Dépôt importé, elle n'écrit rien.
 """
 
 import argparse
 import datetime as dt
 import re
-import unicodedata
 from dataclasses import dataclass, field
 
 from assistant_emploi.config import Settings
@@ -32,8 +34,17 @@ from assistant_emploi.depot.port import (
     Depot,
     DossierExistant,
 )
+from assistant_emploi.evaluation.annonces import (
+    cle_de_nom,
+    date_du_dossier,
+    intitule_de,
+    sans_date_du_dossier,
+    sans_precision,
+    source_de,
+)
 from assistant_emploi.horloge import Horloge, HorlogeReelle
 from assistant_emploi.suivi.etats import LIBELLES_ETAT, EtatCandidature, appliquer_transition
+from assistant_emploi.texte import sans_accents_minuscules
 
 SOURCE_INCONNUE = "inconnue"
 """La Source d'un Envoi importé : l'inventaire ne la donne pas (GLOSSARY.md, Source)."""
@@ -55,11 +66,19 @@ class _Anomalie(ValueError):
 
 @dataclass
 class PlanImport:
+    """Ce que l'import ferait : le `--dry-run` l'affiche, l'exécution réelle l'applique s'il
+    n'est pas bloqué."""
+
     imports: list[CandidatureImportee] = field(default_factory=list)
+    """Les Candidatures à importer, chacune avec son dossier, son renommage et son suivi."""
     deja_importees: list[str] = field(default_factory=list)
+    """Les dossiers dont le `suivi.yaml` porte déjà le drapeau `importee` : laissés tels quels."""
     ecarts: list[str] = field(default_factory=list)
     """Ce qui mérite l'œil de Théo sans bloquer l'import."""
+    non_importables: list[str] = field(default_factory=list)
+    """Les lignes sans dossier ni date : ni importées, ni bloquantes (décision de Théo)."""
     anomalies: list[str] = field(default_factory=list)
+    """Ce qui empêche l'import réel de partir : il faut corriger l'inventaire ou les dossiers."""
 
     @property
     def bloque(self) -> bool:
@@ -74,6 +93,9 @@ class PlanImport:
         if self.deja_importees:
             lignes.append(f"Déjà importées, laissées telles quelles : {len(self.deja_importees)}")
             lignes += [f"  {dossier}" for dossier in sorted(self.deja_importees)]
+        if self.non_importables:
+            lignes.append("Non importables (sans dossier ni date) :")
+            lignes += [f"  {ligne}" for ligne in self.non_importables]
         if self.ecarts:
             lignes.append("Écarts à vérifier (ils n'empêchent pas l'import) :")
             lignes += [f"  {ecart}" for ecart in self.ecarts]
@@ -84,70 +106,52 @@ class PlanImport:
 
 
 def _resume(importee: CandidatureImportee) -> str:
+    """Une ligne du plan : renommage, état, dates, puis l'intitulé et la Source de l'Offre lus
+    dans `annonce.md`, à vérifier avant une écriture qui ne sera jamais refaite."""
     suivi = importee.suivi
-    assert suivi.envoi is not None
     nom = importee.dossier
     if importee.renommer_en:
         nom += f" → {importee.renommer_en}"
-    details = [LIBELLES_ETAT[suivi.etat].lower(), f"Envoi le {suivi.envoi.date.isoformat()}"]
+    details = [LIBELLES_ETAT[suivi.etat].lower()]
+    if suivi.envoi is not None:
+        details.append(f"Envoi le {suivi.envoi.date.isoformat()}")
     details += [
         f"profil transmis le {e.date.isoformat()}"
         for e in suivi.evenements
         if e.type == "profil_transmis"
     ]
-    return f"{nom} : {', '.join(details)}"
+    offre = f"« {suivi.offre.intitule} », Source de l'Offre {suivi.offre.source}"
+    return f"{nom} : {', '.join(details)} ; {offre}"
 
 
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+INTITULE_INCONNU = "Intitulé inconnu"
+NOTE_REFUS = "date inconnue, importée"
+"""Le refus d'une Candidature passée est daté du jour de l'import : sa vraie date est inconnue."""
+_NOM_DE_FICHIER = re.compile(r"[\w.-]+")
+_SANS_VARIANTE = {"non", "aucune", "inconnue", "?", "-"}
 
 
 def _normaliser(texte: str) -> str:
-    """Minuscules, sans accents ni espaces superflus."""
-    sans_accents = unicodedata.normalize("NFKD", texte).encode("ascii", "ignore").decode()
-    return " ".join(sans_accents.lower().split())
-
-
-_SUFFIXE_DE_DATE = re.compile(r"_(\d{4}-\d{2}-\d{2})$")
-
-
-def _date_du_nom(dossier: str) -> str | None:
-    trouve = _SUFFIXE_DE_DATE.search(dossier)
-    return trouve[1] if trouve else None
-
-
-def _sans_date(dossier: str) -> str:
-    return _SUFFIXE_DE_DATE.sub("", dossier)
-
-
-def _cle(nom: str) -> str:
-    """Le nom réduit à ses lettres et chiffres : `Atelier Nébulon` et `atelier_nebulon` se
-    rejoignent."""
-    return re.sub(r"[^a-z0-9]", "", _normaliser(nom))
-
-
-INTITULE_INCONNU = "Intitulé inconnu"
-_TITRE_ANNONCE = re.compile(r"^#\s+(?P<intitule>.+?)(?:\s+[—–-]\s+.*)?\s*$", re.MULTILINE)
-_SOURCE_ANNONCE = re.compile(r"^\**Source\**\s*:\s*(?P<source>.+?)\s*$", re.MULTILINE)
-_NOM_DE_FICHIER = re.compile(r"[\w.-]+")
-_SANS_VARIANTE = {"non", "aucune", "inconnue", "?", "-"}
+    """Sans accents, en minuscules, espaces réduits."""
+    return " ".join(sans_accents_minuscules(texte).split())
 
 
 def _offre(entreprise: str, annonce: str | None) -> OffreSuivie:
     """L'Offre de la Candidature : l'intitulé (premier titre, sans « — Entreprise ») et la
     Source de son `annonce.md` s'il en a un ; sinon inconnus."""
-    titre = _TITRE_ANNONCE.search(annonce or "")
-    source = _SOURCE_ANNONCE.search(annonce or "")
     return OffreSuivie(
-        intitule=titre["intitule"] if titre else INTITULE_INCONNU,
+        intitule=intitule_de(annonce or "", entreprise) or INTITULE_INCONNU,
         entreprise=entreprise,
-        source=source["source"] if source else SOURCE_INCONNUE,
+        source=source_de(annonce or "") or SOURCE_INCONNUE,
     )
 
 
 def _variante_cv(cellule: str) -> str | None:
-    """Le nom de la Variante CV si la cellule en donne un seul (`cv_fr_data.tex`) ; le texte
-    libre, « non » ou « ? » n'en donnent pas."""
-    nom = cellule.strip("` ")
+    """La Variante CV exacte de la cellule : un nom de fichier seul (`cv_fr_data`), ou suivi de
+    sa précision (`cv_fr_ml (hash …)`). Une forme approchée (« ≈ cv_x (similarité) »), plusieurs
+    noms, « non » ou du texte libre n'en donnent pas."""
+    nom = sans_precision(cellule.strip("` "))
     if _normaliser(nom) in _SANS_VARIANTE or not _NOM_DE_FICHIER.fullmatch(nom):
         return None
     return nom
@@ -164,6 +168,7 @@ def lire_inventaire(texte: str) -> list[LigneInventaire]:
         if len(cellules) != 6 or cellules[0] == "Entreprise" or set(cellules[0]) <= set("-: "):
             continue
         entreprise, date, _annonce, _lettre, variante, statut = cellules
+        entreprise = sans_precision(entreprise)
         lignes.append(LigneInventaire(entreprise, date, variante, statut))
     return lignes
 
@@ -183,14 +188,22 @@ def planifier_import(
         plan.anomalies.append(f"{CANDIDATURES}/{INVENTAIRE} introuvable")
         return plan
     rapproches: set[str] = set()
+    dates_ecartees: list[DossierExistant] = []
+    profils_avant_envoi: list[str] = []
     for ligne in lire_inventaire(passees.inventaire):
+        cle = cle_de_nom(ligne.entreprise)
         candidats = [
             d
             for d in passees.dossiers
-            if d.nom not in rapproches and _cle(_sans_date(d.nom)) == _cle(ligne.entreprise)
+            if d.nom not in rapproches
+            and (d.importee or not d.suivi)
+            and cle_de_nom(sans_date_du_dossier(d.nom)) == cle
         ]
         if len(candidats) > 1:
-            candidats = [d for d in candidats if _date_du_nom(d.nom) == ligne.date] or candidats
+            candidats = [d for d in candidats if _date_iso(d.nom) == ligne.date] or candidats
+        if not candidats and _normaliser(ligne.date) == "inconnue":
+            plan.non_importables.append(f"{ligne.entreprise} : ni dossier ni date, non importée")
+            continue
         if not candidats:
             plan.anomalies.append(f"ligne de l'inventaire sans dossier : {ligne.entreprise}")
             continue
@@ -217,8 +230,10 @@ def planifier_import(
             plan.anomalies.append(str(anomalie))
             continue
         plan.imports.append(importee)
-        if ecart := _ecart_de_date(dossier):
-            plan.ecarts.append(ecart)
+        if _ecart_de_date(dossier):
+            dates_ecartees.append(dossier)
+        profils_avant_envoi += _profils_transmis_avant_l_envoi(importee)
+    plan.ecarts += _ecarts_de_date(dates_ecartees) + profils_avant_envoi
     plan.anomalies += [
         f"dossier sans ligne dans l'inventaire : {d.nom}"
         for d in passees.dossiers
@@ -258,16 +273,20 @@ def _importer(
     elif not statut.startswith(("refus", "sans reponse")):
         raise _Anomalie(f"statut illisible pour {ligne.entreprise} : « {ligne.statut} »")
     etat: EtatCandidature = "envoyee"
-    if statut.startswith("refus") or (statut.startswith("profil transmis") and "refus" in statut):
+    echeance = envoi.date + dt.timedelta(days=sans_reponse_jours)
+    if _refus(statut):
         etat = appliquer_transition(etat, "refusee")
-    elif envoi.date + dt.timedelta(days=sans_reponse_jours) <= aujourd_hui:
+        evenements.append(
+            Evenement(date=aujourd_hui, type="changement_etat", vers=etat, note=NOTE_REFUS)
+        )
+    elif echeance <= aujourd_hui:
+        # Daté comme si le délai avait couru : le jour où la Suggestion serait née.
         etat = appliquer_transition(etat, "sans_reponse")
-    if etat != "envoyee":
-        evenements.append(Evenement(date=aujourd_hui, type="changement_etat", vers=etat))
+        evenements.append(Evenement(date=echeance, type="changement_etat", vers=etat))
     return CandidatureImportee(
         dossier=dossier.nom,
         renommer_en=(
-            None if _date_du_nom(dossier.nom) else f"{dossier.nom}_{envoi.date.isoformat()}"
+            None if date_du_dossier(dossier.nom) else f"{dossier.nom}_{envoi.date.isoformat()}"
         ),
         suivi=SuiviCandidature(
             etat=etat,
@@ -278,6 +297,18 @@ def _importer(
             evenements=evenements,
         ),
     )
+
+
+_REFUS_NIE = re.compile(r"\b(?:pas de|sans|aucun)\s+refus\w*")
+_REFUS = re.compile(r"\brefus\w*")
+
+
+def _refus(statut: str) -> bool:
+    """Un refus connu : le statut commence par « refus », ou un profil transmis est suivi d'un
+    refus qui n'est pas nié (« pas de refus », « sans refus »)."""
+    if statut.startswith("refus"):
+        return True
+    return statut.startswith("profil transmis") and bool(_REFUS.search(_REFUS_NIE.sub("", statut)))
 
 
 def _jour_d_envoi(ligne: LigneInventaire, dossier: DossierExistant) -> dt.date:
@@ -292,18 +323,51 @@ def _jour_d_envoi(ligne: LigneInventaire, dossier: DossierExistant) -> dt.date:
     return dossier.premier_commit
 
 
+def _ecarts_de_date(dossiers: list[DossierExistant]) -> list[str]:
+    """Les écarts nom / premier commit ; ceux des dossiers arrivés le même jour (un ajout
+    groupé, où la date du commit ne dit rien de l'Envoi) tiennent en une ligne."""
+    par_jour: dict[dt.date | None, list[DossierExistant]] = {}
+    for dossier in dossiers:
+        par_jour.setdefault(dossier.premier_commit, []).append(dossier)
+    groupes = [
+        f"{len(groupe)} dossiers ont leur premier commit le {jour.isoformat()} (ajout groupé),"
+        f" noms gardés : {', '.join(sorted(d.nom for d in groupe))}"
+        for jour, groupe in par_jour.items()
+        if jour is not None and len(groupe) > 1
+    ]
+    seuls = [
+        ecart
+        for groupe in par_jour.values()
+        if len(groupe) == 1 and (ecart := _ecart_de_date(groupe[0]))
+    ]
+    return groupes + seuls
+
+
 def _ecart_de_date(dossier: DossierExistant) -> str | None:
     """L'écart entre la date du nom d'un dossier daté et celle de son premier commit : le nom
     est gardé, l'écart signalé."""
-    date_du_nom = _SUFFIXE_DE_DATE.search(dossier.nom)
-    if date_du_nom is None or dossier.premier_commit is None:
-        return None
-    if date_du_nom[1] == dossier.premier_commit.isoformat():
+    date_du_nom = date_du_dossier(dossier.nom)
+    if date_du_nom is None or dossier.premier_commit in (None, date_du_nom):
         return None
     return (
-        f"{dossier.nom} : date du nom {date_du_nom[1]}, premier commit le"
+        f"{dossier.nom} : date du nom {date_du_nom.isoformat()}, premier commit le"
         f" {dossier.premier_commit.isoformat()} (nom gardé)"
     )
+
+
+def _profils_transmis_avant_l_envoi(importee: CandidatureImportee) -> list[str]:
+    envoi = importee.suivi.envoi
+    return [
+        f"{importee.dossier} : profil transmis le {e.date.isoformat()}, avant l'Envoi du"
+        f" {envoi.date.isoformat()}"
+        for e in importee.suivi.evenements
+        if envoi and e.type == "profil_transmis" and e.date < envoi.date
+    ]
+
+
+def _date_iso(dossier: str) -> str | None:
+    jour = date_du_dossier(dossier)
+    return jour.isoformat() if jour else None
 
 
 def main(

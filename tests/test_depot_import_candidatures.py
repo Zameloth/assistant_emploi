@@ -6,6 +6,7 @@ des dates choisies. Testé en direct (service Dépôt) et à travers l'API HTTP 
 """
 
 import datetime as dt
+import os
 from pathlib import Path
 
 import httpx
@@ -191,3 +192,86 @@ def test_un_import_refuse_n_ecrit_rien_pas_meme_les_autres_candidatures(
     assert _commits(distant) == avant
     assert "Brumeval_2026-06-02" not in depot.suivis()
     assert "Cobaltix" in {d.nom for d in depot.candidatures_passees().dossiers}
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root écrit dans un dossier en lecture seule")
+def test_un_echec_au_milieu_de_l_import_laisse_le_clone_comme_avant(service, tmp_path):
+    clone, distant = tmp_path / "clone", tmp_path / "distant.git"
+    avant = _commits(distant)
+    (clone / "Candidatures" / "Cobaltix" / "notes-locales.txt").write_text("à garder\n")
+    brumeval = clone / "Candidatures" / "Brumeval_2026-06-02"
+    brumeval.chmod(0o555)  # l'écriture de son suivi.yaml échoue
+    try:
+        with pytest.raises(OSError):
+            service.importer_candidatures(
+                [
+                    CandidatureImportee(
+                        dossier="Cobaltix",
+                        renommer_en="Cobaltix_2026-06-20",
+                        suivi=_suivi("Cobaltix", dt.date(2026, 6, 20)),
+                    ),
+                    CandidatureImportee(
+                        dossier="Brumeval_2026-06-02",
+                        suivi=_suivi("Brumeval", dt.date(2026, 6, 2)),
+                    ),
+                ]
+            )
+    finally:
+        brumeval.chmod(0o755)
+
+    assert _commits(distant) == avant
+    assert not (clone / "Candidatures" / "Cobaltix_2026-06-20").exists()
+    assert sorted(p.name for p in (clone / "Candidatures" / "Cobaltix").iterdir()) == [
+        "lettre.txt",
+        "notes-locales.txt",
+    ]
+    assert not list((clone / "Candidatures").glob("*/suivi.yaml.*"))
+    assert service.suivis().keys() == {"Atelier-Quantique_2026-11-03", "Lumen-Analytics_2026-10-14"}
+
+
+def test_un_fichier_non_suivi_d_un_dossier_importe_reste_hors_du_commit(service, tmp_path):
+    clone, distant = tmp_path / "clone", tmp_path / "distant.git"
+    for dossier in ("Cobaltix", "Brumeval_2026-06-02"):
+        (clone / "Candidatures" / dossier / "notes-locales.txt").write_text("à garder\n")
+
+    service.importer_candidatures(
+        [
+            CandidatureImportee(
+                dossier="Cobaltix",
+                renommer_en="Cobaltix_2026-06-20",
+                suivi=_suivi("Cobaltix", dt.date(2026, 6, 20)),
+            ),
+            CandidatureImportee(
+                dossier="Brumeval_2026-06-02", suivi=_suivi("Brumeval", dt.date(2026, 6, 2))
+            ),
+        ]
+    )
+
+    assert not any("notes-locales" in chemin for _, chemin in _fichiers_du_dernier_commit(distant))
+    for dossier in ("Cobaltix_2026-06-20", "Brumeval_2026-06-02"):
+        assert (clone / "Candidatures" / dossier / "notes-locales.txt").is_file()
+
+
+def test_le_premier_commit_d_un_dossier_est_sa_plus_ancienne_date_d_auteur(tmp_path):
+    rebase = [
+        (dt.date(2026, 6, 25), {"Candidatures/Cobaltix/lettre.txt": "Madame,\n"}),
+        (dt.date(2026, 6, 10), {"Candidatures/Cobaltix/annonce.md": "# Analyste\n"}),
+    ]
+    service = ServiceDepot.ouvrir(tmp_path / "clone", depot_historique(tmp_path, rebase))
+
+    [cobaltix] = [d for d in service.candidatures_passees().dossiers if d.nom == "Cobaltix"]
+    assert cobaltix.premier_commit == dt.date(2026, 6, 10)
+
+
+def test_les_candidatures_passees_se_lisent_apres_avoir_tire_le_depot_distant(service, tmp_path):
+    poste = tmp_path / "poste-de-theo"
+    git(tmp_path, "clone", str(tmp_path / "distant.git"), str(poste))
+    (poste / "Candidatures" / "Ferrolis_2026-07-01").mkdir()
+    (poste / "Candidatures" / "Ferrolis_2026-07-01" / "annonce.md").write_text("# Ferrolis\n")
+    git(poste, "add", "--all")
+    git(poste, "commit", "--message", "Candidature Ferrolis", jour=dt.date(2026, 7, 1))
+    git(poste, "push")
+
+    noms = {d.nom for d in service.candidatures_passees().dossiers}
+
+    assert "Ferrolis_2026-07-01" in noms

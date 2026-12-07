@@ -108,6 +108,10 @@ La notification envoyée sans attendre le Digest quand l'Adéquation d'une Offre
 La démarche de Théo pour une Offre donnée, de la décision de postuler jusqu'à son issue ; une seule par Offre.
 _Avoid_: application, dossier
 
+**Candidature passée**:
+Une Candidature faite avant l'assistant, consignée dans `Candidatures/INVENTAIRE.md` du Dépôt emploi et importée une fois avec le drapeau « importée » : ses dates et sa Source sont approximatives.
+_Avoid_: ancienne candidature, historique
+
 **État d'une Candidature**:
 L'étape où se trouve une Candidature : en préparation, prête, envoyée, en entretien, offre reçue, puis son Issue. Les Relances, les Entretiens, les accusés de réception sont des événements datés de son journal, pas des états.
 _Avoid_: statut, étape
