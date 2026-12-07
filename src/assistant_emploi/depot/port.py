@@ -29,6 +29,9 @@ from assistant_emploi.texte import Langue
 CANDIDATURES = "Candidatures"
 """Le dossier du Dépôt emploi qui contient un dossier par Candidature."""
 
+INVENTAIRE = "INVENTAIRE.md"
+"""L'inventaire des Candidatures passées, à la racine de `Candidatures/` (#5)."""
+
 
 class CommitInconnu(Exception):
     """Le commit n'est pas dans l'historique du Dépôt (réécrit) : tout est à reconstruire."""
@@ -138,6 +141,40 @@ class PdfAJoindre(BaseModel):
     """Son nom de fichier dans le dossier, qu'il garde en pièce jointe (`CV <nom>.pdf`)."""
 
 
+class DossierExistant(BaseModel):
+    """Un dossier de `Candidatures/`, tel que l'import des Candidatures passées le voit."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    nom: str
+    premier_commit: dt.date | None = None
+    """Le jour du premier commit qui l'a ajouté (date d'auteur), `None` s'il n'est pas commité."""
+    suivi: bool = False
+    """Vrai s'il a déjà un `suivi.yaml` (déjà importé, ou créé par l'assistant)."""
+
+
+class CandidaturesPassees(BaseModel):
+    """Ce que l'import des Candidatures passées lit du Dépôt : `Candidatures/INVENTAIRE.md` et
+    les dossiers de `Candidatures/` (les fichiers à sa racine sont ignorés)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    inventaire: str | None
+    """Le texte de `INVENTAIRE.md`, `None` s'il n'existe pas."""
+    dossiers: list[DossierExistant]
+
+
+class CandidatureImportee(BaseModel):
+    """Une Candidature passée à importer : son dossier actuel, le nom à lui donner s'il n'a pas
+    de suffixe de date, et le `suivi.yaml` à y écrire."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    dossier: str
+    renommer_en: str | None = None
+    suivi: SuiviCandidature
+
+
 class Depot(Protocol):
     """Port `Depot` : lecture du Dépôt emploi, dont le service Dépôt est le seul détenteur.
 
@@ -200,8 +237,20 @@ class Depot(Protocol):
         """Le `suivi.yaml` d'une Candidature ; lève `CandidatureInconnue` sans ce dossier."""
         ...
 
+    def candidatures_passees(self) -> CandidaturesPassees:
+        """`Candidatures/INVENTAIRE.md` et les dossiers de `Candidatures/`, chacun avec le jour
+        de son premier commit et la présence d'un `suivi.yaml`, par ordre de nom."""
+        ...
+
     def creer_candidature(self, nouvelle: NouvelleCandidature) -> str:
         """Crée la Candidature « en préparation » en un commit ; renvoie son nom de dossier."""
+        ...
+
+    def importer_candidatures(self, importees: list[CandidatureImportee]) -> None:
+        """Importe les Candidatures passées en un seul commit : chaque dossier renommé s'il le
+        faut, puis son `suivi.yaml` écrit. Lève `CandidatureInconnue` pour un dossier absent, et
+        `EcritureRefusee` (sans rien écrire) si un dossier a déjà un `suivi.yaml`, si un nom
+        visé existe déjà ou si deux imports visent le même dossier."""
         ...
 
     def ajouter_evenement(self, dossier: str, evenement: Evenement) -> None:

@@ -28,7 +28,9 @@ from assistant_emploi.depot.fichiers import (
     SuiviCandidature,
 )
 from assistant_emploi.depot.port import (
+    CandidatureImportee,
     CandidatureInconnue,
+    CandidaturesPassees,
     CommitInconnu,
     EcritureRefusee,
     EcrituresBloquees,
@@ -92,6 +94,9 @@ class ClientDepot:
     def suivis(self) -> dict[str, SuiviCandidature]:
         return self._lire(dict[str, SuiviCandidature], "/candidatures/suivis")
 
+    def candidatures_passees(self) -> CandidaturesPassees:
+        return self._lire(CandidaturesPassees, "/candidatures/passees")
+
     def suivi(self, dossier: str) -> SuiviCandidature:
         reponse = self._http.get(f"{_candidature(dossier)}/suivi")
         return self._valider(SuiviCandidature, reponse)
@@ -99,6 +104,10 @@ class ClientDepot:
     def creer_candidature(self, nouvelle: NouvelleCandidature) -> str:
         reponse = self._http.post("/candidatures", json=nouvelle.model_dump(mode="json"))
         return self._valider(dict[str, str], reponse)["dossier"]
+
+    def importer_candidatures(self, importees: list[CandidatureImportee]) -> None:
+        corps = [importee.model_dump(mode="json") for importee in importees]
+        self._verifier(self._http.post("/candidatures/import", json=corps, timeout=None))
 
     def ajouter_evenement(self, dossier: str, evenement: Evenement) -> None:
         chemin = f"{_candidature(dossier)}/evenements"

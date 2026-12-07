@@ -62,8 +62,12 @@ from assistant_emploi.depot.fichiers import (
 )
 from assistant_emploi.depot.port import (
     CANDIDATURES,
+    INVENTAIRE,
+    CandidatureImportee,
     CandidatureInconnue,
+    CandidaturesPassees,
     CommitInconnu,
+    DossierExistant,
     EcritureRefusee,
     EcrituresBloquees,
     Modifications,
@@ -428,6 +432,39 @@ class ServiceDepot:
         with self._lecture():
             return load_suivi(self._chemin_suivi(dossier))
 
+    def candidatures_passees(self) -> CandidaturesPassees:
+        """L'inventaire et les dossiers de `Candidatures/` (les fichiers à sa racine sont
+        ignorés), chacun avec le jour de son premier commit."""
+        with self._lecture():
+            racine = self._racine / CANDIDATURES
+            inventaire = racine / INVENTAIRE
+            premiers = self._premiers_commits()
+            dossiers = sorted(d for d in racine.iterdir() if d.is_dir()) if racine.is_dir() else []
+            return CandidaturesPassees(
+                inventaire=inventaire.read_text(encoding="utf-8") if inventaire.is_file() else None,
+                dossiers=[
+                    DossierExistant(
+                        nom=d.name,
+                        premier_commit=premiers.get(d.name),
+                        suivi=(d / "suivi.yaml").is_file(),
+                    )
+                    for d in dossiers
+                ],
+            )
+
+    def _premiers_commits(self) -> dict[str, date]:
+        """Le jour (date d'auteur) du premier commit qui touche chaque dossier de Candidature."""
+        premiers: dict[str, date] = {}
+        # Du plus récent au plus ancien : le dernier jour vu pour un dossier est le premier.
+        sortie = self._git("log", "--format=%x00%as", "--name-only", "--", CANDIDATURES)
+        for bloc in sortie.split("\0")[1:]:
+            jour, *chemins = bloc.strip("\n").split("\n")
+            for chemin in chemins:
+                parties = chemin.split("/")
+                if len(parties) > 2 and parties[0] == CANDIDATURES:
+                    premiers[parties[1]] = date.fromisoformat(jour)
+        return premiers
+
     def creer_candidature(self, nouvelle: NouvelleCandidature) -> str:
         """Crée `Candidatures/<Entreprise>_<AAAA-MM-JJ>/suivi.yaml` « en préparation »."""
         suivi = SuiviCandidature(
@@ -456,6 +493,30 @@ class ServiceDepot:
 
         self.ecrire(f"Candidature : création chez {nouvelle.offre.entreprise}", creer)
         return cree[0]
+
+    def importer_candidatures(self, importees: list[CandidatureImportee]) -> None:
+        """Importe les Candidatures passées en un commit « Import des Candidatures passées (N) » :
+        les dossiers sans date renommés, puis un `suivi.yaml` par Candidature. Tout est vérifié
+        avant la première écriture : un refus ne laisse rien."""
+
+        def importer(racine: Path) -> list[str]:
+            candidatures = racine / CANDIDATURES
+            _verifier_import(candidatures, importees)
+            chemins: list[str] = []
+            for importee in importees:
+                source = candidatures / verifier_nom_de_dossier(importee.dossier)
+                cible = candidatures / verifier_nom_de_dossier(
+                    importee.renommer_en or importee.dossier
+                )
+                if importee.renommer_en:
+                    source.rename(cible)
+                    chemins.append(f"{CANDIDATURES}/{importee.dossier}")
+                suivi = cible / "suivi.yaml"
+                suivi.write_text(dump_suivi(importee.suivi), encoding="utf-8")
+                chemins.append(cible.relative_to(racine).as_posix())
+            return chemins
+
+        self.ecrire(f"Import des Candidatures passées ({len(importees)})", importer)
 
     def ajouter_evenement(self, dossier: str, evenement: Evenement) -> None:
         """Lève `EcritureRefusee` pour un changement d'état : il passe par une transition."""
@@ -997,6 +1058,23 @@ def _transition(transition: Transition) -> Callable[[SuiviCandidature], dict[str
         return champs
 
     return changer
+
+
+def _verifier_import(candidatures: Path, importees: list[CandidatureImportee]) -> None:
+    """Lève `CandidatureInconnue` ou `EcritureRefusee` avant toute écriture de l'import."""
+    vises: set[str] = set()
+    for importee in importees:
+        source = candidatures / verifier_nom_de_dossier(importee.dossier)
+        if not source.is_dir():
+            raise CandidatureInconnue(importee.dossier)
+        if (source / "suivi.yaml").exists():
+            raise EcritureRefusee(f"{importee.dossier} a déjà un suivi.yaml : déjà importée")
+        nom = verifier_nom_de_dossier(importee.renommer_en or importee.dossier)
+        if importee.renommer_en and (candidatures / nom).exists():
+            raise EcritureRefusee(f"renommage de {importee.dossier} impossible : {nom} existe")
+        if {importee.dossier, nom} & vises:
+            raise EcritureRefusee(f"{importee.dossier} est importée deux fois")
+        vises |= {importee.dossier, nom}
 
 
 def _nom_de_dossier(entreprise: str, jour: date) -> str:

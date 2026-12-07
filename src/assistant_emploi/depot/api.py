@@ -28,7 +28,9 @@ from assistant_emploi.depot.fichiers import (
     SuiviCandidature,
 )
 from assistant_emploi.depot.port import (
+    CandidatureImportee,
     CandidatureInconnue,
+    CandidaturesPassees,
     CommitInconnu,
     EcritureRefusee,
     EcrituresBloquees,
@@ -135,6 +137,10 @@ def create_app(service: ServiceDepot) -> FastAPI:
     def annonces() -> dict[str, str]:
         return service.annonces()
 
+    @app.get("/candidatures/passees")
+    def candidatures_passees() -> CandidaturesPassees:
+        return service.candidatures_passees()
+
     @app.get("/candidatures/suivis")
     def suivis() -> dict[str, SuiviCandidature]:
         return service.suivis()
@@ -162,6 +168,10 @@ def create_app(service: ServiceDepot) -> FastAPI:
     @app.post("/candidatures", status_code=201)
     def creer_candidature(nouvelle: NouvelleCandidature) -> dict[str, str]:
         return {"dossier": service.creer_candidature(nouvelle)}
+
+    @app.post("/candidatures/import", status_code=204)
+    def importer_candidatures(importees: list[CandidatureImportee]) -> None:
+        service.importer_candidatures(importees)
 
     @app.post("/candidatures/{dossier}/evenements", status_code=204)
     def ajouter_evenement(dossier: str, evenement: Evenement) -> None:
