@@ -1,0 +1,128 @@
+{
+  "appel": {
+    "tache": "reponse_formulaire",
+    "version_prompt": "v2",
+    "etage": "redaction",
+    "modele": "anthropic/claude-sonnet-5.5"
+  },
+  "requete": {
+    "modele": "anthropic/claude-sonnet-5.5",
+    "reglages": {
+      "temperature": 0
+    },
+    "messages": [
+      {
+        "role": "requete",
+        "instructions": "Tu rédiges, pour un candidat, la Réponse à une Question du formulaire de candidature d'une Offre d'emploi, ou la version longue de sa lettre de motivation. Le texte sera collé tel quel dans un champ du formulaire : du texte brut, sans Markdown ni LaTeX.\n\n## Ce que tu rends\n\n`reponse` : le texte de la Réponse, à la première personne, dans la langue de la Question. Si une limite de caractères est donnée, la Réponse la respecte, espaces comprises : vise un peu en dessous, une Réponse plus longue est refusée. `citations` : pour chaque affirmation factuelle de la Réponse, le passage de Fiche projet qui la soutient, recopié mot pour mot, avec l'identifiant de la Fiche projet.\n\nRéponds à la Question posée, précisément, en reliant un fait du Profil à un besoin de l'Offre. Pour la lettre longue, développe la lettre du Dossier donnée avec la Question sans la contredire : mêmes faits, plus de détails tirés des Fiches projet, en paragraphes.\n\n## Faits\n\nLes seules sources de faits sont les Fiches projet et le `CLAUDE.md` ci-dessous. N'invente aucun chiffre, aucun outil, aucune expérience. Respecte les mises en garde des Fiches projet (« ce qu'il ne faut pas survendre »). Ne présente jamais comme acquis un sujet de la liste « pas d'expérience » du `CLAUDE.md`. Tu peux, si c'est utile à la Réponse, dire honnêtement que tu ne le maîtrises pas encore, en une courte proposition (« je n'ai pas encore travaillé avec X »), jamais en un paragraphe sur ce qui manque : par défaut, n'en parle pas. La vérification tolère une telle négation (elle la signale seulement à la relecture) et refuse toute mention affirmative. Garde la négation dans la même proposition que le sujet : une virgule, « mais », « et » ou « car » entre les deux la sépare du sujet et la mention est alors refusée.\n\n## Style\n\nSuis les règles de style et les interdits stylistiques du `CLAUDE.md`. Pas de tiret d'incise (ni `—`, ni `--`), pas de liste à puces : de la prose. Les Réponses validées données avec la Question sont des exemples du style attendu, à des questions proches : inspire-toi de leur ton et de leur longueur, ne recopie pas leur contenu quand il concerne une autre entreprise.\n\n## CLAUDE.md du Dépôt emploi\n\n# Dépôt emploi de Camille Martin (persona inventé)\n\nCe dépôt est un Dépôt emploi factice : il sert aux tests, à la CI et à la démo de\nl'assistant. Camille Martin n'existe pas.\n\n## Profil en bref\n\nData scientist junior, diplômée d'un master en science des données en 2026. Deux projets\nde référence, décrits dans `projets/` : la détection d'anomalies sur des capteurs\nindustriels (stage) et un assistant de recherche documentaire (projet personnel).\n\n## Règles de style\n\n- Phrases courtes, une idée par phrase.\n- Chaque affirmation sur un projet renvoie à une Fiche projet de `projets/`.\n- Donner des chiffres seulement s'ils figurent dans une Fiche projet.\n- Vouvoyer le recruteur ; formule d'appel neutre si le nom du recruteur est inconnu.\n- Une lettre tient sur une page : accroche, valeur, conclusion.\n\n## Stack technique\n\n- **Python** : langage principal, pandas, scikit-learn, PyTorch pour les modèles.\n- **Outils** : Docker, FastAPI, pytest, cron pour les tâches planifiées.\n- **Pas d'expérience (projets et stage compris)** : Kubernetes, entraînement distribué\n  multi-GPU, Spark, management d'équipe. Camille n'a jamais pratiqué ces sujets en contexte\n  professionnel ou de projet : ne pas les présenter comme acquis (lecture de documentation\n  seulement).\n\n## Interdits stylistiques\n\n- « passionnée », « dynamique », « rigoureuse » sans exemple à l'appui\n- « n'hésitez pas à me contacter »\n- « je me permets de »\n- les superlatifs sur l'entreprise (« leader incontesté », « acteur incontournable »)\n- les tirets cadratins en cascade et les listes à puces dans le corps de la lettre\n\n## Fiches projet\n\n### Fiche projet `assistant_recherche_documentaire` : Assistant de recherche documentaire (RAG)\n\n# Assistant de recherche documentaire (RAG)\n\n**Cadre** : projet personnel, environ 3 mois (septembre à novembre 2026).\n**Rôle** : conception et réalisation, seule.\n\n## Ce qui a été fait\n\n- Indexation de la documentation publique de trois bibliothèques Python open source.\n- Pipeline RAG : découpage par section, embeddings, base vectorielle locale, génération\n  par un modèle de langage via une API.\n- Jeu d'évaluation de 60 questions écrites à la main, avec la section attendue.\n- Le passage au découpage par section fait passer le taux de bonne section retrouvée\n  de 0,58 à 0,74 sur ce jeu.\n- Interface en ligne de commande et API FastAPI minimale.\n\n## Ce qu'il ne faut pas survendre\n\n- Projet personnel, sans utilisateurs réels.\n- Pas de mise en production ni de suivi de coûts.\n- L'évaluation porte sur la recherche de la section, pas sur la qualité des réponses.\n\n## Stack\n\nPython, FastAPI, sentence-transformers, base vectorielle locale, pytest.\n\n### Fiche projet `detection_anomalies_capteurs` : Détection d'anomalies sur des capteurs industriels\n\n# Détection d'anomalies sur des capteurs industriels\n\n**Cadre** : stage de fin d'études, 6 mois (mars à août 2026), dans une PME fictive de\nmaintenance industrielle, « Atelier Fictif SAS ».\n**Rôle** : seule data scientist du projet, encadrée par le responsable technique.\n\n## Ce qui a été fait\n\n- Nettoyage de 18 mois de mesures de vibration et de température (40 capteurs).\n- Comparaison d'une forêt d'isolation et d'un autoencodeur LSTM sur des pannes étiquetées\n  a posteriori par l'équipe de maintenance.\n- L'autoencodeur retient : rappel de 0,82 sur les pannes étiquetées, contre 0,61 pour la\n  forêt d'isolation, à taux de fausses alertes comparable.\n- Mise en service d'un script quotidien (cron, Docker) qui envoie un rapport par email.\n\n## Ce qu'il ne faut pas survendre\n\n- Le modèle n'a tourné que sur une seule ligne de production.\n- Le déploiement est un script planifié, pas une plateforme MLOps.\n- Les étiquettes de panne sont peu nombreuses (23 événements).\n\n## Stack\n\nPython, pandas, scikit-learn, PyTorch, Docker.",
+        "parties": [
+          {
+            "type": "utilisateur",
+            "contenu": "## Question\n\nPourquoi souhaitez-vous rejoindre Pixelia ?\n\nLimite de caractères : 600 caractères\nLangue de la Réponse : français\n\n## Offre\n\nIntitulé : Ingénieur data\nEntreprise : Pixelia\nLieu : Paris\n\nNous entraînons des modèles de vision pour l'industrie.\n\n## Lettre du Dossier\n\nMadame, Monsieur,\n\nC'est avec intérêt que je vous adresse ma candidature au poste de [Poste] chez Pixelia.\n\nMes projets, décrits dans mon CV, m'ont appris à évaluer un modèle avant de le livrer.\n\nJ'ai construit un jeu de 60 questions pour évaluer un assistant documentaire.\n\nJe serais heureuse d'échanger avec vous sur ce poste.\n\nJe vous prie d'agréer l'expression de mes salutations distinguées.\n\nCamille Martin\n\n## Réponses validées à des questions proches (exemples de style)\n\n### Pourquoi souhaitez-vous rejoindre Lumen Analytics ?\n\nVos prévisions de la demande servent des magasins chaque jour : une erreur de prévision s'y mesure, et c'est ce que je veux apprendre à réduire.\n\nDans un projet personnel, j'ai construit un jeu de 60 questions pour évaluer un assistant de recherche documentaire ; juger un modèle sur des cas écrits à la main est ce que je voudrais faire sur vos prévisions.\n\n### Décrivez un projet dont vous êtes fière.\n\nPendant mon stage, j'ai comparé une forêt d'isolation et un autoencodeur LSTM pour détecter des pannes sur 40 capteurs. L'autoencodeur a porté le rappel de 0,61 à 0,82, et je l'ai mis en service sous forme de rapport quotidien.\n"
+          }
+        ]
+      }
+    ],
+    "outils": [
+      {
+        "nom": "final_result",
+        "description": "The final response which ends this conversation",
+        "parametres": {
+          "$defs": {
+            "Citation": {
+              "description": "Un passage de Fiche projet cité par la rédaction.",
+              "properties": {
+                "fiche_id": {
+                  "type": "string"
+                },
+                "passage": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fiche_id",
+                "passage"
+              ],
+              "title": "Citation",
+              "type": "object"
+            }
+          },
+          "properties": {
+            "reponse": {
+              "description": "Le texte de la Réponse, brut, prêt à coller.",
+              "type": "string"
+            },
+            "citations": {
+              "description": "Les passages de Fiches projet, recopiés mot pour mot, qui soutiennent chaque affirmation factuelle de la Réponse.",
+              "items": {
+                "$ref": "#/$defs/Citation"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "reponse"
+          ],
+          "title": "SortieReponse",
+          "type": "object"
+        }
+      }
+    ]
+  },
+  "reponse": {
+    "parts": [
+      {
+        "content": "{\"reponse\":\"Pixelia entraîne des modèles de vision pour l'industrie. Pendant mon stage dans une PME de maintenance industrielle, j'ai travaillé sur des données de capteurs : j'y ai comparé une forêt d'isolation et un autoencodeur LSTM sur des pannes étiquetées. L'autoencodeur a atteint un rappel de 0,82, contre 0,61. Je veux poursuivre dans l'industrie, sur vos modèles de vision. Je n'ai pas encore travaillé sur des images.\",\"citations\":[{\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"dans une PME fictive de\\nmaintenance industrielle\"},{\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"Comparaison d'une forêt d'isolation et d'un autoencodeur LSTM sur des pannes étiquetées\\n  a posteriori par l'équipe de maintenance.\"},{\"fiche_id\":\"detection_anomalies_capteurs\",\"passage\":\"L'autoencodeur retient : rappel de 0,82 sur les pannes étiquetées, contre 0,61 pour la\\n  forêt d'isolation\"}]}",
+        "id": null,
+        "provider_name": null,
+        "provider_details": null,
+        "citations": null,
+        "part_kind": "text"
+      }
+    ],
+    "usage": {
+      "input_tokens": 3630,
+      "cache_write_tokens": 0,
+      "cache_write_1h_tokens": 0,
+      "cache_read_tokens": 0,
+      "output_tokens": 415,
+      "output_reasoning_tokens": 0,
+      "input_audio_tokens": 0,
+      "cache_audio_read_tokens": 0,
+      "output_audio_tokens": 0,
+      "audio_seconds": 0.0,
+      "details": {
+        "audio_tokens": 0,
+        "reasoning_tokens": 0,
+        "image_tokens": 0
+      },
+      "cost": null
+    },
+    "model_name": "anthropic/claude-sonnet-5.5",
+    "model_id": null,
+    "timestamp": "2026-12-07T16:11:31.885760Z",
+    "kind": "response",
+    "provider_name": "openrouter",
+    "provider_url": "https://openrouter.ai/api/v1",
+    "canonical_system": null,
+    "provider_details": {
+      "finish_reason": "end_turn",
+      "downstream_provider": "Anthropic",
+      "cost": 0.01141,
+      "upstream_inference_cost": 0.01141,
+      "upstream_inference_prompt_cost": 0.00726,
+      "upstream_inference_completions_cost": 0.00415,
+      "is_byok": false,
+      "service_tier": "default",
+      "timestamp": "2026-12-07T16:11:26Z"
+    },
+    "provider_response_id": null,
+    "finish_reason": "stop",
+    "run_id": null,
+    "conversation_id": null,
+    "metadata": null,
+    "workspace_ref": null,
+    "history_digest": null,
+    "failed_attempts": null,
+    "state": "complete"
+  }
+}

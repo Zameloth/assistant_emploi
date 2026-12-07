@@ -24,6 +24,7 @@ from assistant_emploi.redaction import (
     termes_pas_d_experience,
     verifier_redaction,
 )
+from assistant_emploi.redaction.verifications import verifier_texte_libre
 
 RACINE = Path(__file__).resolve().parents[1]
 PERSONA = RACINE / "tests" / "fixtures" / "persona"
@@ -843,3 +844,100 @@ def test_une_lettre_d_une_autre_langue_que_le_template_justifie_d_office_ses_tex
     assert autre_langue.status == CheckStatus.OK
     assert meme_langue.status == CheckStatus.ECHEC
     assert meme_langue.details[0].code == "justification_manquante"
+
+
+# --- négation honnête (#86) ----------------------------------------------------------------
+
+
+def _termes_interdits_de(rapport: RapportVerification):
+    return check(rapport, CheckId.TERMES_INTERDITS)
+
+
+def _rapport_libre(texte: str) -> RapportVerification:
+    return verifier_texte_libre(
+        TexteLibre(nom="reponse", texte=texte),
+        offre=OFFRE,
+        termes_interdits=TERMES,
+    )
+
+
+def test_une_negation_honnete_dans_le_dossier_est_un_avertissement_et_non_un_echec():
+    lettre = _lettre_avec_motivation(f"{MOTIVATION} Je n'ai pas encore travaillé avec Spark.")
+
+    rapport = verifier(lettre=lettre)
+
+    assert _termes_interdits_de(rapport).status == CheckStatus.OK
+    assert [(a.code, a.macro, a.extrait) for a in rapport.avertissements] == [
+        ("terme_en_negation", "motivation", "Spark")
+    ]
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "Je n'ai jamais utilisé Spark.",
+        "Je ne connais pas encore Spark.",
+        "Je n’ai pas d’expérience en management d’équipe.",
+        "J'ai travaillé sans Spark.",
+        "Aucune pratique de Spark à ce jour.",
+        "I have not worked with Spark yet.",
+        "I haven't used Spark.",
+        "I have never used Spark.",
+        "I have no experience with Spark.",
+        "I built the pipeline without Spark.",
+    ],
+)
+def test_une_negation_honnete_en_francais_ou_en_anglais_est_tolerée_dans_une_reponse(phrase):
+    rapport = _rapport_libre(phrase)
+
+    assert _termes_interdits_de(rapport).status == CheckStatus.OK
+    assert [a.code for a in rapport.avertissements] == ["terme_en_negation"]
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "J'utilise Spark au quotidien.",
+        "I use Spark every day.",
+        "Je ne suis pas seulement développeur, j'utilise Spark au quotidien.",
+        "I am not only a developer, I use Spark daily.",
+        "Je n'ai jamais eu de doute, et je pratique Spark chaque jour.",
+        "I have never been bored but I run Spark jobs daily.",
+        "Spark, je ne l'ai jamais lâché.",
+        "Je ne suis pas seulement un utilisateur de Spark.",
+    ],
+)
+def test_une_mention_affirmative_ou_une_negation_sur_un_autre_mot_reste_un_echec(phrase):
+    rapport = _rapport_libre(phrase)
+
+    check_termes = _termes_interdits_de(rapport)
+    assert check_termes.status == CheckStatus.ECHEC
+    assert check_termes.details[0].code == "terme_interdit"
+    assert not rapport.reussi
+
+
+def test_un_terme_nie_une_fois_et_affirme_une_autre_fait_echouer_et_avertit():
+    rapport = _rapport_libre("Je n'ai jamais utilisé Spark. Pourtant, Spark me plaît.")
+
+    check_termes = _termes_interdits_de(rapport)
+    assert check_termes.status == CheckStatus.ECHEC
+    assert [d.code for d in check_termes.details] == ["terme_interdit"]
+    assert [a.code for a in rapport.avertissements] == ["terme_en_negation"]
+
+
+def test_la_negation_d_un_autre_terme_ne_couvre_pas_un_terme_affirme_dans_la_meme_phrase():
+    rapport = _rapport_libre("Je n'ai pas de management d'équipe mais je pratique Spark.")
+
+    assert [d.extrait for d in _termes_interdits_de(rapport).details] == ["Spark"]
+    assert [a.extrait for a in rapport.avertissements] == ["management d'équipe"]
+
+
+def test_la_negation_honnete_est_toleree_dans_le_cv_comme_dans_la_lettre():
+    cv = CV_OK.replace("je les évalue", "je n'ai jamais pratiqué Spark")
+
+    rapport = verifier(cv=cv)
+
+    assert _termes_interdits_de(rapport).status == CheckStatus.OK
+    assert [(a.code, a.document, a.macro) for a in rapport.avertissements] == [
+        ("terme_en_negation", "cv", "cvaccroche")
+    ]

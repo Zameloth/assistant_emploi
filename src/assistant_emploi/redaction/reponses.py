@@ -63,7 +63,7 @@ from assistant_emploi.texte import NOMS_DE_LANGUE, detecter_langue
 
 logger = logging.getLogger(__name__)
 
-PROMPT_PAR_DEFAUT = Path(__file__).parent / "prompts" / "reponse_formulaire.v1.md"
+PROMPT_PAR_DEFAUT = Path(__file__).parent / "prompts" / "reponse_formulaire.v2.md"
 
 NOMBRE_D_EXEMPLES = 3
 """Les Réponses validées aux questions les plus proches, données en exemples."""

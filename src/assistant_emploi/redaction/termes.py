@@ -1,6 +1,7 @@
 """La liste « pas d'expérience » du `CLAUDE.md` du Dépôt emploi."""
 
 import re
+from dataclasses import dataclass
 
 from assistant_emploi.texte import normaliser_pour_comparaison
 
@@ -52,11 +53,55 @@ def _termes_de_la_section(claude_md: str) -> list[str]:
     return termes
 
 
-def termes_presents(termes_recherches: list[str], texte: str) -> list[str]:
-    """Les termes présents dans `texte` comme mots entiers, accents et casse ignorés."""
+@dataclass(frozen=True)
+class OccurrenceTerme:
+    """Une occurrence d'un terme dans un texte, et si une négation la précède dans sa
+    proposition (voir `occurrences_de_termes`)."""
+
+    terme: str
+    nie: bool
+
+
+_FRONTIERE_DE_PROPOSITION = re.compile(
+    r"[.!?;:,()\n]"
+    r"|(?<!\w)(?:mais|et|ou|car|donc|or|puis|que|qui|dont|"
+    r"but|and|because|while|whilst|although|though|yet|so|then|whereas|since|which|who|that)(?!\w)"
+)
+_AUTRE_MOT_NIE = r"(?!\s+(?:seulement|uniquement|que|only|just|merely)(?!\w))"
+_NEGATION = re.compile(
+    r"(?<!\w)(?:ne|n')[^,]*?(?<!\w)(?:pas|jamais|plus|rien|aucun|aucune|nullement)(?!\w)"
+    + _AUTRE_MOT_NIE
+    + r"|(?<!\w)(?:jamais|sans|aucun|aucune|ni|never|without|no|cannot|"
+    r"not|pas\s+encore|pas\s+d(?:e|'))(?!\w)" + _AUTRE_MOT_NIE + r"|n't(?!\w)"
+)
+
+
+def occurrences_de_termes(termes_recherches: list[str], texte: str) -> list[OccurrenceTerme]:
+    """Chaque occurrence d'un terme dans `texte` (mots entiers, accents et casse ignorés), dans
+    l'ordre du texte, marquée `nie` ou non.
+
+    Règle de la négation honnête, volontairement simple et sans LLM : une occurrence est niée
+    quand, dans sa proposition, une marque de négation (« ne … pas/jamais/plus/rien », « n' …
+    pas », « jamais », « pas encore », « pas de/d' », « sans », « aucun(e) », « ni », « not »,
+    « n't », « never », « no », « without ») la précède. Une proposition va d'une ponctuation
+    forte, d'une virgule, d'une parenthèse ou d'une conjonction de coordination ou de
+    subordination (« mais », « et », « car », « que », « but », « and », « which »…) à la
+    suivante. « pas seulement », « not only » et leurs proches ne comptent pas comme une
+    négation du terme.
+
+    En cas de doute, l'occurrence n'est pas niée : c'est le côté sûr, elle fait échouer la
+    vérification. Une négation qui porte sur un autre mot de la même proposition que le terme
+    (« je ne suis pas un expert Spark ») est tolérée à tort ; elle reste visible comme
+    avertissement en Relecture. Les énumérations (« je n'ai jamais utilisé Kubernetes et
+    Spark ») échouent pour tous les termes après la conjonction.
+    """
     normalise = normaliser_pour_comparaison(texte)
-    return [
-        terme
-        for terme in termes_recherches
-        if re.search(rf"(?<!\w){re.escape(normaliser_pour_comparaison(terme))}(?!\w)", normalise)
-    ]
+    debuts = [0, *(m.end() for m in _FRONTIERE_DE_PROPOSITION.finditer(normalise))]
+    trouvees: list[tuple[int, OccurrenceTerme]] = []
+    for terme in termes_recherches:
+        motif = rf"(?<!\w){re.escape(normaliser_pour_comparaison(terme))}(?!\w)"
+        for m in re.finditer(motif, normalise):
+            debut = max(d for d in debuts if d <= m.start())
+            avant = normalise[debut : m.start()]
+            trouvees.append((m.start(), OccurrenceTerme(terme, bool(_NEGATION.search(avant)))))
+    return [occurrence for _, occurrence in sorted(trouvees, key=lambda t: t[0])]
