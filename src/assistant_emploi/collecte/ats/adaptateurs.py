@@ -344,9 +344,10 @@ class SmartRecruiters(_Adaptateur):
             if pays:
                 url += f"&country={pays.lower()}"
             reponse = self._get(url)
-            # Une page suivante vide ou en 404 termine la liste ; seule la première décide.
             page = [p["id"] for p in reponse.corps["content"]] if reponse else []
             if not page:
+                if ids:  # une page suivante vide ou en 404 : la liste est tronquée
+                    raise ErreurAts(f"smartrecruiters : liste tronquée de {slug!r} ({len(ids)})")
                 break
             ids += page
             if len(ids) >= reponse.corps["totalFound"]:

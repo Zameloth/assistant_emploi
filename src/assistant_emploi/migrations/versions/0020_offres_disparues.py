@@ -1,4 +1,4 @@
-"""Détection des Offres disparues de leur Source : compteur de relèves sans l'Offre, date et board.
+"""Détection des Offres disparues de leur Source : compteur de lectures sans l'Offre, date et board.
 
 Revision ID: 0020
 Revises: 0019
@@ -18,9 +18,7 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     with op.batch_alter_table("offre_canonique") as lot:
-        lot.add_column(
-            sa.Column("releves_sans_offre", sa.Integer(), server_default="0", nullable=False)
-        )
+        lot.add_column(sa.Column("lectures_sans_offre", sa.Integer(), nullable=True))
         lot.add_column(sa.Column("disparue_le", sa.DateTime(timezone=True), nullable=True))
         lot.add_column(sa.Column("disparue_de", sa.String(), nullable=True))
 
@@ -29,4 +27,4 @@ def downgrade() -> None:
     with op.batch_alter_table("offre_canonique") as lot:
         lot.drop_column("disparue_de")
         lot.drop_column("disparue_le")
-        lot.drop_column("releves_sans_offre")
+        lot.drop_column("lectures_sans_offre")

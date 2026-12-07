@@ -182,7 +182,7 @@ def test_les_offres_deja_evaluees_ne_sont_pas_remises_en_file(engine, board):
 def test_la_tache_declare_disparue_une_offre_apres_le_nombre_de_releves_regle(
     engine, board, monkeypatch
 ):
-    monkeypatch.setenv("RELEVES_AVANT_DISPARITION", "1")
+    monkeypatch.setenv("LECTURES_AVANT_DISPARITION", "1")
     _passer_la_tache(engine, board)
     corps = json.loads((FIXTURES / "greenhouse_board.json").read_text(encoding="utf-8"))
     corps["jobs"] = corps["jobs"][:2]

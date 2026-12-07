@@ -142,6 +142,7 @@ async def _polling_entreprises_cibles(app: App) -> None:
     """Remet en file les Offres du polling restées sans Adéquation (polling précédent
     interrompu), puis lit le board de chaque Entreprise cible et met en file l'Adéquation de
     ses nouvelles Offres, board par board."""
+    reglages = Settings()
     engine = get_engine()
     for offre_id in await asyncio.to_thread(offres_du_polling_sans_adequation, engine):
         await mettre_en_file_adequation(app, offre_id)
@@ -160,8 +161,8 @@ async def _polling_entreprises_cibles(app: App) -> None:
         processus.client_ats_du_processus(),
         processus.horloge_du_processus(),
         mettre_en_file=mettre_en_file,
-        fenetre=timedelta(days=Settings().fenetre_deduplication_jours),
-        releves_avant_disparition=Settings().releves_avant_disparition,
+        fenetre=timedelta(days=reglages.fenetre_deduplication_jours),
+        lectures_avant_disparition=reglages.lectures_avant_disparition,
     )
 
 

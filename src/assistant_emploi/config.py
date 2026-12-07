@@ -18,10 +18,6 @@ def chemin_dist_par_defaut() -> Path:
     return Path("/app/frontend/dist")
 
 
-RELEVES_AVANT_DISPARITION = 3
-"""Les relèves réussies de suite sans l'Offre avant de la déclarer disparue de sa Source."""
-
-
 class Settings(BaseSettings):
     """Configuration lue dans l'environnement (voir `.env.example`)."""
 
@@ -40,8 +36,8 @@ class Settings(BaseSettings):
     # Fenêtre glissante de la déduplication floue, depuis la dernière vue de l'Offre.
     fenetre_deduplication_jours: int = Field(default=30, ge=30, le=45)
 
-    # Relèves réussies et non vides de suite sans l'Offre avant de la déclarer disparue.
-    releves_avant_disparition: int = Field(default=RELEVES_AVANT_DISPARITION, ge=1)
+    # Lectures réussies et non vides de suite sans l'Offre avant de la déclarer disparue.
+    lectures_avant_disparition: int = Field(default=3, ge=1)
 
     # Authentification (ADR 0003). `tailscale` par défaut : sans configuration, tout est refusé.
     auth_mode: Literal["tailscale", "dev", "demo"] = "tailscale"

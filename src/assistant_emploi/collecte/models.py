@@ -27,9 +27,10 @@ class OffreCanonique(Base):
     passage…) ; `None` pour toute autre Offre."""
     creee_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     derniere_vue_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    releves_sans_offre: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
-    """Les relèves réussies de suite du board de l'Offre d'où elle manquait ; remis à zéro quand
-    elle y figure de nouveau."""
+    lectures_sans_offre: Mapped[int | None] = mapped_column(Integer)
+    """Les lectures réussies de suite du board d'où l'Offre manquait ; vide tant que le board ne
+    l'a jamais listée (une Offre collée à la main, hors du filtre de l'API : jamais disparue) ;
+    remis à zéro quand elle y figure."""
     disparue_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     """Quand l'Offre a été déclarée disparue de sa Source ; vide si elle y figure (réversible)."""
     disparue_de: Mapped[str | None] = mapped_column(String)

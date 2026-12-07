@@ -294,7 +294,7 @@ def test_smartrecruiters_sans_filtre_de_pays_liste_tout_le_board():
     assert len(SmartRecruiters(client).lister("ConseilExemple", pays=None)) == 2
 
 
-def test_smartrecruiters_une_page_suivante_vide_ou_en_404_termine_la_liste():
+def test_smartrecruiters_une_liste_tronquee_est_une_erreur_et_non_une_liste_complete():
     board = _json("smartrecruiters_board.json")
     board["totalFound"] = 5  # l'ATS annonce plus d'Offres qu'il n'en rend
     for suite in (Reponse(404), Reponse(200, _json("smartrecruiters_vide.json"))):
@@ -305,7 +305,8 @@ def test_smartrecruiters_une_page_suivante_vide_ou_en_404_termine_la_liste():
             }
         )
 
-        assert len(SmartRecruiters(client).lister("ConseilExemple")) == 2
+        with pytest.raises(ErreurAts):
+            SmartRecruiters(client).lister("ConseilExemple")
 
 
 def test_smartrecruiters_slug_inconnu_est_une_liste_vide_distincte_d_une_erreur():

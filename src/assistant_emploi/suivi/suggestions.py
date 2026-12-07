@@ -131,8 +131,9 @@ def suggerer_abandons(
     session: Session, offre_ids: Iterable[int], horloge: Horloge
 ) -> list[SuggestionResumee]:
     """Suggère l'abandon des Candidatures encore avant l'Envoi dont l'Offre a disparu de sa
-    Source. Le point d'entrée de la détection de disparition, qui n'existe pas encore : la
-    collecte (#41) ne note que `derniere_vue_le`. L'appelant valide la session."""
+    Source. Appelée par le polling des Entreprises cibles (`collecte.polling`) après chaque lecture
+    réussie et non vide d'un board, avec les Offres disparues de ce board. L'appelant valide la
+    session."""
     dossiers = session.scalars(
         select(CandidatureEnCache.dossier)
         .where(
