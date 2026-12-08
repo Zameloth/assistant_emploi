@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Contrat, Teletravail
@@ -85,6 +85,9 @@ class Apparition(Base):
     url_normalisee: Mapped[str | None] = mapped_column(String)
     texte: Mapped[str | None] = mapped_column(Text)
     vue_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    mentions: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
+    """Ce que l'email d'alerte disait de l'Offre (`Mention` : « Recrutement actif »,
+    « Candidature simplifiée ») ; vide hors des alertes."""
 
     offre: Mapped[OffreCanonique] = relationship(back_populates="apparitions")
 

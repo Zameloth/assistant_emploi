@@ -18,6 +18,8 @@ NOM_TRAVAIL_REPONSE = "redaction.repondre"
 """Génère et vérifie la Réponse à une Question de formulaire ; argument : `question_id`."""
 NOM_TRAVAIL_PRECHARGEMENT_QUESTIONS = "redaction.precharger_questions"
 """Pré-charge les Questions de formulaire publiées par l'ATS de l'Offre ; argument : `dossier`."""
+NOM_TRAVAIL_LECTURE_ALERTES = "collecte.lecture_alertes"
+"""Lit les emails d'alerte en attente de lecture ; sans argument."""
 
 
 def connector_depuis_url(database_url: str) -> PsycopgConnector:
@@ -107,6 +109,20 @@ async def mettre_en_file_prechargement_questions(job_queue: App, dossier: str) -
     )
     try:
         return await tache.defer_async(dossier=dossier)
+    except AlreadyEnqueued:
+        return None
+
+
+async def mettre_en_file_lecture_alertes(job_queue: App) -> int | None:
+    """Met en file la lecture des emails d'alerte ; `None` si elle y attend déjà : elle lira
+    aussi les messages relevés depuis. Une seule lecture à la fois, pour qu'un message ne soit
+    jamais lu deux fois en même temps."""
+    verrou = "lecture_alertes"
+    tache = job_queue.configure_task(
+        name=NOM_TRAVAIL_LECTURE_ALERTES, queueing_lock=verrou, lock=verrou
+    )
+    try:
+        return await tache.defer_async()
     except AlreadyEnqueued:
         return None
 

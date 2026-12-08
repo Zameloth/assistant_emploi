@@ -5,6 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
+from procrastinate import App
 from procrastinate.testing import InMemoryConnector
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -52,7 +53,9 @@ def _declencher(engine, heartbeats):
 
 
 def test_la_tache_planifiee_releve_laboite_de(engine, boite):
-    asyncio.run(TACHE.executer(None))
+    app = App(connector=InMemoryConnector())
+
+    asyncio.run(TACHE.executer(app))
 
     assert _nombre_de_messages(engine) == 4
 

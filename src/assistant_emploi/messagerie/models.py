@@ -8,9 +8,13 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from assistant_emploi.db import Base
 
-StatutMessage = Literal["a_traiter", "en_attente_de_lecture", "envoye", "ecarte"]
+StatutMessage = Literal[
+    "a_traiter", "en_attente_de_lecture", "lu", "sans_lecteur", "en_erreur", "envoye", "ecarte"
+]
 """`a_traiter` : reçu en boîte de réception, pour la détection des transitions ;
-`en_attente_de_lecture` : email d'alerte, lu Source par Source par l'autre backlog (#29) ;
+`en_attente_de_lecture` : email d'alerte, que la lecture des alertes n'a pas encore lu ; à la
+fin de sa lecture, `lu` (ses Offres sont enregistrées), `sans_lecteur` (expéditeur sans lecteur)
+ou `en_erreur` (le lecteur a échoué, ou n'a trouvé aucune Offre) ;
 `envoye` : dossier Envoyés ; `ecarte` : écarté par le filtre, sans corps conservé."""
 
 RattachePar = Literal["regle", "llm"]
@@ -43,7 +47,7 @@ class MessageReleve(Base):
     recu_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     corps: Mapped[str | None] = mapped_column(Text)
     corps_html: Mapped[str | None] = mapped_column(Text)
-    """Le HTML, pour les liens que le texte omet (lecture des alertes, #29)."""
+    """Le HTML, pour les liens que le texte omet (lecture des alertes)."""
     anomalie: Mapped[str | None] = mapped_column(String)
     """Ce qui n'a pas pu être lu correctement ; le message est stocké quand même."""
     statut: Mapped[StatutMessage] = mapped_column(String)
@@ -60,6 +64,16 @@ class MessageReleve(Base):
     echecs_detection: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     """Les échecs du classement du message ; à `ESSAIS_MAX`, il est laissé sans suite."""
     ecart_detection: Mapped[EcartDetection | None] = mapped_column(String)
+    lu_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """Quand la lecture des alertes a lu l'email d'alerte (`lu`, `sans_lecteur` ou `en_erreur`)."""
+    source_lecture: Mapped[str | None] = mapped_column(String)
+    """La Source du lecteur de l'email d'alerte ; vide sans lecteur."""
+    offres_vues: Mapped[int | None] = mapped_column(Integer)
+    """Les Offres que l'email d'alerte montrait, une fois lu."""
+    offres_nouvelles: Mapped[int | None] = mapped_column(Integer)
+    """Parmi elles, celles que l'assistant ne connaissait pas (Offres canoniques créées)."""
+    erreur_lecture: Mapped[str | None] = mapped_column(Text)
+    """Pourquoi la lecture est `en_erreur` ; vide sinon."""
 
 
 class CurseurReleve(Base):

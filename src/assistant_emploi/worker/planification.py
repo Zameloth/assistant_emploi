@@ -23,7 +23,7 @@ from assistant_emploi.notifications.digest import envoyer_digest
 from assistant_emploi.suivi.cache import mettre_a_jour_cache
 from assistant_emploi.suivi.suggestions import actualiser_suggestions
 from assistant_emploi.suivi.tri import actualiser_offres_ignorees
-from assistant_emploi.travaux import mettre_en_file_adequation
+from assistant_emploi.travaux import mettre_en_file_adequation, mettre_en_file_lecture_alertes
 from assistant_emploi.worker import processus
 from assistant_emploi.worker.entreprises_cibles import offres_du_polling_sans_adequation
 from assistant_emploi.worker.reprise import reprendre_travaux_abandonnes
@@ -130,12 +130,15 @@ def _messagerie() -> Messagerie:
 
 
 async def _releve_imap(app: App) -> None:
-    """Relève la boîte de réception, `Folders/Alertes` et les Envoyés. Bridge injoignable : la
-    tâche échoue, donc le heartbeat vieillit."""
+    """Relève la boîte de réception, `Folders/Alertes` et les Envoyés, puis met en file la
+    lecture des emails d'alerte s'il en est arrivé. Bridge injoignable : la tâche échoue, donc
+    le heartbeat vieillit."""
     filtre = Filtre(tuple(Settings().messagerie_expediteurs_ecartes))
-    await asyncio.to_thread(
+    alertes = await asyncio.to_thread(
         relever, _messagerie(), get_engine(), processus.horloge_du_processus(), filtre
     )
+    if alertes:
+        await mettre_en_file_lecture_alertes(app)
 
 
 async def _detection_transitions(app: App) -> None:

@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from datetime import timedelta
 from functools import cache
 from typing import Unpack
 
@@ -14,6 +15,7 @@ from sqlalchemy import create_engine
 
 from assistant_emploi.adequation.contexte import ContexteIndisponible
 from assistant_emploi.adequation.pipeline import PipelineAdequation
+from assistant_emploi.collecte.alertes.lecture import lire_alertes
 from assistant_emploi.collecte.ats import (
     Ats,
     ClientRegule,
@@ -44,10 +46,12 @@ from assistant_emploi.travaux import (
     NOM_TRAVAIL_ALERTE_IMMEDIATE,
     NOM_TRAVAIL_DEMO,
     NOM_TRAVAIL_GENERATION_DOSSIER,
+    NOM_TRAVAIL_LECTURE_ALERTES,
     NOM_TRAVAIL_PRECHARGEMENT_QUESTIONS,
     NOM_TRAVAIL_REPONSE,
     NOM_TRAVAIL_VERIFICATION_DOSSIER,
     connector_depuis_url,
+    mettre_en_file_adequation,
     mettre_en_file_alerte_immediate,
     mettre_en_file_reponse,
     mettre_en_file_verification_dossier,
@@ -98,6 +102,11 @@ REPRISE_PRECHARGEMENT = RetryStrategy(
     max_attempts=4, exponential_wait=10, retry_exceptions={ErreurAts, httpx.HTTPError}
 )
 """Un ATS indisponible est réessayé après 10 s, 100 s puis 17 min environ."""
+
+
+REPRISE_LECTURE_ALERTES = RetryStrategy(max_attempts=3, exponential_wait=10)
+"""Une lecture interrompue (base indisponible) est reprise après 10 s puis 100 s ; l'erreur
+d'un message, elle, est notée sur lui (`en_erreur`) sans faire échouer la lecture."""
 
 
 class AlerteNonRecue(RuntimeError):
@@ -245,6 +254,27 @@ def construire_app(
         met en file la Réponse de chacune des nouvelles."""
         for question_id in await precharger(dossier):
             await mettre_en_file_reponse(app, question_id)
+
+    @app.task(name=NOM_TRAVAIL_LECTURE_ALERTES, retry=REPRISE_LECTURE_ALERTES)
+    async def lire_les_alertes() -> None:
+        """Lit les emails d'alerte en attente : leurs Offres sont enregistrées, et celles qui sont
+        nouvelles partent en Adéquation, message par message, sitôt commitées."""
+        boucle = asyncio.get_running_loop()
+
+        def mettre_en_file(offres: list[int]) -> None:
+            for offre_id in offres:
+                asyncio.run_coroutine_threadsafe(
+                    mettre_en_file_adequation(app, offre_id), boucle
+                ).result()
+
+        reglages = Settings()
+        await asyncio.to_thread(
+            lire_alertes,
+            get_engine(),
+            processus.horloge_du_processus(),
+            mettre_en_file=mettre_en_file,
+            fenetre=timedelta(days=reglages.fenetre_deduplication_jours),
+        )
 
     for tache in taches:
         _enregistrer_planifiee(app, heartbeats, tache)
