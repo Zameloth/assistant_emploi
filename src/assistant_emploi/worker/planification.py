@@ -9,6 +9,7 @@ from functools import lru_cache
 from croniter import croniter
 from procrastinate import App
 
+from assistant_emploi.collecte.alertes.lecture import alertes_en_attente
 from assistant_emploi.collecte.polling import poller_entreprises_cibles
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_engine
@@ -23,9 +24,13 @@ from assistant_emploi.notifications.digest import envoyer_digest
 from assistant_emploi.suivi.cache import mettre_a_jour_cache
 from assistant_emploi.suivi.suggestions import actualiser_suggestions
 from assistant_emploi.suivi.tri import actualiser_offres_ignorees
-from assistant_emploi.travaux import mettre_en_file_adequation, mettre_en_file_lecture_alertes
+from assistant_emploi.travaux import (
+    adequations_depuis_un_fil,
+    mettre_en_file_adequation,
+    mettre_en_file_lecture_alertes,
+)
 from assistant_emploi.worker import processus
-from assistant_emploi.worker.entreprises_cibles import offres_du_polling_sans_adequation
+from assistant_emploi.worker.rattrapage import remettre_en_file_sans_adequation
 from assistant_emploi.worker.reprise import reprendre_travaux_abandonnes
 
 # Aucune tâche planifiée ne se déclenche pendant la sauvegarde de la base.
@@ -131,13 +136,15 @@ def _messagerie() -> Messagerie:
 
 async def _releve_imap(app: App) -> None:
     """Relève la boîte de réception, `Folders/Alertes` et les Envoyés, puis met en file la
-    lecture des emails d'alerte s'il en est arrivé. Bridge injoignable : la tâche échoue, donc
-    le heartbeat vieillit."""
+    lecture des emails d'alerte s'il en reste à lire, de cette Relève ou d'une précédente
+    arrêtée avant de la mettre en file. Bridge injoignable : la tâche échoue, donc le heartbeat
+    vieillit."""
     filtre = Filtre(tuple(Settings().messagerie_expediteurs_ecartes))
-    alertes = await asyncio.to_thread(
-        relever, _messagerie(), get_engine(), processus.horloge_du_processus(), filtre
+    engine = get_engine()
+    await asyncio.to_thread(
+        relever, _messagerie(), engine, processus.horloge_du_processus(), filtre
     )
-    if alertes:
+    if await asyncio.to_thread(alertes_en_attente, engine):
         await mettre_en_file_lecture_alertes(app)
 
 
@@ -154,28 +161,19 @@ async def _detection_transitions(app: App) -> None:
 
 
 async def _polling_entreprises_cibles(app: App) -> None:
-    """Remet en file les Offres du polling restées sans Adéquation (polling précédent
-    interrompu), puis lit le board de chaque Entreprise cible et met en file l'Adéquation de
-    ses nouvelles Offres, board par board."""
+    """Remet en file les Offres collectées restées sans Adéquation (polling ou lecture des
+    alertes interrompus), puis lit le board de chaque Entreprise cible et met en file
+    l'Adéquation de ses nouvelles Offres, board par board."""
     reglages = Settings()
     engine = get_engine()
-    for offre_id in await asyncio.to_thread(offres_du_polling_sans_adequation, engine):
-        await mettre_en_file_adequation(app, offre_id)
-    boucle = asyncio.get_running_loop()
-
-    def mettre_en_file(offres: list[int]) -> None:
-        for offre_id in offres:
-            asyncio.run_coroutine_threadsafe(
-                mettre_en_file_adequation(app, offre_id), boucle
-            ).result()
-
+    await remettre_en_file_sans_adequation(app, engine)
     await asyncio.to_thread(
         poller_entreprises_cibles,
         processus.depot_du_processus(),
         engine,
         processus.client_ats_du_processus(),
         processus.horloge_du_processus(),
-        mettre_en_file=mettre_en_file,
+        mettre_en_file=adequations_depuis_un_fil(app),
         fenetre=timedelta(days=reglages.fenetre_deduplication_jours),
         lectures_avant_disparition=reglages.lectures_avant_disparition,
     )

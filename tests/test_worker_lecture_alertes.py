@@ -1,6 +1,6 @@
-"""Le travail `collecte.lecture_alertes`, mis en file à la fin d'une Relève qui a stocké des
-emails d'alerte : la boîte factice relevée par la tâche planifiée `releve_imap`, puis lue par le
-worker sur une file en mémoire, met en file l'Adéquation des nouvelles Offres.
+"""Le travail `collecte.lecture_alertes`, mis en file à la fin d'une Relève quand des emails
+d'alerte attendent leur lecture : la boîte factice relevée par la tâche planifiée `releve_imap`,
+puis lue par le worker sur une file en mémoire, met en file l'Adéquation des nouvelles Offres.
 """
 
 import asyncio
@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from assistant_emploi.collecte.alertes import __main__ as commande
 from assistant_emploi.collecte.alertes.lecture import Lecteur, lire_alertes
 from assistant_emploi.collecte.models import Apparition, OffreCanonique
+from assistant_emploi.collecte.service import enregistrer_offre
 from assistant_emploi.db import get_engine
 from assistant_emploi.exploitation.heartbeats import Heartbeats
 from assistant_emploi.horloge import PARIS, HorlogeReglable
@@ -27,6 +28,7 @@ from assistant_emploi.travaux import NOM_TRAVAIL_ADEQUATION, NOM_TRAVAIL_LECTURE
 from assistant_emploi.worker import planification, processus
 from assistant_emploi.worker.app import construire_app
 from assistant_emploi.worker.planification import TACHES_PLANIFIEES
+from assistant_emploi.worker.rattrapage import offres_collectees_sans_adequation
 
 FIXTURES = Path(__file__).parent / "fixtures"
 INSTANT = datetime(2026, 12, 8, 9, 0, tzinfo=PARIS)
@@ -48,8 +50,9 @@ def boite(engine, monkeypatch):
     get_engine.cache_clear()
 
 
-def _relever_et_travailler(engine) -> InMemoryConnector:
-    """Un déclenchement de la Relève, puis le worker jusqu'à ce que la file soit vide."""
+def _relever_et_travailler(engine, travail: str = "planifiee.releve_imap") -> InMemoryConnector:
+    """Un déclenchement de la Relève (ou de `travail`), puis le worker jusqu'à ce que la file
+    soit vide."""
     connector = InMemoryConnector()
     app = construire_app(
         connector,
@@ -57,10 +60,11 @@ def _relever_et_travailler(engine) -> InMemoryConnector:
         (RELEVE,),
         pipeline_adequation=_PipelineSansLLM,
     )
+    arguments = {"timestamp": 0} if travail.startswith("planifiee.") else {}
 
     async def scenario():
         async with App(connector=connector).open_async():
-            await app.configure_task(name="planifiee.releve_imap").defer_async(timestamp=0)
+            await app.configure_task(name=travail).defer_async(**arguments)
         await app.run_worker_async(wait=False, install_signal_handlers=False)
 
     asyncio.run(scenario())
@@ -101,7 +105,7 @@ def _en_panne(message):
     raise ValueError("gabarit inconnu")
 
 
-def test_la_commande_de_relecture_remet_les_messages_en_erreur_en_lecture(engine, boite, capsys):
+def test_la_commande_remet_en_lecture_les_messages_en_erreur(engine, boite, capsys):
     horloge = HorlogeReglable(INSTANT)
     boite.deposer(ALERTES, (FIXTURES / "alertes" / "linkedin" / "une_offre.eml").read_bytes())
     relever(boite, engine, horloge)
@@ -117,4 +121,54 @@ def test_la_commande_de_relecture_remet_les_messages_en_erreur_en_lecture(engine
     with Session(engine) as session:
         assert session.scalars(select(MessageReleve.statut)).all() == ["en_attente_de_lecture"]
     assert [j["task_name"] for j in connector.jobs.values()] == [NOM_TRAVAIL_LECTURE_ALERTES]
-    assert "1 email d'alerte en erreur remis en lecture" in capsys.readouterr().out
+    assert "1 email d'alerte remis en lecture" in capsys.readouterr().out
+
+
+def test_des_alertes_restees_en_attente_sont_lues_a_la_releve_suivante(engine, boite):
+    # Une Relève a commité ces emails d'alerte, puis s'est arrêtée avant de mettre leur lecture
+    # en file : la suivante, sans rien de nouveau, la met en file.
+    boite.deposer(ALERTES, (FIXTURES / "alertes" / "linkedin" / "une_offre.eml").read_bytes())
+    relever(boite, engine, HorlogeReglable(INSTANT))
+
+    connector = _relever_et_travailler(engine)
+
+    assert [j["status"] for j in _travaux(connector, NOM_TRAVAIL_LECTURE_ALERTES)] == ["succeeded"]
+    assert len(_travaux(connector, NOM_TRAVAIL_ADEQUATION)) == 1
+
+
+def test_une_offre_d_alerte_commitee_sans_adequation_est_remise_en_file_par_la_lecture(
+    engine, boite
+):
+    # Une lecture a commité l'Offre puis s'est arrêtée avant de la mettre en file.
+    horloge = HorlogeReglable(INSTANT)
+    boite.deposer(ALERTES, (FIXTURES / "alertes" / "linkedin" / "une_offre.eml").read_bytes())
+    relever(boite, engine, horloge)
+    lire_alertes(engine, horloge, mettre_en_file=lambda _: None)
+
+    connector = _relever_et_travailler(engine, NOM_TRAVAIL_LECTURE_ALERTES)
+
+    with Session(engine) as session:
+        (offre_id,) = session.scalars(select(OffreCanonique.id)).all()
+    assert [j["args"] for j in _travaux(connector, NOM_TRAVAIL_ADEQUATION)] == [
+        {"offre_id": offre_id}
+    ]
+
+
+def test_le_rattrapage_prend_les_offres_d_alerte_pas_celles_collees_a_la_main(engine, boite):
+    horloge = HorlogeReglable(INSTANT)
+    with Session(engine) as session, session.begin():
+        collee = enregistrer_offre(
+            session,
+            vue_le=INSTANT,
+            entreprise="Brumeval",
+            titre="Data Analyst",
+            url="https://www.linkedin.com/jobs/view/4000000999/",
+        ).offre.id
+    boite.deposer(ALERTES, (FIXTURES / "alertes" / "linkedin" / "une_offre.eml").read_bytes())
+    relever(boite, engine, horloge)
+    lire_alertes(engine, horloge, mettre_en_file=lambda _: None)
+
+    rattrapees = offres_collectees_sans_adequation(engine)
+
+    assert collee not in rattrapees
+    assert len(rattrapees) == 1

@@ -3,7 +3,7 @@ from datetime import datetime
 from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Contrat, Teletravail
+from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Contrat, Mention, Teletravail
 from assistant_emploi.db import Base
 
 
@@ -85,7 +85,9 @@ class Apparition(Base):
     url_normalisee: Mapped[str | None] = mapped_column(String)
     texte: Mapped[str | None] = mapped_column(Text)
     vue_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    mentions: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
+    message_releve_id: Mapped[int | None] = mapped_column(ForeignKey("message_releve.id"))
+    """L'email d'alerte qui l'a montrée ; vide hors des alertes."""
+    mentions: Mapped[list[Mention]] = mapped_column(JSON, default=list, server_default="[]")
     """Ce que l'email d'alerte disait de l'Offre (`Mention` : « Recrutement actif »,
     « Candidature simplifiée ») ; vide hors des alertes."""
 

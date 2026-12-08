@@ -253,7 +253,9 @@ def test_une_offre_deja_connue_n_est_jamais_tiree_pour_l_aveugle(engine, boite, 
     assert (message.offres_vues, message.offres_nouvelles) == (32, 0)
 
 
-def test_apres_correction_les_messages_en_erreur_sont_relus_sans_doublon(engine, boite, horloge):
+def test_apres_correction_les_messages_en_erreur_remis_en_lecture_sont_lus_sans_doublon(
+    engine, boite, horloge
+):
     lecteur_casse = {"jobalerts-noreply@linkedin.com": Lecteur("linkedin", _en_panne)}
     _relever(boite, engine, horloge, _fixture("une_offre.eml"))
     lire_alertes(engine, horloge, lecteurs=lecteur_casse)
@@ -261,7 +263,7 @@ def test_apres_correction_les_messages_en_erreur_sont_relus_sans_doublon(engine,
 
     assert remettre_en_lecture(engine) == 1
     lire_alertes(engine, horloge, mettre_en_file=en_file.extend)  # le lecteur corrigé
-    assert remettre_en_lecture(engine) == 0  # une seconde relecture ne relit rien
+    assert remettre_en_lecture(engine) == 0  # une seconde remise en lecture ne trouve rien
     lire_alertes(engine, horloge, mettre_en_file=en_file.extend)
 
     (message,) = _messages(engine)
@@ -298,3 +300,63 @@ def test_la_derniere_lecture_reussie_et_les_messages_en_erreur_se_lisent_par_sou
             messages_en_erreur=1,
         ),
     ]
+
+
+def test_un_message_sans_lecteur_est_remis_en_lecture_quand_son_expediteur_en_a_un(
+    engine, boite, horloge
+):
+    # Des alertes reçues avant le lecteur de leur Source restent `sans_lecteur` ; une fois le
+    # lecteur ajouté à la table, la remise en lecture les reprend, pas les autres.
+    _relever(
+        boite,
+        engine,
+        horloge,
+        _eml("alertes@jobs.example.net", "<avant-1@jobs.example.net>"),
+        _eml("inconnu@ailleurs.example.org", "<inconnu-2@ailleurs.example.org>"),
+    )
+    lire_alertes(engine, horloge)
+    avec_lecteur = {**LECTEURS, "alertes@jobs.example.net": Lecteur("exemple", _en_panne)}
+
+    assert remettre_en_lecture(engine, lecteurs=avec_lecteur) == 1
+
+    assert [m.statut for m in _messages(engine)] == ["en_attente_de_lecture", "sans_lecteur"]
+
+
+def test_une_offre_nouvelle_hors_de_france_n_est_jamais_tiree_pour_l_aveugle(
+    engine, boite, horloge
+):
+    # Elle n'aura jamais d'Adéquation, donc n'irait jamais au Tri : tirée, elle occuperait une
+    # place du golden set sans pouvoir être labellisée. Six Offres d'abord, pour que celle de
+    # Londres reçoive l'identifiant 7, que le tirage retiendrait.
+    with Session(engine) as session, session.begin():
+        for k in range(6):
+            enregistrer_offre(
+                session, vue_le=INSTANT, entreprise=f"Entreprise {k}", titre="Data Scientist"
+            )
+    _relever(boite, engine, horloge, _fixture("hors_france.eml"))
+
+    lire_alertes(engine, horloge)
+
+    londres = _offres(engine)[6]
+    assert (londres.id, londres.ecartee_du_pre_tri) == (7, "hors France")
+    assert londres.id not in [o.offre_id for o in _tirees(engine)]
+
+
+def test_les_offres_nouvelles_d_un_email_d_alerte_de_plus_de_7_jours_ne_partent_pas_en_adequation(
+    engine, boite
+):
+    # Au premier déploiement, la Relève stocke tout l'historique de `Folders/Alertes` : comme au
+    # premier passage du polling, les Offres anciennes sont enregistrées, pour être reconnues
+    # ensuite, sans plus.
+    horloge = HorlogeReglable(datetime(2026, 12, 15, 9, 0, tzinfo=PARIS))  # email du 7
+    _relever(boite, engine, horloge, _fixture("une_offre.eml"))
+    en_file: list[int] = []
+
+    lire_alertes(engine, horloge, mettre_en_file=en_file.extend)
+
+    (offre,) = _offres(engine)
+    assert offre.ecartee_du_pre_tri == "alerte de plus de 7 jours"
+    assert en_file == []
+    assert _tirees(engine) == []
+    (message,) = _messages(engine)
+    assert (message.statut, message.offres_nouvelles) == ("lu", 1)

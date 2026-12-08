@@ -100,7 +100,7 @@ def test_le_rattrapage_du_polling_saute_le_golden_set_des_candidatures_pas_les_o
     from assistant_emploi.collecte.models import EtatEntrepriseCible
     from assistant_emploi.collecte.service import enregistrer_offre
     from assistant_emploi.evaluation.golden_set import ajouter_a_labelliser
-    from assistant_emploi.worker.entreprises_cibles import offres_du_polling_sans_adequation
+    from assistant_emploi.worker.rattrapage import offres_collectees_sans_adequation
 
     maintenant = datetime(2026, 12, 7, 11, tzinfo=PARIS)
     ids = {}
@@ -127,7 +127,7 @@ def test_le_rattrapage_du_polling_saute_le_golden_set_des_candidatures_pas_les_o
                     session, ids[nom], nom, HorlogeReglable(maintenant), origine=origine
                 )
 
-    assert offres_du_polling_sans_adequation(engine) == [ids["alerte"], ids["libre"]]
+    assert offres_collectees_sans_adequation(engine) == [ids["alerte"], ids["libre"]]
 
 
 def test_une_panne_du_service_depot_ne_fait_pas_echouer_l_adequation(

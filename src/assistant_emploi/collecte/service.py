@@ -15,7 +15,7 @@ from assistant_emploi.collecte.dedup import (
 )
 from assistant_emploi.collecte.models import Apparition, OffreCanonique
 from assistant_emploi.collecte.url import analyser_url, normaliser_url
-from assistant_emploi.collecte.vocabulaire import INCONNUS, ChampsCollectes
+from assistant_emploi.collecte.vocabulaire import INCONNUS, ChampsCollectes, Mention
 
 
 class InformationsManquantes(ValueError):
@@ -93,7 +93,7 @@ def enregistrer_offre(
     fenetre: timedelta = FENETRE_PAR_DEFAUT,
     champs_requis: tuple[str, ...] = ("entreprise", "titre"),
     cle_ats: str | None = None,
-    mentions: tuple[str, ...] = (),
+    mentions: tuple[Mention, ...] = (),
 ) -> Result:
     """Rattache une Offre vue à son Offre canonique, qu'elle crée si elle est inconnue.
 
@@ -145,7 +145,7 @@ def _enregistrer(
     collectes: ChampsCollectes,
     fenetre: timedelta,
     champs_requis: tuple[str, ...],
-    mentions: tuple[str, ...],
+    mentions: tuple[Mention, ...],
 ) -> Result:
     correspondance = dedupliquer(
         entrante, _offres_connues(session, entrante, fenetre), fenetre=fenetre

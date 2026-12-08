@@ -1,5 +1,8 @@
 """Ce que web et worker partagent de la file de travaux : le nom des travaux et la connexion."""
 
+import asyncio
+from collections.abc import Callable
+
 from procrastinate import App, PsycopgConnector
 from procrastinate.exceptions import AlreadyEnqueued
 from sqlalchemy.engine import make_url
@@ -41,6 +44,21 @@ async def mettre_en_file_adequation(job_queue: App, offre_id: int) -> int | None
         return await tache.defer_async(offre_id=offre_id)
     except AlreadyEnqueued:
         return None
+
+
+def adequations_depuis_un_fil(job_queue: App) -> Callable[[list[int]], None]:
+    """Pour un travail qui s'exécute dans un fil (`asyncio.to_thread`) : une fonction qui met en
+    file l'Adéquation de chaque Offre par la boucle d'événements de l'appelant, et attend que ce
+    soit fait. À créer dans la boucle, avant de passer au fil."""
+    boucle = asyncio.get_running_loop()
+
+    def mettre_en_file(offres: list[int]) -> None:
+        for offre_id in offres:
+            asyncio.run_coroutine_threadsafe(
+                mettre_en_file_adequation(job_queue, offre_id), boucle
+            ).result()
+
+    return mettre_en_file
 
 
 async def mettre_en_file_alerte_immediate(job_queue: App, offre_id: int) -> int | None:

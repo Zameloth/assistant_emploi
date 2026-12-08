@@ -1,17 +1,16 @@
 """L'interface d'un lecteur d'alertes : ce qu'il reçoit (le message stocké) et ce qu'il rend
 (les Offres vues). Un lecteur est une fonction pure, sans base ni réseau : chaque Source
-(LinkedIn, Indeed, France Travail…) a le sien, choisi par l'expéditeur exact du message."""
+(LinkedIn, Indeed, France Travail…) a le sien, choisi par l'expéditeur exact du message.
+
+La lecture l'appelle hors de toute transaction (`lecture._lire_un_message`). C'est là, entre le
+lecteur et l'enregistrement des Offres, que se branchera la résolution des liens de suivi
+(HelloWork, WTTJ : réseau, requêtes espacées), jamais dans le lecteur lui-même."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
 
-from assistant_emploi.collecte.vocabulaire import INCONNUS, ChampsCollectes
-
-Mention = Literal["recrutement_actif", "candidature_simplifiee"]
-"""Ce que l'email d'alerte dit de l'Offre en plus de ses champs, gardé sur l'Apparition :
-`candidature_simplifiee` annonce que l'Envoi passera par la vue Envoi (formulaire de la Source)."""
+from assistant_emploi.collecte.vocabulaire import INCONNUS, ChampsCollectes, Mention
 
 
 @dataclass(frozen=True)

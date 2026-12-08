@@ -9,8 +9,8 @@ import re
 from html.parser import HTMLParser
 from typing import Final
 
-from assistant_emploi.collecte.alertes.lecteur import Mention, MessageAlerte, OffreVue
-from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Teletravail
+from assistant_emploi.collecte.alertes.lecteur import MessageAlerte, OffreVue
+from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Mention, Teletravail
 
 _LIEN_OFFRE = re.compile(r"^https?://(?:[\w-]+\.)*linkedin\.com/comm/jobs/view/(\d+)")
 _MODE_EN_FIN = re.compile(r"^(?P<lieu>.*?)\s*\((?P<mode>[^()]*)\)\s*$")
@@ -92,11 +92,11 @@ def _propre(texte: str) -> str:
 
 
 def lire_linkedin(message: MessageAlerte) -> list[OffreVue]:
-    lecteur = _Cartes()
-    lecteur.feed(message.corps_html or "")
-    lecteur.close()
+    cartes = _Cartes()
+    cartes.feed(message.corps_html or "")
+    cartes.close()
     offres = []
-    for carte in lecteur.cartes:
+    for carte in cartes.cartes:
         entreprise, _, lieu = _propre(carte.sous_titre).partition(" · ")
         teletravail = None
         if m := _MODE_EN_FIN.match(lieu):

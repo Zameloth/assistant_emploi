@@ -50,8 +50,8 @@ from assistant_emploi.travaux import (
     NOM_TRAVAIL_PRECHARGEMENT_QUESTIONS,
     NOM_TRAVAIL_REPONSE,
     NOM_TRAVAIL_VERIFICATION_DOSSIER,
+    adequations_depuis_un_fil,
     connector_depuis_url,
-    mettre_en_file_adequation,
     mettre_en_file_alerte_immediate,
     mettre_en_file_reponse,
     mettre_en_file_verification_dossier,
@@ -59,6 +59,7 @@ from assistant_emploi.travaux import (
 from assistant_emploi.worker import processus
 from assistant_emploi.worker.entreprises_cibles import ajouter_entreprise_de_l_offre
 from assistant_emploi.worker.planification import TACHES_PLANIFIEES, TachePlanifiee
+from assistant_emploi.worker.rattrapage import remettre_en_file_sans_adequation
 from assistant_emploi.worker.reprise import reprendre_travaux_abandonnes
 
 logger = logging.getLogger(__name__)
@@ -257,22 +258,17 @@ def construire_app(
 
     @app.task(name=NOM_TRAVAIL_LECTURE_ALERTES, retry=REPRISE_LECTURE_ALERTES)
     async def lire_les_alertes() -> None:
-        """Lit les emails d'alerte en attente : leurs Offres sont enregistrées, et celles qui sont
-        nouvelles partent en Adéquation, message par message, sitôt commitées."""
-        boucle = asyncio.get_running_loop()
-
-        def mettre_en_file(offres: list[int]) -> None:
-            for offre_id in offres:
-                asyncio.run_coroutine_threadsafe(
-                    mettre_en_file_adequation(app, offre_id), boucle
-                ).result()
-
+        """Remet en file les Offres collectées restées sans Adéquation (lecture précédente
+        interrompue), puis lit les emails d'alerte en attente : leurs Offres sont enregistrées,
+        et celles qui sont nouvelles partent en Adéquation, message par message, sitôt
+        commitées."""
+        await remettre_en_file_sans_adequation(app, get_engine())
         reglages = Settings()
         await asyncio.to_thread(
             lire_alertes,
             get_engine(),
             processus.horloge_du_processus(),
-            mettre_en_file=mettre_en_file,
+            mettre_en_file=adequations_depuis_un_fil(app),
             fenetre=timedelta(days=reglages.fenetre_deduplication_jours),
         )
 

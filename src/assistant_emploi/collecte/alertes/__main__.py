@@ -1,10 +1,11 @@
-"""Commande de relecture des emails d'alerte en erreur, après la correction de leur lecteur.
+"""Commande de remise en lecture des emails d'alerte, après la correction ou l'ajout d'un lecteur.
 
     python -m assistant_emploi.collecte.alertes
 
-Remet en attente de lecture les messages `en_erreur` de la base de l'environnement
-(`DATABASE_URL`) et met en file la lecture des alertes, que le worker fera. La relecture ne crée
-aucun doublon : un message en erreur n'a laissé aucune Apparition.
+Remet en attente de lecture, dans la base de l'environnement (`DATABASE_URL`), les messages
+`en_erreur` et les messages `sans_lecteur` dont l'expéditeur a désormais un lecteur, puis met en
+file la lecture des alertes, que le worker fera. Les lire à nouveau ne crée aucun doublon : un
+tel message n'a laissé aucune Apparition.
 """
 
 import asyncio
@@ -20,7 +21,7 @@ from assistant_emploi.travaux import job_queue_depuis_url, mettre_en_file_lectur
 
 def main(*, engine: Engine | None = None, job_queue: App | None = None) -> int:
     nombre = remettre_en_lecture(engine or get_engine())
-    print(f"{nombre} email{'s' if nombre > 1 else ''} d'alerte en erreur remis en lecture.")
+    print(f"{nombre} email{'s' if nombre > 1 else ''} d'alerte remis en lecture.")
     if nombre:
         file = job_queue or job_queue_depuis_url(Settings().database_url)
 
