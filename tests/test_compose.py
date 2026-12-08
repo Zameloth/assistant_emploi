@@ -31,7 +31,10 @@ def test_aucun_service_par_defaut_ne_lance_les_migrations():
 
 
 def test_compose_ne_fixe_jamais_auth_mode_dev():
-    for nom, service in _services().items():
+    aspire = yaml.safe_load((RACINE / "compose.aspire.yml").read_text())["services"]
+    services = [*_services().items(), *aspire.items()]
+
+    for nom, service in services:
         env = service.get("environment") or {}
         env = dict(e.split("=", 1) for e in env) if isinstance(env, list) else env
         valeur = str(env.get("AUTH_MODE", ""))

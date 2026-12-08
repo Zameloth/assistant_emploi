@@ -3,7 +3,7 @@ import logging
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import AliasChoices, Field, SecretStr, field_validator
+from pydantic import AliasChoices, Field, IPvAnyNetwork, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     # Origine publique vue par le navigateur (ex. `https://aspire.example.ts.net:8444`), pour le
     # repli CSRF sur `Origin` derrière `tailscale serve` (uvicorn y voit `http`).
     public_origin: str | None = None
+    # IP ou réseaux (séparés par des virgules) d'où l'en-tête d'identité est cru : sur aspire, la
+    # passerelle du réseau du Projet, par où arrive le port publié que sert `tailscale serve`.
+    # Vide : toute source (local). Fixé dans compose.aspire.yml, pas dans le .env.
+    sources_identite: Annotated[list[IPvAnyNetwork], NoDecode] = []
 
     # Build de la SPA, servi par web. Absolu : le répertoire courant varie.
     frontend_dist: Path = Field(default_factory=chemin_dist_par_defaut)
@@ -143,6 +147,13 @@ class Settings(BaseSettings):
     @classmethod
     def _identifiants_vides(cls, valeur: object) -> object:
         return None if valeur == "" else valeur
+
+    @field_validator("sources_identite", mode="before")
+    @classmethod
+    def _sources_en_liste(cls, valeur: object) -> object:
+        if isinstance(valeur, str):
+            return [e.strip() for e in valeur.split(",") if e.strip()]
+        return valeur
 
     @field_validator("messagerie_expediteurs_ecartes", mode="before")
     @classmethod

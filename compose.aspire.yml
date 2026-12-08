@@ -4,10 +4,10 @@
 # (override, sauvegarde, status, retrait) voient ainsi le même Projet. En local et en CI,
 # seul compose.yml est lu : aucun réseau externe à créer.
 #
-# Un Projet rejoint les réseaux externes des stacks qu'il consomme, jamais l'inverse
-# (« Projet privé » dans docs/ajouter-un-projet.md de self-host).
+# Un Projet rejoint les réseaux externes des stacks qu'il consomme, jamais l'inverse.
 
-# `restart` ici seulement : en local, rien ne redémarre seul au boot du poste (bridge l'a déjà).
+# `restart` des services permanents ici : sur un poste local, ils ne redémarrent pas seuls au
+# boot. Bridge porte le sien dans compose.yml, migrate n'en a pas.
 services:
   postgres:
     restart: unless-stopped
@@ -17,11 +17,20 @@ services:
 
   web:
     restart: unless-stopped
+    environment:
+      # Amendement de l'ADR 0003 : l'en-tête d'identité n'est cru que de la passerelle du réseau
+      # `default` ci-dessous, par où arrive le port publié que sert `tailscale serve`. Un
+      # container (du Projet ou des sondes) arrive avec sa propre IP. Écrit ici et non dans le
+      # .env, pour ne jamais être oublié sur aspire ; à changer avec le sous-réseau.
+      SOURCES_IDENTITE: 10.144.73.1
     networks:
       default:
-      # Prometheus scrape et blackbox sonde web par ce réseau : un container n'atteint pas
-      # l'URL Serve d'aspire.
-      observabilite:
+        # Les ports publiés passent par le réseau qui porte la passerelle du container : sans
+        # priorité, Docker le choisit par l'ordre des noms des réseaux.
+        gw_priority: 1
+      # Blackbox sonde /healthz par ce réseau (stack observabilite de self-host) : un container
+      # n'atteint pas l'URL Serve d'aspire. Seuls blackbox et Prometheus y sont.
+      sondes-projets:
         aliases: [assistant-emploi-web]
 
   worker:
@@ -33,17 +42,26 @@ services:
       langfuse:
 
 # `self-host sauvegarder` copie chaque nuit vers B2 les seuls volumes labellisés (ADR 0013 de
-# self-host), vers 4 h : le Digest n'est jamais planifié entre 3 h 45 et 4 h 15. Pas le clone,
-# qui vient de GitHub, ni le coffre de Bridge, dont les jetons Proton ne partent pas sur B2
-# (volume perdu : refaire le login). Label posé ici et non dans compose.yml : sur un volume
-# local déjà créé, un nouveau label fait proposer à Compose de le recréer, données perdues.
+# self-host), vers 4 h : aucune tâche planifiée du worker ne tombe entre 3 h 45 et 4 h 15. Pas
+# le clone, qui vient de GitHub, ni le coffre de Bridge, dont les jetons Proton ne partent pas
+# sur B2 (volume perdu : refaire le login). Label posé ici et non dans compose.yml : sur un
+# volume local déjà créé, un nouveau label fait proposer à Compose de le recréer, données
+# perdues.
 volumes:
   postgres-data:
     labels:
       self-host.sauvegarde: "true"
 
 networks:
-  observabilite:
+  # Sous-réseau fixé, pour connaître la passerelle (SOURCES_IDENTITE de web). Hors des pools
+  # par défaut de Docker (172.17.0.0/16 à 172.31.0.0/16, puis 192.168.0.0/16) et des box
+  # courantes (192.168.x) : une collision fait échouer `up` sur « Pool overlaps », sans rien
+  # ouvrir. Changer aussi SOURCES_IDENTITE si on le déplace.
+  default:
+    ipam:
+      config:
+        - subnet: 10.144.73.0/24
+  sondes-projets:
     external: true
   langfuse:
     external: true

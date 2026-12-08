@@ -53,24 +53,28 @@ uv run alembic revision --autogenerate -m "description"
 
 ## Déploiement
 
-L'assistant tourne sur aspire, Projet permanent `assistant-emploi` du Catalogue de [`self-host`](https://github.com/Zameloth/self-host). Chaque commit sur `main` y est déployé par le timer de `self-host`, qui écrit le `.env` à la racine du clone (déchiffré depuis `secrets/projets/assistant-emploi.sops.env`) puis lance :
+L'assistant tourne sur aspire, Projet permanent `assistant-emploi` du Catalogue de `self-host`, le dépôt (privé) du homelab. Chaque commit sur `main` y est déployé par le timer de `self-host`, qui écrit le `.env` à la racine du clone (déchiffré depuis ses secrets sops) puis lance :
 
 ```sh
 docker compose build --pull &&
 docker compose --profile migrate run --rm migrate &&
-docker compose up -d --wait --remove-orphans
+docker compose up -d --remove-orphans &&
+docker compose up -d --wait postgres depot web worker
 ```
+
+Le dernier `up` n'attend que les services dont l'app dépend : un Bridge en échec, ou pas encore connecté, ne fait jamais échouer le déploiement (voir « Messagerie »).
 
 Le `.env` d'aspire contient `COMPOSE_FILE=compose.yml:compose.aspire.yml`. Toutes les commandes de `self-host` (déploiement, sauvegarde, état, retrait) lisent ainsi `compose.aspire.yml` par-dessus le compose local :
 
-- `web` rejoint le réseau externe `observabilite`, sous l'alias `assistant-emploi-web`, pour que Prometheus sonde `/healthz` ;
+- `web` rejoint le réseau externe `sondes-projets`, sous l'alias `assistant-emploi-web`, pour que blackbox sonde `/healthz`. Seuls blackbox et Prometheus sont sur ce réseau ;
+- le réseau du Projet a un sous-réseau fixé (`10.144.73.0/24`), et web ne croit l'en-tête `Tailscale-User-Login` que de sa passerelle, par où arrive le port publié que sert `tailscale serve` (`SOURCES_IDENTITE`, amendement de l'ADR 0003). Ce sous-réseau est hors des plages que Docker attribue par défaut ; s'il en chevauche un autre, `up` échoue sans rien ouvrir ;
 - `worker` rejoint le réseau externe `langfuse` (`LANGFUSE_BASE_URL=http://langfuse-web:3000`) ;
 - les containers permanents redémarrent après un reboot ;
-- seul le volume `postgres-data` porte le label `self-host.sauvegarde`, et il est sauvegardé chaque nuit vers 4 h. Le Digest n'est donc jamais planifié entre 3 h 45 et 4 h 15.
+- seul le volume `postgres-data` porte le label `self-host.sauvegarde`, et il est sauvegardé chaque nuit vers 4 h. Aucune tâche planifiée du worker ne tombe donc entre 3 h 45 et 4 h 15.
 
-En local et en CI, seul `compose.yml` est lu, et aucun réseau externe n'est à créer. Pour essayer la surcharge d'aspire sur un poste : `docker network create observabilite && docker network create langfuse`, puis `COMPOSE_FILE=compose.yml:compose.aspire.yml docker compose up -d --wait`.
+En local et en CI, seul `compose.yml` est lu, et aucun réseau externe n'est à créer. Pour essayer la surcharge d'aspire sur un poste : `docker network create sondes-projets && docker network create langfuse`, puis `COMPOSE_FILE=compose.yml:compose.aspire.yml docker compose up -d --wait`.
 
-Sur aspire, `WEB_PORT=8444` publie `web` sur `127.0.0.1:8444`, que `tailscale serve` sert sur le port 8444 du tailnet, fermé aux Proches. Le port 8445 est réservé à Neko. Rien n'attend Bridge : le premier déploiement réussit avant son premier login (voir « Messagerie »). Les variables attendues dans le `.env` d'aspire sont listées dans le guide « Ajouter un Projet » de `self-host`, section « Projet privé ».
+Sur aspire, `WEB_PORT=8444` publie `web` sur `127.0.0.1:8444`, que `tailscale serve` sert sur le port 8444 du tailnet, fermé aux Proches. Le port 8445 est réservé à Neko. Les variables du `.env` d'aspire et les gestes de mise en service sont documentés dans `self-host` (`docs/projet-assistant-emploi.md`).
 
 ## Contrôle anti-fuite
 

@@ -4,6 +4,7 @@ Middleware ASGI pur (et non `@app.middleware("http")`) : il voit aussi les scope
 qu'une future route WS ne doit pas pouvoir utiliser pour contourner l'authentification.
 """
 
+import ipaddress
 import logging
 
 from fastapi import FastAPI
@@ -58,6 +59,7 @@ class MiddlewareSecurite:
         self.dev = settings.auth_mode == "dev"
         self.login = settings.tailscale_login
         self.origine_publique = settings.public_origin
+        self.sources = settings.sources_identite
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] not in ("http", "websocket"):  # lifespan
@@ -78,12 +80,26 @@ class MiddlewareSecurite:
             statut, detail = refus
             await JSONResponse({"detail": detail}, status_code=statut)(scope, receive, send)
 
+    def _source_de_confiance(self, scope: Scope) -> bool:
+        """Sans sources configurées, toute source ; sinon l'IP du pair TCP (jamais un en-tête
+        `X-Forwarded-For`) doit être dans l'une d'elles."""
+        if not self.sources:
+            return True
+        client = scope.get("client")
+        if not client:
+            return False
+        try:
+            ip = ipaddress.ip_address(client[0])
+        except ValueError:
+            return False
+        return any(ip in reseau for reseau in self.sources)
+
     def _refus(self, scope: Scope, headers: Headers) -> tuple[int, str] | None:
         if self.dev:
             scope.setdefault("state", {})["identite"] = IDENTITE_DEV
         else:
             identite = headers.get(EN_TETE_IDENTITE)
-            if not self.login or identite != self.login:
+            if not self.login or identite != self.login or not self._source_de_confiance(scope):
                 return 403, "Accès refusé"
             scope.setdefault("state", {})["identite"] = identite
         est_ws = scope["type"] == "websocket"

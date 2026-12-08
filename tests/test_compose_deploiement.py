@@ -1,5 +1,6 @@
 """Déploiement sur aspire par le Catalogue de `self-host` (#73)."""
 
+import ipaddress
 from pathlib import Path
 
 import yaml
@@ -30,14 +31,31 @@ def test_en_local_aucun_volume_ne_porte_de_label():
     assert all(not (v or {}).get("labels") for v in _compose()["volumes"].values())
 
 
-def test_sur_aspire_web_rejoint_l_observabilite_sous_un_alias_stable():
-    """Prometheus et blackbox ne joignent pas l'URL Serve : ils passent par ce réseau (#20)."""
+def test_sur_aspire_web_rejoint_le_seul_reseau_des_sondes_sous_un_alias_stable():
+    """Blackbox ne joint pas l'URL Serve : il passe par ce réseau, et rien d'autre de l'infra."""
     aspire = _compose("compose.aspire.yml")
     reseaux_de_web = aspire["services"]["web"]["networks"]
 
-    assert aspire["networks"]["observabilite"] == {"external": True}
-    assert reseaux_de_web["observabilite"]["aliases"] == ["assistant-emploi-web"]
-    assert "default" in reseaux_de_web, "web garde le réseau du Projet (postgres, depot)"
+    assert aspire["networks"]["sondes-projets"] == {"external": True}
+    assert "observabilite" not in aspire["networks"]
+    assert set(reseaux_de_web) == {"default", "sondes-projets"}
+    assert reseaux_de_web["sondes-projets"]["aliases"] == ["assistant-emploi-web"]
+
+
+def test_sur_aspire_l_identite_n_est_crue_que_de_la_passerelle_du_reseau_du_projet():
+    """Le port publié, que sert `tailscale serve`, arrive par la passerelle de `default` : un
+    container (du Projet ou des sondes) arrive avec sa propre IP et ne peut pas forger l'en-tête.
+    La valeur est écrite ici, pas dans le .env : on ne peut pas l'oublier sur aspire."""
+    aspire = _compose("compose.aspire.yml")
+    [plage] = aspire["networks"]["default"]["ipam"]["config"]
+    reseau = ipaddress.ip_network(plage["subnet"])
+    web = aspire["services"]["web"]
+
+    assert not reseau.overlaps(ipaddress.ip_network("172.16.0.0/12")), "pools Docker par défaut"
+    assert not reseau.overlaps(ipaddress.ip_network("192.168.0.0/16")), "pools Docker, box"
+    assert web["environment"]["SOURCES_IDENTITE"] == str(next(reseau.hosts()))
+    # Les ports publiés passent par ce réseau, quel que soit l'ordre des noms des réseaux.
+    assert web["networks"]["default"]["gw_priority"] > 0
 
 
 def test_sur_aspire_seul_le_worker_qui_trace_rejoint_langfuse():

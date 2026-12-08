@@ -260,3 +260,40 @@ def test_websocket_cross_site_est_refusee():
         pass
 
     assert erreur.value.code == 1008
+
+
+# Sources de l'identité (amendement de l'ADR 0003) : sur aspire, seule la passerelle du réseau
+# du Projet (le port publié, donc `tailscale serve`) peut porter l'en-tête d'identité.
+PASSERELLE = "10.144.73.1"
+
+
+def _depuis(ip: str, **config) -> TestClient:
+    return TestClient(_creer_app(**config), client=(ip, 50000))
+
+
+def test_identite_correcte_venue_d_une_autre_source_que_serve_est_refusee():
+    client = _depuis(
+        "10.144.73.5", auth_mode="tailscale", tailscale_login=LOGIN, sources_identite=PASSERELLE
+    )
+
+    assert client.get("/inconnu", headers=AUTH).status_code == 403
+
+
+def test_identite_correcte_venue_de_la_passerelle_est_acceptee():
+    client = _depuis(
+        PASSERELLE, auth_mode="tailscale", tailscale_login=LOGIN, sources_identite=PASSERELLE
+    )
+
+    assert client.get("/inconnu", headers=AUTH).status_code == 404
+
+
+def test_une_source_d_identite_illisible_empeche_le_demarrage():
+    with pytest.raises(ValueError, match="sources_identite"):
+        _depuis(PASSERELLE, tailscale_login=LOGIN, sources_identite="10.144.73.1, passerelle")
+
+
+def test_les_sources_acceptent_des_reseaux_et_healthz_reste_ouvert_a_la_sonde():
+    config = {"tailscale_login": LOGIN, "sources_identite": "10.144.73.0/30, fd00::1"}
+
+    assert _depuis("10.144.73.2", **config).get("/inconnu", headers=AUTH).status_code == 404
+    assert _depuis("172.22.0.3", **config).get("/healthz").status_code == 200
