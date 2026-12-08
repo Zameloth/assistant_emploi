@@ -512,7 +512,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Donner Un Label */
+        /**
+         * Donner Un Label
+         * @description Écrit le Label du golden set. Pour une Offre d'alerte, c'est le dévoilement : son
+         *     Adéquation est remise en file (idempotent), ce qui retente l'ajout de son Entreprise cible,
+         *     différé tant qu'elle était à l'aveugle.
+         */
         post: operations["donner_un_label_api_labels__offre_id__post"];
         delete?: never;
         options?: never;
