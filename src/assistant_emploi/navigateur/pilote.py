@@ -2,12 +2,17 @@
 `navigateur`, le seul container qui joint le CDP de neko."""
 
 import asyncio
+import logging
+import os
+from collections.abc import Callable
 from urllib.parse import urlsplit
 
 from procrastinate import App, BaseConnector, RetryStrategy
 
 from assistant_emploi.navigateur.port import Cdp, CdpIndisponible
-from assistant_emploi.travaux import NOM_TRAVAIL_OUVRIR_OFFRE
+from assistant_emploi.travaux import FILE_NAVIGATEUR, NOM_TRAVAIL_OUVRIR_OFFRE
+
+logger = logging.getLogger(__name__)
 
 REPRISE_CDP = RetryStrategy(max_attempts=4, exponential_wait=5, retry_exceptions={CdpIndisponible})
 """Neko qui démarre ou redémarre Chromium : l'ordre est repris après 5 s, 25 s puis 2 min."""
@@ -47,3 +52,38 @@ def construire_app(connector: BaseConnector, cdp: Cdp) -> App:
         await cdp.creer_onglet(url)
 
     return app
+
+
+async def executer(
+    app: App,
+    cdp: Cdp,
+    *,
+    intervalle: float,
+    echecs_max: int,
+    sortie: Callable[[int], object] = os._exit,
+) -> int:
+    """Fait tourner le pilote : le worker de la file `navigateur` et la veille du CDP. Renvoie le
+    code de sortie du processus : 0 à l'arrêt demandé, 1 si le worker ou la veille tombe, cause
+    journalisée. Quand le CDP est perdu, `sortie(1)` termine le processus sans attendre le worker
+    (sur l'ancien réseau de neko, Postgres ne répond plus non plus : son arrêt ne finirait pas)."""
+    async with app.open_async():
+        travail = asyncio.create_task(app.run_worker_async(queues=[FILE_NAVIGATEUR]))
+        veille = asyncio.create_task(veiller(cdp, intervalle=intervalle, echecs_max=echecs_max))
+        await asyncio.wait({travail, veille}, return_when=asyncio.FIRST_COMPLETED)
+        code = 0
+        for tache, nom in ((veille, "veille du CDP"), (travail, "worker")):
+            if not tache.done():
+                continue
+            erreur = tache.exception()
+            if isinstance(erreur, NavigateurPerdu):
+                logger.error("CDP injoignable : sortie, Docker relance le pilote sur neko")
+                logging.shutdown()
+                sortie(1)
+                return 1
+            if erreur is not None:
+                logger.error("%s arrêté sur une exception", nom, exc_info=erreur)
+                code = 1
+        for tache in (travail, veille):
+            tache.cancel()
+        await asyncio.wait({travail, veille}, timeout=5)
+    return code

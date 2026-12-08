@@ -211,8 +211,11 @@ services:
     <<: *app
     network_mode: service:neko
     command: ["python", "-m", "assistant_emploi.navigateur"]
-    # Il sort quand le CDP ne répond plus (neko recréé ou redémarré : il reste sur l'ancien
-    # réseau), et `restart` le relance sur le réseau courant de neko.
+    # Neko REDÉMARRÉ (même container, `docker restart`) : pilote reste sur l'ancien réseau, sort
+    # après une minute sans CDP, et `restart` le relance sur le nouveau.
+    # Neko RECRÉÉ (nouveau container) : pilote garde `container:<ancien id>`, que Docker ne sait
+    # plus relancer. Il faut recréer les deux ensemble : `up -d` ou `up -d neko pilote`, jamais
+    # `up -d neko` seul. Un pilote `exited` laisse les ordres `navigateur` en file.
     restart: unless-stopped
     volumes:
       - type: volume
@@ -226,7 +229,8 @@ services:
         condition: service_healthy
       neko:
         condition: service_healthy
-        # `up` qui recrée neko, ou `restart neko`, redémarre aussi pilote.
+        # `up` qui recrée neko (avec pilote nommé, ou `up -d` seul), ou `compose restart neko`,
+        # redémarre aussi pilote.
         restart: true
     healthcheck:
       test:

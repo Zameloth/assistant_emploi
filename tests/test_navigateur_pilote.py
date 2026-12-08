@@ -11,7 +11,7 @@ from procrastinate.testing import InMemoryConnector
 from assistant_emploi.exploitation.heartbeats import Heartbeats
 from assistant_emploi.horloge import HorlogeReelle
 from assistant_emploi.navigateur.factice import CdpFactice
-from assistant_emploi.navigateur.pilote import NavigateurPerdu, construire_app, veiller
+from assistant_emploi.navigateur.pilote import NavigateurPerdu, construire_app, executer, veiller
 from assistant_emploi.travaux import FILE_NAVIGATEUR, mettre_en_file_ouverture_offre
 from assistant_emploi.worker.app import construire_app as construire_app_du_worker
 from assistant_emploi.worker.app import demarrer_worker
@@ -103,3 +103,57 @@ def test_un_navigateur_qui_repond_de_nouveau_remet_le_compte_a_zero():
 
     with pytest.raises(TimeoutError):
         asyncio.run(veille_un_instant())
+
+
+class _Sorties:
+    """Remplace `os._exit` : note le code, ne tue pas le test."""
+
+    def __init__(self) -> None:
+        self.codes: list[int] = []
+
+    def __call__(self, code: int) -> None:
+        self.codes.append(code)
+
+
+def _executer(cdp: CdpFactice, sorties: _Sorties, *, worker_en_echec: bool = False) -> int:
+    async def scenario() -> int:
+        app = construire_app(InMemoryConnector(), cdp)
+        if worker_en_echec:
+
+            async def worker_qui_tombe(**_) -> None:
+                raise ConnectionError("postgres perdu")
+
+            app.run_worker_async = worker_qui_tombe  # type: ignore[method-assign]
+        return await asyncio.wait_for(
+            executer(app, cdp, intervalle=0.01, echecs_max=3, sortie=sorties), timeout=5
+        )
+
+    return asyncio.run(scenario())
+
+
+def test_un_worker_qui_s_arrete_sur_une_exception_fait_sortir_le_pilote_en_erreur(caplog):
+    sorties = _Sorties()
+
+    code = _executer(CdpFactice(), sorties, worker_en_echec=True)
+
+    assert code == 1
+    assert "postgres perdu" in caplog.text
+
+
+def test_une_veille_qui_plante_fait_sortir_le_pilote_en_erreur(caplog):
+    class SondeCassee(CdpFactice):
+        async def joignable(self) -> bool:
+            raise ValueError("sonde cassée")
+
+    code = _executer(SondeCassee(), _Sorties())
+
+    assert code == 1
+    assert "sonde cassée" in caplog.text
+
+
+def test_un_navigateur_perdu_sort_sans_attendre_le_worker():
+    sorties = _Sorties()
+
+    _executer(CdpFactice(en_panne=True), sorties)
+
+    assert sorties.codes == [1]
