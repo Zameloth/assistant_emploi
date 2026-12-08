@@ -173,3 +173,24 @@ def evaluer(engine):
             return evaluer_offre_fictive(session, entreprise, **options)
 
     return _evaluer
+
+
+@pytest.fixture
+def a_l_aveugle(engine):
+    """Fait tirer au sort une Offre d'alerte déjà évaluée (`evaluer`) : elle est montrée sans rien
+    de son Adéquation jusqu'à son premier geste. Renvoie l'identifiant de l'Offre."""
+    from assistant_emploi.evaluation.golden_set import ajouter_a_labelliser
+    from assistant_emploi.horloge import PARIS, HorlogeReglable
+
+    def _tirer(offre_id: int) -> int:
+        with Session(engine) as session, session.begin():
+            ajouter_a_labelliser(
+                session,
+                offre_id,
+                f"alerte_{offre_id}",
+                HorlogeReglable(datetime(2026, 12, 3, 9, tzinfo=PARIS)),
+                origine="alerte",
+            )
+        return offre_id
+
+    return _tirer

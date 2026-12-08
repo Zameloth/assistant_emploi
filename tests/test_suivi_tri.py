@@ -77,6 +77,19 @@ def test_une_offre_eliminee_ne_passe_jamais_en_ignoree(evaluer, passer_la_tache,
     assert lire_fiche(session, a_passer).decision == "ignoree"
 
 
+def test_une_offre_a_l_aveugle_ne_passe_jamais_en_ignoree_ni_ne_trahit_son_pre_tri(
+    evaluer, a_l_aveugle, passer_la_tache, session
+):
+    eliminee = a_l_aveugle(evaluer("Pixelia", eliminee=True, evaluee_le=_evaluee_le(1)))
+    ordinaire = a_l_aveugle(evaluer("Cobaltix", evaluee_le=_evaluee_le(1)))
+
+    passer_la_tache()
+
+    assert lire_fiche(session, eliminee).decision is None
+    assert lire_fiche(session, ordinaire).decision is None
+    assert {o.offre.id for o in lire_tri(session).pile} == {eliminee, ordinaire}
+
+
 def test_le_delai_court_depuis_la_premiere_adequation_meme_apres_une_reevaluation(
     evaluer, passer_la_tache, session
 ):

@@ -29,6 +29,7 @@ from assistant_emploi.collecte.polling import cle_entreprise
 from assistant_emploi.collecte.url import analyser_url
 from assistant_emploi.depot.fichiers import AccesAts, EntrepriseCible
 from assistant_emploi.depot.port import Depot, EcritureRefusee, EcrituresBloquees
+from assistant_emploi.evaluation.alerte_aveugle import est_a_l_aveugle
 from assistant_emploi.evaluation.models import OffreGolden
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.notifications.digest import SECTIONS_DIGEST
@@ -45,6 +46,11 @@ def ajouter_entreprise_de_l_offre(
         offre = session.get_one(OffreCanonique, offre_id)
         entreprise, urls = offre.entreprise, offre.urls
         adequation = derniere_adequation(session, offre_id)
+        a_l_aveugle = est_a_l_aveugle(session, offre_id)
+    if a_l_aveugle:
+        # L'ajout (et la ligne du Digest) dirait si l'Offre a passé le Pré-tri : il attend son
+        # Label ; le dévoilement remet l'Adéquation en file, qui le retente.
+        return None
     if adequation is None or adequation.etape_elimination == "pre_tri":
         return None  # seule une Offre qui passe le Pré-tri fait une Entreprise cible
     acces = premier_acces(urls)
@@ -142,8 +148,12 @@ def offres_du_polling_sans_adequation(engine: Engine) -> list[int]:
                         )
                     ),
                     ~exists().where(Adequation.offre_id == OffreCanonique.id),
-                    # Le golden set les garde sans Adéquation exprès : à l'aveugle.
-                    ~exists().where(OffreGolden.offre_id == OffreCanonique.id),
+                    # Le golden set des Candidatures passées les garde sans Adéquation exprès : à
+                    # l'aveugle. Une Offre d'alerte, elle, a besoin de la sienne pour entrer au Tri.
+                    ~exists().where(
+                        OffreGolden.offre_id == OffreCanonique.id,
+                        OffreGolden.origine == "candidature",
+                    ),
                     OffreCanonique.ecartee_du_pre_tri.is_(None),
                 )
                 .order_by(OffreCanonique.id)

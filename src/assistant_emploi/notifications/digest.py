@@ -5,7 +5,9 @@ Usage, depuis la tâche planifiée `digest` :
     envoyer_digest(session, push, horloge=horloge)
 
 Titre « N Offres à regarder » ; corps : les trois meilleures Offres du Tri (score · intitulé ·
-entreprise), puis les lignes complémentaires des autres modules. Un tap ouvre `/tri`.
+entreprise), une ligne « + N Offres à labelliser » pour les Offres d'alerte tirées pour l'aveugle
+(#87 : ni citées, ni classées, leur score est secret), puis les lignes complémentaires des autres
+modules. Un tap ouvre `/tri`.
 
 Un module ajoute ses lignes (Candidatures en attente, Entreprises cibles ajoutées…) en
 enregistrant un fournisseur, `(session, jour) -> lignes`, dans `SECTIONS_DIGEST` ; s'il doit
@@ -90,10 +92,17 @@ def envoyer_digest(
     nouvelles = [o for o in lire_tri(session).pile if o.offre.id not in deja_presentees]
     if not nouvelles or session.get(DigestEnvoye, jour) is not None:
         return None
-    meilleures = nouvelles[:NB_OFFRES_CITEES]
+    # Les Offres à l'aveugle ne sont ni citées ni classées : leur score est un secret jusqu'au
+    # geste de Théo ; une seule ligne les compte, quel que soit leur Verdict.
+    meilleures = [o for o in nouvelles if not o.a_l_aveugle][:NB_OFFRES_CITEES]
+    nb_a_labelliser = sum(o.a_l_aveugle for o in nouvelles)
     nb = len(nouvelles)
     titre = f"{nb} Offre à regarder" if nb == 1 else f"{nb} Offres à regarder"
-    corps = [*(_ligne(session, o) for o in meilleures), *sections.lignes(session, jour)]
+    corps = [
+        *(_ligne(session, o) for o in meilleures),
+        *([_ligne_a_labelliser(nb_a_labelliser)] if nb_a_labelliser else []),
+        *sections.lignes(session, jour),
+    ]
     resultat = envoyer_a_tous(
         session,
         push,
@@ -122,6 +131,10 @@ def envoyer_digest(
 def compter_digests_envoyes(session: Session) -> int:
     """Le nombre de Digests envoyés depuis le début : le compteur du SLO « Digest à l'heure »."""
     return session.scalar(select(func.count()).select_from(DigestEnvoye)) or 0
+
+
+def _ligne_a_labelliser(nb: int) -> str:
+    return f"+ {nb} Offre à labelliser" if nb == 1 else f"+ {nb} Offres à labelliser"
 
 
 def _ligne(session: Session, a_trier: OffreATrier) -> str:

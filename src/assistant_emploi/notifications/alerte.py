@@ -7,6 +7,12 @@ Usage, par le travail `alerte_immediate` du worker, une fois l'Adéquation compl
 Titre : score · intitulé · entreprise. Corps : le lieu, le contrat et la première justification.
 Un tap ouvre `/offres/:id`. Le pipeline d'Adéquation décide du seuil (`alerte_immediate`) ; ici,
 on n'envoie que si l'Adéquation terminée le marque, et une seule fois (`alerte_envoyee_le`).
+
+Une Offre d'alerte tirée pour l'aveugle (#87) n'a jamais d'Alerte immédiate, car taire ou envoyer
+l'alerte trahirait son score. À la place, à la fin de son Adéquation, une notification neutre
+part pour chacune, quel que soit son score : « Une Offre à labelliser », avec l'intitulé et
+l'entreprise, et un tap vers `/tri`. Elle suit les mêmes règles d'envoi (une seule fois, notée
+envoyée seulement si un appareil l'a reçue, Offre alors présentée).
 """
 
 from sqlalchemy.orm import Session
@@ -15,6 +21,7 @@ from assistant_emploi.adequation.models import Adequation
 from assistant_emploi.adequation.pipeline import AdequationLue, derniere_adequation
 from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.collecte.vocabulaire import libelle_contrat
+from assistant_emploi.evaluation.alerte_aveugle import est_a_l_aveugle, est_une_offre_d_alerte
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.notifications.libelles import intitule_offre
 from assistant_emploi.notifications.port import Notification, Push
@@ -25,11 +32,20 @@ from assistant_emploi.notifications.service import ResultatEnvoi, envoyer_a_tous
 def envoyer_alerte_immediate(
     session: Session, push: Push, offre_id: int, *, horloge: Horloge
 ) -> ResultatEnvoi | None:
-    """Envoie l'Alerte de l'Offre ; `None` si son Adéquation terminée n'est pas marquée, ou si
-    l'Alerte est déjà partie. L'Alerte n'est notée envoyée (et l'Offre présentée) que si un
-    appareil l'a reçue : l'appelant s'en sert pour réessayer. L'appelant commite."""
+    """Envoie l'Alerte de l'Offre (ou, pour une Offre d'alerte à l'aveugle, la notification neutre ;
+    jamais d'Alerte pour une Offre d'alerte, même dévoilée) ;
+    `None` si son Adéquation terminée n'est pas marquée, ou si l'envoi est déjà parti. L'envoi
+    n'est noté (et l'Offre présentée) que si un appareil l'a reçu : l'appelant s'en sert pour
+    réessayer. L'appelant commite. Fuite de timing acceptée : une Offre d'alerte éliminée au
+    Pré-tri est notifiée plus tôt (voir `evaluation.alerte_aveugle`)."""
     adequation = derniere_adequation(session, offre_id)
-    if adequation is None or not adequation.terminee or not adequation.alerte_immediate:
+    if adequation is None or not adequation.terminee:
+        return None
+    a_l_aveugle = est_a_l_aveugle(session, offre_id)
+    # Une Offre d'alerte dévoilée n'a plus d'Alerte : Théo vient de voir son score.
+    if not a_l_aveugle and (
+        not adequation.alerte_immediate or est_une_offre_d_alerte(session, offre_id)
+    ):
         return None
     if adequation.alerte_envoyee_le is not None:
         return None
@@ -38,17 +54,22 @@ def envoyer_alerte_immediate(
     if ligne.alerte_envoyee_le is not None:
         return None
     offre = session.get_one(OffreCanonique, offre_id)
-    resultat = envoyer_a_tous(
-        session,
-        push,
+    notification = (
         Notification(
+            titre="Une Offre à labelliser",
+            corps=f"{offre.titre} · {offre.entreprise}",
+            url="/tri",
+            urgence="high",
+        )
+        if a_l_aveugle
+        else Notification(
             titre=intitule_offre(adequation.score, offre.titre, offre.entreprise),
             corps=_corps(offre, adequation),
             url=f"/offres/{offre_id}",
             urgence="high",
-        ),
-        maintenant=horloge.maintenant(),
+        )
     )
+    resultat = envoyer_a_tous(session, push, notification, maintenant=horloge.maintenant())
     if resultat.envoyees:
         ligne.alerte_envoyee_le = horloge.maintenant()
         presenter(session, [offre_id], par="alerte", maintenant=horloge.maintenant())

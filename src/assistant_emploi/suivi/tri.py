@@ -6,6 +6,11 @@ court depuis la première présentation de l'Offre (Digest ou Alerte immédiate)
 jamais été présentée, depuis sa première Adéquation terminée.
 
 Les Labels du live set sont écrits par `evaluation.live_set`.
+
+Une Offre d'alerte tirée au sort (`evaluation.alerte_aveugle`) est à l'aveugle tant que Théo n'a
+pas donné son Label du golden set : elle est toujours dans la pile, en tête et dans l'ordre où
+elle est arrivée, quel que soit son Verdict, et n'entre dans aucun décompte. Ni son score, ni son
+Verdict, ni son rang ne doivent la trahir ; l'API et les notifications masquent le reste.
 """
 
 from dataclasses import dataclass
@@ -24,6 +29,7 @@ from assistant_emploi.adequation.pipeline import (
 from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.collecte.service import en_utc
 from assistant_emploi.depot.port import Depot
+from assistant_emploi.evaluation.alerte_aveugle import a_l_aveugle, est_a_l_aveugle
 from assistant_emploi.evaluation.live_set import LabelLu, lire_label, noter_label
 from assistant_emploi.evaluation.models import MotifNoGo, ValeurLabel
 from assistant_emploi.horloge import PARIS, Horloge
@@ -34,6 +40,11 @@ from assistant_emploi.suivi.models import CandidatureEnCache, DecisionTri, Offre
 
 EtatAdequation = Literal["absente", "en_cours", "terminee"]
 """`en_cours` : Pré-tri fait, Adéquation complète à faire (en file, ou interrompue)."""
+
+
+class OffreAAveugle(Exception):
+    """L'Offre est une Offre d'alerte dont Théo n'a pas encore donné le Label : son premier geste
+    est go ou no-go, jamais un geste du Tri."""
 
 
 @dataclass(frozen=True)
@@ -52,6 +63,9 @@ class OffreATrier:
     offre: OffreResumee
     adequation: AdequationLue
     """Sa dernière Adéquation terminée."""
+    a_l_aveugle: bool = False
+    """Offre d'alerte tirée dont Théo n'a pas encore donné le Label : son Adéquation ne se montre
+    pas."""
 
 
 @dataclass(frozen=True)
@@ -76,6 +90,7 @@ class FicheOffre:
     label: LabelLu | None
     dossier: str | None
     """Le dossier de sa Candidature, si elle en a une."""
+    a_l_aveugle: bool = False
 
 
 def selection_du_tri() -> Select[tuple[OffreCanonique, datetime]]:
@@ -120,9 +135,10 @@ def _en_attente(session: Session) -> list[_EnAttente]:
         .where(~_a_une_candidature())
     ).all()
     adequations = dernieres_adequations_terminees(session, [offre.id for offre, _, _ in lignes])
+    aveugles = a_l_aveugle(session, [offre.id for offre, _, _ in lignes])
     return [
         _EnAttente(
-            OffreATrier(_resumee(offre), adequations[offre.id]),
+            OffreATrier(_resumee(offre), adequations[offre.id], offre.id in aveugles),
             en_utc(entree_le),
             decision == "plus_tard",
         )
@@ -130,22 +146,30 @@ def _en_attente(session: Session) -> list[_EnAttente]:
     ]
 
 
-def _ordre(offre: OffreATrier) -> tuple[bool, float]:
-    """Les Alertes immédiates en tête, puis par score décroissant."""
-    return (not offre.adequation.alerte_immediate, -(offre.adequation.score or 0.0))
+def _ordre(offre: OffreATrier) -> tuple[bool, bool, float, int]:
+    """Les Offres à l'aveugle en tête, dans l'ordre d'arrivée (leur rang ne dit rien de leur
+    score) ; puis les Alertes immédiates, puis le score décroissant."""
+    if offre.a_l_aveugle:
+        return (False, False, 0.0, offre.offre.id)
+    return (True, not offre.adequation.alerte_immediate, -(offre.adequation.score or 0.0), 0)
 
 
 def lire_tri(session: Session) -> Tri:
     en_attente = _en_attente(session)
     sans_decision = [e.offre for e in en_attente if not e.plus_tard]
+    comptables = [o for o in sans_decision if not o.a_l_aveugle]
     return Tri(
         pile=sorted(
-            (o for o in sans_decision if o.adequation.verdict not in (None, "passer")),
+            (
+                o
+                for o in sans_decision
+                if o.a_l_aveugle or o.adequation.verdict not in (None, "passer")
+            ),
             key=_ordre,
         ),
         plus_tard=sorted((e.offre for e in en_attente if e.plus_tard), key=_ordre),
-        nb_passer=sum(1 for o in sans_decision if o.adequation.verdict == "passer"),
-        nb_eliminees=sum(1 for o in sans_decision if o.adequation.eliminee),
+        nb_passer=sum(1 for o in comptables if o.adequation.verdict == "passer"),
+        nb_eliminees=sum(1 for o in comptables if o.adequation.eliminee),
     )
 
 
@@ -170,6 +194,7 @@ def lire_fiche(session: Session, offre_id: int) -> FicheOffre | None:
         dossier=session.scalar(
             select(CandidatureEnCache.dossier).where(CandidatureEnCache.offre_id == offre_id)
         ),
+        a_l_aveugle=est_a_l_aveugle(session, offre_id),
     )
 
 
@@ -193,15 +218,17 @@ def ecarter(
     note: str | None = None,
 ) -> None:
     """« Pas intéressé » : l'Offre est écartée, avec un Label no-go et son motif facultatif
-    (un Critère éliminatoire, ou une note libre). Lève `OffreInconnue`. L'appelant valide la
-    session."""
+    (un Critère éliminatoire, ou une note libre). Lève `OffreInconnue`, ou `OffreAAveugle` tant
+    que l'Offre attend son Label du golden set. L'appelant valide la session."""
+    _refuser_a_l_aveugle(session, offre_id)
     _decider(session, offre_id, "ecartee", horloge)
     _labelliser(session, offre_id, "no_go", horloge, motif=motif, note=note)
 
 
 def plus_tard(session: Session, offre_id: int, horloge: Horloge) -> None:
     """« Je vois plus tard » : aucun Label, l'Offre attend la fin de la pile. Lève
-    `OffreInconnue`. L'appelant valide la session."""
+    `OffreInconnue` ou `OffreAAveugle`. L'appelant valide la session."""
+    _refuser_a_l_aveugle(session, offre_id)
     _decider(session, offre_id, "plus_tard", horloge)
 
 
@@ -216,13 +243,21 @@ def postuler(
     Label), qu'il valide. Si cette seconde écriture échoue, la Candidature existe quand même
     dans le Dépôt, qui l'emporte : la reconstruction du cache la réinscrit et la rattache à son
     Offre par l'URL, ce qui la retire de la pile ; seul le Label go est perdu.
-    Lève `OffreInconnue`, `CandidatureExistante` ou une erreur du Dépôt.
+    Lève `OffreInconnue`, `OffreAAveugle` (depuis le Tri), `CandidatureExistante` ou une erreur
+    du Dépôt.
     """
+    if depuis_le_tri:
+        _refuser_a_l_aveugle(session, offre_id)
     candidature = creer_candidature(session, depot, offre_id, horloge.aujourd_hui())
     if depuis_le_tri:
         _decider(session, offre_id, "postulee", horloge)
         _labelliser(session, offre_id, "go", horloge)
     return candidature
+
+
+def _refuser_a_l_aveugle(session: Session, offre_id: int) -> None:
+    if est_a_l_aveugle(session, offre_id):
+        raise OffreAAveugle(offre_id)
 
 
 def _decider(session: Session, offre_id: int, decision: DecisionTri, horloge: Horloge) -> None:
@@ -271,7 +306,8 @@ def _marquer_ignorees(session: Session, horloge: Horloge, delai_jours: int) -> i
     ignorees = [
         e.offre.offre.id
         for e in _en_attente(session)
-        if not e.offre.adequation.eliminee
+        if not e.offre.a_l_aveugle  # elle attend son Label ; l'« ignorer » trahirait son Pré-tri
+        and not e.offre.adequation.eliminee
         and e.entree_le.astimezone(PARIS).date() + timedelta(days=delai_jours) <= aujourd_hui
     ]
     for offre_id in ignorees:

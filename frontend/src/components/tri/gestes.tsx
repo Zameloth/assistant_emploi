@@ -128,11 +128,12 @@ export function ToastAnnuler({
   onAjouterMotif: () => void;
   /** Le libellé de chaque geste ; ceux du Tri par défaut. */
   libelles?: Record<string, string>;
-  /** Le geste auquel on peut encore ajouter un motif (« écarter » au Tri, « no_go » aux Labels). */
-  gesteSansMotif?: string;
+  /** Le ou les gestes auxquels on peut encore ajouter un motif (« écarter » au Tri, « no_go »
+   * aux Labels). */
+  gesteSansMotif?: string | readonly string[];
 }) {
   if (!attente) return null;
-  const sansMotif = attente.geste === gesteSansMotif && !attente.motif;
+  const sansMotif = [gesteSansMotif].flat().includes(attente.geste) && !attente.motif;
   return (
     <div
       role="status"

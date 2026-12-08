@@ -4,16 +4,17 @@ Biaisé par ce que l'assistant a laissé passer, le live set sert à repérer un
 mesurer (GLOSSARY.md). Le golden set, lui, vit dans le Dépôt emploi.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, Text
+from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from assistant_emploi.db import Base
 from assistant_emploi.depot.fichiers import NomCritereEliminatoire
 
 ValeurLabel = Literal["go", "no_go"]
+OrigineGolden = Literal["candidature", "alerte"]
 
 MotifNoGo = NomCritereEliminatoire | Literal["autre"]
 """Comme pour le golden set : un Critère éliminatoire, ou « autre » précisé par une note."""
@@ -46,6 +47,16 @@ class OffreGolden(Base):
     offre_id: Mapped[int] = mapped_column(ForeignKey("offre_canonique.id"), primary_key=True)
     id_golden: Mapped[str] = mapped_column(String(128), unique=True)
     ajoutee_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    origine: Mapped[OrigineGolden] = mapped_column(String(16), server_default="candidature")
+    """`candidature` : l'`annonce.md` d'une Candidature passée ; `alerte` : une Offre d'alerte
+    tirée au sort, labellisée à l'aveugle depuis le Tri (#87)."""
+    source: Mapped[str | None] = mapped_column(String)
+    """La Source de l'Offre d'alerte au tirage (plafond par Source et par jour) ; vide sinon."""
+    tiree_le_jour: Mapped[date | None] = mapped_column(Date)
+    """Le jour du tirage, d'après l'horloge ; vide pour une Offre d'une Candidature passée."""
+    devoilee_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """Quand son Label du golden set a été donné : jusque-là, une Offre d'alerte cache au Tri son
+    score, son Verdict et tout ce qui les trahit."""
 
 
 class LabelCoherence(Base):

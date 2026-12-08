@@ -3,7 +3,8 @@ un dépôt git temporaire, la base un SQLite monté par les migrations, la SPA l
 `frontend/dist`. Une Candidature envoyée et sa suggestion « sans réponse » sont déjà là, une
 Candidature en préparation au Dossier prêt à relire, avec une Réponse générée à une Question de
 son formulaire, une Candidature « prête » à soumettre depuis la vue Envoi, trois Offres évaluées
-(entreprises fictives) dans la pile de Tri, deux Offres à labelliser (les `annonce.md` des
+(entreprises fictives) dans la pile de Tri, une Offre d'alerte tirée au sort pour l'aveugle
+(Verdalia, Verdict « passer »), deux Offres à labelliser (les `annonce.md` des
 Candidatures du persona) dans l'onglet Labels, et deux autres, labellisées il y a trois
 semaines, pour son mode cohérence.
 
@@ -299,6 +300,10 @@ with Session(engine) as session, session.begin():
 
 with Session(engine) as session, session.begin():
     importer_annonces(session, depot, horloge)
+    # L'Offre d'alerte tirée au sort (#87) : évaluée « passer », elle arrive pourtant en tête du
+    # Tri, sans score, jusqu'au premier geste de Théo.
+    verdalia = evaluer_offre_fictive(session, "Verdalia", verdict="passer", score=38.0)
+    ajouter_a_labelliser(session, verdalia, f"alerte_{verdalia}", horloge, origine="alerte")
     # Deux Offres du golden set labellisées il y a trois semaines : le mode cohérence les
     # re-présente.
     il_y_a_trois_semaines = HorlogeReglable(horloge.maintenant() - dt.timedelta(days=21))

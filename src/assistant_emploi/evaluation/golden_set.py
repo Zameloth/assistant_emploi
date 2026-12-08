@@ -27,7 +27,7 @@ from assistant_emploi.evaluation.annonces import (
     lieu_de,
     marqueur_restant,
 )
-from assistant_emploi.evaluation.models import MotifNoGo, OffreGolden, ValeurLabel
+from assistant_emploi.evaluation.models import MotifNoGo, OffreGolden, OrigineGolden, ValeurLabel
 from assistant_emploi.horloge import PARIS, Horloge
 from assistant_emploi.suivi.candidatures import OffreInconnue
 
@@ -135,11 +135,23 @@ def _ajouter(
     return True
 
 
-def ajouter_a_labelliser(session: Session, offre_id: int, id_golden: str, horloge: Horloge) -> None:
+def ajouter_a_labelliser(
+    session: Session,
+    offre_id: int,
+    id_golden: str,
+    horloge: Horloge,
+    *,
+    origine: OrigineGolden = "candidature",
+) -> None:
     """Met une Offre canonique dans la pile de l'onglet Labels, sous le nom `id_golden` de son
     futur fichier. L'appelant valide la session."""
     session.add(
-        OffreGolden(offre_id=offre_id, id_golden=id_golden, ajoutee_le=horloge.maintenant())
+        OffreGolden(
+            offre_id=offre_id,
+            id_golden=id_golden,
+            ajoutee_le=horloge.maintenant(),
+            origine=origine,
+        )
     )
 
 
@@ -171,6 +183,14 @@ def offres_a_labelliser(session: Session, golden: GoldenSet) -> list[OffreALabel
     ont été ajoutées."""
     existants = {offre.id for offre in golden.offres} | set(golden.illisibles)
     return [o for o in offres_du_golden_set(session) if o.id_golden not in existants]
+
+
+def devoiler(session: Session, offre_id: int, horloge: Horloge) -> None:
+    """Note que le Label du golden set de l'Offre existe : une Offre d'alerte à l'aveugle montre
+    alors son Adéquation. Sans effet si elle est déjà notée. L'appelant valide la session."""
+    golden = session.get(OffreGolden, offre_id)
+    if golden is not None and golden.devoilee_le is None:
+        golden.devoilee_le = horloge.maintenant()
 
 
 class LabelDejaDonne(Exception):
@@ -232,6 +252,7 @@ def labelliser(
             texte=offre.texte_le_plus_long or "",
         )
     )
+    devoiler(session, offre_id, horloge)
 
 
 CIBLE_GO = 15

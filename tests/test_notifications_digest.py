@@ -241,3 +241,22 @@ def test_un_digest_qui_n_atteint_aucun_appareil_ne_presente_pas_ses_offres(evalu
     envoyer_digest(session, retour, horloge=LE_4_DECEMBRE)
 
     assert retour.envoyees[0].notification.titre == "1 Offre à regarder"
+
+
+def test_le_digest_garde_les_meilleures_offres_et_compte_celles_a_labelliser_sans_score(
+    evaluer, a_l_aveugle, session, push
+):
+    evaluer("Cobaltix", score=88.0)
+    evaluer("Verdalia", score=71.0)
+    a_l_aveugle(evaluer("Pixelia", score=41.0))
+    a_l_aveugle(evaluer("Lumidoc", verdict="passer", score=20.0))
+
+    envoyer_digest(session, push, horloge=LE_4_DECEMBRE)
+
+    [envoi] = push.envoyees
+    assert envoi.notification.titre == "4 Offres à regarder"
+    assert envoi.notification.corps.splitlines() == [
+        "88 · Ingénieur data · Cobaltix",
+        "71 · Ingénieur data · Verdalia",
+        "+ 2 Offres à labelliser",
+    ]

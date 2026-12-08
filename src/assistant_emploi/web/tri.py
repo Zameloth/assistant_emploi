@@ -22,6 +22,7 @@ from assistant_emploi.suivi.candidatures import OffreInconnue
 from assistant_emploi.suivi.models import DecisionTri
 from assistant_emploi.suivi.tri import (
     EtatAdequation,
+    OffreAAveugle,
     OffreATrier,
     OffreResumee,
     ecarter,
@@ -60,7 +61,12 @@ class OffreAffichee(BaseModel):
 
 
 class OffreDuTri(OffreAffichee):
-    adequation: AdequationAffichee
+    adequation: AdequationAffichee | None
+    """Vide pour une Offre d'alerte à l'aveugle : rien ne la remplace, ni score, ni Verdict, ni
+    motif du Pré-tri."""
+    a_l_aveugle: bool
+    """Offre d'alerte tirée au sort : Théo donne d'abord son Label (go ou no-go, `POST
+    /labels/{id}`), puis l'Adéquation s'affiche."""
 
 
 class PileDeTri(BaseModel):
@@ -79,7 +85,9 @@ class LabelAffiche(BaseModel):
 class FicheAffichee(OffreAffichee):
     etat_adequation: EtatAdequation
     adequation: AdequationAffichee | None
-    """Vide tant qu'aucune Adéquation n'est terminée (voir `etat_adequation`)."""
+    """Vide tant qu'aucune Adéquation n'est terminée (voir `etat_adequation`), et pour une Offre
+    d'alerte à l'aveugle."""
+    a_l_aveugle: bool
     decision: DecisionTri | None
     label: LabelAffiche | None
     """Le Label du live set, absent tant que Théo n'a dit ni « Pas intéressé » ni « Je postule »."""
@@ -96,6 +104,9 @@ class MotifPasInteresse(BaseModel):
 
     motif: MotifNoGo | None = None
     note: str | None = None
+
+
+_A_L_AVEUGLE = "Cette Offre attend son Label : go ou no-go d'abord"
 
 
 def _offre(offre: OffreResumee) -> dict[str, object]:
@@ -123,11 +134,17 @@ def _adequation(adequation: AdequationLue) -> AdequationAffichee:
 
 
 def _du_tri(offre: OffreATrier) -> OffreDuTri:
-    return OffreDuTri(**_offre(offre.offre), adequation=_adequation(offre.adequation))
+    return OffreDuTri(
+        **_offre(offre.offre),
+        adequation=None if offre.a_l_aveugle else _adequation(offre.adequation),
+        a_l_aveugle=offre.a_l_aveugle,
+    )
 
 
 @router.get("/tri")
-def tri(session: Annotated[Session, Depends(get_session)]) -> PileDeTri:
+def tri(
+    session: Annotated[Session, Depends(get_session)],
+) -> PileDeTri:
     lu = lire_tri(session)
     return PileDeTri(
         pile=[_du_tri(o) for o in lu.pile],
@@ -138,15 +155,19 @@ def tri(session: Annotated[Session, Depends(get_session)]) -> PileDeTri:
 
 
 @router.get("/offres/{offre_id}")
-def fiche(offre_id: int, session: Annotated[Session, Depends(get_session)]) -> FicheAffichee:
+def fiche(
+    offre_id: int,
+    session: Annotated[Session, Depends(get_session)],
+) -> FicheAffichee:
     lue = lire_fiche(session, offre_id)
     if lue is None:
         raise HTTPException(404, "Offre inconnue")
     label = lue.label
     return FicheAffichee(
         **_offre(lue.offre),
-        etat_adequation=lue.etat_adequation,
-        adequation=_adequation(lue.adequation) if lue.adequation else None,
+        etat_adequation="absente" if lue.a_l_aveugle else lue.etat_adequation,
+        adequation=_adequation(lue.adequation) if lue.adequation and not lue.a_l_aveugle else None,
+        a_l_aveugle=lue.a_l_aveugle,
         decision=lue.decision,
         label=LabelAffiche(valeur=label.valeur, motif=label.motif, note=label.note)
         if label
@@ -189,6 +210,9 @@ def pas_interesse(
     except OffreInconnue as erreur:
         session.rollback()
         raise HTTPException(404, "Offre inconnue") from erreur
+    except OffreAAveugle as erreur:
+        session.rollback()
+        raise HTTPException(409, _A_L_AVEUGLE) from erreur
     session.commit()
     return Response(status_code=204)
 
@@ -205,5 +229,8 @@ def je_vois_plus_tard(
     except OffreInconnue as erreur:
         session.rollback()
         raise HTTPException(404, "Offre inconnue") from erreur
+    except OffreAAveugle as erreur:
+        session.rollback()
+        raise HTTPException(409, _A_L_AVEUGLE) from erreur
     session.commit()
     return Response(status_code=204)

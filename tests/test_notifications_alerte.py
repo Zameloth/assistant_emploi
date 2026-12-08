@@ -154,3 +154,55 @@ def test_une_alerte_sans_appareil_atteint_ne_presente_pas_l_offre(evaluer, sessi
     session.commit()
 
     assert offres_presentees(session) == set()
+
+
+def test_une_offre_a_l_aveugle_recoit_une_notification_neutre_jamais_une_alerte_immediate(
+    evaluer, a_l_aveugle, session, push
+):
+    haute = a_l_aveugle(evaluer("Pixelia", score=91.0, alerte=True))
+    basse = a_l_aveugle(evaluer("Cobaltix", verdict="passer", score=12.0))
+
+    for offre in (haute, basse):
+        envoyer_alerte_immediate(session, push, offre, horloge=LE_4_DECEMBRE)
+    session.commit()
+
+    [premiere, seconde] = [e.notification for e in push.envoyees]
+    assert (premiere.titre, premiere.corps) == (
+        "Une Offre à labelliser",
+        "Ingénieur data · Pixelia",
+    )
+    assert (seconde.titre, seconde.corps) == ("Une Offre à labelliser", "Ingénieur data · Cobaltix")
+    assert (premiere.url, premiere.urgence) == (seconde.url, seconde.urgence) == ("/tri", "high")
+    assert {haute, basse} <= offres_presentees(session)
+
+
+def test_la_notification_neutre_ne_part_qu_une_fois_et_attend_un_appareil(
+    evaluer, a_l_aveugle, session, push
+):
+    offre = a_l_aveugle(evaluer("Pixelia", score=40.0))
+    push.echouer("https://push.example/a", OSError("réseau"))
+    envoyer_alerte_immediate(session, push, offre, horloge=LE_4_DECEMBRE)
+    session.commit()
+    assert offre not in offres_presentees(session)
+
+    marche = PushFactice()
+    envoyer_alerte_immediate(session, marche, offre, horloge=LE_4_DECEMBRE)
+    session.commit()
+    envoyer_alerte_immediate(session, marche, offre, horloge=LE_4_DECEMBRE)
+
+    assert len(marche.envoyees) == 1
+
+
+def test_une_offre_d_alerte_devoilee_ne_recoit_jamais_d_alerte_immediate(
+    evaluer, a_l_aveugle, session, push
+):
+    from assistant_emploi.evaluation.golden_set import devoiler
+
+    offre = a_l_aveugle(evaluer("Pixelia", score=91.0, alerte=True))
+    devoiler(session, offre, LE_4_DECEMBRE)  # Théo vient de voir le score au Tri
+    session.commit()
+
+    resultat = envoyer_alerte_immediate(session, push, offre, horloge=LE_4_DECEMBRE)
+
+    assert resultat is None
+    assert push.envoyees == []

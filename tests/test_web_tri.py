@@ -215,3 +215,111 @@ def test_une_candidature_a_la_main_n_ecrit_aucun_label(client, evaluer):
     assert reponse.json()["offre_id"] == offre_id
     assert client.get(f"/api/offres/{offre_id}").json()["label"] is None
     assert client.get("/api/tri").json()["pile"] == []  # elle a sa Candidature
+
+
+# Offres d'alerte labellisées à l'aveugle (#87)
+
+
+def test_une_offre_d_alerte_tiree_n_expose_ni_score_ni_verdict_ni_rien_qui_les_trahit(
+    client, evaluer, a_l_aveugle
+):
+    offre_id = a_l_aveugle(evaluer("Pixelia", score=87.5, alerte=True, condition="Remote."))
+
+    reponse = client.get("/api/tri")
+
+    [offre] = reponse.json()["pile"]
+    assert offre["id"] == offre_id
+    assert offre["a_l_aveugle"] is True
+    assert offre["adequation"] is None
+    for trahison in (
+        "87.5",
+        "postuler",
+        "Un poste de data chez Pixelia",
+        "Python et SQL",
+        "Remote",
+    ):
+        assert trahison not in reponse.text
+    assert offre["texte"] == "Nous cherchons un ingénieur data. Python, SQL."
+
+
+def test_une_offre_a_l_aveugle_est_dans_la_pile_quel_que_soit_son_verdict_sans_etre_comptee(
+    client, evaluer, a_l_aveugle
+):
+    a_passer = a_l_aveugle(evaluer("Cobaltix", verdict="passer", score=20.0))
+    eliminee = a_l_aveugle(evaluer("Brumeval", eliminee=True))
+    evaluer("Ondalis", verdict="passer", score=30.0)
+
+    tri = client.get("/api/tri").json()
+
+    assert sorted(o["id"] for o in tri["pile"]) == sorted([a_passer, eliminee])
+    assert (tri["nb_passer"], tri["nb_eliminees"]) == (1, 0)
+
+
+def test_les_offres_a_l_aveugle_gardent_leur_rang_d_arrivee_quel_que_soit_leur_score(
+    client, evaluer, a_l_aveugle
+):
+    ordinaire = evaluer("Pixelia", score=99.0, alerte=True)
+    faible = a_l_aveugle(evaluer("Cobaltix", score=41.0))
+    forte = a_l_aveugle(evaluer("Brumeval", score=95.0, alerte=True))
+
+    pile = client.get("/api/tri").json()["pile"]
+
+    assert [o["id"] for o in pile] == [faible, forte, ordinaire]
+
+
+def test_la_fiche_d_une_offre_a_l_aveugle_cache_son_adequation(client, evaluer, a_l_aveugle):
+    offre_id = a_l_aveugle(evaluer("Pixelia", score=87.5, alerte=True))
+
+    reponse = client.get(f"/api/offres/{offre_id}")
+
+    fiche = reponse.json()
+    assert (fiche["a_l_aveugle"], fiche["adequation"]) == (True, None)
+    assert fiche["etat_adequation"] == "absente"  # ni l'état ni le délai ne trahissent le Pré-tri
+    assert "87.5" not in reponse.text
+    assert "postuler" not in reponse.text
+
+
+def test_le_label_donne_depuis_le_tri_devoile_l_adequation_et_le_tri_continue(
+    client, depot, evaluer, a_l_aveugle
+):
+    offre_id = a_l_aveugle(evaluer("Pixelia", score=87.5))
+
+    geste = client.post(f"/api/labels/{offre_id}", json={"valeur": "go"})
+
+    assert geste.status_code == 204
+    [offre] = client.get("/api/tri").json()["pile"]
+    assert offre["a_l_aveugle"] is False
+    assert (offre["adequation"]["score"], offre["adequation"]["verdict"]) == (87.5, "postuler")
+    assert [o.id for o in depot.golden_set().offres if o.id == f"alerte_{offre_id}"] == [
+        f"alerte_{offre_id}"
+    ]
+    assert client.post(f"/api/offres/{offre_id}/plus-tard").status_code == 204
+
+
+def test_ni_ecarter_ni_plus_tard_ni_postuler_avant_le_label_d_une_offre_a_l_aveugle(
+    client, evaluer, a_l_aveugle
+):
+    offre_id = a_l_aveugle(evaluer("Pixelia"))
+
+    assert client.post(f"/api/offres/{offre_id}/ecarter", json={}).status_code == 409
+    assert client.post(f"/api/offres/{offre_id}/plus-tard").status_code == 409
+    assert client.post("/api/candidatures", json={"offre_id": offre_id}).status_code == 409
+    [offre] = client.get("/api/tri").json()["pile"]
+    assert offre["a_l_aveugle"] is True
+
+
+def test_le_tri_et_la_fiche_ne_dependent_pas_du_service_depot(
+    client, depot, evaluer, a_l_aveugle, monkeypatch
+):
+    """Une panne ou une lenteur du Dépôt ne doit pas faire tomber le Tri (rattrapage planifié)."""
+
+    def en_panne():
+        raise RuntimeError("service Dépôt injoignable")
+
+    monkeypatch.setattr(depot, "golden_set", en_panne)
+    offre_id = a_l_aveugle(evaluer("Pixelia", score=87.5))
+
+    [offre] = client.get("/api/tri").json()["pile"]
+    fiche = client.get(f"/api/offres/{offre_id}")
+
+    assert (offre["a_l_aveugle"], fiche.status_code) == (True, 200)

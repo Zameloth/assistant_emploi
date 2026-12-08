@@ -24,6 +24,7 @@ from assistant_emploi.collecte.ats import (
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_engine
 from assistant_emploi.depot.client import client_depot
+from assistant_emploi.evaluation.alerte_aveugle import est_a_l_aveugle
 from assistant_emploi.exploitation.heartbeats import Heartbeats
 from assistant_emploi.horloge import PARIS, HorlogeReelle
 from assistant_emploi.llm.traces import traces_du_processus
@@ -158,6 +159,10 @@ def _pipeline_adequation() -> PipelineAdequation:
     )
 
 
+async def _a_l_aveugle(offre_id: int) -> bool:
+    return await processus.en_session(lambda session: est_a_l_aveugle(session, offre_id))
+
+
 async def _ajouter_l_entreprise_cible(offre_id: int) -> None:
     """L'ajout automatique de l'entreprise de l'Offre aux Entreprises cibles. Un échec (service
     Dépôt, ATS) est journalisé sans faire échouer l'Adéquation : la prochaine Offre de cette
@@ -198,7 +203,8 @@ def construire_app(
     async def evaluer_offre(offre_id: int) -> None:
         """Pré-tri, texte complet et Adéquation complète d'une Offre ; idempotent."""
         adequation = await pipeline_adequation().evaluer(offre_id)
-        if adequation is not None and adequation.alerte_immediate:
+        if adequation is not None and (adequation.alerte_immediate or await _a_l_aveugle(offre_id)):
+            # Une Offre à l'aveugle reçoit une notification neutre, jamais d'Alerte immédiate.
             await mettre_en_file_alerte_immediate(app, offre_id)
         await _ajouter_l_entreprise_cible(offre_id)
 

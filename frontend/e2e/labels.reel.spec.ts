@@ -57,7 +57,7 @@ test("l'onglet Labels n'affiche ni score ni Verdict, et écrit le Label dans le 
     .toContain("valeur: go");
 
   await expect(page.getByText("Aucune Offre à labelliser.")).toBeVisible();
-  await expect(page.getByText("Go 8 / 15")).toBeVisible();
+  await expect(page.getByText("Go 9 / 15")).toBeVisible();
   await expect(page.getByText("No-go 6 / 15")).toBeVisible();
 });
 

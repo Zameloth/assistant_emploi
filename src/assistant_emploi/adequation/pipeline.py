@@ -266,17 +266,26 @@ class PipelineAdequation:
         """
         en_cours = None if reevaluer else await asyncio.to_thread(self._derniere, offre_id)
         if en_cours is not None and en_cours.etape == "terminee":
+            await self._texte_de_la_carte_a_l_aveugle(offre_id)  # reprise après une panne
             return en_cours
         offre = await asyncio.to_thread(self._offre, offre_id)
         contexte = await self._contexte.lire()
         if en_cours is None:
             en_cours = await self._pre_trier(offre, contexte)
             if en_cours.etape == "terminee":
+                await self._texte_de_la_carte_a_l_aveugle(offre_id)
                 return en_cours
         texte = await asyncio.to_thread(self._texte_complet, offre_id)
         offre = await asyncio.to_thread(self._offre, offre_id)  # l'ATS a pu compléter ses champs
         jugement = await self._adequation_complete(offre, contexte, texte, en_cours.champs)
         return await asyncio.to_thread(self._finaliser, en_cours.id, jugement)
+
+    async def _texte_de_la_carte_a_l_aveugle(self, offre_id: int) -> None:
+        """La carte à l'aveugle montre le texte : complet pour toutes les Offres tirées, sinon son
+        état dirait si le Pré-tri a éliminé l'Offre. Idempotent : un texte déjà fourni par l'ATS
+        n'est pas redemandé."""
+        if await asyncio.to_thread(self._a_l_aveugle, offre_id):
+            await asyncio.to_thread(self._texte_complet, offre_id)
 
     async def _pre_trier(self, offre: _Offre, contexte: Contexte) -> AdequationLue:
         """Première passe, sur le résumé ; enregistrée aussitôt, pour ne jamais la repayer."""
@@ -366,6 +375,13 @@ class PipelineAdequation:
     def _derniere(self, offre_id: int) -> AdequationLue | None:
         with Session(self._engine) as session:
             return derniere_adequation(session, offre_id)
+
+    def _a_l_aveugle(self, offre_id: int) -> bool:
+        # Import tardif : `evaluation.alerte_aveugle` lit lui-même les Adéquations de ce module.
+        from assistant_emploi.evaluation.alerte_aveugle import est_a_l_aveugle
+
+        with Session(self._engine) as session:
+            return est_a_l_aveugle(session, offre_id)
 
     def _offre(self, offre_id: int) -> _Offre:
         with Session(self._engine) as session:

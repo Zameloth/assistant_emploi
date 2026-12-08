@@ -122,6 +122,13 @@ export function PageOffre({ id }: { id: string }) {
         >
           Voir la Candidature
         </Link>
+      ) : fiche.a_l_aveugle ? (
+        <p className="text-sm">
+          Cette Offre attend votre Label : go ou no-go d'abord, avant tout score.{" "}
+          <Link to="/tri" className="text-primary underline">
+            Donner mon Label au Tri
+          </Link>
+        </p>
       ) : (
         !decidee && (
           <BoutonsGestes gestes={gestesPossibles} desactives={enCours} onGeste={demander} />
@@ -135,6 +142,7 @@ export function PageOffre({ id }: { id: string }) {
       {fiche.adequation ? (
         <AdequationDepliee adequation={fiche.adequation} />
       ) : (
+        !fiche.a_l_aveugle &&
         fiche.etat_adequation !== "terminee" && (
           <p className="text-sm text-muted-foreground">
             {ETATS_ADEQUATION[fiche.etat_adequation]}
