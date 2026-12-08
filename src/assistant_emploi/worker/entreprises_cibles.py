@@ -14,10 +14,9 @@ import logging
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
 
-from sqlalchemy import Engine, exists, or_, select
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from assistant_emploi.adequation.models import Adequation
 from assistant_emploi.adequation.pipeline import derniere_adequation
 from assistant_emploi.collecte.ats.adaptateurs import SmartRecruiters
 from assistant_emploi.collecte.ats.client import Client
@@ -30,7 +29,6 @@ from assistant_emploi.collecte.url import analyser_url
 from assistant_emploi.depot.fichiers import AccesAts, EntrepriseCible
 from assistant_emploi.depot.port import Depot, EcritureRefusee, EcrituresBloquees
 from assistant_emploi.evaluation.alerte_aveugle import est_a_l_aveugle
-from assistant_emploi.evaluation.models import OffreGolden
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.notifications.digest import SECTIONS_DIGEST
 
@@ -127,38 +125,6 @@ def _identite_smartrecruiters(client: Client, urls: Sequence[str], entreprise: s
         )
         return None
     return publiee.entreprise
-
-
-def offres_du_polling_sans_adequation(engine: Engine) -> list[int]:
-    """Les Offres du board d'une Entreprise cible suivie qui n'ont encore aucune Adéquation et
-    que le polling n'a pas écartées, hors golden set : un polling interrompu entre le commit et
-    la mise en file les a laissées là."""
-    with Session(engine) as session:
-        cles = list(session.scalars(select(EtatEntrepriseCible.cle)))
-        if not cles:
-            return []
-        return list(
-            session.scalars(
-                select(OffreCanonique.id)
-                .where(
-                    or_(
-                        *(
-                            OffreCanonique.cle_ats.startswith(f"{cle}:", autoescape=True)
-                            for cle in cles
-                        )
-                    ),
-                    ~exists().where(Adequation.offre_id == OffreCanonique.id),
-                    # Le golden set des Candidatures passées les garde sans Adéquation exprès : à
-                    # l'aveugle. Une Offre d'alerte, elle, a besoin de la sienne pour entrer au Tri.
-                    ~exists().where(
-                        OffreGolden.offre_id == OffreCanonique.id,
-                        OffreGolden.origine == "candidature",
-                    ),
-                    OffreCanonique.ecartee_du_pre_tri.is_(None),
-                )
-                .order_by(OffreCanonique.id)
-            )
-        )
 
 
 def _a_annoncer():

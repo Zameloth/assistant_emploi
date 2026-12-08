@@ -8,6 +8,10 @@ Contrat = Literal[
 ]
 """Le vocabulaire fermé des contrats ; `alternance` couvre aussi l'apprentissage."""
 
+Mention = Literal["recrutement_actif", "candidature_simplifiee"]
+"""Ce qu'un email d'alerte dit de l'Offre en plus de ses champs, gardé sur l'Apparition :
+`candidature_simplifiee` annonce que l'Envoi passera par la vue Envoi (formulaire de la Source)."""
+
 Teletravail = Literal["sur_site", "hybride", "full_remote"]
 """Mode de travail ; `full_remote` reprend le vocabulaire de `attentes.yaml`."""
 

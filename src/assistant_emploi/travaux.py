@@ -1,5 +1,8 @@
 """Ce que web et worker partagent de la file de travaux : le nom des travaux et la connexion."""
 
+import asyncio
+from collections.abc import Callable
+
 from procrastinate import App, PsycopgConnector
 from procrastinate.exceptions import AlreadyEnqueued
 from sqlalchemy.engine import make_url
@@ -25,6 +28,8 @@ FILE_NAVIGATEUR = "navigateur"
 """La file des ordres du `pilote`. Le worker ne la lit jamais : il ne joint pas le CDP."""
 FILE_PAR_DEFAUT = "default"
 """La file de tous les autres travaux, la seule que lit le worker."""
+NOM_TRAVAIL_LECTURE_ALERTES = "collecte.lecture_alertes"
+"""Lit les emails d'alerte en attente de lecture ; sans argument."""
 
 
 def connector_depuis_url(database_url: str) -> PsycopgConnector:
@@ -46,6 +51,21 @@ async def mettre_en_file_adequation(job_queue: App, offre_id: int) -> int | None
         return await tache.defer_async(offre_id=offre_id)
     except AlreadyEnqueued:
         return None
+
+
+def adequations_depuis_un_fil(job_queue: App) -> Callable[[list[int]], None]:
+    """Pour un travail qui s'exécute dans un fil (`asyncio.to_thread`) : une fonction qui met en
+    file l'Adéquation de chaque Offre par la boucle d'événements de l'appelant, et attend que ce
+    soit fait. À créer dans la boucle, avant de passer au fil."""
+    boucle = asyncio.get_running_loop()
+
+    def mettre_en_file(offres: list[int]) -> None:
+        for offre_id in offres:
+            asyncio.run_coroutine_threadsafe(
+                mettre_en_file_adequation(job_queue, offre_id), boucle
+            ).result()
+
+    return mettre_en_file
 
 
 async def mettre_en_file_alerte_immediate(job_queue: App, offre_id: int) -> int | None:
@@ -127,6 +147,20 @@ async def mettre_en_file_ouverture_offre(job_queue: App, url: str) -> int | None
     )
     try:
         return await tache.defer_async(url=url)
+    except AlreadyEnqueued:
+        return None
+
+
+async def mettre_en_file_lecture_alertes(job_queue: App) -> int | None:
+    """Met en file la lecture des emails d'alerte ; `None` si elle y attend déjà : elle lira
+    aussi les messages relevés depuis. Une seule lecture à la fois, pour qu'un message ne soit
+    jamais lu deux fois en même temps."""
+    verrou = "lecture_alertes"
+    tache = job_queue.configure_task(
+        name=NOM_TRAVAIL_LECTURE_ALERTES, queueing_lock=verrou, lock=verrou
+    )
+    try:
+        return await tache.defer_async()
     except AlreadyEnqueued:
         return None
 

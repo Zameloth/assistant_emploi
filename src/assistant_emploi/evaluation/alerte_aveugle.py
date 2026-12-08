@@ -17,8 +17,8 @@ Fuite de timing acceptée (décision de Théo) : l'Offre éliminée au Pré-tri 
 courte, donc elle est notifiée et entre au Tri plus tôt que celle qui passe ; le mécanisme ne
 change pas, seul un observateur qui chronomètre les notifications peut le déduire.
 
-Contrat d'appel : `tirer_pour_l_aveugle` est appelé par la lecture des alertes (#88, pas encore
-livrée : rien ne l'appelle aujourd'hui), seulement pour une Offre nouvellement créée
+Contrat d'appel : `tirer_pour_l_aveugle` est appelé par la lecture des alertes
+(`collecte.alertes.lecture`), seulement pour une Offre nouvellement créée
 (`resultat.creee` de `enregistrer_offre`), dans la même transaction, avant la mise en file de son
 Adéquation (sinon une notification pourrait partir avant le tirage).
 """

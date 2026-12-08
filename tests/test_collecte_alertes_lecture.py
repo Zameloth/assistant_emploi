@@ -1,0 +1,463 @@
+"""La lecture des alertes à sa couture : les messages relevés de `Folders/Alertes` (boîte factice,
+puis base SQLite) deviennent des Offres et des Apparitions, et leur statut de lecture est noté.
+
+Le lecteur est choisi par l'expéditeur exact (`LECTEURS`) ; les tests qui simulent un lecteur en
+panne ou un gabarit changé passent leur propre table.
+"""
+
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from assistant_emploi.collecte.alertes.lecture import (
+    LECTEURS,
+    Lecteur,
+    lire_alertes,
+    remettre_en_lecture,
+)
+from assistant_emploi.collecte.models import Apparition, OffreCanonique
+from assistant_emploi.collecte.service import enregistrer_offre
+from assistant_emploi.evaluation.models import OffreGolden
+from assistant_emploi.exploitation.lecture_alertes import LectureSource, lectures_par_source
+from assistant_emploi.horloge import PARIS, HorlogeReglable
+from assistant_emploi.messagerie.factice import MessagerieFactice
+from assistant_emploi.messagerie.models import MessageReleve
+from assistant_emploi.messagerie.port import ALERTES
+from assistant_emploi.messagerie.releve import relever
+
+FIXTURES = Path(__file__).parent / "fixtures" / "alertes" / "linkedin"
+INSTANT = datetime(2026, 12, 8, 9, 0, tzinfo=PARIS)
+
+
+@pytest.fixture
+def horloge():
+    return HorlogeReglable(INSTANT)
+
+
+@pytest.fixture
+def boite():
+    return MessagerieFactice()
+
+
+def _en_utc(instant: datetime) -> datetime:
+    return instant.replace(tzinfo=UTC) if instant.tzinfo is None else instant.astimezone(UTC)
+
+
+def _relever(boite, engine, horloge, *emails: bytes, dossier: str = ALERTES) -> None:
+    for eml in emails:
+        boite.deposer(dossier, eml)
+    relever(boite, engine, horloge)
+
+
+def _fixture(nom: str) -> bytes:
+    return (FIXTURES / nom).read_bytes()
+
+
+def _messages(engine) -> list[MessageReleve]:
+    with Session(engine) as session:
+        return list(session.scalars(select(MessageReleve).order_by(MessageReleve.id)))
+
+
+def _offres(engine) -> list[OffreCanonique]:
+    with Session(engine) as session:
+        return list(session.scalars(select(OffreCanonique).order_by(OffreCanonique.id)))
+
+
+def _apparitions(engine) -> list[Apparition]:
+    with Session(engine) as session:
+        return list(session.scalars(select(Apparition).order_by(Apparition.id)))
+
+
+def test_un_email_linkedin_releve_devient_une_offre_et_son_apparition_mise_en_file(
+    engine, boite, horloge
+):
+    _relever(boite, engine, horloge, _fixture("une_offre.eml"))
+    en_file: list[int] = []
+
+    lire_alertes(engine, horloge, mettre_en_file=en_file.extend)
+
+    (offre,) = _offres(engine)
+    assert (offre.entreprise, offre.titre, offre.ville, offre.teletravail) == (
+        "Lumen Analytics",
+        "Data Scientist junior (H/F)",
+        "Paris",
+        "hybride",
+    )
+    (apparition,) = _apparitions(engine)
+    assert apparition.source == "linkedin"
+    assert apparition.cle_source == "linkedin:4000000001"
+    assert _en_utc(apparition.vue_le) == datetime(2026, 12, 7, 8, 12, tzinfo=UTC)  # le message
+    assert apparition.mentions == ["recrutement_actif", "candidature_simplifiee"]
+    assert en_file == [offre.id]
+    (message,) = _messages(engine)
+    assert (message.statut, message.source_lecture) == ("lu", "linkedin")
+    assert (message.offres_vues, message.offres_nouvelles) == (1, 1)
+    assert _en_utc(message.lu_le) == INSTANT.astimezone(UTC)
+
+
+def _le_lendemain(eml: bytes) -> bytes:
+    """Le même email d'alerte, reçu le lendemain (autre Message-ID)."""
+    return eml.replace(b"Mon, 07 Dec 2026 08:12", b"Tue, 08 Dec 2026 08:12").replace(
+        b"<alerte-linkedin-001@", b"<alerte-linkedin-002@"
+    )
+
+
+def test_la_meme_offre_dans_deux_emails_successifs_donne_une_offre_et_deux_apparitions(
+    engine, boite, horloge
+):
+    _relever(boite, engine, horloge, _fixture("une_offre.eml"))
+    lire_alertes(engine, horloge)
+    _relever(boite, engine, horloge, _le_lendemain(_fixture("une_offre.eml")))
+    en_file: list[int] = []
+
+    lire_alertes(engine, horloge, mettre_en_file=en_file.extend)
+
+    (offre,) = _offres(engine)
+    assert [a.offre_id for a in _apparitions(engine)] == [offre.id, offre.id]
+    assert _en_utc(offre.derniere_vue_le) == datetime(2026, 12, 8, 8, 12, tzinfo=UTC)
+    assert en_file == []  # déjà connue : pas de nouvelle Adéquation
+    premier, second = _messages(engine)
+    assert (second.statut, second.offres_vues, second.offres_nouvelles) == ("lu", 1, 0)
+    assert premier.statut == "lu"
+
+
+def _eml(expediteur: str, message_id: str, html: str = "<p>Rien à lire.</p>") -> bytes:
+    return (
+        f"From: {expediteur}\r\nTo: candidat@example.com\r\nSubject: Alerte\r\n"
+        f"Date: Mon, 07 Dec 2026 08:00:00 +0100\r\nMessage-ID: {message_id}\r\n"
+        f"Content-Type: text/html; charset=utf-8\r\n\r\n{html}\r\n"
+    ).encode()
+
+
+def test_un_expediteur_sans_lecteur_connu_ou_inconnu_laisse_son_message_sans_lecteur(
+    engine, boite, horloge
+):
+    _relever(
+        boite,
+        engine,
+        horloge,
+        _eml("no-reply@indeed.com", "<reco-1@indeed.example.com>"),
+        _eml("alertes@jobs.example.net", "<inconnu-1@jobs.example.net>"),
+    )
+
+    assert lire_alertes(engine, horloge) == []
+
+    assert [(m.statut, m.source_lecture) for m in _messages(engine)] == [
+        ("sans_lecteur", None),
+        ("sans_lecteur", None),
+    ]
+    assert _offres(engine) == []
+
+
+def _en_panne(message):
+    raise ValueError("carte illisible")
+
+
+def test_un_lecteur_qui_leve_laisse_son_message_en_erreur_sans_rien_enregistrer(
+    engine, boite, horloge
+):
+    lecteurs = {**LECTEURS, "alertes@jobs.example.net": Lecteur("exemple", _en_panne)}
+    _relever(
+        boite,
+        engine,
+        horloge,
+        _eml("alertes@jobs.example.net", "<panne-1@jobs.example.net>"),
+        _fixture("une_offre.eml"),
+    )
+
+    lire_alertes(engine, horloge, lecteurs=lecteurs)
+
+    en_panne, linkedin = _messages(engine)
+    assert (en_panne.statut, en_panne.source_lecture) == ("en_erreur", "exemple")
+    assert "carte illisible" in en_panne.erreur_lecture
+    assert en_panne.offres_vues is None
+    assert linkedin.statut == "lu"  # l'erreur n'arrête pas la lecture des suivants
+    assert len(_offres(engine)) == 1
+
+
+def test_zero_offre_d_un_expediteur_qui_a_un_lecteur_met_le_message_en_erreur(
+    engine, boite, horloge
+):
+    # Un gabarit d'email changé : le lecteur LinkedIn ne reconnaît plus aucune carte.
+    _relever(
+        boite,
+        engine,
+        horloge,
+        _eml("jobalerts-noreply@linkedin.com", "<gabarit-1@linkedin.example.com>"),
+    )
+
+    lire_alertes(engine, horloge)
+
+    (message,) = _messages(engine)
+    assert (message.statut, message.source_lecture) == ("en_erreur", "linkedin")
+    assert "aucune Offre" in message.erreur_lecture
+
+
+def test_une_offre_nouvelle_clairement_hors_de_france_est_ecartee_sans_partir_en_adequation(
+    engine, boite, horloge
+):
+    _relever(boite, engine, horloge, _fixture("hors_france.eml"))
+    en_file: list[int] = []
+
+    lire_alertes(engine, horloge, mettre_en_file=en_file.extend)
+
+    londres, nantes = _offres(engine)
+    assert londres.ecartee_du_pre_tri == "hors France"
+    assert nantes.ecartee_du_pre_tri is None
+    assert en_file == [nantes.id]
+
+
+def _tirees(engine) -> list[OffreGolden]:
+    with Session(engine) as session:
+        return list(session.scalars(select(OffreGolden).where(OffreGolden.origine == "alerte")))
+
+
+def test_les_offres_nouvelles_sont_tirees_pour_l_aveugle_avant_leur_mise_en_file(
+    engine, boite, horloge
+):
+    _relever(boite, engine, horloge, _fixture("plus_de_30_offres.eml"))
+    tirees_a_la_mise_en_file: list[int] = []
+
+    lire_alertes(
+        engine,
+        horloge,
+        mettre_en_file=lambda ids: tirees_a_la_mise_en_file.append(len(_tirees(engine))),
+    )
+
+    tirees = _tirees(engine)
+    # 32 Offres nouvelles : le tirage en retient plus de 3, plafonnées à 3 par Source et par jour.
+    assert [(o.source, o.tiree_le_jour) for o in tirees] == [("linkedin", INSTANT.date())] * 3
+    assert tirees_a_la_mise_en_file == [3]  # déjà tirées quand leur Adéquation part en file
+
+
+def test_une_offre_deja_connue_n_est_jamais_tiree_pour_l_aveugle(engine, boite, horloge):
+    vues_avant = datetime(2026, 12, 7, 18, 0, tzinfo=UTC)
+    with Session(engine) as session, session.begin():
+        for k in range(32):  # les Offres de l'email, déjà collées à la main
+            enregistrer_offre(
+                session,
+                vue_le=vues_avant,
+                entreprise=f"Entreprise {k}",
+                titre="Data Scientist",
+                url=f"https://www.linkedin.com/jobs/view/{4000000100 + k}/",
+            )
+    _relever(boite, engine, horloge, _fixture("plus_de_30_offres.eml"))
+
+    assert lire_alertes(engine, horloge) == []
+
+    assert _tirees(engine) == []
+    (message,) = _messages(engine)
+    assert (message.offres_vues, message.offres_nouvelles) == (32, 0)
+
+
+def test_apres_correction_les_messages_en_erreur_remis_en_lecture_sont_lus_sans_doublon(
+    engine, boite, horloge
+):
+    lecteur_casse = {"jobalerts-noreply@linkedin.com": Lecteur("linkedin", _en_panne)}
+    _relever(boite, engine, horloge, _fixture("une_offre.eml"))
+    lire_alertes(engine, horloge, lecteurs=lecteur_casse)
+    en_file: list[int] = []
+
+    assert remettre_en_lecture(engine) == 1
+    lire_alertes(engine, horloge, mettre_en_file=en_file.extend)  # le lecteur corrigé
+    assert remettre_en_lecture(engine) == 0  # une seconde remise en lecture ne trouve rien
+    lire_alertes(engine, horloge, mettre_en_file=en_file.extend)
+
+    (message,) = _messages(engine)
+    assert (message.statut, message.erreur_lecture) == ("lu", None)
+    (offre,) = _offres(engine)
+    assert len(_apparitions(engine)) == 1
+    assert en_file == [offre.id]
+
+
+def test_la_derniere_lecture_reussie_et_les_messages_en_erreur_se_lisent_par_source(
+    engine, boite, horloge
+):
+    lecteurs = {**LECTEURS, "alertes@jobs.example.net": Lecteur("exemple", _en_panne)}
+    _relever(boite, engine, horloge, _fixture("une_offre.eml"))
+    lire_alertes(engine, horloge, lecteurs=lecteurs)
+    horloge.avancer(timedelta(hours=1))
+    _relever(boite, engine, horloge, _eml("alertes@jobs.example.net", "<panne-2@jobs.example.net>"))
+    _relever(
+        boite,
+        engine,
+        horloge,
+        _eml("jobalerts-noreply@linkedin.com", "<vide@linkedin.example.com>"),
+    )
+    lire_alertes(engine, horloge, lecteurs=lecteurs)
+
+    with Session(engine) as session:
+        lectures = lectures_par_source(session)
+
+    assert lectures == [
+        LectureSource("exemple", derniere_lecture_reussie_le=None, messages_en_erreur=1),
+        LectureSource(
+            "linkedin",
+            derniere_lecture_reussie_le=INSTANT.astimezone(UTC),
+            messages_en_erreur=1,
+        ),
+    ]
+
+
+def test_un_message_sans_lecteur_est_remis_en_lecture_quand_son_expediteur_en_a_un(
+    engine, boite, horloge
+):
+    # Des alertes reçues avant le lecteur de leur Source restent `sans_lecteur` ; une fois le
+    # lecteur ajouté à la table, la remise en lecture les reprend, pas les autres.
+    _relever(
+        boite,
+        engine,
+        horloge,
+        _eml("alertes@jobs.example.net", "<avant-1@jobs.example.net>"),
+        _eml("inconnu@ailleurs.example.org", "<inconnu-2@ailleurs.example.org>"),
+    )
+    lire_alertes(engine, horloge)
+    avec_lecteur = {**LECTEURS, "alertes@jobs.example.net": Lecteur("exemple", _en_panne)}
+
+    assert remettre_en_lecture(engine, lecteurs=avec_lecteur) == 1
+
+    assert [m.statut for m in _messages(engine)] == ["en_attente_de_lecture", "sans_lecteur"]
+
+
+def test_une_offre_nouvelle_hors_de_france_n_est_jamais_tiree_pour_l_aveugle(
+    engine, boite, horloge
+):
+    # Elle n'aura jamais d'Adéquation, donc n'irait jamais au Tri : tirée, elle occuperait une
+    # place du golden set sans pouvoir être labellisée. Six Offres d'abord, pour que celle de
+    # Londres reçoive l'identifiant 7, que le tirage retiendrait.
+    with Session(engine) as session, session.begin():
+        for k in range(6):
+            enregistrer_offre(
+                session, vue_le=INSTANT, entreprise=f"Entreprise {k}", titre="Data Scientist"
+            )
+    _relever(boite, engine, horloge, _fixture("hors_france.eml"))
+
+    lire_alertes(engine, horloge)
+
+    londres = _offres(engine)[6]
+    assert (londres.id, londres.ecartee_du_pre_tri) == (7, "hors France")
+    assert londres.id not in [o.offre_id for o in _tirees(engine)]
+
+
+def test_les_offres_nouvelles_d_un_email_d_alerte_de_plus_de_7_jours_ne_partent_pas_en_adequation(
+    engine, boite
+):
+    # Au premier déploiement, la Relève stocke tout l'historique de `Folders/Alertes` : comme au
+    # premier passage du polling, les Offres anciennes sont enregistrées, pour être reconnues
+    # ensuite, sans plus.
+    horloge = HorlogeReglable(datetime(2026, 12, 15, 9, 0, tzinfo=PARIS))  # email du 7
+    _relever(boite, engine, horloge, _fixture("une_offre.eml"))
+    en_file: list[int] = []
+
+    lire_alertes(engine, horloge, mettre_en_file=en_file.extend)
+
+    (offre,) = _offres(engine)
+    assert offre.ecartee_du_pre_tri == "alerte de plus de 7 jours"
+    assert en_file == []
+    assert _tirees(engine) == []
+    (message,) = _messages(engine)
+    assert (message.statut, message.offres_nouvelles) == ("lu", 1)
+
+
+def _recu_le(eml: bytes, date: bytes, message_id: bytes) -> bytes:
+    """Le même email d'alerte, reçu à une autre date (autre Message-ID)."""
+    for ancienne in (b"Mon, 07 Dec 2026 08:12", b"Tue, 08 Dec 2026 07:45"):
+        eml = eml.replace(ancienne, date)
+    for ancien in (b"<alerte-linkedin-001@", b"<alerte-linkedin-040@"):
+        eml = eml.replace(ancien, message_id)
+    return eml
+
+
+def test_une_offre_d_un_vieil_email_revue_dans_un_email_recent_part_en_adequation(engine, boite):
+    # Premier déploiement : l'historique (email du 7) puis l'email d'hier montrent la même Offre.
+    # Six Offres d'abord, pour qu'elle reçoive l'identifiant 7, que le tirage retient.
+    horloge = HorlogeReglable(datetime(2026, 12, 15, 9, 0, tzinfo=PARIS))
+    with Session(engine) as session, session.begin():
+        for k in range(6):
+            enregistrer_offre(
+                session, vue_le=INSTANT, entreprise=f"Entreprise {k}", titre="Data Scientist"
+            )
+    recent = _recu_le(_fixture("une_offre.eml"), b"Mon, 14 Dec 2026 08:12", b"<recent-1@")
+    _relever(boite, engine, horloge, _fixture("une_offre.eml"), recent)
+    en_file: list[int] = []
+
+    lire_alertes(engine, horloge, mettre_en_file=en_file.extend)
+
+    offre = _offres(engine)[6]
+    assert (offre.id, offre.ecartee_du_pre_tri) == (7, None)
+    assert en_file == [offre.id]
+    assert [o.offre_id for o in _tirees(engine)] == [offre.id]
+
+
+def test_une_offre_hors_france_reste_ecartee_quel_que_soit_l_age_de_l_email(engine, boite):
+    horloge = HorlogeReglable(datetime(2026, 12, 16, 9, 0, tzinfo=PARIS))  # email du 8
+    _relever(boite, engine, horloge, _fixture("hors_france.eml"))
+    lire_alertes(engine, horloge)
+    londres, nantes = _offres(engine)
+    assert (londres.ecartee_du_pre_tri, nantes.ecartee_du_pre_tri) == (
+        "hors France",  # le motif le plus fort
+        "alerte de plus de 7 jours",
+    )
+    recent = _recu_le(_fixture("hors_france.eml"), b"Tue, 15 Dec 2026 07:45", b"<recent-2@")
+    _relever(boite, engine, horloge, recent)
+    en_file: list[int] = []
+
+    lire_alertes(engine, horloge, mettre_en_file=en_file.extend)
+
+    londres, nantes = _offres(engine)
+    assert (londres.ecartee_du_pre_tri, nantes.ecartee_du_pre_tri) == ("hors France", None)
+    assert en_file == [nantes.id]
+
+
+def test_un_message_qu_une_autre_lecture_a_fini_pendant_le_lecteur_n_est_pas_ecrit_deux_fois(
+    engine, boite, horloge
+):
+    # Le lecteur tourne hors transaction : une lecture concurrente peut finir le message pendant
+    # ce temps. La seconde n'y écrit plus rien.
+    def lecteur_double(message):
+        with Session(engine) as session, session.begin():
+            session.scalars(select(MessageReleve)).one().statut = "lu"
+        return LECTEURS["jobalerts-noreply@linkedin.com"].lire(message)
+
+    _relever(boite, engine, horloge, _fixture("une_offre.eml"))
+
+    lire_alertes(
+        engine,
+        horloge,
+        lecteurs={"jobalerts-noreply@linkedin.com": Lecteur("linkedin", lecteur_double)},
+    )
+
+    assert _offres(engine) == []
+    (message,) = _messages(engine)
+    assert (message.statut, message.lu_le, message.offres_vues) == ("lu", None, None)
+
+
+class _TableEnPanne(dict):
+    """Une table des lecteurs qui échoue sur un expéditeur : une erreur hors du lecteur."""
+
+    def get(self, expediteur, defaut=None):
+        if expediteur == "alertes@jobs.example.net":
+            raise RuntimeError("panne inattendue")
+        return super().get(expediteur, defaut)
+
+
+def test_une_erreur_inattendue_sur_un_message_le_met_en_erreur_et_n_arrete_pas_les_suivants(
+    engine, boite, horloge
+):
+    _relever(
+        boite,
+        engine,
+        horloge,
+        _eml("alertes@jobs.example.net", "<panne-3@jobs.example.net>"),
+        _fixture("une_offre.eml"),
+    )
+
+    lire_alertes(engine, horloge, lecteurs=_TableEnPanne(LECTEURS))
+
+    en_panne, linkedin = _messages(engine)
+    assert en_panne.statut == "en_erreur"
+    assert "panne inattendue" in en_panne.erreur_lecture
+    assert linkedin.statut == "lu"

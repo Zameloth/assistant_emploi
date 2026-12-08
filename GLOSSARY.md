@@ -63,7 +63,7 @@ L'ensemble figé d'Offres labellisées à l'aveugle par Théo, qui sert à mesur
 _Avoid_: jeu doré, dataset, jeu de test
 
 **Offre d'alerte**:
-Une Offre qu'un email d'alerte d'une Source (LinkedIn, WTTJ…) a fait entrer dans l'assistant, par opposition à celles que le polling d'une Entreprise cible ou la saisie à la main apportent. Le mot « alerte » n'a ici aucun rapport avec l'Alerte immédiate, qui est une notification. Elle est créée par la lecture des alertes (#88, pas encore livrée).
+Une Offre qu'un email d'alerte d'une Source (LinkedIn, WTTJ…) a fait entrer dans l'assistant, par opposition à celles que le polling d'une Entreprise cible ou la saisie à la main apportent. Le mot « alerte » n'a ici aucun rapport avec l'Alerte immédiate, qui est une notification. Elle est créée par la lecture des alertes, qui lit chaque email d'alerte avec le lecteur de son expéditeur.
 _Avoid_: alerte (tout court : ambigu avec Alerte immédiate)
 
 **Offre d'alerte à l'aveugle**:

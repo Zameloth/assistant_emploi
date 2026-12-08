@@ -15,7 +15,7 @@ from assistant_emploi.collecte.dedup import (
 )
 from assistant_emploi.collecte.models import Apparition, OffreCanonique
 from assistant_emploi.collecte.url import analyser_url, normaliser_url
-from assistant_emploi.collecte.vocabulaire import INCONNUS, ChampsCollectes
+from assistant_emploi.collecte.vocabulaire import INCONNUS, ChampsCollectes, Mention
 
 
 class InformationsManquantes(ValueError):
@@ -93,6 +93,7 @@ def enregistrer_offre(
     fenetre: timedelta = FENETRE_PAR_DEFAUT,
     champs_requis: tuple[str, ...] = ("entreprise", "titre"),
     cle_ats: str | None = None,
+    mentions: tuple[Mention, ...] = (),
 ) -> Result:
     """Rattache une Offre vue à son Offre canonique, qu'elle crée si elle est inconnue.
 
@@ -109,6 +110,8 @@ def enregistrer_offre(
 
     `cle_ats` (`<ats>:<slug>:<id>`) remplace celle que l'URL révèle : le polling la connaît par
     l'API de l'ATS, quelle que soit la forme de l'URL de candidature.
+
+    `mentions` (lecture des alertes) est gardé sur l'Apparition.
     """
     if vue_le.tzinfo is None:
         raise ValueError("vue_le doit porter un fuseau horaire")
@@ -125,11 +128,11 @@ def enregistrer_offre(
     source = source or (reference.source if reference else "manuel")
     try:
         return _enregistrer(
-            session, entrante, source, url, texte, collectes, fenetre, champs_requis
+            session, entrante, source, url, texte, collectes, fenetre, champs_requis, mentions
         )
     except IntegrityError:
         return _enregistrer(
-            session, entrante, source, url, texte, collectes, fenetre, champs_requis
+            session, entrante, source, url, texte, collectes, fenetre, champs_requis, mentions
         )
 
 
@@ -142,6 +145,7 @@ def _enregistrer(
     collectes: ChampsCollectes,
     fenetre: timedelta,
     champs_requis: tuple[str, ...],
+    mentions: tuple[Mention, ...],
 ) -> Result:
     correspondance = dedupliquer(
         entrante, _offres_connues(session, entrante, fenetre), fenetre=fenetre
@@ -187,6 +191,7 @@ def _enregistrer(
             url_normalisee=entrante.url,
             texte=texte,
             vue_le=entrante.vue_le,
+            mentions=list(mentions),
         )
         session.add(apparition)
         session.flush()
