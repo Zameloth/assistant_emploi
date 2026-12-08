@@ -108,29 +108,40 @@ simple trait d'union reste dans l'intitulé (« Data Engineer - Big Data »)."""
 
 def intitule_de(texte: str, entreprise: str) -> str | None:
     """L'intitulé du premier titre de l'annonce, dans un ordre ou l'autre (`# Entreprise —
-    Intitulé (détails)`, `# Entreprise : Intitulé`, `# Intitulé — Entreprise`), sans précision
-    entre parenthèses ; `None` sans titre, ou si le titre ne nomme que l'entreprise."""
+    Intitulé (détails)`, `# Entreprise : Intitulé`, `# Intitulé — Entreprise`). Les précisions
+    entre parenthèses sont retirées avant tout ; un séparateur dont un côté est exactement
+    l'entreprise l'emporte sur un côté qui la contient. `None` sans titre, si le titre ne nomme
+    que l'entreprise, ou s'il reste une parenthèse."""
     trouve = _PREMIER_TITRE.search(texte)
     if trouve is None:
         return None
-    titre, cle = trouve["titre"], cle_de_nom(entreprise)
-    intitule = titre
-    for separateur in _SEPARATEUR_DE_TITRE.finditer(titre):
-        avant, apres = titre[: separateur.start()], titre[separateur.end() :]
-        if _nomme(avant, cle):
-            intitule = apres
-            break
-        if _nomme(apres, cle):
-            intitule = avant
-            break
-    intitule = sans_precision(intitule)
-    return None if not intitule or _nomme(intitule, cle) else intitule
+    titre, cle = sans_precision(trouve["titre"]), cle_de_nom(entreprise)
+    coupes = [
+        (titre[: s.start()].strip(), titre[s.end() :].strip())
+        for s in _SEPARATEUR_DE_TITRE.finditer(titre)
+    ]
+    intitule = next(
+        (
+            reste
+            for exactement in (True, False)
+            for avant, apres in coupes
+            for nom, reste in ((avant, apres), (apres, avant))
+            if _nomme(nom, cle, exactement=exactement)
+        ),
+        titre,
+    )
+    if not intitule or "(" in intitule or ")" in intitule or _nomme(intitule, cle):
+        return None
+    return intitule
 
 
-def _nomme(segment: str, cle: str) -> bool:
-    """Le segment de titre désigne l'entreprise (même clé, ou l'une contient l'autre)."""
+def _nomme(segment: str, cle: str, *, exactement: bool = False) -> bool:
+    """Le segment de titre désigne l'entreprise : même clé, ou (sauf `exactement`) l'une
+    contient l'autre."""
     segment_ = cle_de_nom(segment)
-    return bool(segment_ and cle) and (segment_ in cle or cle in segment_)
+    if not (segment_ and cle):
+        return False
+    return segment_ == cle if exactement else (segment_ in cle or cle in segment_)
 
 
 _SOURCE = re.compile(r"^[*_]*Source[*_]*\s*:\s*[*_]*\s*(?P<source>.+)$", re.MULTILINE)
@@ -140,9 +151,26 @@ _FIN_DE_SOURCE = re.compile(r"[,;(]|\.\s|\.$|\s+[—–-]\s+")
 
 def source_de(texte: str) -> str | None:
     """La Source de la ligne « Source : … » de l'annonce (deux-points dans le gras ou hors du
-    gras), sans ce qui la suit sur la ligne ; `None` sans cette ligne."""
+    gras), sans ce qui la suit sur la ligne ; `None` sans cette ligne, ou si ce qu'elle donne
+    n'est pas un nom de site."""
     trouve = _SOURCE.search(texte)
     if trouve is None:
         return None
     source = _FIN_DE_SOURCE.split(trouve["source"], maxsplit=1)[0].strip(" *_")
-    return source or None
+    return source if _ressemble_a_un_site(source) else None
+
+
+_MOTS_DE_PHRASE = {"le", "la", "les", "de", "du", "des", "depuis", "par", "via", "au", "aux", "sur"}
+
+
+def _ressemble_a_un_site(source: str) -> bool:
+    """Un nom de site (« HelloWork », « Welcome to the Jungle »), pas une provenance (« annonce
+    collée le 3 mars 2026 ») : ni chiffre, au plus quatre mots, aucun mot de liaison français.
+    `collecte` n'a pas de liste des Sources connues à laquelle se rapprocher."""
+    mots = sans_accents_minuscules(source).split()
+    return (
+        bool(mots)
+        and not any(c.isdigit() for c in source)
+        and len(mots) <= 4
+        and not _MOTS_DE_PHRASE & set(mots)
+    )

@@ -24,7 +24,7 @@ from assistant_emploi.depot.port import (
     DossierExistant,
     EcritureRefusee,
 )
-from assistant_emploi.depot.service import ServiceDepot
+from assistant_emploi.depot.service import CommandeGitEchouee, ServiceDepot
 
 INVENTAIRE = """# Inventaire des Candidatures
 
@@ -275,3 +275,98 @@ def test_les_candidatures_passees_se_lisent_apres_avoir_tire_le_depot_distant(se
     noms = {d.nom for d in service.candidatures_passees().dossiers}
 
     assert "Ferrolis_2026-07-01" in noms
+
+
+DEUX_RENOMMAGES = [
+    (dt.date(2026, 6, 2), {"Candidatures/Brumeval/annonce.md": "# Analyste\n"}),
+    (dt.date(2026, 6, 20), {"Candidatures/Cobaltix/lettre.txt": "Madame,\n"}),
+]
+
+
+def _importer_deux_renommages(service: ServiceDepot) -> None:
+    service.importer_candidatures(
+        [
+            CandidatureImportee(
+                dossier=nom,
+                renommer_en=f"{nom}_{jour.isoformat()}",
+                suivi=_suivi(nom, jour),
+            )
+            for nom, jour in (
+                ("Brumeval", dt.date(2026, 6, 2)),
+                ("Cobaltix", dt.date(2026, 6, 20)),
+            )
+        ]
+    )
+
+
+def _clone_comme_avant(clone: Path) -> None:
+    candidatures = clone / "Candidatures"
+    assert not list(candidatures.glob("*_2026-06-*"))
+    assert not list(candidatures.glob("*/suivi.yaml"))[2:]  # seuls ceux du persona
+    for nom in ("Brumeval", "Cobaltix"):
+        assert (candidatures / nom / "notes-locales.txt").read_text() == "à garder\n"
+
+
+@pytest.fixture
+def service_a_renommer(tmp_path) -> ServiceDepot:
+    service = ServiceDepot.ouvrir(tmp_path / "clone", depot_historique(tmp_path, DEUX_RENOMMAGES))
+    for nom in ("Brumeval", "Cobaltix"):
+        (tmp_path / "clone" / "Candidatures" / nom / "notes-locales.txt").write_text("à garder\n")
+    return service
+
+
+def test_un_echec_au_commit_defait_les_renommages_sans_perdre_de_fichier(
+    service_a_renommer, tmp_path
+):
+    hook = tmp_path / "clone" / ".git" / "hooks" / "pre-commit"
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+
+    with pytest.raises(CommandeGitEchouee):
+        _importer_deux_renommages(service_a_renommer)
+
+    _clone_comme_avant(tmp_path / "clone")
+
+
+def test_un_echec_au_second_renommage_defait_le_premier(service_a_renommer, tmp_path, monkeypatch):
+    renommer, appels = Path.rename, []
+
+    def rename_en_panne(self, cible):
+        appels.append(self.name)
+        if len(appels) == 2:
+            raise OSError("disque plein")
+        return renommer(self, cible)
+
+    monkeypatch.setattr(Path, "rename", rename_en_panne)
+
+    with pytest.raises(OSError):
+        _importer_deux_renommages(service_a_renommer)
+
+    _clone_comme_avant(tmp_path / "clone")
+
+
+def test_un_nom_de_dossier_avec_une_etoile_ne_designe_que_lui_pour_git(tmp_path):
+    historique = [
+        (dt.date(2026, 6, 2), {"Candidatures/Brumeval_2026-06-02/annonce.md": "# Analyste\n"}),
+        (dt.date(2026, 6, 20), {"Candidatures/Brume*/lettre.txt": "Madame,\n"}),
+    ]
+    distant = depot_historique(tmp_path, historique)
+    service = ServiceDepot.ouvrir(tmp_path / "clone", distant)
+    (tmp_path / "clone" / "Candidatures" / "Brumeval").mkdir()
+    (tmp_path / "clone" / "Candidatures" / "Brumeval" / "notes.txt").write_text("non suivi\n")
+
+    service.importer_candidatures(
+        [
+            CandidatureImportee(
+                dossier="Brume*",
+                renommer_en="Brume*_2026-06-20",
+                suivi=_suivi("Brumeval", dt.date(2026, 6, 20)),
+            )
+        ]
+    )
+
+    assert _fichiers_du_dernier_commit(distant) == {
+        ("D", "Candidatures/Brume*/lettre.txt"),
+        ("A", "Candidatures/Brume*_2026-06-20/lettre.txt"),
+        ("A", "Candidatures/Brume*_2026-06-20/suivi.yaml"),
+    }

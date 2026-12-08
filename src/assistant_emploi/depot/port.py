@@ -242,17 +242,19 @@ class Depot(Protocol):
 
     def candidatures_passees(self) -> CandidaturesPassees:
         """`Candidatures/INVENTAIRE.md` et les dossiers de `Candidatures/`, chacun avec le jour
-        de son premier commit et la présence d'un `suivi.yaml`, par ordre de nom."""
+        de son premier commit et son `suivi.yaml` éventuel, par ordre de nom. Synchronise
+        d'abord le clone (tire le distant et pousse les commits en attente)."""
         ...
 
     def creer_candidature(self, nouvelle: NouvelleCandidature) -> str:
         """Crée la Candidature « en préparation » en un commit ; renvoie son nom de dossier."""
         ...
 
-    def importer_candidatures(self, importees: list[CandidatureImportee]) -> None:
-        """Importe les Candidatures passées en un seul commit : chaque dossier renommé s'il le
-        faut, puis son `suivi.yaml` écrit. Lève `CandidatureInconnue` pour un dossier absent, et
-        `EcritureRefusee` (sans rien écrire) si un dossier a déjà un `suivi.yaml`, si un nom
+    def importer_candidatures(self, importees: list[CandidatureImportee]) -> bool:
+        """Importe les Candidatures passées en un seul commit : un `suivi.yaml` par Candidature,
+        et chaque dossier sans date renommé ; renvoie Vrai si le commit est poussé, Faux s'il
+        attend la synchronisation suivante. Lève `CandidatureInconnue` pour un dossier absent,
+        et `EcritureRefusee` (sans rien écrire) si un dossier a déjà un `suivi.yaml`, si un nom
         visé existe déjà ou si deux imports visent le même dossier."""
         ...
 

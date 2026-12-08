@@ -469,6 +469,7 @@ def test_relancer_l_import_sur_un_depot_deja_importe_n_ecrit_rien(depot, distant
     assert depot.suivis() == suivis
     assert "Déjà importées, laissées telles quelles : 4" in sortie
     assert "Rien à importer." in sortie
+    assert "0 Candidature" not in sortie
 
 
 # --- Ce que l'import donne aux autres modules ------------------------------------------------
@@ -720,3 +721,107 @@ def test_une_candidature_creee_par_l_assistant_n_est_jamais_rapprochee_d_une_lig
     assert [i.dossier for i in premier_import.imports] == ["Cobaltix"]
     assert not rejeu.bloque
     assert rejeu.deja_importees == ["Cobaltix_2026-05-03"]
+
+
+def test_un_titre_qui_ne_donne_que_l_entreprise_et_une_precision_n_a_pas_d_intitule():
+    annonces = {
+        "Brumeval_2026-11-20": "# Brumeval (recruteuse : Camille Martin), client grande banque\n",
+        "Cobaltix_2026-11-21": "# Poste : Data Engineer — Cobaltix\n",
+        "Ferrolis_2026-11-22": "# Ferrolis — ML Engineer — Lyon\n",
+    }
+    plan = _plan(
+        _inventaire(
+            *(
+                f"| {nom} | 2026-11-2{rang} | oui | non | non | sans réponse |"
+                for rang, nom in enumerate(("Brumeval", "Cobaltix", "Ferrolis"))
+            )
+        ),
+        *(_dossier(dossier, dt.date(2026, 11, 20 + rang)) for rang, dossier in enumerate(annonces)),
+        annonces=annonces,
+    )
+
+    assert {i.dossier: i.suivi.offre.intitule for i in plan.imports} == {
+        "Brumeval_2026-11-20": "Intitulé inconnu",
+        "Cobaltix_2026-11-21": "Poste : Data Engineer",
+        "Ferrolis_2026-11-22": "ML Engineer — Lyon",
+    }
+
+
+def test_une_source_qui_n_est_pas_un_site_devient_inconnue():
+    annonces = {
+        "Brumeval_2026-11-20": "# Brumeval — Analyste\n\nSource : annonce collée le 3 mars 2026."
+        " Lien perdu.\n",
+        "Cobaltix_2026-11-21": "# Cobaltix — Analyste\n\nSource : annonce collée depuis le site\n",
+        "Ferrolis_2026-11-22": "# Ferrolis — Analyste\n\nSource : Welcome to the Jungle\n",
+    }
+    plan = _plan(
+        _inventaire(
+            *(
+                f"| {nom} | 2026-11-2{rang} | oui | non | non | sans réponse |"
+                for rang, nom in enumerate(("Brumeval", "Cobaltix", "Ferrolis"))
+            )
+        ),
+        *(_dossier(dossier, dt.date(2026, 11, 20 + rang)) for rang, dossier in enumerate(annonces)),
+        annonces=annonces,
+    )
+
+    assert {i.dossier: i.suivi.offre.source for i in plan.imports} == {
+        "Brumeval_2026-11-20": "inconnue",
+        "Cobaltix_2026-11-21": "inconnue",
+        "Ferrolis_2026-11-22": "Welcome to the Jungle",
+    }
+
+
+def test_un_push_refuse_est_annonce_comme_tel(depot, distant, capsys):
+    hook = distant / "hooks" / "pre-receive"
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+
+    code = main([], depot=depot, horloge=HORLOGE)
+
+    sortie = capsys.readouterr().out
+    assert code == 0
+    assert "4 Candidatures importées en un commit, pas encore poussé" in sortie
+
+
+def test_une_variante_identifiee_par_son_hash_est_gardee_et_un_rapprochement_jamais():
+    cellules = {
+        "Brumeval": "cv_fr_data v2 (hash 3f2a9c1)",
+        "Cobaltix": "cv_fr_ml (≈ similarité 0,82)",
+        "Ferrolis": "`cv_fr_ml` (hash 9b1e004)",
+    }
+    plan = _plan(
+        _inventaire(
+            *(
+                f"| {nom} | 2026-11-2{rang} | oui | non | {cellule} | sans réponse |"
+                for rang, (nom, cellule) in enumerate(cellules.items())
+            )
+        ),
+        *(
+            _dossier(f"{nom}_2026-11-2{rang}", dt.date(2026, 11, 20 + rang))
+            for rang, nom in enumerate(cellules)
+        ),
+    )
+
+    assert {i.suivi.offre.entreprise: i.suivi.variante_cv for i in plan.imports} == {
+        "Brumeval": "cv_fr_data",
+        "Cobaltix": None,
+        "Ferrolis": "cv_fr_ml",
+    }
+
+
+@pytest.mark.parametrize(
+    "statut",
+    [
+        "profil transmis au recruteur le 2026-11-24, pas encore de refus",
+        "profil transmis au recruteur le 2026-11-24, ni réponse ni refus",
+        "profil transmis au recruteur le 2026-11-24, refus ?",
+    ],
+)
+def test_seul_un_refus_affirme_rend_la_candidature_refusee(statut):
+    plan = _plan(
+        _inventaire(f"| Brumeval | 2026-11-20 | oui | non | non | {statut} |"),
+        _dossier("Brumeval_2026-11-20", dt.date(2026, 11, 20)),
+    )
+
+    assert [i.suivi.etat for i in plan.imports] == ["envoyee"]

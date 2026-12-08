@@ -105,9 +105,10 @@ class ClientDepot:
         reponse = self._http.post("/candidatures", json=nouvelle.model_dump(mode="json"))
         return self._valider(dict[str, str], reponse)["dossier"]
 
-    def importer_candidatures(self, importees: list[CandidatureImportee]) -> None:
+    def importer_candidatures(self, importees: list[CandidatureImportee]) -> bool:
         corps = [importee.model_dump(mode="json") for importee in importees]
-        self._verifier(self._http.post("/candidatures/import", json=corps, timeout=None))
+        reponse = self._http.post("/candidatures/import", json=corps, timeout=None)
+        return self._valider(dict[str, bool], reponse)["poussee"]
 
     def ajouter_evenement(self, dossier: str, evenement: Evenement) -> None:
         chemin = f"{_candidature(dossier)}/evenements"

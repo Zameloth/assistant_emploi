@@ -169,9 +169,9 @@ def create_app(service: ServiceDepot) -> FastAPI:
     def creer_candidature(nouvelle: NouvelleCandidature) -> dict[str, str]:
         return {"dossier": service.creer_candidature(nouvelle)}
 
-    @app.post("/candidatures/import", status_code=204)
-    def importer_candidatures(importees: list[CandidatureImportee]) -> None:
-        service.importer_candidatures(importees)
+    @app.post("/candidatures/import")
+    def importer_candidatures(importees: list[CandidatureImportee]) -> dict[str, bool]:
+        return {"poussee": service.importer_candidatures(importees)}
 
     @app.post("/candidatures/{dossier}/evenements", status_code=204)
     def ajouter_evenement(dossier: str, evenement: Evenement) -> None:

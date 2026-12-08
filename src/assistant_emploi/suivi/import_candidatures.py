@@ -87,7 +87,7 @@ class PlanImport:
     def texte(self) -> str:
         """Le plan lisible : renommages, états, dates, écarts et anomalies."""
         nb = len(self.imports)
-        lignes = [f"{nb} Candidature{'s' if nb > 1 else ''} à importer :"]
+        lignes = [f"{nb} Candidature{'s' if nb > 1 else ''} à importer :"] if nb else []
         for importee in sorted(self.imports, key=lambda i: i.dossier):
             lignes.append(f"  {_resume(importee)}")
         if self.deja_importees:
@@ -148,13 +148,19 @@ def _offre(entreprise: str, annonce: str | None) -> OffreSuivie:
 
 
 def _variante_cv(cellule: str) -> str | None:
-    """La Variante CV exacte de la cellule : un nom de fichier seul (`cv_fr_data`), ou suivi de
-    sa précision (`cv_fr_ml (hash …)`). Une forme approchée (« ≈ cv_x (similarité) »), plusieurs
-    noms, « non » ou du texte libre n'en donnent pas."""
-    nom = sans_precision(cellule.strip("` "))
-    if _normaliser(nom) in _SANS_VARIANTE or not _NOM_DE_FICHIER.fullmatch(nom):
+    """La Variante CV exacte de la cellule : un nom de fichier seul (`cv_fr_data`), ou tout ce
+    que son hash identifie (`cv_fr_ml (hash …)`, `cv_fr_ml v2 (hash …)` donne `cv_fr_ml`). Un
+    rapprochement (« ≈ », où qu'il soit), plusieurs noms, « non » ou du texte libre n'en
+    donnent pas."""
+    if "≈" in cellule:
         return None
-    return nom
+    nom = sans_precision(cellule).strip("` ")
+    if _NOM_DE_FICHIER.fullmatch(nom):
+        return None if _normaliser(nom) in _SANS_VARIANTE else nom
+    premier = nom.split()[0].strip("`") if nom.split() else ""
+    if "hash" in _normaliser(cellule) and _NOM_DE_FICHIER.fullmatch(premier):
+        return premier
+    return None
 
 
 def lire_inventaire(texte: str) -> list[LigneInventaire]:
@@ -299,16 +305,14 @@ def _importer(
     )
 
 
-_REFUS_NIE = re.compile(r"\b(?:pas de|sans|aucun)\s+refus\w*")
-_REFUS = re.compile(r"\brefus\w*")
-
-
 def _refus(statut: str) -> bool:
-    """Un refus connu : le statut commence par « refus », ou un profil transmis est suivi d'un
-    refus qui n'est pas nié (« pas de refus », « sans refus »)."""
-    if statut.startswith("refus"):
-        return True
-    return statut.startswith("profil transmis") and bool(_REFUS.search(_REFUS_NIE.sub("", statut)))
+    """Un refus affirmé : le statut, ou l'un des segments qui suivent un profil transmis (entre
+    virgules ou points-virgules), commence par « refus » et ne s'interroge pas (« refus ? »).
+    « pas encore de refus » ou « ni réponse ni refus » ne commencent pas par « refus »."""
+    segments = [s.strip() for s in re.split(r"[,;]", statut)]
+    if not statut.startswith("profil transmis"):
+        segments = segments[:1]
+    return any(s.startswith("refus") and "?" not in s for s in segments)
 
 
 def _jour_d_envoi(ligne: LigneInventaire, dossier: DossierExistant) -> dt.date:
@@ -395,9 +399,16 @@ def main(
     if not plan.imports:
         print("Rien à importer.")
         return 0
-    depot.importer_candidatures(plan.imports)
+    poussee = depot.importer_candidatures(plan.imports)
     nb = len(plan.imports)
-    print(f"{nb} Candidature{'s importées' if nb > 1 else ' importée'} en un commit.")
+    importees = f"{nb} Candidature{'s importées' if nb > 1 else ' importée'} en un commit"
+    if poussee:
+        print(f"{importees}.")
+    else:
+        print(
+            f"{importees}, pas encore poussé : il attend la synchronisation suivante du service"
+            " Dépôt (voir ses journaux)."
+        )
     return 0
 
 
