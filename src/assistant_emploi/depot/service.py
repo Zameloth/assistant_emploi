@@ -62,8 +62,12 @@ from assistant_emploi.depot.fichiers import (
 )
 from assistant_emploi.depot.port import (
     CANDIDATURES,
+    INVENTAIRE,
+    CandidatureImportee,
     CandidatureInconnue,
+    CandidaturesPassees,
     CommitInconnu,
+    DossierExistant,
     EcritureRefusee,
     EcrituresBloquees,
     Modifications,
@@ -245,14 +249,23 @@ class ServiceDepot:
                 commits_en_attente=self._en_attente(),
             )
 
-    def ecrire(self, message: str, modification: Modification) -> Ecriture:
+    def ecrire(
+        self,
+        message: str,
+        modification: Modification,
+        annuler: Callable[[], None] | None = None,
+    ) -> Ecriture:
         """Tire, applique `modification`, commite les chemins qu'elle renvoie et pousse.
 
         Renvoie le commit qui porte l'écriture et s'il est poussé. Si Théo a poussé entre le
         pull et le push, le commit est rebasé et repoussé aussitôt ; un autre refus
         (authentification, réseau) le laisse en attente de la synchronisation suivante. Seuls
         les chemins renvoyés sont commités ; tout autre changement de fichier suivi est annulé,
-        et une modification qui lève ne laisse rien. Lève `EcrituresBloquees` pendant un
+        et une modification qui lève ne laisse rien. Ce que git ne sait pas défaire (un
+        renommage de dossier) l'est par `annuler`, appelé sur tout échec de la modification,
+        de l'ajout ou du commit, avant que les fichiers non suivis nouveaux soient supprimés :
+        un fichier non suivi déplacé retrouve sa place au lieu d'être pris pour un fichier
+        créé. Lève `EcrituresBloquees` pendant un
         conflit, `CommandeGitEchouee` si le distant est injoignable avant l'écriture.
         """
         with self._verrou:
@@ -267,6 +280,8 @@ class ServiceDepot:
                 if chemins and self._git("diff", "--cached", "--name-only", "--", *chemins):
                     self._git("commit", "--message", message, "--", *chemins)
             except BaseException:
+                if annuler is not None:
+                    annuler()
                 for nouveau in self._non_suivis() - non_suivis:
                     (self._racine / nouveau).unlink(missing_ok=True)
                 raise
@@ -428,6 +443,46 @@ class ServiceDepot:
         with self._lecture():
             return load_suivi(self._chemin_suivi(dossier))
 
+    def candidatures_passees(self) -> CandidaturesPassees:
+        """L'inventaire et les dossiers de `Candidatures/` (les fichiers à sa racine sont
+        ignorés), chacun avec le jour de son premier commit, après une synchronisation (le
+        distant tiré, les commits en attente poussés) : le plan d'import et son `--dry-run`
+        voient ce que Théo vient de pousser. Lève
+        `CommandeGitEchouee` si le distant est injoignable."""
+        with self._lecture():
+            self.synchroniser()
+            racine = self._racine / CANDIDATURES
+            inventaire = racine / INVENTAIRE
+            premiers = self._premiers_commits()
+            dossiers = sorted(d for d in racine.iterdir() if d.is_dir()) if racine.is_dir() else []
+            return CandidaturesPassees(
+                inventaire=inventaire.read_text(encoding="utf-8") if inventaire.is_file() else None,
+                dossiers=[
+                    DossierExistant(
+                        nom=d.name,
+                        premier_commit=premiers.get(d.name),
+                        suivi=(d / "suivi.yaml").is_file(),
+                        importee=_importee(d / "suivi.yaml"),
+                    )
+                    for d in dossiers
+                ],
+            )
+
+    def _premiers_commits(self) -> dict[str, date]:
+        """La plus ancienne date d'auteur des commits qui touchent chaque dossier de Candidature
+        sous son nom actuel (un historique rebasé ne suit pas l'ordre des dates). Un dossier
+        renommé à la main prend la date de ce renommage."""
+        premiers: dict[str, date] = {}
+        sortie = self._git("log", "--format=%x00%as", "--name-only", "--", CANDIDATURES)
+        for bloc in sortie.split("\0")[1:]:
+            jour, *chemins = bloc.strip("\n").split("\n")
+            for chemin in chemins:
+                parties = chemin.split("/")
+                if len(parties) > 2 and parties[0] == CANDIDATURES:
+                    jour_ = date.fromisoformat(jour)
+                    premiers[parties[1]] = min(premiers.get(parties[1], jour_), jour_)
+        return premiers
+
     def creer_candidature(self, nouvelle: NouvelleCandidature) -> str:
         """Crée `Candidatures/<Entreprise>_<AAAA-MM-JJ>/suivi.yaml` « en préparation »."""
         suivi = SuiviCandidature(
@@ -456,6 +511,46 @@ class ServiceDepot:
 
         self.ecrire(f"Candidature : création chez {nouvelle.offre.entreprise}", creer)
         return cree[0]
+
+    def importer_candidatures(self, importees: list[CandidatureImportee]) -> bool:
+        """Importe les Candidatures passées en un commit « Import des Candidatures passées (N) » :
+        un `suivi.yaml` par Candidature, puis les dossiers sans date renommés. Tout est vérifié
+        avant la première écriture ; un échec (écriture, renommage, ajout ou commit) défait les
+        renommages déjà faits : un refus comme un échec ne laisse rien. Seuls les `suivi.yaml`
+        et les fichiers suivis des dossiers renommés entrent dans le commit. Renvoie Vrai si le
+        commit est poussé, Faux s'il attend la synchronisation suivante."""
+        renommes: list[tuple[Path, Path]] = []
+
+        def importer(racine: Path) -> list[str]:
+            candidatures = racine / CANDIDATURES
+            _verifier_import(candidatures, importees)
+            for importee in importees:
+                suivi = candidatures / importee.dossier / "suivi.yaml"
+                suivi.write_text(dump_suivi(importee.suivi), encoding="utf-8")
+            chemins: list[str] = []
+            for importee in importees:
+                nom = importee.renommer_en or importee.dossier
+                if importee.renommer_en:
+                    ancien, nouveau = f"{CANDIDATURES}/{importee.dossier}", f"{CANDIDATURES}/{nom}"
+                    suivis = self._liste("ls-files", "-z", "--", _litteral(ancien))
+                    source, cible = candidatures / importee.dossier, candidatures / nom
+                    source.rename(cible)
+                    renommes.append((source, cible))
+                    chemins += [ancien, *(nouveau + c.removeprefix(ancien) for c in suivis)]
+                chemins.append(f"{CANDIDATURES}/{nom}/suivi.yaml")
+            return [_litteral(chemin) for chemin in chemins]
+
+        def defaire_les_renommages() -> None:
+            while renommes:
+                source, cible = renommes.pop()
+                cible.rename(source)
+
+        ecriture = self.ecrire(
+            f"Import des Candidatures passées ({len(importees)})",
+            importer,
+            annuler=defaire_les_renommages,
+        )
+        return ecriture.poussee
 
     def ajouter_evenement(self, dossier: str, evenement: Evenement) -> None:
         """Lève `EcritureRefusee` pour un changement d'état : il passe par une transition."""
@@ -997,6 +1092,40 @@ def _transition(transition: Transition) -> Callable[[SuiviCandidature], dict[str
         return champs
 
     return changer
+
+
+def _litteral(chemin: str) -> str:
+    """Un chemin donné à git tel quel : un nom de dossier avec `*`, `?` ou `[` n'y est pas un
+    motif qui désignerait d'autres dossiers."""
+    return f":(literal){chemin}"
+
+
+def _importee(chemin: Path) -> bool:
+    """Le `suivi.yaml` porte le drapeau `importee` ; faux s'il manque ou s'il est illisible (un
+    suivi illisible n'est jamais rapproché d'une ligne de l'inventaire, ni réécrit)."""
+    if not chemin.is_file():
+        return False
+    try:
+        return "importee" in load_suivi(chemin).drapeaux
+    except DepotFileError:
+        return False
+
+
+def _verifier_import(candidatures: Path, importees: list[CandidatureImportee]) -> None:
+    """Lève `CandidatureInconnue` ou `EcritureRefusee` avant toute écriture de l'import."""
+    vises: set[str] = set()
+    for importee in importees:
+        source = candidatures / verifier_nom_de_dossier(importee.dossier)
+        if not source.is_dir():
+            raise CandidatureInconnue(importee.dossier)
+        if (source / "suivi.yaml").exists():
+            raise EcritureRefusee(f"{importee.dossier} a déjà un suivi.yaml : déjà importée")
+        nom = verifier_nom_de_dossier(importee.renommer_en or importee.dossier)
+        if importee.renommer_en and (candidatures / nom).exists():
+            raise EcritureRefusee(f"renommage de {importee.dossier} impossible : {nom} existe")
+        if {importee.dossier, nom} & vises:
+            raise EcritureRefusee(f"{importee.dossier} est importée deux fois")
+        vises |= {importee.dossier, nom}
 
 
 def _nom_de_dossier(entreprise: str, jour: date) -> str:

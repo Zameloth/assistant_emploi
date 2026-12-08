@@ -9,7 +9,7 @@ Une annonce de poste publiée par un recruteur sur une source (job board, page c
 _Avoid_: annonce (sauf pour le fichier `annonce.md`), job, poste (désigne l'intitulé, pas l'offre)
 
 **Source**:
-Un endroit d'où proviennent les Offres (LinkedIn, WTTJ, HelloWork, Indeed, France Travail, l'alerte du site carrière d'une entreprise…).
+Un endroit d'où proviennent les Offres (LinkedIn, WTTJ, HelloWork, Indeed, France Travail, l'alerte du site carrière d'une entreprise…). Une Candidature passée importée dont on ignore la Source porte la valeur « inconnue », que son drapeau « importée » explique.
 _Avoid_: site, plateforme, job board (trop restrictif)
 
 **Apparition**:
@@ -107,6 +107,10 @@ La notification envoyée sans attendre le Digest quand l'Adéquation d'une Offre
 **Candidature**:
 La démarche de Théo pour une Offre donnée, de la décision de postuler jusqu'à son issue ; une seule par Offre.
 _Avoid_: application, dossier
+
+**Candidature passée**:
+Une Candidature faite avant l'assistant, consignée dans `Candidatures/INVENTAIRE.md` du Dépôt emploi et importée une fois avec le drapeau « importée » : ses dates et sa Source sont approximatives.
+_Avoid_: ancienne candidature, historique
 
 **État d'une Candidature**:
 L'étape où se trouve une Candidature : en préparation, prête, envoyée, en entretien, offre reçue, puis son Issue. Les Relances, les Entretiens, les accusés de réception sont des événements datés de son journal, pas des états.
