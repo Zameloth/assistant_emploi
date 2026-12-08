@@ -191,3 +191,18 @@ def test_la_notification_neutre_ne_part_qu_une_fois_et_attend_un_appareil(
     envoyer_alerte_immediate(session, marche, offre, horloge=LE_4_DECEMBRE)
 
     assert len(marche.envoyees) == 1
+
+
+def test_une_offre_d_alerte_devoilee_ne_recoit_jamais_d_alerte_immediate(
+    evaluer, a_l_aveugle, session, push
+):
+    from assistant_emploi.evaluation.golden_set import devoiler
+
+    offre = a_l_aveugle(evaluer("Pixelia", score=91.0, alerte=True))
+    devoiler(session, offre, LE_4_DECEMBRE)  # Théo vient de voir le score au Tri
+    session.commit()
+
+    resultat = envoyer_alerte_immediate(session, push, offre, horloge=LE_4_DECEMBRE)
+
+    assert resultat is None
+    assert push.envoyees == []

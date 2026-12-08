@@ -200,7 +200,12 @@ export function PageTri() {
   const demander = (offre: Offre, geste: GesteDuTri) => {
     // Une Offre à l'aveugle n'a pour premier geste que son Label ; les autres, ceux du Tri.
     if (estUnLabel(geste) !== offre.a_l_aveugle) return;
-    if (estUnLabel(geste)) return gestes.lancer({ offre, geste });
+    if (estUnLabel(geste)) {
+      // Un Label est définitif : un second geste pendant le délai remplace le premier au lieu de
+      // l'écrire (le 409 du second serait avalé, et le golden set garderait le premier).
+      if (gestes.enAttente?.offre.id === offre.id) gestes.annuler();
+      return gestes.lancer({ offre, geste });
+    }
     return demandeUnMotif(offre.adequation?.verdict ?? null, geste)
       ? setMotifPour({ offre })
       : faire(offre, geste);

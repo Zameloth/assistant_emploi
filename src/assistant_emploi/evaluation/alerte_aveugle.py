@@ -13,6 +13,10 @@ Offre tirée devient une Offre du golden set d'origine `alerte` : elle entre au 
 autres, à la fin de son Adéquation, mais sans rien montrer de cette Adéquation jusqu'au premier
 geste de Théo, qui est son Label du golden set. Aucune Offre n'est retardée.
 
+Fuite de timing acceptée (décision de Théo) : l'Offre éliminée au Pré-tri a une Adéquation plus
+courte, donc elle est notifiée et entre au Tri plus tôt que celle qui passe ; le mécanisme ne
+change pas, seul un observateur qui chronomètre les notifications peut le déduire.
+
 Contrat d'appel : `tirer_pour_l_aveugle` est appelé par la lecture des alertes (#88, pas encore
 livrée : rien ne l'appelle aujourd'hui), seulement pour une Offre nouvellement créée
 (`resultat.creee` de `enregistrer_offre`), dans la même transaction, avant la mise en file de son
@@ -66,13 +70,15 @@ def tirer_pour_l_aveugle(
     part: int = PART_TIREE,
     par_source_et_jour: int = PLAFOND_PAR_SOURCE_ET_JOUR,
 ) -> bool:
-    """Tire au sort une Offre d'alerte nouvellement créée, de la Source `source` : vrai si elle
-    est tirée (elle est alors ajoutée au golden set), y compris si elle l'était déjà, même si
-    Théo a depuis donné son Label. Une fois `cible` Offres d'alerte tirées, ou
+    """Tire au sort une Offre d'alerte nouvellement créée, de la Source `source` (celle de
+    l'Apparition ; la casse est sans effet) : vrai si elle est tirée (elle est alors ajoutée au
+    golden set), y compris si elle l'était déjà, même si Théo a depuis donné son Label.
+    Une fois `cible` Offres d'alerte tirées, ou
     `par_source_et_jour` pour cette Source aujourd'hui, plus aucune ne l'est. Une Offre déjà vue
     (Adéquation terminée, présentée, triée ou labellisée au Tri) n'est jamais tirée : son score
     n'est plus un secret. L'appelant valide la session ; deux tirages concurrents s'attendent
     (verrou PostgreSQL), donc la cible n'est jamais dépassée."""
+    source = source.strip().casefold()  # « LinkedIn » et « linkedin » : un seul plafond
     if session.get_bind().dialect.name == "postgresql":
         session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": _VERROU_DU_TIRAGE})
     if (deja := session.get(OffreGolden, offre_id)) is not None:
@@ -93,11 +99,12 @@ def tirer_pour_l_aveugle(
     return True
 
 
-def devoiler_les_labellisees(session: Session, depot: Depot, horloge: Horloge) -> int:
+def devoiler_les_labellisees(session: Session, depot: Depot, horloge: Horloge) -> list[int]:
     """Dévoile les Offres d'alerte dont le fichier de Label existe dans le Dépôt emploi : le Dépôt
     l'emporte (ADR 0001), que la base ait manqué le dévoilement (commit perdu, base restaurée)
-    ou que Théo ait écrit le fichier à la main. Renvoie leur nombre ; l'appelant valide la
-    session. Le Dépôt n'est lu que s'il reste des Offres à l'aveugle."""
+    ou que Théo ait écrit le fichier à la main. Renvoie leurs identifiants, dont l'appelant
+    remet l'Adéquation en file (l'Entreprise cible différée) ; il valide la session.
+    Le Dépôt n'est lu que s'il reste des Offres à l'aveugle."""
     aveugles = list(
         session.scalars(
             select(OffreGolden).where(
@@ -106,13 +113,13 @@ def devoiler_les_labellisees(session: Session, depot: Depot, horloge: Horloge) -
         )
     )
     if not aveugles:
-        return 0
+        return []
     golden = depot.golden_set()
     existants = {o.id for o in golden.offres} | set(golden.illisibles)
     retrouvees = [o for o in aveugles if o.id_golden in existants]
     for offre in retrouvees:
         offre.devoilee_le = horloge.maintenant()
-    return len(retrouvees)
+    return [o.offre_id for o in retrouvees]
 
 
 def _jour(jour: date):
@@ -125,6 +132,18 @@ def _deja_vue(session: Session, offre_id: int) -> bool:
         or session.get(OffreTriee, offre_id)
         or session.get(PresentationOffre, offre_id)
         or session.scalar(select(Label.id).where(Label.offre_id == offre_id))
+    )
+
+
+def est_une_offre_d_alerte(session: Session, offre_id: int) -> bool:
+    """L'Offre a été tirée au sort comme Offre d'alerte, qu'elle ait été dévoilée ou non."""
+    return (
+        session.scalar(
+            select(OffreGolden.offre_id).where(
+                OffreGolden.offre_id == offre_id, OffreGolden.origine == "alerte"
+            )
+        )
+        is not None
     )
 
 

@@ -272,6 +272,36 @@ def test_le_texte_complet_d_une_offre_a_l_aveugle_est_recupere_meme_si_le_pre_tr
         assert session.get(OffreCanonique, offre_id).texte_le_plus_long == TEXTE_LUMEN
 
 
+def test_le_texte_complet_d_une_offre_a_l_aveugle_est_redemande_a_la_reprise_apres_une_panne(
+    engine, facade, a_l_aveugle, monkeypatch
+):
+    """Une panne (base, réseau) après l'élimination au Pré-tri laisse une Adéquation terminée :
+    la reprise doit redemander le texte, sinon la carte garderait le court extrait."""
+    pre_tri = {**PRE_TRI_RETENUE, "contrat": "stage", "estimation": 10}
+    offre_id = a_l_aveugle(_offre(engine, titre="Stage B", url=URL_GREENHOUSE))
+    pipeline = PipelineAdequation(
+        engine=engine,
+        socle=SocleLLM(FauxModeles({"pre_tri": pre_tri}), JournalCouts(engine)),
+        contexte=ContexteMcp(facade),
+        registre_ats=greenhouse(TEXTE_LUMEN),
+        horloge=HorlogeReglable(INSTANT),
+    )
+    texte_complet = pipeline._texte_complet
+
+    def en_panne(_offre_id: int):
+        raise OSError("réseau")
+
+    monkeypatch.setattr(pipeline, "_texte_complet", en_panne)
+    with pytest.raises(OSError):
+        asyncio.run(pipeline.evaluer(offre_id))
+    monkeypatch.setattr(pipeline, "_texte_complet", texte_complet)
+
+    asyncio.run(pipeline.evaluer(offre_id))  # la reprise du travail
+
+    with Session(engine) as session:
+        assert session.get(OffreCanonique, offre_id).texte_le_plus_long == TEXTE_LUMEN
+
+
 def test_une_offre_ordinaire_eliminee_au_pre_tri_n_a_pas_son_texte_complet_recupere(
     engine, evaluer
 ):

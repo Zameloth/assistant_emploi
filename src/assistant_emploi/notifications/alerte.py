@@ -21,7 +21,7 @@ from assistant_emploi.adequation.models import Adequation
 from assistant_emploi.adequation.pipeline import AdequationLue, derniere_adequation
 from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.collecte.vocabulaire import libelle_contrat
-from assistant_emploi.evaluation.alerte_aveugle import est_a_l_aveugle
+from assistant_emploi.evaluation.alerte_aveugle import est_a_l_aveugle, est_une_offre_d_alerte
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.notifications.libelles import intitule_offre
 from assistant_emploi.notifications.port import Notification, Push
@@ -32,15 +32,20 @@ from assistant_emploi.notifications.service import ResultatEnvoi, envoyer_a_tous
 def envoyer_alerte_immediate(
     session: Session, push: Push, offre_id: int, *, horloge: Horloge
 ) -> ResultatEnvoi | None:
-    """Envoie l'Alerte de l'Offre (ou, pour une Offre à l'aveugle, la notification neutre) ;
+    """Envoie l'Alerte de l'Offre (ou, pour une Offre d'alerte à l'aveugle, la notification neutre ;
+    jamais d'Alerte pour une Offre d'alerte, même dévoilée) ;
     `None` si son Adéquation terminée n'est pas marquée, ou si l'envoi est déjà parti. L'envoi
     n'est noté (et l'Offre présentée) que si un appareil l'a reçu : l'appelant s'en sert pour
-    réessayer. L'appelant commite."""
+    réessayer. L'appelant commite. Fuite de timing acceptée : une Offre d'alerte éliminée au
+    Pré-tri est notifiée plus tôt (voir `evaluation.alerte_aveugle`)."""
     adequation = derniere_adequation(session, offre_id)
     if adequation is None or not adequation.terminee:
         return None
     a_l_aveugle = est_a_l_aveugle(session, offre_id)
-    if not (adequation.alerte_immediate or a_l_aveugle):
+    # Une Offre d'alerte dévoilée n'a plus d'Alerte : Théo vient de voir son score.
+    if not a_l_aveugle and (
+        not adequation.alerte_immediate or est_une_offre_d_alerte(session, offre_id)
+    ):
         return None
     if adequation.alerte_envoyee_le is not None:
         return None

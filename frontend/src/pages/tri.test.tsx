@@ -449,6 +449,23 @@ describe("Offre d'alerte à l'aveugle", () => {
     expect(screen.getByRole("status")).toHaveTextContent(/Go · Pixelia/);
   });
 
+  it("un second Label pendant le délai remplace le premier : un seul POST, avec la dernière valeur", async () => {
+    const user = horlogeFactice();
+    faux.pile = [aveugle(1, "Pixelia")];
+    faux.fiches[1] = { adequation: offre(1, "Pixelia", { score: 31, verdict: "passer" }).adequation };
+    await afficher("/tri", PC);
+    await screen.findByRole("article", { name: /Pixelia/ });
+
+    await user.keyboard("g");
+    await user.keyboard("n");
+    expect(screen.getByRole("status")).toHaveTextContent(/No-go · Pixelia/);
+    expect(ecrits()).toEqual([]);
+    await act(() => vi.advanceTimersByTimeAsync(5100));
+
+    expect(await screen.findByText("31")).toBeInTheDocument();
+    expect(ecrits()).toEqual([{ methode: "POST", chemin: "/api/labels/1", corps: { valeur: "no_go" } }]);
+  });
+
   it("un 409 « déjà son Label » relit la fiche et dévoile l'Offre au lieu de la bloquer", async () => {
     const user = horlogeFactice();
     faux.pile = [aveugle(1, "Pixelia")];

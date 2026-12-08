@@ -12,6 +12,7 @@ from procrastinate import App
 from assistant_emploi.collecte.polling import poller_entreprises_cibles
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_engine
+from assistant_emploi.evaluation.alerte_aveugle import devoiler_les_labellisees
 from assistant_emploi.horloge import PARIS, Horloge, HorlogeReelle
 from assistant_emploi.messagerie.detection import detecter_transitions
 from assistant_emploi.messagerie.filtre import Filtre
@@ -88,6 +89,17 @@ async def _offres_ignorees(app: App) -> None:
         get_engine(),
         processus.horloge_du_processus(),
     )
+
+
+async def _devoilement_des_labels(app: App) -> None:
+    """Le Dépôt l'emporte : dévoile les Offres d'alerte dont le fichier de Label existe (poussé à
+    la main, base restaurée, commit perdu) et remet leur Adéquation en file, ce qui ajoute leur
+    Entreprise cible différée. Hors du Tri : une panne du Dépôt n'y est pas visible."""
+    depot = processus.depot_du_processus()
+    horloge = processus.horloge_du_processus()
+    devoilees = await processus.en_session(lambda s: devoiler_les_labellisees(s, depot, horloge))
+    for offre_id in devoilees:
+        await mettre_en_file_adequation(app, offre_id)
 
 
 class DigestNonRecu(RuntimeError):
@@ -190,6 +202,8 @@ TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (
     TachePlanifiee("suggestions", "25 7-20 * * *", _suggestions),
     # Un délai en jours : une passe par jour, avant le réveil de Théo.
     TachePlanifiee("offres_ignorees", "10 6 * * *", _offres_ignorees),
+    # Cas rare (fichier poussé à la main, base restaurée) : un rattrapage toutes les 10 minutes.
+    TachePlanifiee("devoilement_des_labels", "4-54/10 6-22 * * *", _devoilement_des_labels),
     # Couverture directe : le board des Entreprises cibles toutes les 2 h, de 8 h à 20 h. Un
     # gros board SmartRecruiters (détail de chaque Offre) peut prendre plusieurs minutes.
     TachePlanifiee(

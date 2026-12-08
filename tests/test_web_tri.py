@@ -308,25 +308,18 @@ def test_ni_ecarter_ni_plus_tard_ni_postuler_avant_le_label_d_une_offre_a_l_aveu
     assert offre["a_l_aveugle"] is True
 
 
-def test_une_offre_dont_le_fichier_de_label_existe_dans_le_depot_n_est_plus_a_l_aveugle(
-    client, depot, evaluer, a_l_aveugle
+def test_le_tri_et_la_fiche_ne_dependent_pas_du_service_depot(
+    client, depot, evaluer, a_l_aveugle, monkeypatch
 ):
-    from assistant_emploi.depot.fichiers import Label, OffreLabellisee
+    """Une panne ou une lenteur du Dépôt ne doit pas faire tomber le Tri (rattrapage planifié)."""
 
+    def en_panne():
+        raise RuntimeError("service Dépôt injoignable")
+
+    monkeypatch.setattr(depot, "golden_set", en_panne)
     offre_id = a_l_aveugle(evaluer("Pixelia", score=87.5))
-    depot.ecrire_offre_labellisee(
-        OffreLabellisee(
-            id=f"alerte_{offre_id}",
-            intitule="Ingénieur data",
-            entreprise="Pixelia",
-            lieu="Paris",
-            source="Welcome to the Jungle",
-            url=None,
-            label=Label(valeur="go", motif=None, note=None, donne_le=datetime(2026, 12, 2).date()),
-            texte="Nous cherchons un ingénieur data.",
-        )
-    )  # le Dépôt l'emporte : Théo l'a poussé à la main, ou la base a été restaurée
 
     [offre] = client.get("/api/tri").json()["pile"]
+    fiche = client.get(f"/api/offres/{offre_id}")
 
-    assert (offre["a_l_aveugle"], offre["adequation"]["score"]) == (False, 87.5)
+    assert (offre["a_l_aveugle"], fiche.status_code) == (True, 200)

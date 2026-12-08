@@ -142,17 +142,17 @@ async def donner_un_label(
     Adéquation est remise en file (idempotent), ce qui retente l'ajout de son Entreprise cible,
     différé tant qu'elle était à l'aveugle."""
     try:
-        d_alerte = await run_in_threadpool(
+        d_alerte, deja_donne = await run_in_threadpool(
             _ecrire_le_label, offre_id, label, session, depot, horloge
         )
     except OffreInconnue as erreur:
         raise HTTPException(404, "Offre inconnue") from erreur
-    except LabelDejaDonne as erreur:
-        raise HTTPException(409, "Cette Offre a déjà son Label") from erreur
     except ValueError as erreur:
         raise HTTPException(422, str(erreur)) from erreur
-    if d_alerte:
+    if d_alerte:  # aussi au 409 : le dévoilement de rattrapage ajoute l'Entreprise cible
         await mettre_en_file_adequation_sans_echec(job_queue, offre_id)
+    if deja_donne:
+        raise HTTPException(409, "Cette Offre a déjà son Label")
     return Response(status_code=204)
 
 
@@ -162,8 +162,8 @@ def _ecrire_le_label(
     session: Session,
     depot: Depot,
     horloge: Horloge,
-) -> bool:
-    """Vrai si l'Offre est une Offre d'alerte."""
+) -> tuple[bool, bool]:
+    """(Offre d'alerte, Label déjà donné)."""
     golden = session.get(OffreGolden, offre_id)
     d_alerte = golden is not None and golden.origine == "alerte"
     try:
@@ -174,9 +174,9 @@ def _ecrire_le_label(
         # Le fichier existe : si l'écriture précédente n'a pas pu noter le dévoilement, il l'est.
         devoiler(session, offre_id, horloge)
         session.commit()
-        raise
+        return d_alerte, True
     session.commit()  # le dévoilement d'une Offre d'alerte à l'aveugle
-    return d_alerte
+    return d_alerte, False
 
 
 @router.get("/labels/coherence")

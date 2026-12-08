@@ -95,6 +95,27 @@ def test_une_source_ne_tire_pas_plus_de_trois_offres_par_jour(engine):
     assert encore == ids[20:23]
 
 
+def test_la_casse_de_la_source_ne_donne_pas_un_second_plafond(engine):
+    with Session(engine) as session, session.begin():
+        ids = _offres(session, 10)
+        linkedin = _tirees(session, ids[:5], "LinkedIn", part=100)
+        minuscules = _tirees(session, ids[5:], " linkedin ", part=100)
+
+    assert (linkedin, minuscules) == (ids[:3], [])
+
+
+def test_le_plafond_par_jour_est_celui_du_jour_de_paris(engine):
+    """0 h 30 le 7 décembre à Paris est encore le 6 en UTC : le jour compté est celui de Paris."""
+    tard = HorlogeReglable(dt.datetime(2026, 12, 6, 23, 30, tzinfo=PARIS))
+    apres_minuit = HorlogeReglable(dt.datetime(2026, 12, 7, 0, 30, tzinfo=PARIS))
+    with Session(engine) as session, session.begin():
+        ids = _offres(session, 10)
+        veille = _tirees(session, ids[:5], "LinkedIn", tard, part=100)
+        lendemain = _tirees(session, ids[5:], "LinkedIn", apres_minuit, part=100)
+
+    assert (veille, lendemain) == (ids[:3], ids[5:8])
+
+
 def test_une_offre_deja_tiree_n_est_pas_tiree_deux_fois_et_reste_tiree(engine, depot):
     with Session(engine) as session, session.begin():
         [premiere, *_] = _tirees(session, _offres(session, 10), part=100)

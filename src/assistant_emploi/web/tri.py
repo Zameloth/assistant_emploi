@@ -16,7 +16,6 @@ from assistant_emploi.collecte.entreprises_cibles import (
 from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.db import get_session
 from assistant_emploi.depot.port import Depot
-from assistant_emploi.evaluation.alerte_aveugle import devoiler_les_labellisees
 from assistant_emploi.evaluation.models import MotifNoGo, ValeurLabel
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.suivi.candidatures import OffreInconnue
@@ -134,13 +133,6 @@ def _adequation(adequation: AdequationLue) -> AdequationAffichee:
     )
 
 
-def _devoiler_les_labellisees(session: Session, depot: Depot, horloge: Horloge) -> None:
-    """Le Dépôt l'emporte : une Offre d'alerte dont le fichier de Label existe n'est plus à
-    l'aveugle, même si la base a manqué son dévoilement."""
-    if devoiler_les_labellisees(session, depot, horloge):
-        session.commit()
-
-
 def _du_tri(offre: OffreATrier) -> OffreDuTri:
     return OffreDuTri(
         **_offre(offre.offre),
@@ -152,10 +144,7 @@ def _du_tri(offre: OffreATrier) -> OffreDuTri:
 @router.get("/tri")
 def tri(
     session: Annotated[Session, Depends(get_session)],
-    depot: Annotated[Depot, Depends(get_depot)],
-    horloge: Annotated[Horloge, Depends(get_horloge)],
 ) -> PileDeTri:
-    _devoiler_les_labellisees(session, depot, horloge)
     lu = lire_tri(session)
     return PileDeTri(
         pile=[_du_tri(o) for o in lu.pile],
@@ -169,10 +158,7 @@ def tri(
 def fiche(
     offre_id: int,
     session: Annotated[Session, Depends(get_session)],
-    depot: Annotated[Depot, Depends(get_depot)],
-    horloge: Annotated[Horloge, Depends(get_horloge)],
 ) -> FicheAffichee:
-    _devoiler_les_labellisees(session, depot, horloge)
     lue = lire_fiche(session, offre_id)
     if lue is None:
         raise HTTPException(404, "Offre inconnue")

@@ -244,7 +244,14 @@ def test_un_409_d_une_offre_d_alerte_dont_le_fichier_existe_la_devoile(
         golden = session.get(OffreGolden, offre)
         golden.devoilee_le = None  # le commit après l'écriture du Dépôt s'est perdu
 
+    connecteur = client.app.state.job_queue.connector
+    connecteur.jobs.clear()
+
     assert client.post(f"/api/labels/{offre}", json={"valeur": "go"}).status_code == 409
 
     with Session(engine) as session:
         assert not est_a_l_aveugle(session, offre)
+    # l'Adéquation est remise en file : l'Entreprise cible différée sera ajoutée
+    assert [(j["task_name"], j["args"]) for j in connecteur.jobs.values()] == [
+        ("adequation.evaluer", {"offre_id": offre})
+    ]
