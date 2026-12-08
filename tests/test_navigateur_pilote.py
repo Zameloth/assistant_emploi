@@ -11,7 +11,7 @@ from procrastinate.testing import InMemoryConnector
 from assistant_emploi.exploitation.heartbeats import Heartbeats
 from assistant_emploi.horloge import HorlogeReelle
 from assistant_emploi.navigateur.factice import CdpFactice
-from assistant_emploi.navigateur.pilote import construire_app
+from assistant_emploi.navigateur.pilote import NavigateurPerdu, construire_app, veiller
 from assistant_emploi.travaux import FILE_NAVIGATEUR, mettre_en_file_ouverture_offre
 from assistant_emploi.worker.app import construire_app as construire_app_du_worker
 from assistant_emploi.worker.app import demarrer_worker
@@ -82,3 +82,24 @@ def test_un_navigateur_qui_demarre_encore_fait_reessayer_l_ordre():
 
     assert cdp.onglets == []
     assert list(statuts.values()) == ["todo"]
+
+
+def test_le_pilote_s_arrete_quand_le_navigateur_reste_injoignable():
+    """Si neko est recréé, le pilote reste sur l'ancien réseau : il sort, et Docker le relance sur
+    le nouveau."""
+    cdp = CdpFactice(joignable=[False, False, False])
+
+    with pytest.raises(NavigateurPerdu):
+        asyncio.run(veiller(cdp, intervalle=0, echecs_max=3))
+
+    assert cdp.sondes == 3
+
+
+def test_un_navigateur_qui_repond_de_nouveau_remet_le_compte_a_zero():
+    cdp = CdpFactice(joignable=[False, False, True, False, False, True])
+
+    async def veille_un_instant() -> None:
+        await asyncio.wait_for(veiller(cdp, intervalle=0, echecs_max=3), timeout=0.2)
+
+    with pytest.raises(TimeoutError):
+        asyncio.run(veille_un_instant())

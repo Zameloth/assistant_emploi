@@ -8,7 +8,8 @@ from http import HTTPStatus
 import pytest
 from websockets.asyncio.server import serve
 
-from assistant_emploi.navigateur.cdp import CdpIndisponible, CdpWebSocket
+from assistant_emploi.navigateur.cdp import CdpWebSocket
+from assistant_emploi.navigateur.port import CdpIndisponible
 
 URL = "https://boards.greenhouse.io/pixelia/jobs/4000001"
 
@@ -65,3 +66,11 @@ def test_une_erreur_du_navigateur_fait_echouer_l_ordre():
 def test_un_navigateur_injoignable_fait_echouer_l_ordre():
     with pytest.raises(CdpIndisponible):
         asyncio.run(CdpWebSocket("127.0.0.1", 1).creer_onglet(URL))
+
+
+def test_joignable_dit_si_le_navigateur_repond():
+    async def scenario(faux, cdp):
+        return await cdp.joignable()
+
+    assert asyncio.run(_avec_faux_chromium(scenario)) is True
+    assert asyncio.run(CdpWebSocket("127.0.0.1", 1).joignable()) is False

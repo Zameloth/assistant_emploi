@@ -173,19 +173,31 @@ services:
     shm_size: 2gb
     environment:
       NEKO_DESKTOP_SCREEN: ${NEKO_ECRAN:-1280x720@30}
-      NEKO_MEMBER_MULTIUSER_USER_PASSWORD: ${NEKO_PASSWORD:-}
-      NEKO_MEMBER_MULTIUSER_ADMIN_PASSWORD: ${NEKO_PASSWORD:-}
+      # Valeurs de développement, explicites et distinctes (le mot de passe d'administration
+      # ouvre les droits d'admin). compose.aspire.yml les exige sans repli.
+      NEKO_MEMBER_MULTIUSER_USER_PASSWORD: ${NEKO_PASSWORD:-neko-dev}
+      NEKO_MEMBER_MULTIUSER_ADMIN_PASSWORD: ${NEKO_PASSWORD_ADMIN:-neko-dev-admin}
       NEKO_WEBRTC_UDPMUX: "52000"
       NEKO_WEBRTC_NAT1TO1: ${TAILSCALE_IP:-127.0.0.1}
     ports:
-      - "127.0.0.1:${NEKO_PORT:-8080}:8080"
+      - "127.0.0.1:${NEKO_PORT:-8445}:8080"
       - "${TAILSCALE_IP:-127.0.0.1}:52000:52000/udp"
     volumes:
       - ./docker/neko/policies.json:/etc/chromium/policies/managed/policies.json:ro
       - ./docker/neko/chromium.conf:/etc/neko/supervisord/chromium.conf:ro
       - neko-profil:/home/neko/.config/chromium
-      # Les PDF du Dossier, au même chemin que chez `pilote` : un champ fichier les y trouve.
-      - depot-clone:/depot:ro
+      # Les PDF du Dossier, au même chemin que chez `pilote` (`DOM.setFileInputFiles` l'exige) :
+      # le seul sous-dossier `Candidatures/` du clone, en lecture seule (exception à l'ADR 0001).
+      # `subpath` doit exister dans le volume : neko attend donc le clone du service Dépôt.
+      - type: volume
+        source: depot-clone
+        target: /depot/Candidatures
+        read_only: true
+        volume:
+          subpath: Candidatures
+    depends_on:
+      depot:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "--output", "/dev/null", "http://127.0.0.1:9222/json/version"]
       interval: 10s
@@ -199,13 +211,33 @@ services:
     <<: *app
     network_mode: service:neko
     command: ["python", "-m", "assistant_emploi.navigateur"]
+    # Il sort quand le CDP ne répond plus (neko recréé ou redémarré : il reste sur l'ancien
+    # réseau), et `restart` le relance sur le réseau courant de neko.
+    restart: unless-stopped
     volumes:
-      - depot-clone:/depot:ro
+      - type: volume
+        source: depot-clone
+        target: /depot/Candidatures
+        read_only: true
+        volume:
+          subpath: Candidatures
     depends_on:
       postgres:
         condition: service_healthy
       neko:
         condition: service_healthy
+        # `up` qui recrée neko, ou `restart neko`, redémarre aussi pilote.
+        restart: true
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9222/json/version', timeout=2)"
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
 
   migrate:
     <<: *app

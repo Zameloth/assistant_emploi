@@ -5,15 +5,12 @@
   "DefaultNotificationsSetting": 2,
   "DeveloperToolsAvailability": 1,
   "EditBookmarksEnabled": false,
-  "FullscreenAllowed": true,
   "IncognitoModeAvailability": 1,
   "SyncDisabled": true,
-  "AutoplayAllowed": true,
   "BrowserAddPersonEnabled": false,
   "BrowserGuestModeEnabled": false,
   "DefaultPopupsSetting": 1,
   "DownloadRestrictions": 3,
-  "VideoCaptureAllowed": true,
   "AllowFileSelectionDialogs": true,
   "PromptForDownloadLocation": false,
   "BookmarkBarEnabled": false,
@@ -24,19 +21,5 @@
   "URLBlocklist": [
     "file://*",
     "chrome://policy"
-  ],
-  "URLAllowlist": [
-    "file:///home/neko/Downloads"
-  ],
-  "ExtensionInstallForcelist": [
-    "ddkjiahejlhfcafbddmgiahcphecmpfh;https://clients2.google.com/service/update2/crx",
-    "mnjggcdmjocbbbhaepdhchncahnbgone;https://clients2.google.com/service/update2/crx"
-  ],
-  "ExtensionInstallAllowlist": [
-    "ddkjiahejlhfcafbddmgiahcphecmpfh",
-    "mnjggcdmjocbbbhaepdhchncahnbgone"
-  ],
-  "ExtensionInstallBlocklist": [
-    "*"
   ]
 }

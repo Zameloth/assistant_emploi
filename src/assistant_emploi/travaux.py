@@ -24,6 +24,7 @@ NOM_TRAVAIL_OUVRIR_OFFRE = "navigateur.ouvrir_offre"
 FILE_NAVIGATEUR = "navigateur"
 """La file des ordres du `pilote`. Le worker ne la lit jamais : il ne joint pas le CDP."""
 FILE_PAR_DEFAUT = "default"
+"""La file de tous les autres travaux, la seule que lit le worker."""
 
 
 def connector_depuis_url(database_url: str) -> PsycopgConnector:

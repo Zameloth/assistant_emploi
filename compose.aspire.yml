@@ -50,9 +50,15 @@ services:
   # Navigateur supervisé (#64). `pilote` n'a pas de `networks` : il partage celui de neko, qui
   # reste sur `default` (postgres). Le profil de Chromium (`neko-profil`) n'est pas sauvegardé :
   # ses sessions ne partent pas sur B2.
+  # Mots de passe de Neko : obligatoires ici, sans valeur de repli (compose.yml n'a que des
+  # valeurs de développement). Deux mots de passe distincts : `NEKO_PASSWORD` (utilisateur) ne
+  # donne pas les droits d'administration.
   neko:
     <<: *durci
     restart: unless-stopped
+    environment:
+      NEKO_MEMBER_MULTIUSER_USER_PASSWORD: ${NEKO_PASSWORD:?NEKO_PASSWORD manque dans le .env}
+      NEKO_MEMBER_MULTIUSER_ADMIN_PASSWORD: ${NEKO_PASSWORD_ADMIN:?NEKO_PASSWORD_ADMIN manque dans le .env}
 
   pilote:
     <<: *durci

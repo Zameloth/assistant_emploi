@@ -195,6 +195,10 @@ _Avoid_: compte rendu, retour d'entretien
 La fin d'une Candidature : acceptée, refusée (par l'employeur), déclinée (par Théo), abandonnée (avant l'Envoi) ou sans réponse.
 _Avoid_: résultat, statut (l'état couvre aussi les étapes en cours)
 
+**Navigateur supervisé**:
+Le Chromium persistant que Théo voit et pilote dans Neko (téléphone ou PC), où l'assistant ouvre l'Offre et, plus tard, lit et pré-remplit le formulaire ; Théo relit et soumet lui-même. Le `pilote` (le container qui exécute les ordres de l'assistant dans ce navigateur, par le CDP) n'est pas un terme du domaine : l'app dit « navigateur supervisé ».
+_Avoid_: bot, automate, navigateur distant
+
 **Relance**:
 Un message de suivi envoyé à un recruteur quand une Candidature reste sans réponse.
 

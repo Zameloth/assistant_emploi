@@ -10,16 +10,24 @@ import httpx
 from websockets.asyncio.client import connect
 from websockets.exceptions import WebSocketException
 
-
-class CdpIndisponible(RuntimeError):
-    """Le navigateur est injoignable, ou refuse la commande."""
+from assistant_emploi.navigateur.port import CdpIndisponible
 
 
 class CdpWebSocket:
-    def __init__(self, hote: str = "127.0.0.1", port: int = 9222, delai: float = 10.0) -> None:
+    def __init__(self, hote: str, port: int, delai: float = 10.0) -> None:
         self._hote = hote
         self._port = port
         self._delai = delai
+
+    async def joignable(self) -> bool:
+        try:
+            async with httpx.AsyncClient(timeout=self._delai) as http:
+                (
+                    await http.get(f"http://{self._hote}:{self._port}/json/version")
+                ).raise_for_status()
+        except (httpx.HTTPError, OSError):
+            return False
+        return True
 
     async def creer_onglet(self, url: str) -> str:
         """`Target.createTarget` sur le WebSocket du navigateur (pas celui d'un onglet : `new_page`

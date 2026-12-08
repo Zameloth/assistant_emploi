@@ -3,6 +3,7 @@
 `docker compose config` avec et sans la surcharge d'aspire."""
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -13,6 +14,8 @@ import yaml
 RACINE = Path(__file__).resolve().parents[1]
 CDP = 9222
 IP_TAILSCALE = "100.64.0.7"
+MOT_DE_PASSE = "mdp-utilisateur-fictif"
+MOT_DE_PASSE_ADMIN = "mdp-admin-fictif"
 FICHIERS = {"local": ["compose.yml"], "aspire": ["compose.yml", "compose.aspire.yml"]}
 
 
@@ -28,7 +31,13 @@ def _rendu(fichiers: list[str]) -> dict:
     for fichier in fichiers:
         commande += ["-f", fichier]
     commande += ["config", "--format", "json"]
-    environnement = {"PATH": __import__("os").environ["PATH"], "TAILSCALE_IP": IP_TAILSCALE}
+    environnement = {
+        "PATH": os.environ["PATH"],
+        "TAILSCALE_IP": IP_TAILSCALE,
+        # Exigés par compose.aspire.yml, sans repli.
+        "NEKO_PASSWORD": MOT_DE_PASSE,
+        "NEKO_PASSWORD_ADMIN": MOT_DE_PASSE_ADMIN,
+    }
     resultat = subprocess.run(
         commande, cwd=RACINE, env=environnement, capture_output=True, text=True, check=False
     )
@@ -67,12 +76,17 @@ def test_pilote_partage_le_reseau_de_neko_et_n_en_a_pas_d_autre(rendu):
     assert pilote["image"] == rendu["services"]["worker"]["image"]
 
 
-def test_pilote_attend_postgres_et_neko(rendu):
-    attentes = rendu["services"]["pilote"]["depends_on"]
+def test_pilote_attend_postgres_et_neko_et_suit_ses_redemarrages(rendu):
+    """`up` qui recrée neko, ou `restart neko`, laisse sinon pilote sur l'ancien réseau."""
+    pilote = rendu["services"]["pilote"]
+    attentes = pilote["depends_on"]
 
     assert attentes["postgres"]["condition"] == "service_healthy"
     assert attentes["neko"]["condition"] == "service_healthy"
-    assert "DATABASE_URL" in rendu["services"]["pilote"]["environment"]
+    assert attentes["neko"]["restart"] is True
+    assert pilote["restart"] == "unless-stopped"  # il sort si le CDP disparaît, Docker le relance
+    assert pilote["healthcheck"]["test"][0] == "CMD"
+    assert "DATABASE_URL" in pilote["environment"]
 
 
 def _montage(service: dict, cible: str) -> dict:
@@ -80,16 +94,25 @@ def _montage(service: dict, cible: str) -> dict:
     return montage
 
 
-def test_les_pdf_du_dossier_sont_montes_en_lecture_seule_au_meme_chemin_dans_neko_et_pilote(
-    rendu,
-):
+def test_seuls_les_pdf_des_candidatures_sont_montes_en_lecture_seule_au_meme_chemin(rendu):
+    """Exception à l'ADR 0001 : ni le Profil, ni les Fiches projet, ni `.git` ne sont montés
+    dans le navigateur, que Théo pilote depuis un sélecteur de fichiers."""
     services = rendu["services"]
-    clone = _montage(services["depot"], "/depot")
+    cible = "/depot/Candidatures"
 
     for nom in ("neko", "pilote"):
-        montage = _montage(services[nom], "/depot")
-        assert montage["source"] == clone["source"] == "depot-clone", nom
+        montage = _montage(services[nom], cible)
+        assert montage["source"] == "depot-clone", nom
         assert montage["read_only"] is True, nom
+        assert montage["volume"]["subpath"] == "Candidatures", nom
+        assert not [v for v in services[nom]["volumes"] if v["target"] == "/depot"], nom
+    # Même chemin que le clone du service Dépôt (`/depot`) : celui que le Dossier écrit.
+    assert _montage(services["depot"], "/depot")["source"] == "depot-clone"
+
+
+def test_neko_attend_le_clone_dont_il_monte_un_sous_dossier(rendu):
+    """`subpath` échoue si le dossier n'existe pas encore dans le volume."""
+    assert rendu["services"]["neko"]["depends_on"]["depot"]["condition"] == "service_healthy"
 
 
 def test_le_profil_de_chromium_est_dans_un_volume_persistant(rendu):
@@ -142,20 +165,21 @@ def test_l_interface_de_neko_n_est_publiee_que_sur_127_0_0_1(rendu):
     tcp = [p for p in rendu["services"]["neko"]["ports"] if p["protocol"] == "tcp"]
 
     assert [(p["host_ip"], int(p["target"])) for p in tcp] == [("127.0.0.1", 8080)]
+    assert [int(p["published"]) for p in tcp] == [8445]  # celui que `tailscale serve` sert
 
 
 def test_neko_a_besoin_de_memoire_partagee(rendu):
     assert int(rendu["services"]["neko"]["shm_size"]) == 2 * 1024**3
 
 
-def test_le_env_exemple_documente_l_ip_tailscale_et_le_mot_de_passe_de_neko():
+def test_le_env_exemple_documente_l_ip_tailscale_et_les_mots_de_passe_de_neko():
     variables = {
         ligne.split("=", 1)[0].lstrip("# ")
         for ligne in (RACINE / ".env.example").read_text().splitlines()
         if "=" in ligne
     }
 
-    assert {"TAILSCALE_IP", "NEKO_PASSWORD"} <= variables
+    assert {"TAILSCALE_IP", "NEKO_PASSWORD", "NEKO_PASSWORD_ADMIN"} <= variables
 
 
 def test_sur_aspire_neko_et_pilote_sont_durcis_et_redemarrent():
@@ -167,3 +191,50 @@ def test_sur_aspire_neko_et_pilote_sont_durcis_et_redemarrent():
         assert aspire[nom]["restart"] == "unless-stopped", nom
         # Le réseau de pilote est celui de neko : `network_mode` exclut toute clé `networks`.
         assert "networks" not in aspire[nom], nom
+
+
+def test_neko_garde_la_policy_minimale_de_la_spec():
+    """Ni extensions forcées, ni caméra, ni autoplay : rien qui élargisse l'empreinte."""
+    policy = json.loads((RACINE / "docker/neko/policies.json").read_text())
+
+    assert not {k for k in policy if k.startswith("ExtensionInstall")}
+    assert not {"VideoCaptureAllowed", "AutoplayAllowed", "URLAllowlist"} & set(policy)
+    assert "file://*" in policy["URLBlocklist"]
+    assert policy["DownloadRestrictions"] == 3
+
+
+def test_en_local_neko_a_deux_mots_de_passe_de_developpement_distincts():
+    env = _compose()["services"]["neko"]["environment"]
+    utilisateur = env["NEKO_MEMBER_MULTIUSER_USER_PASSWORD"]
+    admin = env["NEKO_MEMBER_MULTIUSER_ADMIN_PASSWORD"]
+
+    assert utilisateur == "${NEKO_PASSWORD:-neko-dev}"
+    assert admin == "${NEKO_PASSWORD_ADMIN:-neko-dev-admin}"
+
+
+def test_sur_aspire_neko_exige_deux_mots_de_passe_et_sert_le_port_8445():
+    rendu = _rendu(FICHIERS["aspire"])
+    neko = rendu["services"]["neko"]
+    env = neko["environment"]
+
+    assert env["NEKO_MEMBER_MULTIUSER_USER_PASSWORD"] == MOT_DE_PASSE
+    assert env["NEKO_MEMBER_MULTIUSER_ADMIN_PASSWORD"] == MOT_DE_PASSE_ADMIN
+    assert MOT_DE_PASSE != MOT_DE_PASSE_ADMIN
+    web = [p for p in neko["ports"] if p["protocol"] == "tcp"]
+    assert [(p["host_ip"], int(p["published"])) for p in web] == [("127.0.0.1", 8445)]
+
+
+@pytest.mark.parametrize("manquante", ["NEKO_PASSWORD", "NEKO_PASSWORD_ADMIN"])
+def test_sur_aspire_sans_mot_de_passe_le_compose_refuse_de_se_lire(manquante):
+    if shutil.which("docker") is None:
+        pytest.skip("docker absent")
+    environnement = {"PATH": os.environ["PATH"], "NEKO_PASSWORD": "a", "NEKO_PASSWORD_ADMIN": "b"}
+    del environnement[manquante]
+    commande = ["docker", "compose", "-f", "compose.yml", "-f", "compose.aspire.yml", "config"]
+
+    resultat = subprocess.run(
+        commande, cwd=RACINE, env=environnement, capture_output=True, text=True, check=False
+    )
+
+    assert resultat.returncode != 0
+    assert manquante in resultat.stderr
