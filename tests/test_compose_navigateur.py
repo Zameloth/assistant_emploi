@@ -11,6 +11,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from assistant_emploi.navigateur.chemins import CANDIDATURES_DANS_LE_NAVIGATEUR
+
 RACINE = Path(__file__).resolve().parents[1]
 CDP = 9222
 IP_TAILSCALE = "100.64.0.7"
@@ -98,14 +100,14 @@ def test_seuls_les_pdf_des_candidatures_sont_montes_en_lecture_seule_au_meme_che
     """Exception à l'ADR 0001 : ni le Profil, ni les Fiches projet, ni `.git` ne sont montés
     dans le navigateur, que Théo pilote depuis un sélecteur de fichiers."""
     services = rendu["services"]
-    cible = "/depot/Candidatures"
+    cible = CANDIDATURES_DANS_LE_NAVIGATEUR  # dans le home de neko, où s'ouvre le sélecteur
 
     for nom in ("neko", "pilote"):
         montage = _montage(services[nom], cible)
         assert montage["source"] == "depot-clone", nom
         assert montage["read_only"] is True, nom
         assert montage["volume"]["subpath"] == "Candidatures", nom
-        assert not [v for v in services[nom]["volumes"] if v["target"] == "/depot"], nom
+        assert not [v for v in services[nom]["volumes"] if v["target"].startswith("/depot")], nom
     # Même chemin que le clone du service Dépôt (`/depot`) : celui que le Dossier écrit.
     assert _montage(services["depot"], "/depot")["source"] == "depot-clone"
 

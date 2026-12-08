@@ -186,12 +186,13 @@ services:
       - ./docker/neko/policies.json:/etc/chromium/policies/managed/policies.json:ro
       - ./docker/neko/chromium.conf:/etc/neko/supervisord/chromium.conf:ro
       - neko-profil:/home/neko/.config/chromium
-      # Les PDF du Dossier, au même chemin que chez `pilote` (`DOM.setFileInputFiles` l'exige) :
-      # le seul sous-dossier `Candidatures/` du clone, en lecture seule (exception à l'ADR 0001).
+      # Les PDF du Dossier, au même chemin que chez `pilote` (`DOM.setFileInputFiles` l'exige),
+      # dans le home de neko où s'ouvre le sélecteur de fichiers (navigateur/chemins.py) : le seul
+      # sous-dossier `Candidatures/` du clone, en lecture seule (exception à l'ADR 0001).
       # `subpath` doit exister dans le volume : neko attend donc le clone du service Dépôt.
       - type: volume
         source: depot-clone
-        target: /depot/Candidatures
+        target: /home/neko/Candidatures
         read_only: true
         volume:
           subpath: Candidatures
@@ -220,7 +221,7 @@ services:
     volumes:
       - type: volume
         source: depot-clone
-        target: /depot/Candidatures
+        target: /home/neko/Candidatures
         read_only: true
         volume:
           subpath: Candidatures
