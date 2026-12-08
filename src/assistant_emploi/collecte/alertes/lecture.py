@@ -56,6 +56,11 @@ au premier déploiement, ou après une longue panne) sont enregistrées, pour ê
 ensuite, sans partir en Adéquation : la même limite qu'au premier passage du polling."""
 
 
+ALERTE_ANCIENNE = "alerte de plus de 7 jours"
+"""Le motif d'écart d'une Offre nouvelle vue dans un email plus ancien que `DELAI_ALERTE_RECENTE` ;
+le seul qu'un email récent qui la montre à nouveau efface (« hors France » reste)."""
+
+
 class AucuneOffre(ValueError):
     """Le lecteur n'a trouvé aucune Offre dans l'email : son gabarit a sans doute changé."""
 
@@ -96,7 +101,15 @@ def lire_alertes(
         a_lire = list(session.scalars(_en_attente().order_by(MessageReleve.id)))
     en_file: list[int] = []
     for message_id in a_lire:
-        a_evaluer = _lire_un_message(engine, horloge, message_id, lecteurs, fenetre)
+        try:
+            a_evaluer = _lire_un_message(engine, horloge, message_id, lecteurs, fenetre)
+        except Exception as erreur:  # imprévue : ce message seul est en erreur, pas les suivants
+            logger.exception("Lecture de l'alerte %s en échec", message_id)
+            try:
+                _noter_fin(engine, horloge, message_id, "en_erreur", erreur=erreur)
+            except Exception:
+                logger.exception("Alerte %s : l'erreur n'a pas pu être notée", message_id)
+            continue
         if a_evaluer:
             mettre_en_file(a_evaluer)
             en_file += a_evaluer
@@ -181,13 +194,17 @@ def _enregistrer_les_offres(
                 for offre in offres:
                     resultat = _enregistrer_offre_vue(session, offre, source, vue_le, fenetre)
                     resultat.apparition.message_releve_id = message.id
-                    if not resultat.creee:
+                    if resultat.creee:
+                        creees.append(resultat.offre.id)
+                        resultat.offre.ecartee_du_pre_tri = _motif_d_ecart(offre, ancienne)
+                    elif resultat.offre.ecartee_du_pre_tri == ALERTE_ANCIENNE and not ancienne:
+                        # Écartée pour son seul âge, elle est revue dans un email récent : elle
+                        # part en Adéquation comme une Offre nouvelle.
+                        resultat.offre.ecartee_du_pre_tri = None
+                    else:
                         continue
-                    creees.append(resultat.offre.id)
-                    motif = _motif_d_ecart(offre, ancienne)
-                    if motif:
+                    if resultat.offre.ecartee_du_pre_tri:
                         # Elle n'ira jamais au Tri : elle n'est pas non plus tirée pour l'aveugle.
-                        resultat.offre.ecartee_du_pre_tri = motif
                         continue
                     # Le tirage précède la mise en file : aucune notification ne part avant
                     # qu'il ait caché l'Adéquation d'une Offre tirée.
@@ -209,7 +226,7 @@ def _motif_d_ecart(offre: OffreVue, ancienne: bool) -> str | None:
     if lieu_hors_france(offre.lieu):
         return "hors France"
     if ancienne:
-        return "alerte de plus de 7 jours"
+        return ALERTE_ANCIENNE
     return None
 
 

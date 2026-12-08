@@ -360,3 +360,104 @@ def test_les_offres_nouvelles_d_un_email_d_alerte_de_plus_de_7_jours_ne_partent_
     assert _tirees(engine) == []
     (message,) = _messages(engine)
     assert (message.statut, message.offres_nouvelles) == ("lu", 1)
+
+
+def _recu_le(eml: bytes, date: bytes, message_id: bytes) -> bytes:
+    """Le même email d'alerte, reçu à une autre date (autre Message-ID)."""
+    for ancienne in (b"Mon, 07 Dec 2026 08:12", b"Tue, 08 Dec 2026 07:45"):
+        eml = eml.replace(ancienne, date)
+    for ancien in (b"<alerte-linkedin-001@", b"<alerte-linkedin-040@"):
+        eml = eml.replace(ancien, message_id)
+    return eml
+
+
+def test_une_offre_d_un_vieil_email_revue_dans_un_email_recent_part_en_adequation(engine, boite):
+    # Premier déploiement : l'historique (email du 7) puis l'email d'hier montrent la même Offre.
+    # Six Offres d'abord, pour qu'elle reçoive l'identifiant 7, que le tirage retient.
+    horloge = HorlogeReglable(datetime(2026, 12, 15, 9, 0, tzinfo=PARIS))
+    with Session(engine) as session, session.begin():
+        for k in range(6):
+            enregistrer_offre(
+                session, vue_le=INSTANT, entreprise=f"Entreprise {k}", titre="Data Scientist"
+            )
+    recent = _recu_le(_fixture("une_offre.eml"), b"Mon, 14 Dec 2026 08:12", b"<recent-1@")
+    _relever(boite, engine, horloge, _fixture("une_offre.eml"), recent)
+    en_file: list[int] = []
+
+    lire_alertes(engine, horloge, mettre_en_file=en_file.extend)
+
+    offre = _offres(engine)[6]
+    assert (offre.id, offre.ecartee_du_pre_tri) == (7, None)
+    assert en_file == [offre.id]
+    assert [o.offre_id for o in _tirees(engine)] == [offre.id]
+
+
+def test_une_offre_hors_france_reste_ecartee_quel_que_soit_l_age_de_l_email(engine, boite):
+    horloge = HorlogeReglable(datetime(2026, 12, 16, 9, 0, tzinfo=PARIS))  # email du 8
+    _relever(boite, engine, horloge, _fixture("hors_france.eml"))
+    lire_alertes(engine, horloge)
+    londres, nantes = _offres(engine)
+    assert (londres.ecartee_du_pre_tri, nantes.ecartee_du_pre_tri) == (
+        "hors France",  # le motif le plus fort
+        "alerte de plus de 7 jours",
+    )
+    recent = _recu_le(_fixture("hors_france.eml"), b"Tue, 15 Dec 2026 07:45", b"<recent-2@")
+    _relever(boite, engine, horloge, recent)
+    en_file: list[int] = []
+
+    lire_alertes(engine, horloge, mettre_en_file=en_file.extend)
+
+    londres, nantes = _offres(engine)
+    assert (londres.ecartee_du_pre_tri, nantes.ecartee_du_pre_tri) == ("hors France", None)
+    assert en_file == [nantes.id]
+
+
+def test_un_message_qu_une_autre_lecture_a_fini_pendant_le_lecteur_n_est_pas_ecrit_deux_fois(
+    engine, boite, horloge
+):
+    # Le lecteur tourne hors transaction : une lecture concurrente peut finir le message pendant
+    # ce temps. La seconde n'y écrit plus rien.
+    def lecteur_double(message):
+        with Session(engine) as session, session.begin():
+            session.scalars(select(MessageReleve)).one().statut = "lu"
+        return LECTEURS["jobalerts-noreply@linkedin.com"].lire(message)
+
+    _relever(boite, engine, horloge, _fixture("une_offre.eml"))
+
+    lire_alertes(
+        engine,
+        horloge,
+        lecteurs={"jobalerts-noreply@linkedin.com": Lecteur("linkedin", lecteur_double)},
+    )
+
+    assert _offres(engine) == []
+    (message,) = _messages(engine)
+    assert (message.statut, message.lu_le, message.offres_vues) == ("lu", None, None)
+
+
+class _TableEnPanne(dict):
+    """Une table des lecteurs qui échoue sur un expéditeur : une erreur hors du lecteur."""
+
+    def get(self, expediteur, defaut=None):
+        if expediteur == "alertes@jobs.example.net":
+            raise RuntimeError("panne inattendue")
+        return super().get(expediteur, defaut)
+
+
+def test_une_erreur_inattendue_sur_un_message_le_met_en_erreur_et_n_arrete_pas_les_suivants(
+    engine, boite, horloge
+):
+    _relever(
+        boite,
+        engine,
+        horloge,
+        _eml("alertes@jobs.example.net", "<panne-3@jobs.example.net>"),
+        _fixture("une_offre.eml"),
+    )
+
+    lire_alertes(engine, horloge, lecteurs=_TableEnPanne(LECTEURS))
+
+    en_panne, linkedin = _messages(engine)
+    assert en_panne.statut == "en_erreur"
+    assert "panne inattendue" in en_panne.erreur_lecture
+    assert linkedin.statut == "lu"

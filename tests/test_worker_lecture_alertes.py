@@ -172,3 +172,13 @@ def test_le_rattrapage_prend_les_offres_d_alerte_pas_celles_collees_a_la_main(en
 
     assert collee not in rattrapees
     assert len(rattrapees) == 1
+
+
+def test_le_rattrapage_ne_reprend_pas_les_offres_d_alerte_ecartees(engine, boite):
+    # Email du 8 lu le 16 : l'Offre de Londres est hors France, celle de Nantes trop ancienne.
+    horloge = HorlogeReglable(datetime(2026, 12, 16, 9, 0, tzinfo=PARIS))
+    boite.deposer(ALERTES, (FIXTURES / "alertes" / "linkedin" / "hors_france.eml").read_bytes())
+    relever(boite, engine, horloge)
+    lire_alertes(engine, horloge, mettre_en_file=lambda _: None)
+
+    assert offres_collectees_sans_adequation(engine) == []
