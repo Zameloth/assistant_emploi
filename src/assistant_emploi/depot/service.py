@@ -209,6 +209,7 @@ class ServiceDepot:
             _git(racine, "clone", str(distant), ".", env=env, timeout=timeout)
         service = cls(racine, env, timeout, compilation)
         service._verifier_le_clone()
+        service._garantir_candidatures()
         return service
 
     def etat(self) -> Etat:
@@ -244,6 +245,7 @@ class ServiceDepot:
             else:
                 non_sauvee = None
                 self._pousser()
+            self._garantir_candidatures()
             self._etat = Etat(
                 branche_conflit=non_sauvee or self._branche_de_conflit_distante(),
                 commits_en_attente=self._en_attente(),
@@ -289,6 +291,7 @@ class ServiceDepot:
                 # Rien de non commité ne reste suivi ni indexé : les lectures et les pulls
                 # suivants voient un clone propre. Les fichiers non suivis d'avant restent.
                 self._git("reset", "--hard", "--quiet", "HEAD")
+                self._garantir_candidatures()
             commit = self._tete()
             if not self._pousser():
                 self.synchroniser()
@@ -966,6 +969,15 @@ class ServiceDepot:
         if not chemin.is_file():
             raise CandidatureInconnue(dossier)
         return chemin
+
+    def _garantir_candidatures(self) -> None:
+        """`Candidatures/` existe toujours dans le clone, même sans une Candidature.
+
+        Le navigateur supervisé en monte ce sous-dossier (`volume.subpath`, #64, exception à
+        l'ADR 0001) : absent, son container ne démarre pas. Git ne garde pas un dossier vide, et
+        un pull ou un reset qui retire la dernière Candidature le supprime : on le recrée à
+        l'ouverture et après chaque opération qui touche l'arbre de travail."""
+        (self._racine / "Candidatures").mkdir(exist_ok=True)
 
     def _verifier_le_clone(self) -> None:
         try:

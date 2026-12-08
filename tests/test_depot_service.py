@@ -413,3 +413,41 @@ def test_le_service_lit_le_profil_dans_chaque_langue(tmp_path):
 
     assert service.profil("fr") == (PERSONA / "cv" / "fr_content.tex").read_text(encoding="utf-8")
     assert service.profil("en") == (PERSONA / "cv" / "eng_content.tex").read_text(encoding="utf-8")
+
+
+def _supprimer_les_candidatures(poste: Path) -> None:
+    _git(poste, "rm", "-r", "-q", "Candidatures")
+    _git(poste, "commit", "-q", "-m", "Candidatures vidées")
+    _git(poste, "push", "-q")
+
+
+def test_candidatures_existe_toujours_dans_le_clone_a_l_ouverture(distant, poste, tmp_path):
+    """Le navigateur supervisé en monte ce sous-dossier (`subpath`, #64) : un dossier absent fait
+    échouer son démarrage, alors que git ne garde pas un dossier vide."""
+    _supprimer_les_candidatures(poste)
+
+    service = ServiceDepot.ouvrir(tmp_path / "clone", distant)
+
+    assert (tmp_path / "clone" / "Candidatures").is_dir()
+    assert service.clone_valide()
+
+
+def test_candidatures_survit_a_une_synchronisation_qui_le_vide(service, poste, tmp_path):
+    assert (tmp_path / "clone" / "Candidatures").is_dir()
+    _supprimer_les_candidatures(poste)
+
+    service.synchroniser()
+
+    assert (tmp_path / "clone" / "Candidatures").is_dir()
+
+
+def test_candidatures_survit_a_une_ecriture_apres_un_pull_qui_le_vide(service, poste, tmp_path):
+    _supprimer_les_candidatures(poste)
+
+    def modification(racine: Path) -> list[str]:
+        (racine / "x.txt").write_text("x")
+        return ["x.txt"]
+
+    service.ecrire("Seuil", modification)
+
+    assert (tmp_path / "clone" / "Candidatures").is_dir()

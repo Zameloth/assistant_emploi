@@ -18,6 +18,13 @@ NOM_TRAVAIL_REPONSE = "redaction.repondre"
 """Génère et vérifie la Réponse à une Question de formulaire ; argument : `question_id`."""
 NOM_TRAVAIL_PRECHARGEMENT_QUESTIONS = "redaction.precharger_questions"
 """Pré-charge les Questions de formulaire publiées par l'ATS de l'Offre ; argument : `dossier`."""
+NOM_TRAVAIL_OUVRIR_OFFRE = "navigateur.ouvrir_offre"
+"""Ouvre l'Offre dans un nouvel onglet du navigateur supervisé ; argument : `url`. Pour le
+`pilote` seul, dans la file `navigateur`."""
+FILE_NAVIGATEUR = "navigateur"
+"""La file des ordres du `pilote`. Le worker ne la lit jamais : il ne joint pas le CDP."""
+FILE_PAR_DEFAUT = "default"
+"""La file de tous les autres travaux, la seule que lit le worker."""
 
 
 def connector_depuis_url(database_url: str) -> PsycopgConnector:
@@ -107,6 +114,19 @@ async def mettre_en_file_prechargement_questions(job_queue: App, dossier: str) -
     )
     try:
         return await tache.defer_async(dossier=dossier)
+    except AlreadyEnqueued:
+        return None
+
+
+async def mettre_en_file_ouverture_offre(job_queue: App, url: str) -> int | None:
+    """Met en file l'ordre « Ouvrir l'Offre dans le navigateur supervisé » ; `None` s'il
+    attend déjà (un double tap n'ouvre qu'un onglet)."""
+    verrou = f"ouvrir:{url}"
+    tache = job_queue.configure_task(
+        name=NOM_TRAVAIL_OUVRIR_OFFRE, queue=FILE_NAVIGATEUR, queueing_lock=verrou
+    )
+    try:
+        return await tache.defer_async(url=url)
     except AlreadyEnqueued:
         return None
 

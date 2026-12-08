@@ -11,3 +11,10 @@ L'assistant tourne sur aspire et travaille dans un clone git du Dépôt emploi (
 ## Consequences
 
 En cas de conflit au rebase, le service Dépôt s'arrête et prévient Théo au lieu de forcer. Le Dépôt l'emporte toujours sur le cache Postgres : à chaque pull qui modifie un `suivi.yaml`, le worker reconstruit le cache des Candidatures concernées.
+
+## Exception : les PDF du Dossier, en lecture seule, pour le navigateur supervisé
+
+Les containers `neko` et `pilote` (#64) lisent les PDF des Dossiers de candidature, sans passer par le service Dépôt. `pilote` joint un PDF à un formulaire par `DOM.setFileInputFiles` (#95) : le CDP donne un chemin que Chromium, dans neko, ouvre lui-même, donc le fichier doit exister au **même chemin** dans les deux containers, ce qu'aucune des deux façades ne permet.
+
+Limites : seul le sous-dossier `Candidatures/` du volume du clone est monté (`volume.subpath`), sur `/depot/Candidatures`, **en lecture seule**. Le Profil, les Fiches projet, les Attentes et `.git` ne sont pas montés ; aucun container ne peut écrire ni commiter par ce chemin. Ce sous-dossier contient pourtant plus que les PDF (`suivi.yaml`, annonces, Réponses) : le sélecteur de fichiers de Chromium, que Théo pilote, peut les voir. C'est accepté pour un navigateur que Théo supervise, et la policy bloque `file://*` pour les pages. Le service Dépôt garantit que `Candidatures/` existe (git ne garde pas un dossier vide, et neko ne démarre pas sans lui), mais le montage est figé au démarrage de neko : si le dossier est supprimé puis recréé, neko voit un dossier vide jusqu'à son redémarrage. Le service Dépôt reste le seul écrivain du clone, et le seul lecteur de tout le reste.
+
