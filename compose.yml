@@ -161,6 +161,52 @@ services:
         condition: service_healthy
     command: ["python", "-m", "assistant_emploi.worker"]
 
+  # Navigateur supervisé (#64) : Chromium persistant, streamé en WebRTC vers Théo. Sa policy
+  # (docker/neko/policies.json) et sa commande (docker/neko/chromium.conf) remplacent celles de
+  # l'image : DevTools à 1 (l'image impose 2, qui bloque le CDP), sélecteur de fichiers et popups
+  # autorisés, profil persistant sans --bwsi, CDP sur 127.0.0.1:9222, fr-FR.
+  # Le CDP (9222) n'est jamais publié ni `expose`é : `pilote` partage le réseau de neko.
+  # Interface web sur 127.0.0.1 seulement (`tailscale serve` la sert sur le port 8445). WebRTC :
+  # un seul port UDP, publié sur l'IP Tailscale de l'hôte (TAILSCALE_IP, voir .env.example).
+  neko:
+    image: ghcr.io/m1k1o/neko/chromium:3.2
+    shm_size: 2gb
+    environment:
+      NEKO_DESKTOP_SCREEN: ${NEKO_ECRAN:-1280x720@30}
+      NEKO_MEMBER_MULTIUSER_USER_PASSWORD: ${NEKO_PASSWORD:-}
+      NEKO_MEMBER_MULTIUSER_ADMIN_PASSWORD: ${NEKO_PASSWORD:-}
+      NEKO_WEBRTC_UDPMUX: "52000"
+      NEKO_WEBRTC_NAT1TO1: ${TAILSCALE_IP:-127.0.0.1}
+    ports:
+      - "127.0.0.1:${NEKO_PORT:-8080}:8080"
+      - "${TAILSCALE_IP:-127.0.0.1}:52000:52000/udp"
+    volumes:
+      - ./docker/neko/policies.json:/etc/chromium/policies/managed/policies.json:ro
+      - ./docker/neko/chromium.conf:/etc/neko/supervisord/chromium.conf:ro
+      - neko-profil:/home/neko/.config/chromium
+      # Les PDF du Dossier, au même chemin que chez `pilote` : un champ fichier les y trouve.
+      - depot-clone:/depot:ro
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--output", "/dev/null", "http://127.0.0.1:9222/json/version"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 20s
+
+  # Même image que worker. Ses ordres viennent de la file `navigateur` ; il joint le CDP de neko
+  # sur localhost:9222. `network_mode` exclut `networks` et `ports` : tout passe par neko.
+  pilote:
+    <<: *app
+    network_mode: service:neko
+    command: ["python", "-m", "assistant_emploi.navigateur"]
+    volumes:
+      - depot-clone:/depot:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      neko:
+        condition: service_healthy
+
   migrate:
     <<: *app
     profiles: [migrate]
@@ -171,3 +217,4 @@ volumes:
   postgres-data:
   depot-clone:
   bridge-data:
+  neko-profil:

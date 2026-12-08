@@ -91,6 +91,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/candidatures/{dossier}/envoi/navigateur": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ouvrir Dans Le Navigateur Supervise
+         * @description « Ouvrir l'Offre dans le navigateur supervisé » (#64) : met l'ordre dans la file du
+         *     `pilote`, qui l'ouvre dans un nouvel onglet de Neko. Refusé (409) sans lien de l'Offre.
+         */
+        post: operations["ouvrir_dans_le_navigateur_supervise_api_candidatures__dossier__envoi_navigateur_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/candidatures/{dossier}/envoi/pdf/{document}": {
         parameters: {
             query?: never;
@@ -1970,6 +1991,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ouvrir_dans_le_navigateur_supervise_api_candidatures__dossier__envoi_navigateur_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
             };
             /** @description Validation Error */
             422: {

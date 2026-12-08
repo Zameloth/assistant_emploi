@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     # `tailscale` : démarrage refusé (échec fermé, ADR 0003).
     sources_identite: Annotated[list[IPvAnyNetwork], NoDecode] = []
 
+    # Port du CDP de neko, joint sur 127.0.0.1 par le `pilote` (jamais publié).
+    cdp_port: int = 9222
+
     # Build de la SPA, servi par web. Absolu : le répertoire courant varie.
     frontend_dist: Path = Field(default_factory=chemin_dist_par_defaut)
 

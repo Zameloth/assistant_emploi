@@ -47,6 +47,17 @@ services:
       sondes-projets:
         aliases: [assistant-emploi-web]
 
+  # Navigateur supervisé (#64). `pilote` n'a pas de `networks` : il partage celui de neko, qui
+  # reste sur `default` (postgres). Le profil de Chromium (`neko-profil`) n'est pas sauvegardé :
+  # ses sessions ne partent pas sur B2.
+  neko:
+    <<: *durci
+    restart: unless-stopped
+
+  pilote:
+    <<: *durci
+    restart: unless-stopped
+
   worker:
     <<: *durci
     restart: unless-stopped

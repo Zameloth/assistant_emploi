@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
-import { Download, ExternalLink, Share, X } from "lucide-react";
+import { Download, ExternalLink, MonitorSmartphone, Share, X } from "lucide-react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { LIBELLES_ETAT } from "./libelles";
@@ -95,6 +95,48 @@ function PdfsAJoindre({ dossier, pdfs }: { dossier: string; pdfs: Pdf[] }) {
         ))}
       </ul>
     </section>
+  );
+}
+
+/** « Ouvrir dans le navigateur supervisé » (#64) : l'ordre part dans la file du `pilote`, qui
+ * ouvre l'Offre dans un nouvel onglet de Neko, où Théo la voit. */
+function OuvrirDansLeNavigateurSupervise({ dossier }: { dossier: string }) {
+  const [erreur, setErreur] = useState<string | null>(null);
+  const ouvrir = useMutation({
+    mutationFn: async () => {
+      const { response, error } = await api.POST("/api/candidatures/{dossier}/envoi/navigateur", {
+        params: { path: { dossier } },
+      });
+      if (!response.ok) {
+        const detail = (error as { detail?: unknown } | undefined)?.detail;
+        throw new Error(typeof detail === "string" ? detail : `Échec (${response.status})`);
+      }
+    },
+    onMutate: () => setErreur(null),
+    onError: (e: Error) => setErreur(e.message),
+  });
+  return (
+    <div className="mt-2 flex flex-col gap-1">
+      <button
+        type="button"
+        className={`${BOUTON} justify-center`}
+        disabled={ouvrir.isPending}
+        onClick={() => ouvrir.mutate()}
+      >
+        <MonitorSmartphone className="size-4" aria-hidden />
+        Ouvrir dans le navigateur supervisé
+      </button>
+      {ouvrir.isSuccess && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Ordre envoyé : l'Offre s'ouvre dans Neko.
+        </p>
+      )}
+      {erreur && (
+        <p role="alert" className="text-sm text-destructive">
+          {erreur}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -201,6 +243,7 @@ export function Envoi({ dossier, surPc }: { dossier: string; surPc: boolean }) {
           Ouvrir l'Offre
         </a>
       )}
+      {e?.url && <OuvrirDansLeNavigateurSupervise dossier={dossier} />}
       {e && <PdfsAJoindre dossier={dossier} pdfs={e.pdfs} />}
       {e && (
         <>

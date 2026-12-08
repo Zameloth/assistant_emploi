@@ -15,6 +15,7 @@ const URL_OFFRE = "https://boards.greenhouse.io/pixelia/jobs/4000001";
 const faux = vi.hoisted(() => ({
   etat: "prete" as "prete" | "envoyee",
   sansDossierEnBase: false,
+  refusNavigateur: null as string | null,
   appels: [] as { methode: string; chemin: string; corps: unknown }[],
 }));
 
@@ -34,6 +35,10 @@ vi.mock("@/api/client", async (original) => {
         : Response.json(formulaire());
     if (chemin === `/api/candidatures/${DOSSIER}/envoi` && requete.method === "GET")
       return Response.json(envoi());
+    if (chemin === `/api/candidatures/${DOSSIER}/envoi/navigateur` && requete.method === "POST")
+      return faux.refusNavigateur
+        ? Response.json({ detail: faux.refusNavigateur }, { status: 409 })
+        : new Response(null, { status: 202 });
     if (chemin === `/api/candidatures/${DOSSIER}/envoi` && requete.method === "POST") {
       faux.etat = "envoyee";
       return new Response(null, { status: 204 });
@@ -135,6 +140,7 @@ function formulaire(): Formulaire {
 beforeEach(() => {
   faux.etat = "prete";
   faux.sansDossierEnBase = false;
+  faux.refusNavigateur = null;
   faux.appels = [];
   Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
 });
@@ -147,6 +153,38 @@ describe("vue Envoi", () => {
     const lien = await within(vue).findByRole("link", { name: "Ouvrir l'Offre" });
     expect(lien).toHaveAttribute("href", URL_OFFRE);
     expect(lien).toHaveAttribute("target", "_blank");
+  });
+
+  it("« Ouvrir dans le navigateur supervisé » met l'ordre dans la file et le confirme", async () => {
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=envoi`, 390);
+    const vue = await screen.findByRole("complementary", { name: "Envoi Pixelia" });
+
+    await userEvent.click(
+      await within(vue).findByRole("button", { name: "Ouvrir dans le navigateur supervisé" }),
+    );
+
+    await waitFor(() =>
+      expect(faux.appels).toContainEqual({
+        methode: "POST",
+        chemin: `/api/candidatures/${DOSSIER}/envoi/navigateur`,
+        corps: null,
+      }),
+    );
+    expect(await within(vue).findByRole("status")).toHaveTextContent(
+      "Ordre envoyé : l'Offre s'ouvre dans Neko.",
+    );
+  });
+
+  it("un refus de l'ordre est affiché", async () => {
+    faux.refusNavigateur = "l'Offre de Pixelia n'a pas de lien à ouvrir";
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=envoi`, 390);
+    const vue = await screen.findByRole("complementary", { name: "Envoi Pixelia" });
+
+    await userEvent.click(
+      await within(vue).findByRole("button", { name: "Ouvrir dans le navigateur supervisé" }),
+    );
+
+    expect(await within(vue).findByRole("alert")).toHaveTextContent("pas de lien à ouvrir");
   });
 
   it("les PDF passent par la feuille de partage du téléphone, sous les noms envoyés", async () => {

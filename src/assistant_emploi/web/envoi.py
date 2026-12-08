@@ -7,6 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
+from procrastinate import App
 from sqlalchemy.orm import Session
 
 from assistant_emploi.db import get_session
@@ -14,8 +15,10 @@ from assistant_emploi.depot.compilation import DocumentCompile
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.suivi.envoi import JeLAiEnvoye, VueEnvoi, lire_envoi, marquer_envoyee
+from assistant_emploi.travaux import mettre_en_file_ouverture_offre
 from assistant_emploi.web.candidatures import get_depot, get_horloge
 from assistant_emploi.web.erreurs_depot import ERREURS_DU_DEPOT, erreur_http
+from assistant_emploi.web.offres import get_job_queue
 from assistant_emploi.web.pdf import REPONSE_PDF, reponse_pdf
 
 router = APIRouter()
@@ -56,6 +59,23 @@ async def pdf(
     if lu is None or lu[1] is None:
         raise HTTPException(404, f"le PDF ({document}) de {dossier} n'est pas dans son dossier")
     return reponse_pdf(lu[1], lu[0])
+
+
+@router.post("/candidatures/{dossier}/envoi/navigateur", status_code=202)
+async def ouvrir_dans_le_navigateur_supervise(
+    dossier: str,
+    depot: Annotated[Depot, Depends(get_depot)],
+    job_queue: Annotated[App, Depends(get_job_queue)],
+) -> None:
+    """« Ouvrir l'Offre dans le navigateur supervisé » (#64) : met l'ordre dans la file du
+    `pilote`, qui l'ouvre dans un nouvel onglet de Neko. Refusé (409) sans lien de l'Offre."""
+    try:
+        suivi = await run_in_threadpool(depot.suivi, dossier)
+    except ERREURS_DU_DEPOT as erreur:
+        raise erreur_http(erreur) from erreur
+    if not suivi.offre.url:
+        raise HTTPException(409, f"l'Offre de {dossier} n'a pas de lien à ouvrir")
+    await mettre_en_file_ouverture_offre(job_queue, str(suivi.offre.url))
 
 
 @router.post("/candidatures/{dossier}/envoi", status_code=204)

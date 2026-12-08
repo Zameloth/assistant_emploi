@@ -40,6 +40,7 @@ from assistant_emploi.redaction.generation import (
 from assistant_emploi.redaction.outils import toolset_redaction
 from assistant_emploi.redaction.reponses import GenerateurReponse, ReponseAReprendre
 from assistant_emploi.travaux import (
+    FILE_PAR_DEFAUT,
     NOM_TRAVAIL_ADEQUATION,
     NOM_TRAVAIL_ALERTE_IMMEDIATE,
     NOM_TRAVAIL_DEMO,
@@ -276,6 +277,8 @@ async def demarrer_worker(app: App, **options: Unpack[WorkerOptions]) -> None:
     delai = Settings().delai_worker_mort
     await reprendre_travaux_abandonnes(app, delai)
     options.setdefault("stalled_worker_timeout", delai)
+    # Les ordres du navigateur supervisé (file `navigateur`) sont ceux du `pilote`.
+    options.setdefault("queues", [FILE_PAR_DEFAUT])
     await app.run_worker_async(**options)
 
 

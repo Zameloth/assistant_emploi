@@ -71,6 +71,7 @@ Le `.env` d'aspire contient `COMPOSE_FILE=compose.yml:compose.aspire.yml`. Toute
 - `web` rejoint le réseau externe `sondes-projets`, sous l'alias `assistant-emploi-web`, pour que blackbox sonde `/healthz`. Seul blackbox est sur ce réseau ;
 - le réseau du Projet a un sous-réseau fixé (`10.144.73.0/24`), et web ne croit l'en-tête `Tailscale-User-Login` que de sa passerelle, par où arrive le port publié que sert `tailscale serve` (`SOURCES_IDENTITE`, amendements de l'ADR 0003). Ce sous-réseau est hors des plages que Docker attribue par défaut ; s'il en chevauche un autre, `up` échoue sans rien ouvrir. Les containers perdent aussi `NET_RAW` et l'élévation par setuid ;
 - `worker` rejoint le réseau externe `langfuse` (`LANGFUSE_BASE_URL=http://langfuse-web:3000`) ;
+- `neko` et `pilote` (navigateur supervisé) sont durcis et redémarrent comme les autres ; `pilote` partage le réseau de neko, donc n'a pas de `networks`. Le `.env` d'aspire doit donner `TAILSCALE_IP` (l'IP Tailscale de l'hôte, où neko publie son port WebRTC UDP 52000), `NEKO_PORT=8445` et `NEKO_PASSWORD` ;
 - les containers permanents redémarrent après un reboot ;
 - seul le volume `postgres-data` porte le label `self-host.sauvegarde`, et il est sauvegardé chaque nuit vers 4 h. Aucune tâche planifiée du worker ne tombe donc entre 3 h 45 et 4 h 15.
 
