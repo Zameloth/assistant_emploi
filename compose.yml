@@ -163,6 +163,7 @@ services:
     profiles: [migrate]
     command: ["alembic", "upgrade", "head"]
 
+# Les labels de sauvegarde sont dans compose.aspire.yml.
 volumes:
   postgres-data:
   depot-clone:

@@ -1,0 +1,49 @@
+# Surcharge propre à aspire, lue par-dessus compose.yml grâce à la ligne
+#   COMPOSE_FILE=compose.yml:compose.aspire.yml
+# du .env que `self-host` écrit dans le clone à chaque déploiement : toutes ses commandes
+# (override, sauvegarde, status, retrait) voient ainsi le même Projet. En local et en CI,
+# seul compose.yml est lu : aucun réseau externe à créer.
+#
+# Un Projet rejoint les réseaux externes des stacks qu'il consomme, jamais l'inverse
+# (« Projet privé » dans docs/ajouter-un-projet.md de self-host).
+
+# `restart` ici seulement : en local, rien ne redémarre seul au boot du poste (bridge l'a déjà).
+services:
+  postgres:
+    restart: unless-stopped
+
+  depot:
+    restart: unless-stopped
+
+  web:
+    restart: unless-stopped
+    networks:
+      default:
+      # Prometheus scrape et blackbox sonde web par ce réseau : un container n'atteint pas
+      # l'URL Serve d'aspire.
+      observabilite:
+        aliases: [assistant-emploi-web]
+
+  worker:
+    restart: unless-stopped
+    networks:
+      default:
+      # Traces vers Langfuse (Catégorie `outils` de self-host, ADR 0015) :
+      # LANGFUSE_BASE_URL=http://langfuse-web:3000.
+      langfuse:
+
+# `self-host sauvegarder` copie chaque nuit vers B2 les seuls volumes labellisés (ADR 0013 de
+# self-host), vers 4 h : le Digest n'est jamais planifié entre 3 h 45 et 4 h 15. Pas le clone,
+# qui vient de GitHub, ni le coffre de Bridge, dont les jetons Proton ne partent pas sur B2
+# (volume perdu : refaire le login). Label posé ici et non dans compose.yml : sur un volume
+# local déjà créé, un nouveau label fait proposer à Compose de le recréer, données perdues.
+volumes:
+  postgres-data:
+    labels:
+      self-host.sauvegarde: "true"
+
+networks:
+  observabilite:
+    external: true
+  langfuse:
+    external: true

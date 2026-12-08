@@ -43,7 +43,7 @@ Un **monolithe modulaire Python** : un package, une image, plusieurs commandes (
 | `neko` | Chromium persistant streamé en WebRTC (navigateur supervisé) | – |
 | `pilote` | même image que worker ; pilote le CDP de neko sur `localhost:9222` (`network_mode: service:neko`) | postgres, neko |
 
-Ordre de démarrage par `depends_on: condition: service_healthy` : postgres et depot (clone au premier démarrage), puis web et worker. Le `/healthz` de depot ne mesure que la vivacité (processus en marche, clone valide) : un conflit au rebase ne l'affecte pas, pour ne pas empêcher web et worker de démarrer. Exposition par `tailscale serve` uniquement : 8444 (web), 8445 (neko), 8446 (Langfuse, hors Projet). Rien de public.
+Ordre de démarrage par `depends_on: condition: service_healthy` : postgres et depot (clone au premier démarrage), puis web et worker. Le `/healthz` de depot ne mesure que la vivacité (processus en marche, clone valide) : un conflit au rebase ne l'affecte pas, pour ne pas empêcher web et worker de démarrer. Exposition par `tailscale serve` uniquement : 8444 (web), 8445 (neko), 8446 (Langfuse, hors Projet). Rien de public. Sur aspire, `compose.aspire.yml` (choisi par `COMPOSE_FILE` dans le `.env` qu'écrit `self-host`) branche `web` sur le réseau `observabilite` (alias `assistant-emploi-web`, sonde blackbox de `/healthz`) et `worker` sur `langfuse`, et labellise pour la sauvegarde nocturne le seul volume `postgres-data` ; voir « Déploiement » dans le README.
 
 ## Stack
 
