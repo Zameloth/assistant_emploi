@@ -8,14 +8,28 @@
 
 # `restart` des services permanents ici : sur un poste local, ils ne redémarrent pas seuls au
 # boot. Bridge porte le sien dans compose.yml, migrate n'en a pas.
+#
+# Durcissement : sans NET_RAW ni élévation par setuid, un container compromis du Projet ne peut
+# pas usurper la passerelle (ARP spoofing), la seule source dont web croit l'identité. Vérifié :
+# postgres (gosu), TeX de depot, healthchecks python et Bridge démarrent ainsi.
+x-durci: &durci
+  cap_drop: [NET_RAW]
+  security_opt: [no-new-privileges:true]
+
 services:
   postgres:
+    <<: *durci
     restart: unless-stopped
 
   depot:
+    <<: *durci
     restart: unless-stopped
 
+  bridge:
+    <<: *durci
+
   web:
+    <<: *durci
     restart: unless-stopped
     environment:
       # Amendement de l'ADR 0003 : l'en-tête d'identité n'est cru que de la passerelle du réseau
@@ -34,6 +48,7 @@ services:
         aliases: [assistant-emploi-web]
 
   worker:
+    <<: *durci
     restart: unless-stopped
     networks:
       default:

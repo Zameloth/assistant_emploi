@@ -36,7 +36,9 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1
 USER assistant
 EXPOSE 8000
-CMD ["uvicorn", "assistant_emploi.web.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+# Sans proxy-headers : `scope["client"]` est toujours le pair TCP, que SOURCES_IDENTITE filtre
+# (ADR 0003) ; aucun X-Forwarded-For, même venu de 127.0.0.1, ne le réécrit.
+CMD ["uvicorn", "assistant_emploi.web.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
 
 # Image du service Dépôt : celle d'exécution, plus TeX Live pour compiler les brouillons du
 # Dossier de candidature (ADR 0001). Mêmes paquets Debian minimaux que le job `tests-tex` de la

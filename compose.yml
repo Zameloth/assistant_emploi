@@ -97,6 +97,9 @@ services:
       # Origine vue par le navigateur derrière `tailscale serve` (ex. https://aspire.example.ts.net:8444),
       # pour le repli CSRF sur `Origin`. Vide : `scheme://host` de la requête.
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+      # Sources (IP, réseaux, ou `*`) d'où l'en-tête d'identité est cru. Vide en mode tailscale :
+      # web refuse de démarrer. Sur aspire, compose.aspire.yml la fixe ; en local, `*` (.env).
+      SOURCES_IDENTITE: ${SOURCES_IDENTITE:-}
       # Web Push (VAPID) : voir `.env.example`. Vides, les routes de push répondent 503.
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}

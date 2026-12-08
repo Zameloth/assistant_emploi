@@ -19,8 +19,18 @@ L'app de suivi n'a ni compte, ni mot de passe, ni session. Elle suit la conventi
 
 Le login de Théo n'est pas un secret : il figure dans la policy du tailnet. Contrôler la seule valeur de l'en-tête ne protège donc d'aucun container qui joint web, ni de ceux du Projet, ni de la sonde de `self-host` (Déploiement du Projet sur aspire, [#73](https://github.com/Zameloth/assistant_emploi/issues/73)). La phrase « Ce contrôle protège […] d'un container du réseau du Projet qui forgerait l'en-tête » était fausse dès que le login est connu.
 
-- `SOURCES_IDENTITE` (IP ou réseaux, séparés par des virgules) restreint les sources dont l'en-tête est cru : l'IP du pair TCP doit être dans l'une d'elles, sinon 403. Uvicorn ne lit `X-Forwarded-For` que de `127.0.0.1`, qui n'est jamais le pair dans le container.
+- `SOURCES_IDENTITE` (IP ou réseaux, séparés par des virgules) restreint les sources dont l'en-tête est cru : l'IP du pair TCP doit être dans l'une d'elles, sinon 403. Uvicorn est lancé sans proxy-headers (`--no-proxy-headers`) : `scope["client"]` est toujours le pair TCP, aucun `X-Forwarded-For` ne le réécrit.
 - Sur aspire, le réseau `default` du Projet a un sous-réseau fixé (`10.144.73.0/24`, dans `compose.aspire.yml`), et `SOURCES_IDENTITE` vaut sa passerelle, `10.144.73.1`. Le port publié sur `127.0.0.1`, celui que sert `tailscale serve`, arrive par cette passerelle. `gw_priority` épingle ce réseau comme celui des ports publiés, quel que soit l'ordre des noms des réseaux. Un container (worker, depot, bridge, blackbox) arrive avec sa propre IP. Reste exposé : un processus de l'hôte qui joint `127.0.0.1:8444`, comme avant.
 - La valeur est écrite dans `compose.aspire.yml`, pas dans le `.env` : elle ne peut pas être oubliée sur aspire. Sans cette surcharge, web n'est sur aucun réseau partagé.
-- Vide (local, tests) : toute source, comme avant. Une valeur illisible empêche le démarrage (échec fermé).
-- `/healthz` et `/metrics` restent exemptées, de toute source : la sonde vient du réseau `sondes-projets` de `self-host`, que seuls blackbox et Prometheus rejoignent.
+- Une valeur illisible empêche le démarrage (échec fermé).
+- `/healthz` et `/metrics` restent exemptées, de toute source : la sonde vient du réseau `sondes-projets` de `self-host`.
+
+## Amendement du 2026-12-08 (bis) : sources vides refusées, durcissement
+
+Décidé à la contre-revue de sécurité de [#73](https://github.com/Zameloth/assistant_emploi/issues/73).
+
+- **Échec fermé** : en mode `tailscale`, web refuse de démarrer si `SOURCES_IDENTITE` est vide, avec un message qui dit quoi mettre. La valeur explicite `*` (réseaux `0.0.0.0/0` et `::/0`) accepte toute source : c'est celle du `.env.example`, pour le développement et l'essai sur iPhone derrière un `tailscale serve` du poste. Sur aspire, `compose.aspire.yml` fixe la passerelle et l'emporte sur toute valeur du `.env`.
+- Un pair inconnu (`client` absent du scope) et une IPv4 mappée en IPv6 sont refusés : uvicorn n'écoute qu'en IPv4, la passerelle n'arrive jamais sous cette forme, et l'égalité avec les sources écrites reste stricte.
+- Un refus pour source non fiable alors que l'en-tête est présent, donc une tentative de forge, est journalisé en warning avec l'IP source et le chemin, jamais l'en-tête.
+- Sur aspire, les containers du Projet perdent `NET_RAW` et tournent en `no-new-privileges` : un container compromis ne peut pas usurper la passerelle par ARP spoofing.
+- Reste cru : un processus de l'hôte qui joint `127.0.0.1:8444`. self-host n'a aucun container en `network_mode: host` ; ceux qui ont le socket Docker (Portainer, cAdvisor) valent déjà root sur l'hôte.

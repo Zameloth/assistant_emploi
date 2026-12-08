@@ -72,3 +72,16 @@ def test_port_de_web_publie_sur_127_0_0_1_seulement():
     assert ports
     for port in ports:
         assert str(port).startswith("127.0.0.1:"), port
+
+
+def test_web_recoit_les_sources_d_identite_sans_valeur_par_defaut():
+    """Sans valeur, web refuse de démarrer en mode tailscale : rien n'ouvre la porte en silence."""
+    assert _services()["web"]["environment"]["SOURCES_IDENTITE"] == "${SOURCES_IDENTITE:-}"
+
+
+def test_env_example_accepte_toute_source_pour_le_local_seulement():
+    lignes = (RACINE / ".env.example").read_text().splitlines()
+
+    assert [ligne for ligne in lignes if ligne.startswith("SOURCES_IDENTITE")] == [
+        "SOURCES_IDENTITE=*"
+    ]

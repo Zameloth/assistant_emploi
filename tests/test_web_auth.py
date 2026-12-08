@@ -267,7 +267,7 @@ def test_websocket_cross_site_est_refusee():
 PASSERELLE = "10.144.73.1"
 
 
-def _depuis(ip: str, **config) -> TestClient:
+def _depuis(ip: str | None, **config) -> TestClient:
     return TestClient(_creer_app(**config), client=(ip, 50000))
 
 
@@ -292,8 +292,62 @@ def test_une_source_d_identite_illisible_empeche_le_demarrage():
         _depuis(PASSERELLE, tailscale_login=LOGIN, sources_identite="10.144.73.1, passerelle")
 
 
-def test_les_sources_acceptent_des_reseaux_et_healthz_reste_ouvert_a_la_sonde():
-    config = {"tailscale_login": LOGIN, "sources_identite": "10.144.73.0/30, fd00::1"}
+SOURCES = {"tailscale_login": LOGIN, "sources_identite": "10.144.73.0/30, fd00::1"}
 
-    assert _depuis("10.144.73.2", **config).get("/inconnu", headers=AUTH).status_code == 404
-    assert _depuis("172.22.0.3", **config).get("/healthz").status_code == 200
+
+def test_les_sources_acceptent_des_reseaux():
+    assert _depuis("10.144.73.2", **SOURCES).get("/inconnu", headers=AUTH).status_code == 404
+
+
+def test_healthz_reste_ouvert_a_la_sonde_venue_d_une_autre_source():
+    assert _depuis("172.22.0.3", **SOURCES).get("/healthz").status_code == 200
+
+
+def test_un_pair_inconnu_est_refuse():
+    """Sans pair TCP connu (scope `client` absent), rien ne prouve que la requête vient de Serve."""
+    assert _depuis(None, **SOURCES).get("/inconnu", headers=AUTH).status_code == 403
+
+
+def test_une_ipv4_mappee_en_ipv6_est_refusee():
+    """uvicorn n'écoute qu'en IPv4 : la passerelle n'arrive jamais sous cette forme. La refuser
+    garde l'égalité stricte avec les sources écrites, sans normalisation à justifier."""
+    client = _depuis("::ffff:10.144.73.1", **SOURCES)
+
+    assert client.get("/inconnu", headers=AUTH).status_code == 403
+
+
+def test_un_websocket_venu_d_une_source_non_fiable_est_refuse():
+    client = _client_ws(**SOURCES)
+    client = TestClient(client.app, client=("10.144.73.9", 50000))
+    entetes = {**AUTH, "Sec-Fetch-Site": "same-origin"}
+
+    with (
+        pytest.raises(WebSocketDisconnect) as erreur,
+        client.websocket_connect("/ws", headers=entetes),
+    ):
+        pass
+
+    assert erreur.value.code == 1008
+
+
+def test_un_refus_pour_source_non_fiable_est_journalise_sans_l_en_tete(caplog):
+    client = _depuis("10.144.73.9", **SOURCES)
+
+    with caplog.at_level(logging.WARNING):
+        client.get("/api/offres", headers=AUTH)
+
+    [ligne] = [r.getMessage() for r in caplog.records if "non fiable" in r.getMessage()]
+    assert "10.144.73.9" in ligne and "/api/offres" in ligne
+    assert LOGIN not in caplog.text
+
+
+def test_en_mode_tailscale_sans_sources_d_identite_le_demarrage_est_refuse():
+    """Échec fermé : oublier SOURCES_IDENTITE ne laisse jamais n'importe quel pair se dire Théo."""
+    with pytest.raises(RuntimeError, match=r"SOURCES_IDENTITE.*\*"):
+        _client(auth_mode="tailscale", tailscale_login=LOGIN, sources_identite="")
+
+
+def test_l_etoile_accepte_toute_source_pour_les_essais_locaux():
+    client = _depuis("192.0.2.7", tailscale_login=LOGIN, sources_identite="*")
+
+    assert client.get("/inconnu", headers=AUTH).status_code == 404

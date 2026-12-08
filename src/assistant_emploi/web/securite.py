@@ -60,6 +60,8 @@ class MiddlewareSecurite:
         self.login = settings.tailscale_login
         self.origine_publique = settings.public_origin
         self.sources = settings.sources_identite
+        # Un réseau /0 (`SOURCES_IDENTITE=*`) : tout pair, même sans IP (client de test, socket).
+        self.toute_source = any(reseau.prefixlen == 0 for reseau in self.sources)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] not in ("http", "websocket"):  # lifespan
@@ -81,9 +83,9 @@ class MiddlewareSecurite:
             await JSONResponse({"detail": detail}, status_code=statut)(scope, receive, send)
 
     def _source_de_confiance(self, scope: Scope) -> bool:
-        """Sans sources configurées, toute source ; sinon l'IP du pair TCP (jamais un en-tête
-        `X-Forwarded-For`) doit être dans l'une d'elles."""
-        if not self.sources:
+        """L'IP du pair TCP (uvicorn tourne sans proxy-headers) doit être dans l'une des sources ;
+        sans source, rien n'est cru (le démarrage est d'ailleurs refusé)."""
+        if self.toute_source:
             return True
         client = scope.get("client")
         if not client:
@@ -99,7 +101,16 @@ class MiddlewareSecurite:
             scope.setdefault("state", {})["identite"] = IDENTITE_DEV
         else:
             identite = headers.get(EN_TETE_IDENTITE)
-            if not self.login or identite != self.login or not self._source_de_confiance(scope):
+            if identite is not None and not self._source_de_confiance(scope):
+                # Seule trace d'une forge depuis un container : l'IP et le chemin, jamais l'en-tête.
+                client = scope.get("client")
+                logger.warning(
+                    "Identité refusée : source non fiable %s pour %s",
+                    client[0] if client else "inconnue",
+                    scope.get("path"),
+                )
+                return 403, "Accès refusé"
+            if not self.login or identite != self.login:
                 return 403, "Accès refusé"
             scope.setdefault("state", {})["identite"] = identite
         est_ws = scope["type"] == "websocket"
@@ -122,6 +133,12 @@ def installer_securite(app: FastAPI, settings: Settings) -> None:
     if settings.auth_mode == "demo":
         raise RuntimeError(
             "AUTH_MODE=demo n'est pas implémenté : démarrage refusé (échec fermé, ADR 0003)"
+        )
+    if settings.auth_mode == "tailscale" and not settings.sources_identite:
+        raise RuntimeError(
+            "SOURCES_IDENTITE est vide : démarrage refusé (échec fermé, ADR 0003). Sur aspire, "
+            "compose.aspire.yml la fixe à la passerelle du réseau du Projet ; pour un essai local "
+            "derrière `tailscale serve`, SOURCES_IDENTITE=* dans le .env (toute source)."
         )
     if settings.auth_mode == "dev":
         logger.warning("AUTH_MODE=dev : identité fixe, aucune authentification. Local seulement.")

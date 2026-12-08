@@ -76,3 +76,27 @@ def test_sur_aspire_les_containers_permanents_redemarrent_apres_un_reboot():
         politique = aspire.get(nom, {}).get("restart") or base[nom].get("restart")
         assert politique == "unless-stopped", nom
     assert "restart" not in aspire.get("migrate", {})
+
+
+def test_web_ne_croit_jamais_x_forwarded_for():
+    """L'IP du pair TCP fait foi pour SOURCES_IDENTITE : uvicorn ne la réécrit d'aucun en-tête."""
+    web = _compose()["services"]["web"]
+    cmd = next(
+        ligne
+        for ligne in (RACINE / "Dockerfile").read_text().splitlines()
+        if ligne.startswith("CMD") and "uvicorn" in ligne
+    )
+
+    assert (
+        "command" not in web and "command" not in _compose("compose.aspire.yml")["services"]["web"]
+    )
+    assert '"--no-proxy-headers"' in cmd
+
+
+def test_sur_aspire_aucun_container_ne_peut_usurper_la_passerelle():
+    """Pas de raw sockets (ARP spoofing de la passerelle) ni d'élévation par setuid."""
+    aspire = _compose("compose.aspire.yml")["services"]
+
+    for nom in ("postgres", "depot", "bridge", "web", "worker"):
+        assert "NET_RAW" in aspire[nom]["cap_drop"], nom
+        assert "no-new-privileges:true" in aspire[nom]["security_opt"], nom

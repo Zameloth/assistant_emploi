@@ -8,6 +8,9 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
 
+# `SOURCES_IDENTITE=*` : toute source, IPv4 et IPv6.
+TOUTE_SOURCE = ["0.0.0.0/0", "::/0"]
+
 
 def chemin_dist_par_defaut() -> Path:
     """Build de la SPA : `frontend/dist` du dépôt en développement, `/app/frontend/dist` dans
@@ -46,8 +49,9 @@ class Settings(BaseSettings):
     # repli CSRF sur `Origin` derrière `tailscale serve` (uvicorn y voit `http`).
     public_origin: str | None = None
     # IP ou réseaux (séparés par des virgules) d'où l'en-tête d'identité est cru : sur aspire, la
-    # passerelle du réseau du Projet, par où arrive le port publié que sert `tailscale serve`.
-    # Vide : toute source (local). Fixé dans compose.aspire.yml, pas dans le .env.
+    # passerelle du réseau du Projet, par où arrive le port publié que sert `tailscale serve`
+    # (fixée dans compose.aspire.yml). `*` : toute source (essais locaux). Vide en mode
+    # `tailscale` : démarrage refusé (échec fermé, ADR 0003).
     sources_identite: Annotated[list[IPvAnyNetwork], NoDecode] = []
 
     # Build de la SPA, servi par web. Absolu : le répertoire courant varie.
@@ -152,7 +156,8 @@ class Settings(BaseSettings):
     @classmethod
     def _sources_en_liste(cls, valeur: object) -> object:
         if isinstance(valeur, str):
-            return [e.strip() for e in valeur.split(",") if e.strip()]
+            entrees = [e.strip() for e in valeur.split(",") if e.strip()]
+            return [r for e in entrees for r in (TOUTE_SOURCE if e == "*" else [e])]
         return valeur
 
     @field_validator("messagerie_expediteurs_ecartes", mode="before")

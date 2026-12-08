@@ -18,6 +18,8 @@ docker compose up -d --wait
 curl -i http://127.0.0.1:8000/healthz   # ou le WEB_PORT de .env
 ```
 
+En mode `tailscale` (défaut), web refuse de démarrer sans `SOURCES_IDENTITE` : le `.env.example` la met à `*` (toute source). Pour essayer la PWA sur iPhone, servir le port local par `tailscale serve` sur le poste, avec `TAILSCALE_LOGIN` égal au login tailnet et `PUBLIC_ORIGIN` égal à l'URL servie ; `SOURCES_IDENTITE=*` suffit en local, jamais sur aspire.
+
 Les migrations ne tournent jamais au démarrage de `web` : le service `migrate` est derrière le profil `migrate` et se lance à la main après chaque nouvelle migration.
 
 ### Messagerie (Proton Bridge)
@@ -62,12 +64,12 @@ docker compose up -d --remove-orphans &&
 docker compose up -d --wait postgres depot web worker
 ```
 
-Le dernier `up` n'attend que les services dont l'app dépend : un Bridge en échec, ou pas encore connecté, ne fait jamais échouer le déploiement (voir « Messagerie »).
+Le dernier `up` n'attend que les services dont l'app dépend : un Bridge en échec, ou pas encore connecté, ne fait pas échouer le déploiement (voir « Messagerie »). Son image, en revanche, est construite par `build --pull` : un échec de compilation de Bridge fait échouer le passage.
 
 Le `.env` d'aspire contient `COMPOSE_FILE=compose.yml:compose.aspire.yml`. Toutes les commandes de `self-host` (déploiement, sauvegarde, état, retrait) lisent ainsi `compose.aspire.yml` par-dessus le compose local :
 
-- `web` rejoint le réseau externe `sondes-projets`, sous l'alias `assistant-emploi-web`, pour que blackbox sonde `/healthz`. Seuls blackbox et Prometheus sont sur ce réseau ;
-- le réseau du Projet a un sous-réseau fixé (`10.144.73.0/24`), et web ne croit l'en-tête `Tailscale-User-Login` que de sa passerelle, par où arrive le port publié que sert `tailscale serve` (`SOURCES_IDENTITE`, amendement de l'ADR 0003). Ce sous-réseau est hors des plages que Docker attribue par défaut ; s'il en chevauche un autre, `up` échoue sans rien ouvrir ;
+- `web` rejoint le réseau externe `sondes-projets`, sous l'alias `assistant-emploi-web`, pour que blackbox sonde `/healthz`. Seul blackbox est sur ce réseau ;
+- le réseau du Projet a un sous-réseau fixé (`10.144.73.0/24`), et web ne croit l'en-tête `Tailscale-User-Login` que de sa passerelle, par où arrive le port publié que sert `tailscale serve` (`SOURCES_IDENTITE`, amendements de l'ADR 0003). Ce sous-réseau est hors des plages que Docker attribue par défaut ; s'il en chevauche un autre, `up` échoue sans rien ouvrir. Les containers perdent aussi `NET_RAW` et l'élévation par setuid ;
 - `worker` rejoint le réseau externe `langfuse` (`LANGFUSE_BASE_URL=http://langfuse-web:3000`) ;
 - les containers permanents redémarrent après un reboot ;
 - seul le volume `postgres-data` porte le label `self-host.sauvegarde`, et il est sauvegardé chaque nuit vers 4 h. Aucune tâche planifiée du worker ne tombe donc entre 3 h 45 et 4 h 15.

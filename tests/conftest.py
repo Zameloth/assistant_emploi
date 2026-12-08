@@ -63,6 +63,8 @@ def creer_app(tmp_path):
 
     def _creer(**config):
         config.setdefault("frontend_dist", tmp_path / "sans-spa")
+        # Le TestClient se présente comme `testclient` : toute source, sauf test contraire.
+        config.setdefault("sources_identite", "*")
         settings = Settings(_env_file=None, **config)
         return create_app(job_queue=App(connector=InMemoryConnector()), settings=settings)
 
