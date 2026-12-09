@@ -51,11 +51,20 @@ CLASSE_CRITERES = "description__job-criteria-list"
 """La classe de la liste des critères (niveau, type d'emploi, fonction, secteurs)."""
 CLASSES_BLOCS = (CLASSE_DESCRIPTION, CLASSE_CRITERES)
 
+_STATUTS_DEFINITIFS = {404, 410}
 _TYPE_D_EMPLOI = {"employment type", "type d'emploi", "type d’emploi"}
 
 
 class LectureLinkedInRefusee(Exception):
-    """LinkedIn n'a pas donné le texte de l'Offre ; le message dit pourquoi."""
+    """LinkedIn n'a pas donné le texte de l'Offre ; le message dit pourquoi.
+
+    `definitif` : l'Offre n'a pas de texte à attendre (404 ou 410, page de connexion ou description
+    vide sur une page servie). Un refus passager (429, 999, 5xx, panne réseau, délai) se reprend
+    à la prochaine lecture."""
+
+    def __init__(self, message: str, *, definitif: bool = False) -> None:
+        super().__init__(message)
+        self.definitif = definitif
 
 
 @dataclass(frozen=True)
@@ -123,23 +132,27 @@ class PagesLinkedInHttp:
         )
         async with self._verrou:
             self.lectures += 1
-            refus: LectureLinkedInRefusee | None = None
+            refus: list[LectureLinkedInRefusee] = []
             for adresse in adresses:
                 try:
                     return await self._lire_une(adresse)
                 except LectureLinkedInRefusee as erreur:
-                    refus = erreur
-            assert refus is not None
+                    refus.append(erreur)
             self.echecs += 1
+            # Définitif seulement si les deux adresses le disent : l'une a pu être limitée.
+            final = LectureLinkedInRefusee(
+                str(refus[-1]), definitif=all(erreur.definitif for erreur in refus)
+            )
             logger.warning(
-                "Lecture LinkedIn en échec : %s (%s échecs sur %s tentatives, %.0f %%)",
-                refus,
+                "Lecture LinkedIn en échec %s : %s (%s échecs sur %s tentatives, %.0f %%)",
+                "définitif" if final.definitif else "passager",
+                final,
                 self.echecs,
                 self.lectures,
                 100 * self.echecs / self.lectures,
                 extra={"lectures": self.lectures, "echecs": self.echecs},
             )
-            raise refus
+            raise final
 
     async def _lire_une(self, adresse: str) -> TexteLinkedIn:
         if self._derniere is not None:
@@ -149,7 +162,9 @@ class PagesLinkedInHttp:
         try:
             return _texte_de(await self._pages.recuperer(adresse))
         except PageInaccessible as erreur:
-            raise LectureLinkedInRefusee(str(erreur)) from erreur
+            raise LectureLinkedInRefusee(
+                str(erreur), definitif=erreur.statut in _STATUTS_DEFINITIFS
+            ) from erreur
         finally:
             self._derniere = self._maintenant()
 
@@ -170,7 +185,7 @@ def _texte_de(page: Page) -> TexteLinkedIn:
     texte = (offre.texte if offre else None) or page.blocs.get(CLASSE_DESCRIPTION)
     if not texte or not texte.strip():
         raise LectureLinkedInRefusee(
-            "La page n'a pas de description (page de connexion ou Offre retirée)."
+            "La page n'a pas de description (page de connexion ou Offre retirée).", definitif=True
         )
     contrat = (offre.contrat if offre else None) or _contrat_des_criteres(
         page.blocs.get(CLASSE_CRITERES)

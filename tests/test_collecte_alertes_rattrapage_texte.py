@@ -1,6 +1,7 @@
 """Le rattrapage du texte des Offres d'alerte LinkedIn (#105) : `python -m
-assistant_emploi.collecte.alertes.rattrapage_texte`, ponctuel, remet en file l'Adéquation des Offres
-d'alerte LinkedIn évaluées sans texte complet."""
+assistant_emploi.collecte.alertes.rattrapage_texte`, ponctuel, lit la page des Offres d'alerte
+LinkedIn évaluées sans texte, sans LLM, puis remet en file la réévaluation de celles qui l'ont
+obtenu."""
 
 from datetime import UTC, datetime
 
@@ -12,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from assistant_emploi.adequation.models import Adequation
 from assistant_emploi.collecte.alertes import rattrapage_texte
+from assistant_emploi.collecte.linkedin_texte import LectureLinkedInRefusee, TexteLinkedIn
 from assistant_emploi.collecte.models import Apparition
 from assistant_emploi.collecte.service import enregistrer_offre
 from assistant_emploi.config import Settings
@@ -79,15 +81,35 @@ def _golden(engine, offre_id: int, origine="candidature") -> None:
         )
 
 
+class PagesFactices:
+    """Le port `PagesLinkedIn`, sans réseau : un texte par défaut, ou le refus donné par Offre."""
+
+    def __init__(self, refus: dict[str, LectureLinkedInRefusee] | None = None) -> None:
+        self.refus = refus or {}
+        self.urls: list[str] = []
+
+    async def lire(self, url: str) -> TexteLinkedIn:
+        self.urls.append(url)
+        for fin, erreur in self.refus.items():
+            if url.endswith(fin):
+                raise erreur
+        return TexteLinkedIn("Le texte lu sur la page.")
+
+
 @pytest.fixture
 def file():
     connector = InMemoryConnector()
     return App(connector=connector), connector
 
 
-def _lancer(engine, file, *arguments: str) -> None:
-    app, _ = file
-    assert rattrapage_texte.main([*arguments], engine=engine, job_queue=app) == 0
+def _lancer(engine, file, *arguments: str, pages=None) -> PagesFactices:
+    pages = pages or PagesFactices()
+    code = rattrapage_texte.main(
+        [*arguments], engine=engine, job_queue=file[0], pages=pages,
+        horloge=HorlogeReglable(LE_9_DECEMBRE),
+    )  # fmt: skip
+    assert code == 0
+    return pages
 
 
 def _travaux(file) -> list[tuple[int, bool]]:
@@ -96,9 +118,22 @@ def _travaux(file) -> list[tuple[int, bool]]:
     ]
 
 
-def test_seules_les_offres_d_alerte_linkedin_evaluees_sans_aucun_texte_sont_remises_en_file(
-    engine, file
-):
+def _texte(engine, offre_id: int) -> str | None:
+    with Session(engine) as session:
+        return (
+            session.scalars(select(Apparition).where(Apparition.offre_id == offre_id)).one().texte
+        )
+
+
+def _echouee(engine, offre_id: int) -> bool:
+    with Session(engine) as session:
+        apparition = session.scalars(
+            select(Apparition).where(Apparition.offre_id == offre_id)
+        ).one()
+        return apparition.lecture_texte_echouee_le is not None
+
+
+def test_seules_les_offres_d_alerte_linkedin_evaluees_sans_aucun_texte_sont_lues(engine, file):
     sans_texte = _offre(engine, 1)
     eliminee = _offre(
         engine, 2, texte_complet=None, etape_elimination="pre_tri"
@@ -108,28 +143,71 @@ def test_seules_les_offres_d_alerte_linkedin_evaluees_sans_aucun_texte_sont_remi
     _offre(engine, 5, source="indeed")  # une autre Source
     _offre(engine, 6, etape=None)  # pas encore évaluée : l'évaluation normale lira la page
     _offre(engine, 7, etape="pre_tri_fait", texte_complet=None)  # évaluation interrompue
-    _offre(engine, 8, echouee=True)  # une lecture a déjà été refusée : un seul essai
+    _offre(engine, 8, echouee=True)  # refus définitif déjà noté
 
-    _lancer(engine, file)
+    pages = _lancer(engine, file)
 
+    assert [u[-11:] for u in pages.urls] == ["4000000001/", "4000000002/"]
     assert _travaux(file) == [(sans_texte, True), (eliminee, True)]
 
 
-def test_celles_du_golden_set_viennent_en_premier_y_compris_a_l_aveugle(engine, file):
+def test_le_texte_lu_est_pose_sur_l_apparition_puis_la_reevaluation_est_mise_en_file(engine, file):
+    offre_id = _offre(engine, 1)
+
+    _lancer(engine, file)
+
+    assert _texte(engine, offre_id) == "Le texte lu sur la page."
+    assert _travaux(file) == [(offre_id, True)]
+
+
+def test_un_refus_passager_ne_met_rien_en_file_ne_marque_rien_et_reste_reprenable(engine, file):
+    offre_id = _offre(engine, 1)
+    refus = {"4000000001/": LectureLinkedInRefusee("linkedin.com a répondu 429.")}
+
+    _lancer(engine, file, pages=PagesFactices(refus))
+
+    assert _travaux(file) == [] and _texte(engine, offre_id) is None
+    assert not _echouee(engine, offre_id)
+    _lancer(engine, file)  # le passage suivant relit, et obtient le texte
+    assert _travaux(file) == [(offre_id, True)]
+
+
+def test_un_refus_definitif_marque_l_offre_sans_rien_mettre_en_file(engine, file):
+    offre_id = _offre(engine, 1)
+    refus = {"4000000001/": LectureLinkedInRefusee("404", definitif=True)}
+
+    _lancer(engine, file, pages=PagesFactices(refus))
+    pages = _lancer(engine, file)  # plus jamais reprise
+
+    assert _echouee(engine, offre_id) and _travaux(file) == []
+    assert pages.urls == []
+
+
+def test_une_offre_n_est_reevaluee_qu_une_fois_quand_son_texte_arrive(engine, file):
+    offre_id = _offre(engine, 1)
+
+    _lancer(engine, file)
+    pages = _lancer(engine, file)
+
+    assert pages.urls == [] and _travaux(file) == [(offre_id, True)]
+
+
+def test_celles_du_golden_set_sont_lues_en_premier_et_une_offre_a_l_aveugle_le_reste(engine, file):
     ordinaire = _offre(engine, 1)
     du_golden = _offre(engine, 2)
     a_l_aveugle = _offre(engine, 3)
     _golden(engine, du_golden)
     _golden(engine, a_l_aveugle, origine="alerte")
 
-    _lancer(engine, file)
+    pages = _lancer(engine, file)
 
-    assert [offre_id for offre_id, _ in _travaux(file)] == [du_golden, a_l_aveugle, ordinaire]
+    assert [u[-11:] for u in pages.urls] == ["4000000002/", "4000000003/", "4000000001/"]
+    assert [o for o, _ in _travaux(file)] == [du_golden, a_l_aveugle, ordinaire]
     with Session(engine) as session:  # rien n'est dévoilé
         assert session.scalar(select(func.count()).where(OffreGolden.devoilee_le.is_not(None))) == 0
 
 
-def test_le_dry_run_n_affiche_que_des_effectifs_et_n_ecrit_rien(engine, file, capsys):
+def test_le_dry_run_n_affiche_que_des_effectifs_et_ne_lit_ni_n_ecrit_rien(engine, file, capsys):
     _offre(engine, 1)
     _golden(engine, _offre(engine, 2))
     _golden(engine, _offre(engine, 3), origine="alerte")
@@ -138,43 +216,28 @@ def test_le_dry_run_n_affiche_que_des_effectifs_et_n_ecrit_rien(engine, file, ca
     with Session(engine) as session:
         avant = session.scalar(select(func.count()).select_from(Adequation))
 
-    _lancer(engine, file, "--dry-run")
+    pages = _lancer(engine, file, "--dry-run")
 
     sortie = capsys.readouterr().out
-    assert "3 Offres" in sortie and "2 du golden set" in sortie and "1 à l'aveugle" in sortie
-    assert "1 Offre déjà essayée sans succès, non reprise" in sortie
+    assert "3 Offres à lire" in sortie and "2 du golden set" in sortie and "1 à l'aveugle" in sortie
+    assert "1 Offre déjà en échec définitif, non reprise" in sortie
     assert "Entreprise" not in sortie and "Data Scientist" not in sortie  # aucun contenu d'Offre
-    assert _travaux(file) == []
+    assert pages.urls == [] and _travaux(file) == []
+    assert _texte(engine, 1) is None
     with Session(engine) as session:
         assert session.scalar(select(func.count()).select_from(Adequation)) == avant
 
 
-def test_relancer_le_rattrapage_ne_remet_rien_en_double_et_une_offre_rattrapee_sort_du_lot(
-    engine, file
-):
-    rattrapee = _offre(engine, 1)
-    restee = _offre(engine, 2)
-    _lancer(engine, file)
-    _lancer(engine, file)  # le verrou de file refuse les doublons
-
-    assert sorted(o for o, _ in _travaux(file)) == [rattrapee, restee]
-
-    with Session(engine) as session, session.begin():  # le worker a lu le texte de la première
-        session.scalars(
-            select(Apparition).where(Apparition.offre_id == rattrapee)
-        ).one().texte = "Le texte lu"
-    assert rattrapage_texte.offres_a_rattraper(engine).offres == [restee]
-
-
-def test_sans_aucune_offre_le_rattrapage_le_dit_et_ne_met_rien_en_file(engine, file, capsys):
-    _lancer(engine, file)
+def test_sans_aucune_offre_le_rattrapage_le_dit_et_ne_fait_rien(engine, file, capsys):
+    pages = _lancer(engine, file)
 
     assert "Aucune Offre" in capsys.readouterr().out
-    assert _travaux(file) == []
+    assert pages.urls == [] and _travaux(file) == []
 
 
 def test_sans_lecture_linkedin_le_rattrapage_refuse_de_tourner(engine, file, capsys):
     _offre(engine, 1)
+    pages = PagesFactices()
 
     for arguments in ([], ["--dry-run"]):
         code = rattrapage_texte.main(
@@ -182,8 +245,9 @@ def test_sans_lecture_linkedin_le_rattrapage_refuse_de_tourner(engine, file, cap
             engine=engine,
             job_queue=file[0],
             reglages=Settings(linkedin_lecture=False),
+            pages=pages,
         )
         assert code == 1
 
     assert "LINKEDIN_LECTURE" in capsys.readouterr().out
-    assert _travaux(file) == []
+    assert pages.urls == [] and _travaux(file) == []

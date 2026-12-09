@@ -92,6 +92,26 @@ def test_un_statut_d_erreur_donne_un_message_explicite():
         _recuperer(handler, "https://careers.atelier-fictif.example/jobs/42")
 
 
+@pytest.mark.parametrize("statut", [404, 429, 999, 503])
+def test_le_code_http_d_un_refus_est_porte_par_l_erreur(statut):
+    with pytest.raises(PageInaccessible) as erreur:
+        _recuperer(
+            lambda r: httpx.Response(statut), "https://careers.atelier-fictif.example/jobs/42"
+        )
+
+    assert erreur.value.statut == statut
+
+
+def test_une_panne_reseau_n_a_pas_de_code_http():
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refusé")
+
+    with pytest.raises(PageInaccessible) as erreur:
+        _recuperer(handler, "https://careers.atelier-fictif.example/jobs/42")
+
+    assert erreur.value.statut is None
+
+
 def test_une_reponse_qui_n_est_pas_du_html_est_refusee():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, content=b"%PDF", headers={"content-type": "application/pdf"})

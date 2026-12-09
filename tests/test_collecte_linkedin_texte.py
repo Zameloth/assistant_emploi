@@ -196,3 +196,32 @@ def test_la_lecture_reelle_n_envoie_ni_cookie_ni_nom_ni_email_et_ne_contourne_pa
         assert "cookie" not in requete.headers
         agent = requete.headers["user-agent"]
         assert "assistant" not in agent.lower() and "@" not in agent
+
+
+def _refus(*reponses: str | Exception) -> LectureLinkedInRefusee:
+    with pytest.raises(LectureLinkedInRefusee) as erreur:
+        _lire(_pages(PagesFausses(*reponses)))
+    return erreur.value
+
+
+def _http(statut: int) -> PageInaccessible:
+    return PageInaccessible(f"linkedin.com a répondu {statut}.", statut=statut)
+
+
+@pytest.mark.parametrize(
+    ("reponses", "definitif"),
+    [
+        ((_http(404), _http(404)), True),
+        ((_http(410), _http(404)), True),
+        (("authwall.html", "authwall.html"), True),  # redirigée vers la page de connexion
+        (("description_vide.html", "description_vide.html"), True),
+        ((_http(429), _http(429)), False),
+        ((_http(999), _http(429)), False),
+        ((_http(503), _http(503)), False),
+        ((PageInaccessible("Le délai est dépassé."),) * 2, False),  # panne réseau
+        ((_http(404), _http(429)), False),  # un seul des deux dit « disparue »
+        (("description_vide.html", _http(429)), False),
+    ],
+)
+def test_seul_un_refus_definitif_est_distingue_d_un_refus_passager(reponses, definitif):
+    assert _refus(*reponses).definitif is definitif

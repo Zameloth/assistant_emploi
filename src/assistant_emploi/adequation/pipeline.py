@@ -54,9 +54,6 @@ from assistant_emploi.collecte.ats.enrichissement import (
 )
 from assistant_emploi.collecte.ats.port import Ats, ErreurAts
 from assistant_emploi.collecte.linkedin_texte import (
-    SOURCE as SOURCE_LINKEDIN,
-)
-from assistant_emploi.collecte.linkedin_texte import (
     LectureLinkedInRefusee,
     PagesLinkedIn,
     PagesLinkedInHttp,
@@ -176,9 +173,6 @@ class _Offre:
     historique: tuple[CandidatureResumee, ...]
     collectes: ChampsCollectes = INCONNUS
     """Ce que la collecte a stocké sur l'Offre canonique : connu, donc il prime sur le modèle."""
-    texte_linkedin: str | None = None
-    """Le texte lu sur la page LinkedIn de l'Offre : le Pré-tri en juge, comme il jugerait un
-    résumé. Un texte d'ATS, lui, n'est récupéré qu'après le Pré-tri."""
 
     def resume(self) -> str:
         lignes = [
@@ -191,11 +185,6 @@ class _Offre:
         if self.collectes.teletravail:
             lignes.append(f"Télétravail : {libelle(self.collectes.teletravail)}")
         return "\n".join(lignes)
-
-    def pour_pre_tri(self) -> str:
-        if not self.texte_linkedin:
-            return self.resume()
-        return f"{self.resume()}\n\n## Texte de l'Offre\n\n{self.texte_linkedin}"
 
     def pour_adequation_complete(self, texte: str | None) -> str:
         corps = texte or "(Texte complet indisponible : seul le résumé ci-dessus est connu.)"
@@ -301,26 +290,32 @@ class PipelineAdequation:
         if en_cours is not None and en_cours.etape == "terminee":
             await self._texte_de_la_carte_a_l_aveugle(offre_id)  # reprise après une panne
             return en_cours
-        if en_cours is None:  # le Pré-tri juge sur le texte d'une Offre LinkedIn sans autre texte
-            await self._lire_linkedin(offre_id, avant_l_ats=True)
+        lecture_tentee = False
+        if en_cours is None:
+            # Une Offre LinkedIn sans autre texte est lue avant le Pré-tri, pour l'affichage (Tri,
+            # Labels, aveugle : même éliminée, elle a son texte) et le contrat qu'elle complète ;
+            # le Pré-tri, lui, ne juge que le résumé, comme pour toute Offre.
+            lecture_tentee = await self._lire_linkedin(offre_id, avant_l_ats=True)
         offre = await asyncio.to_thread(self._offre, offre_id)
         contexte = await self._contexte.lire()
         if en_cours is None:
             en_cours = await self._pre_trier(offre, contexte)
             if en_cours.etape == "terminee":
-                await self._texte_de_la_carte_a_l_aveugle(offre_id)
+                await self._texte_de_la_carte_a_l_aveugle(offre_id, lecture_tentee)
                 return en_cours
-        texte = await self._texte_complet(offre_id)
+        texte = await self._texte_complet(offre_id, lecture_tentee)
         offre = await asyncio.to_thread(self._offre, offre_id)  # l'ATS a pu compléter ses champs
         jugement = await self._adequation_complete(offre, contexte, texte, en_cours.champs)
         return await asyncio.to_thread(self._finaliser, en_cours.id, jugement)
 
-    async def _texte_de_la_carte_a_l_aveugle(self, offre_id: int) -> None:
+    async def _texte_de_la_carte_a_l_aveugle(
+        self, offre_id: int, lecture_tentee: bool = False
+    ) -> None:
         """La carte à l'aveugle montre le texte : complet pour toutes les Offres tirées, sinon son
         état dirait si le Pré-tri a éliminé l'Offre. Idempotent : un texte déjà fourni par l'ATS
         n'est pas redemandé."""
         if await asyncio.to_thread(self._a_l_aveugle, offre_id):
-            await self._texte_complet(offre_id)
+            await self._texte_complet(offre_id, lecture_tentee)
 
     async def _pre_trier(self, offre: _Offre, contexte: Contexte) -> AdequationLue:
         """Première passe, sur le résumé ; enregistrée aussitôt, pour ne jamais la repayer."""
@@ -333,7 +328,7 @@ class PipelineAdequation:
             model_settings=REGLAGES_DES_PASSES,
             offre_id=offre.id,
         )
-        pre_tri = (await agent.run(offre.pour_pre_tri())).output
+        pre_tri = (await agent.run(offre.resume())).output
         champs = ChampsOffre(
             titre=offre.titre, **pre_tri.model_dump(exclude={"estimation"})
         ).avec_connus(offre.collectes)
@@ -433,43 +428,42 @@ class PipelineAdequation:
                 ville=offre.ville,
                 historique=tuple(historique),
                 collectes=offre.champs,
-                texte_linkedin=max(
-                    (
-                        a.texte
-                        for a in offre.apparitions
-                        if a.source == SOURCE_LINKEDIN and a.texte and a.texte.strip()
-                    ),
-                    key=len,
-                    default=None,
-                ),
             )
 
-    async def _texte_complet(self, offre_id: int) -> str | None:
+    async def _texte_complet(self, offre_id: int, lecture_tentee: bool = False) -> str | None:
         """Le plus long texte connu de l'Offre : celui de l'ATS de ses liens ; à défaut, celui de
         la page LinkedIn d'une Offre d'alerte, si elle n'a pas déjà été lue (avant le Pré-tri) ou
         refusée. Un refus de LinkedIn n'arrête pas l'Adéquation : l'Offre garde son résumé."""
         await asyncio.to_thread(self._texte_de_l_ats_des_liens, offre_id)
-        await self._lire_linkedin(offre_id)
+        if not lecture_tentee:  # une seule lecture par Adéquation
+            await self._lire_linkedin(offre_id)
         return await asyncio.to_thread(self._texte_le_plus_long, offre_id)
 
-    async def _lire_linkedin(self, offre_id: int, *, avant_l_ats: bool = False) -> None:
-        """Lit la page LinkedIn de l'Offre si elle n'a aucun texte : une tentative, dont le refus
-        est noté sur l'Apparition (plus jamais relue). Avant l'ATS, une Offre dont un lien
-        révèle un ATS supporté attend qu'il réponde : le texte de l'ATS prime."""
+    async def _lire_linkedin(self, offre_id: int, *, avant_l_ats: bool = False) -> bool:
+        """Lit la page LinkedIn de l'Offre si elle n'a aucun texte ; vrai si une lecture a été
+        tentée. Un refus définitif (404, page de connexion, description vide) est noté sur
+        l'Apparition : plus jamais relue. Un refus passager (429, 5xx, réseau) ne marque rien :
+        la prochaine Adéquation de l'Offre relira. Avant l'ATS, une Offre dont un lien révèle un
+        ATS supporté attend qu'il réponde : le texte de l'ATS prime."""
         if self._pages_linkedin is None:
-            return
+            return False
         url = await asyncio.to_thread(self._url_linkedin_a_lire, offre_id, avant_l_ats)
         if url is None:
-            return
+            return False
         try:
             lu = await self._pages_linkedin.lire(url)
         except LectureLinkedInRefusee as refus:
             logger.warning(
-                "Offre %s : texte complet indisponible chez LinkedIn (%s)", offre_id, refus
+                "Offre %s : texte complet indisponible chez LinkedIn, refus %s (%s)",
+                offre_id,
+                "définitif" if refus.definitif else "passager",
+                refus,
             )
-            await asyncio.to_thread(self._noter_lecture_echouee, offre_id, url)
-            return
+            if refus.definitif:
+                await asyncio.to_thread(self._noter_lecture_echouee, offre_id, url)
+            return True
         await asyncio.to_thread(self._poser_texte_linkedin, offre_id, url, lu)
+        return True
 
     def _url_linkedin_a_lire(self, offre_id: int, avant_l_ats: bool) -> str | None:
         with Session(self._engine) as session:

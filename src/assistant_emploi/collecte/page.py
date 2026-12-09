@@ -266,6 +266,11 @@ def lire_page(html: str, *, classes_blocs: tuple[str, ...] = ()) -> Page:
 class PageInaccessible(Exception):
     """La page de l'URL n'a pas pu être lue ; le message dit pourquoi, pour l'utilisateur."""
 
+    def __init__(self, message: str, *, statut: int | None = None) -> None:
+        super().__init__(message)
+        self.statut = statut
+        """Le code HTTP de la réponse, quand il y en a une (absent : panne réseau, délai)."""
+
 
 class Pages(Protocol):
     """Port : la page d'une URL."""
@@ -350,7 +355,10 @@ class PagesHttpx:
 
     async def _lire(self, reponse: httpx.Response, url: str, hote: str) -> Page:
         if reponse.status_code >= 400:
-            raise PageInaccessible(f"{hote} a répondu {reponse.status_code} pour cette page.")
+            raise PageInaccessible(
+                f"{hote} a répondu {reponse.status_code} pour cette page.",
+                statut=reponse.status_code,
+            )
         type_contenu = reponse.headers.get("content-type", "text/html").lower()
         if "html" not in type_contenu and not type_contenu.startswith("text/"):
             raise PageInaccessible(f"L'adresse {url} n'est pas une page web ({type_contenu}).")
