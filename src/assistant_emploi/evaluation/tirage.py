@@ -30,6 +30,7 @@ from typing import Literal
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
+from assistant_emploi import models  # noqa: F401  (toutes les tables : commande lancée seule)
 from assistant_emploi.adequation.models import Adequation
 from assistant_emploi.adequation.pipeline import AdequationLue, dernieres_adequations_terminees
 from assistant_emploi.collecte.models import OffreCanonique

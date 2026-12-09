@@ -11,6 +11,7 @@ Labels, eux, se donnent dans l'onglet Labels.
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
+from assistant_emploi import models  # noqa: F401  (toutes les tables : commande lancée seule)
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_engine
 from assistant_emploi.depot.client import client_depot
