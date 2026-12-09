@@ -4,7 +4,8 @@ un dépôt git temporaire, la base un SQLite monté par les migrations, la SPA l
 Candidature en préparation au Dossier prêt à relire, avec une Réponse générée à une Question de
 son formulaire, une Candidature « prête » à soumettre depuis la vue Envoi, trois Offres évaluées
 (entreprises fictives) dans la pile de Tri, une Offre d'alerte tirée au sort pour l'aveugle
-(Verdalia, Verdict « passer »), deux Offres à labelliser (les `annonce.md` des
+(Verdalia, Verdict « passer »), une Offre `tirage` déjà évaluée (Zephyrine, Verdict « passer »),
+deux Offres à labelliser (les `annonce.md` des
 Candidatures du persona) dans l'onglet Labels, et deux autres, labellisées il y a trois
 semaines, pour son mode cohérence.
 
@@ -45,6 +46,7 @@ from assistant_emploi.evaluation.golden_set import (  # noqa: E402
     importer_annonces,
     labelliser,
 )
+from assistant_emploi.evaluation.tirage import tirer_pour_le_golden_set  # noqa: E402
 from assistant_emploi.horloge import HorlogeReelle, HorlogeReglable  # noqa: E402
 from assistant_emploi.redaction.dossier import empreinte_des_brouillons  # noqa: E402
 from assistant_emploi.redaction.models import DossierEnBase, QuestionEnBase  # noqa: E402
@@ -304,6 +306,15 @@ with Session(engine) as session, session.begin():
     # Tri, sans score, jusqu'au premier geste de Théo.
     verdalia = evaluer_offre_fictive(session, "Verdalia", verdict="passer", score=38.0)
     ajouter_a_labelliser(session, verdalia, f"alerte_{verdalia}", horloge, origine="alerte")
+    # L'Offre `tirage` (#103) : déjà évaluée « passer », tirée par la commande ponctuelle (la
+    # seule « passer » encore tirable ; Verdalia est déjà au golden set), elle arrive au Tri
+    # derrière Verdalia, sans score ni Verdict, jusqu'au geste de Théo.
+    evaluer_offre_fictive(session, "Zephyrine", verdict="passer", score=41.0)
+    tirer_pour_le_golden_set(
+        session,
+        horloge,
+        effectifs={"pre_tri": 0, "critere_eliminatoire": 0, "passer": 1, "sous_condition": 0},
+    )
     # Deux Offres du golden set labellisées il y a trois semaines : le mode cohérence les
     # re-présente.
     il_y_a_trois_semaines = HorlogeReglable(horloge.maintenant() - dt.timedelta(days=21))

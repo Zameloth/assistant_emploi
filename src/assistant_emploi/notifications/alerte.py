@@ -13,6 +13,9 @@ l'alerte trahirait son score. À la place, à la fin de son Adéquation, une not
 part pour chacune, quel que soit son score : « Une Offre à labelliser », avec l'intitulé et
 l'entreprise, et un tap vers `/tri`. Elle suit les mêmes règles d'envoi (une seule fois, notée
 envoyée seulement si un appareil l'a reçue, Offre alors présentée).
+
+Une Offre `tirage` (#103), déjà évaluée avant que Théo ouvre le Tri, n'en a aucune, ni neutre ni
+Alerte immédiate, même une fois dévoilée.
 """
 
 from sqlalchemy.orm import Session
@@ -21,7 +24,11 @@ from assistant_emploi.adequation.models import Adequation
 from assistant_emploi.adequation.pipeline import AdequationLue, derniere_adequation
 from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.collecte.vocabulaire import libelle_contrat
-from assistant_emploi.evaluation.alerte_aveugle import est_a_l_aveugle, est_une_offre_d_alerte
+from assistant_emploi.evaluation.alerte_aveugle import (
+    est_a_l_aveugle,
+    est_un_tirage,
+    est_une_offre_d_alerte,
+)
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.notifications.libelles import intitule_offre
 from assistant_emploi.notifications.port import Notification, Push
@@ -34,10 +41,13 @@ def envoyer_alerte_immediate(
 ) -> ResultatEnvoi | None:
     """Envoie l'Alerte de l'Offre (ou, pour une Offre d'alerte à l'aveugle, la notification neutre ;
     jamais d'Alerte pour une Offre d'alerte, même dévoilée) ;
-    `None` si son Adéquation terminée n'est pas marquée, ou si l'envoi est déjà parti. L'envoi
+    `None` pour une Offre `tirage` (#103, jamais de notification), si son Adéquation terminée n'est
+    pas marquée, ou si l'envoi est déjà parti. L'envoi
     n'est noté (et l'Offre présentée) que si un appareil l'a reçu : l'appelant s'en sert pour
     réessayer. L'appelant commite. Fuite de timing acceptée : une Offre d'alerte éliminée au
     Pré-tri est notifiée plus tôt (voir `evaluation.alerte_aveugle`)."""
+    if est_un_tirage(session, offre_id):
+        return None  # Théo ne l'a pas vue arriver : aucune notification, même dévoilée
     adequation = derniere_adequation(session, offre_id)
     if adequation is None or not adequation.terminee:
         return None

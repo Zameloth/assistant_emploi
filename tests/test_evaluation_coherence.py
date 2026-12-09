@@ -80,6 +80,13 @@ def test_une_offre_d_alerte_ne_revient_pas_car_theo_a_vu_son_score(engine, depot
     assert _presentees(engine, depot) == ["Ancienne"]
 
 
+def test_une_offre_tirage_ne_revient_pas_non_plus(engine, depot):
+    _labelliser_le(engine, depot, "Ancienne", 20)
+    _labelliser_le(engine, depot, "Tiree", 20, origine="tirage")
+
+    assert _presentees(engine, depot) == ["Ancienne"]
+
+
 def test_au_plus_dix_offres_sont_representees(engine, depot):
     for i in range(12):
         _labelliser_le(engine, depot, f"Societe{i:02d}", 21)

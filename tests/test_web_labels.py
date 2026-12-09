@@ -255,3 +255,17 @@ def test_un_409_d_une_offre_d_alerte_dont_le_fichier_existe_la_devoile(
     assert [(j["task_name"], j["args"]) for j in connecteur.jobs.values()] == [
         ("adequation.evaluer", {"offre_id": offre})
     ]
+
+
+def test_une_offre_tirage_est_dans_la_pile_des_labels_sans_score_ni_verdict_et_hors_cohérence(
+    client, evaluer, a_l_aveugle
+):
+    offre_id = a_l_aveugle(evaluer("Pixelia", verdict="passer", score=31.0), "tirage")
+
+    reponse = client.get("/api/labels")
+
+    assert offre_id in [o["id"] for o in reponse.json()["pile"]]
+    for interdit in ("31.0", "passer", "Un poste de data"):
+        assert interdit not in reponse.text
+    assert client.post(f"/api/labels/{offre_id}", json={"valeur": "no_go"}).status_code == 204
+    assert offre_id not in [o["id"] for o in client.get("/api/labels").json()["pile"]]

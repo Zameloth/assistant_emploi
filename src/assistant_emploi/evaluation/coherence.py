@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.depot.fichiers import GoldenSet
+from assistant_emploi.evaluation.alerte_aveugle import ORIGINES_A_L_AVEUGLE
 from assistant_emploi.evaluation.golden_set import (
     LabelDejaDonne,
     OffreALabelliser,
@@ -59,10 +60,12 @@ def offres_de_coherence(
         for o in golden.offres
         if o.label.donne_le is not None and o.label.donne_le <= limite
     }
-    # Pas les Offres d'alerte : Théo a vu leur score juste après leur Label, il ne les relit plus
-    # à l'aveugle.
+    # Pas les Offres d'alerte ni `tirage` : Théo a vu leur score juste après leur Label, il ne les
+    # relit plus à l'aveugle.
     alertes = set(
-        session.scalars(select(OffreGolden.id_golden).where(OffreGolden.origine == "alerte"))
+        session.scalars(
+            select(OffreGolden.id_golden).where(OffreGolden.origine.in_(ORIGINES_A_L_AVEUGLE))
+        )
     )
     candidates = [
         o

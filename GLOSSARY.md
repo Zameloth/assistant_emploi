@@ -70,6 +70,10 @@ _Avoid_: alerte (tout court : ambigu avec Alerte immédiate)
 Une Offre d'alerte tirée au sort pour entrer dans le golden set : de façon déterministe, avec une part modeste (15 %), au plus 3 par Source et par jour, jusqu'à la cible d'environ 45 du Protocole d'évaluation. Elle entre au Tri comme les autres, quand son Adéquation est terminée, mais sans score, Verdict, Alerte immédiate ni motifs du Pré-tri, et sans rang qui les trahisse, jusqu'au premier geste de Théo : ce go ou no-go est son Label du golden set. Une notification neutre « Une Offre à labelliser » part pour chacune, quel que soit son score. Ensuite son Adéquation s'affiche et le Tri continue normalement ; elle ne revient pas dans le mode cohérence, puisque Théo a vu son score.
 _Avoid_: Offre cachée, Offre test
 
+**Offre de tirage à l'aveugle** (origine `tirage` du golden set):
+Une Offre déjà évaluée, tirée au sort une fois, par une commande ponctuelle, parmi les Offres que Théo n'a jamais vues (ni triées, ni labellisées, ni déjà au golden set) : le premier passage en production en avait évalué des centaines avant qu'il ouvre le Tri. Le tirage est déterministe (graine fixée), réparti par étape de la dernière Adéquation (par défaut 12 éliminées au Pré-tri, 10 éliminées par un Critère éliminatoire, 12 « passer », et toutes les « postuler sous condition ») ; il exclut les Offres évaluées sur leur seul résumé. Elle est traitée à l'aveugle exactement comme une Offre d'alerte à l'aveugle (dans le Tri sans score, Verdict, motifs du Pré-tri ni rang, et dans la pile de l'onglet Labels, jusqu'au Label go ou no-go), mais elle ne compte pas dans la cible des 45 Offres d'alerte, ne déclenche aucune notification (ni « Une Offre à labelliser », ni Digest, ni Alerte immédiate) et ne revient pas dans le mode cohérence.
+_Avoid_: Offre cachée, Offre test
+
 **Live set**:
 Les Labels donnés par Théo en triant les Offres après le Digest ; biaisé par ce que l'assistant a laissé passer, il sert à repérer une dérive, pas à mesurer.
 _Avoid_: jeu vivant, feedback

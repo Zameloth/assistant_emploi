@@ -1,6 +1,7 @@
 """API de l'onglet Tri et de la fiche de l'Offre : la pile, les trois gestes, les Labels du
 live set."""
 
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -323,3 +324,47 @@ def test_le_tri_et_la_fiche_ne_dependent_pas_du_service_depot(
     fiche = client.get(f"/api/offres/{offre_id}")
 
     assert (offre["a_l_aveugle"], fiche.status_code) == (True, 200)
+
+
+# Offres `tirage` : déjà évaluées, tirées au sort pour le golden set (#103)
+
+
+def test_une_offre_tirage_n_expose_ni_score_ni_verdict_ni_motifs_du_pre_tri_ni_rang(
+    client, evaluer, a_l_aveugle
+):
+    ordinaire = evaluer("Pixelia", score=99.0, alerte=True)
+    eliminee = a_l_aveugle(evaluer("Brumeval", eliminee=True), "tirage")
+    forte = a_l_aveugle(evaluer("Cobaltix", score=95.5, alerte=True, condition="Remote."), "tirage")
+
+    reponse = client.get("/api/tri")
+
+    pile = reponse.json()["pile"]
+    assert [o["id"] for o in pile] == [eliminee, forte, ordinaire]  # leur rang d'arrivée
+    for offre in pile[:2]:
+        assert (offre["a_l_aveugle"], offre["adequation"]) == (True, None)
+    for trahison in ("95.5", "postuler", "contrat", "stage", "Un poste de data chez Cobaltix"):
+        assert trahison not in json.dumps(pile[:2])
+    fiche = client.get(f"/api/offres/{eliminee}")
+    assert (fiche.json()["a_l_aveugle"], fiche.json()["adequation"]) == (True, None)
+    assert fiche.json()["etat_adequation"] == "absente"
+    assert "stage" not in fiche.text
+
+
+def test_le_label_d_une_offre_tirage_s_ecrit_au_golden_set_la_devoile_et_ne_remet_rien_en_file(
+    client, depot, evaluer, a_l_aveugle
+):
+    from assistant_emploi.evaluation.golden_set import stratification
+
+    offre_id = a_l_aveugle(evaluer("Pixelia", verdict="passer", score=31.0), "tirage")
+    avant = stratification(depot.golden_set().offres)
+
+    geste = client.post(f"/api/labels/{offre_id}", json={"valeur": "go"})
+
+    assert geste.status_code == 204
+    tri = client.get("/api/tri").json()
+    assert (tri["pile"], tri["nb_passer"]) == ([], 1)
+    fiche = client.get(f"/api/offres/{offre_id}").json()
+    assert (fiche["a_l_aveugle"], fiche["adequation"]["score"]) == (False, 31.0)
+    assert f"tirage_{offre_id}" in [o.id for o in depot.golden_set().offres]
+    assert stratification(depot.golden_set().offres).go == avant.go + 1
+    assert client.app.state.job_queue.connector.jobs == {}

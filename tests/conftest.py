@@ -184,14 +184,15 @@ def a_l_aveugle(engine):
     from assistant_emploi.evaluation.golden_set import ajouter_a_labelliser
     from assistant_emploi.horloge import PARIS, HorlogeReglable
 
-    def _tirer(offre_id: int) -> int:
+    def _tirer(offre_id: int, origine: str = "alerte") -> int:
+        """`origine="tirage"` : l'Offre tirée par la commande ponctuelle (#103)."""
         with Session(engine) as session, session.begin():
             ajouter_a_labelliser(
                 session,
                 offre_id,
-                f"alerte_{offre_id}",
+                f"{origine}_{offre_id}",
                 HorlogeReglable(datetime(2026, 12, 3, 9, tzinfo=PARIS)),
-                origine="alerte",
+                origine=origine,
             )
         return offre_id
 

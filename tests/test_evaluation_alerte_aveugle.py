@@ -172,3 +172,43 @@ def test_le_label_donne_devoile_l_offre_et_la_stratification_le_compte(engine, d
         avant.no_go,
         avant.eliminees + 1,
     )
+
+
+def _offre_tirage(session: Session, entreprise: str = "Tirée") -> int:
+    from assistant_emploi.adequation.factice import evaluer_offre_fictive
+    from assistant_emploi.evaluation.golden_set import ajouter_a_labelliser
+
+    offre_id = evaluer_offre_fictive(session, entreprise, verdict="passer", score=31.0)
+    ajouter_a_labelliser(session, offre_id, f"tirage_{offre_id}", HORLOGE, origine="tirage")
+    return offre_id
+
+
+def test_une_offre_tirage_est_a_l_aveugle_jusqu_a_son_label_et_se_devoile_par_le_depot(
+    engine, depot
+):
+    from assistant_emploi.evaluation.alerte_aveugle import a_l_aveugle, devoiler_les_labellisees
+
+    with Session(engine) as session, session.begin():
+        offre_id = _offre_tirage(session)
+    with Session(engine) as session:
+        assert est_a_l_aveugle(session, offre_id)
+        assert a_l_aveugle(session, [offre_id]) == {offre_id}
+
+    with Session(engine) as session, session.begin():
+        labelliser(session, depot, offre_id, "go", HORLOGE)
+    # Le Dépôt l'emporte : même si la base a manqué le dévoilement, le fichier le déclenche. Une
+    # Offre `tirage` n'a pas à remettre son Adéquation en file (son Entreprise cible est suivie).
+    with Session(engine) as session, session.begin():
+        assert devoiler_les_labellisees(session, depot, HORLOGE) == []
+    with Session(engine) as session:
+        assert not est_a_l_aveugle(session, offre_id)
+
+
+def test_une_offre_tirage_ne_compte_ni_dans_la_cible_ni_dans_le_plafond_par_source(engine):
+    with Session(engine) as session, session.begin():
+        _offre_tirage(session)
+        _offre_tirage(session, "Tirée 2")
+        ids = _offres(session, 5)
+        tirees = _tirees(session, ids, cible=2, part=100, par_source_et_jour=2)
+
+    assert tirees == ids[:2]

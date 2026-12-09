@@ -260,3 +260,30 @@ def test_le_digest_garde_les_meilleures_offres_et_compte_celles_a_labelliser_san
         "71 · Ingénieur data · Verdalia",
         "+ 2 Offres à labelliser",
     ]
+
+
+def test_le_digest_ignore_les_offres_tirage_a_l_aveugle_ou_devoilees(
+    evaluer, a_l_aveugle, session, push
+):
+    from assistant_emploi.evaluation.golden_set import devoiler
+
+    evaluer("Cobaltix", score=88.0)
+    a_l_aveugle(evaluer("Pixelia", score=41.0), "tirage")
+    devoilee = a_l_aveugle(evaluer("Lumidoc", verdict="passer", score=20.0), "tirage")
+    devoiler(session, devoilee, LE_4_DECEMBRE)
+    session.commit()
+
+    envoyer_digest(session, push, horloge=LE_4_DECEMBRE)
+
+    [envoi] = push.envoyees
+    assert envoi.notification.titre == "1 Offre à regarder"
+    assert envoi.notification.corps.splitlines() == ["88 · Ingénieur data · Cobaltix"]
+
+
+def test_un_digest_sans_autre_offre_que_des_offres_tirage_n_est_pas_envoye(
+    evaluer, a_l_aveugle, session, push
+):
+    a_l_aveugle(evaluer("Pixelia", score=41.0), "tirage")
+
+    assert envoyer_digest(session, push, horloge=LE_4_DECEMBRE) is None
+    assert push.envoyees == []

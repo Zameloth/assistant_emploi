@@ -28,6 +28,8 @@ def evaluer_offre_fictive(
     score: float = 72.0,
     alerte: bool = False,
     eliminee: bool = False,
+    eliminee_par_critere: bool = False,
+    texte_complet: bool = True,
     etape: EtapeAdequation = "terminee",
     texte: str | None = "Nous cherchons un ingénieur data. Python, SQL.",
     condition: str | None = None,
@@ -37,7 +39,9 @@ def evaluer_offre_fictive(
     """Enregistre l'Offre (rattachée par son URL, `https://example.com/<entreprise>/1` par
     défaut, si elle existe déjà) et lui ajoute une Adéquation ; renvoie l'identifiant de l'Offre.
 
-    `eliminee` : écartée au Pré-tri. `etape="pre_tri_fait"` : Adéquation complète à faire.
+    `eliminee` : écartée au Pré-tri ; `eliminee_par_critere` : écartée par un Critère éliminatoire
+    à l'Adéquation complète ; `texte_complet=False` : évaluée sur son seul résumé.
+    `etape="pre_tri_fait"` : Adéquation complète à faire.
     """
     offre = enregistrer_offre(
         session,
@@ -59,11 +63,17 @@ def evaluer_offre_fictive(
             modele_pre_tri="factice",
             estimation=60,
             champs={"titre": "Ingénieur data"},
-            eliminations=[{"critere": "contrat", "motif": "stage"}] if eliminee else [],
-            etape_elimination="pre_tri" if eliminee else None,
+            eliminations=[{"critere": "contrat", "motif": "stage"}]
+            if eliminee or eliminee_par_critere
+            else [],
+            etape_elimination="pre_tri"
+            if eliminee
+            else "texte_complet"
+            if eliminee_par_critere
+            else None,
             version_prompt="adequation_complete.v1" if complete else None,
             modele="factice" if complete else None,
-            texte_complet=True if complete else None,
+            texte_complet=texte_complet if complete else None,
             langue="fr" if complete else None,
             criteres=[_CRITERE_STACK] if complete else None,
             verdict=verdict if complete else None,

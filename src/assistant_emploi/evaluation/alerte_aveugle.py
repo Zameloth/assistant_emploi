@@ -17,6 +17,10 @@ Fuite de timing acceptée (décision de Théo) : l'Offre éliminée au Pré-tri 
 courte, donc elle est notifiée et entre au Tri plus tôt que celle qui passe ; le mécanisme ne
 change pas, seul un observateur qui chronomètre les notifications peut le déduire.
 
+Les Offres `tirage` (#103, `evaluation.tirage`) sont à l'aveugle exactement de la même façon,
+mais ne comptent ni dans la cible des 45 ni dans le plafond par Source et par jour, et ne
+déclenchent aucune notification.
+
 Contrat d'appel : `tirer_pour_l_aveugle` est appelé par la lecture des alertes
 (`collecte.alertes.lecture`), seulement pour une Offre nouvellement créée
 (`resultat.creee` de `enregistrer_offre`), dans la même transaction, avant la mise en file de son
@@ -32,7 +36,7 @@ from sqlalchemy.orm import Session
 from assistant_emploi.adequation.pipeline import dernieres_adequations_terminees
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.evaluation.golden_set import ajouter_a_labelliser
-from assistant_emploi.evaluation.models import Label, OffreGolden
+from assistant_emploi.evaluation.models import Label, OffreGolden, OrigineGolden
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.notifications.models import PresentationOffre
 from assistant_emploi.suivi.models import OffreTriee
@@ -48,6 +52,9 @@ PLAFOND_PAR_SOURCE_ET_JOUR = 3
 """Au plus ce nombre d'Offres tirées par Source et par jour (celui de l'horloge)."""
 
 _VERROU_DU_TIRAGE = 87
+
+ORIGINES_A_L_AVEUGLE: tuple[OrigineGolden, ...] = ("alerte", "tirage")
+"""Les origines du golden set dont l'Offre est montrée au Tri sans Adéquation jusqu'au Label."""
 
 
 def empreinte_du_tirage(offre_id: int) -> int:
@@ -100,15 +107,16 @@ def tirer_pour_l_aveugle(
 
 
 def devoiler_les_labellisees(session: Session, depot: Depot, horloge: Horloge) -> list[int]:
-    """Dévoile les Offres d'alerte dont le fichier de Label existe dans le Dépôt emploi : le Dépôt
-    l'emporte (ADR 0001), que la base ait manqué le dévoilement (commit perdu, base restaurée)
-    ou que Théo ait écrit le fichier à la main. Renvoie leurs identifiants, dont l'appelant
-    remet l'Adéquation en file (l'Entreprise cible différée) ; il valide la session.
+    """Dévoile les Offres à l'aveugle (d'alerte ou `tirage`) dont le fichier de Label existe dans
+    le Dépôt emploi : le Dépôt l'emporte (ADR 0001), que la base ait manqué le dévoilement (commit
+    perdu, base restaurée) ou que Théo ait écrit le fichier à la main. Renvoie les identifiants des
+    Offres d'alerte, dont l'appelant remet l'Adéquation en file (l'Entreprise cible différée) ; il
+    valide la session.
     Le Dépôt n'est lu que s'il reste des Offres à l'aveugle."""
     aveugles = list(
         session.scalars(
             select(OffreGolden).where(
-                OffreGolden.origine == "alerte", OffreGolden.devoilee_le.is_(None)
+                OffreGolden.origine.in_(ORIGINES_A_L_AVEUGLE), OffreGolden.devoilee_le.is_(None)
             )
         )
     )
@@ -119,7 +127,8 @@ def devoiler_les_labellisees(session: Session, depot: Depot, horloge: Horloge) -
     retrouvees = [o for o in aveugles if o.id_golden in existants]
     for offre in retrouvees:
         offre.devoilee_le = horloge.maintenant()
-    return [o.offre_id for o in retrouvees]
+    # Seule une Offre d'alerte attendait son Entreprise cible ; une Offre `tirage` vient de la leur.
+    return [o.offre_id for o in retrouvees if o.origine == "alerte"]
 
 
 def _jour(jour: date):
@@ -147,8 +156,25 @@ def est_une_offre_d_alerte(session: Session, offre_id: int) -> bool:
     )
 
 
+def est_un_tirage(session: Session, offre_id: int) -> bool:
+    """L'Offre est une Offre `tirage` (#103), dévoilée ou non : jamais de notification pour elle."""
+    return (
+        session.scalar(
+            select(OffreGolden.offre_id).where(
+                OffreGolden.offre_id == offre_id, OffreGolden.origine == "tirage"
+            )
+        )
+        is not None
+    )
+
+
+def offres_tirage(session: Session) -> set[int]:
+    """Les Offres `tirage` (#103), dévoilées ou non."""
+    return set(session.scalars(select(OffreGolden.offre_id).where(OffreGolden.origine == "tirage")))
+
+
 def est_a_l_aveugle(session: Session, offre_id: int) -> bool:
-    """L'Offre est une Offre d'alerte tirée dont Théo n'a pas encore donné le Label."""
+    """L'Offre est une Offre d'alerte tirée, ou `tirage`, sans le Label de Théo."""
     return offre_id in a_l_aveugle(session, [offre_id])
 
 
@@ -160,7 +186,7 @@ def a_l_aveugle(session: Session, offre_ids: list[int]) -> set[int]:
         session.scalars(
             select(OffreGolden.offre_id).where(
                 OffreGolden.offre_id.in_(offre_ids),
-                OffreGolden.origine == "alerte",
+                OffreGolden.origine.in_(ORIGINES_A_L_AVEUGLE),
                 OffreGolden.devoilee_le.is_(None),
             )
         )

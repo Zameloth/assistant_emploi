@@ -57,7 +57,9 @@ test("l'onglet Labels n'affiche ni score ni Verdict, et écrit le Label dans le 
     .toContain("valeur: go");
 
   await expect(page.getByText("Aucune Offre à labelliser.")).toBeVisible();
-  await expect(page.getByText("Go 9 / 15")).toBeVisible();
+  // Ces go comptent ceux de Verdalia (Offre d'alerte) et de Zephyrine (Offre `tirage`), donnés
+  // au Tri avant ce fichier.
+  await expect(page.getByText("Go 10 / 15")).toBeVisible();
   await expect(page.getByText("No-go 6 / 15")).toBeVisible();
 });
 

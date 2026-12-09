@@ -1,0 +1,210 @@
+"""Le tirage à l'aveugle des Offres déjà évaluées pour le golden set (#103).
+
+Le seam est `tirer_pour_le_golden_set`, devant une base SQLite migrée, puis la commande
+`python -m assistant_emploi.evaluation.tirage` (`main`). Les Offres sont fictives ; aucun appel
+LLM ni réseau.
+"""
+
+import datetime as dt
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from assistant_emploi.adequation.factice import evaluer_offre_fictive
+from assistant_emploi.evaluation.models import OffreGolden
+from assistant_emploi.evaluation.tirage import (
+    EFFECTIFS_PAR_DEFAUT,
+    tirer_pour_le_golden_set,
+)
+from assistant_emploi.horloge import PARIS, HorlogeReglable
+
+HORLOGE = HorlogeReglable(dt.datetime(2026, 12, 9, 9, tzinfo=PARIS))
+
+
+def _population(
+    session: Session, *, pre_tri=20, critere=15, passer=20, sous_condition=7, postuler=5
+) -> dict[str, list[int]]:
+    """Des Offres évaluées, par étape de leur dernière Adéquation (entreprises fictives)."""
+    ids: dict[str, list[int]] = {k: [] for k in ("pre_tri", "critere", "passer", "sc", "postuler")}
+
+    def _ajouter(strate: str, nombre: int, **options):
+        for _ in range(nombre):
+            nom = f"Entreprise {sum(len(v) for v in ids.values())}"
+            ids[strate].append(evaluer_offre_fictive(session, nom, **options))
+
+    _ajouter("pre_tri", pre_tri, eliminee=True)
+    _ajouter("critere", critere, eliminee_par_critere=True)
+    _ajouter("passer", passer, verdict="passer", score=30.0)
+    _ajouter("sc", sous_condition, verdict="postuler_sous_condition", score=65.0)
+    _ajouter("postuler", postuler, verdict="postuler", score=80.0)
+    return ids
+
+
+def _golden(session: Session) -> list[OffreGolden]:
+    return list(session.scalars(select(OffreGolden).order_by(OffreGolden.offre_id)))
+
+
+def test_le_tirage_respecte_les_effectifs_par_strate_et_les_ecrit_comme_offres_tirage(engine):
+    with Session(engine) as session, session.begin():
+        ids = _population(session)
+        rapport = tirer_pour_le_golden_set(session, HORLOGE)
+
+    assert rapport.tirees == {
+        "pre_tri": 12,
+        "critere_eliminatoire": 10,
+        "passer": 12,
+        "sous_condition": 7,
+    }
+    with Session(engine) as session:
+        golden = _golden(session)
+    assert len(golden) == 41
+    assert {g.origine for g in golden} == {"tirage"}
+    assert all(g.id_golden == f"tirage_{g.offre_id}" for g in golden)
+    assert all(g.devoilee_le is None for g in golden)
+    tires = {g.offre_id for g in golden}
+    assert len(tires & set(ids["pre_tri"])) == 12
+    assert len(tires & set(ids["critere"])) == 10
+    assert len(tires & set(ids["passer"])) == 12
+    assert tires >= set(ids["sc"])
+    assert not tires & set(ids["postuler"])  # aucune strate « postuler »
+    assert EFFECTIFS_PAR_DEFAUT["sous_condition"] is None
+
+
+def _tires(engine) -> set[int]:
+    with Session(engine) as session:
+        return {g.offre_id for g in _golden(session)}
+
+
+def test_le_tirage_est_deterministe_avec_une_graine_reglable(engine, tmp_path):
+    with Session(engine) as session, session.begin():
+        _population(session)
+        tirer_pour_le_golden_set(session, HORLOGE, graine=7)
+    premier = _tires(engine)
+    with Session(engine) as session, session.begin():
+        session.query(OffreGolden).delete()
+    with Session(engine) as session, session.begin():
+        tirer_pour_le_golden_set(session, HORLOGE, graine=7)
+    assert _tires(engine) == premier
+
+    with Session(engine) as session, session.begin():
+        session.query(OffreGolden).delete()
+    with Session(engine) as session, session.begin():
+        tirer_pour_le_golden_set(session, HORLOGE, graine=8)
+    assert _tires(engine) != premier
+
+
+def test_les_effectifs_se_reglent_et_une_strate_plus_petite_donne_moins_d_offres(engine):
+    with Session(engine) as session, session.begin():
+        _population(session, pre_tri=3, critere=15, passer=20, sous_condition=7)
+        rapport = tirer_pour_le_golden_set(
+            session,
+            HORLOGE,
+            effectifs={
+                "pre_tri": 12,  # la strate n'en a que 3
+                "critere_eliminatoire": 2,
+                "passer": 0,
+                "sous_condition": 4,
+            },
+        )
+
+    assert rapport.tirees == {
+        "pre_tri": 3,
+        "critere_eliminatoire": 2,
+        "passer": 0,
+        "sous_condition": 4,
+    }
+    assert rapport.disponibles == {
+        "pre_tri": 3,
+        "critere_eliminatoire": 15,
+        "passer": 20,
+        "sous_condition": 7,
+    }
+    assert len(_tires(engine)) == 9
+
+
+def test_ne_sont_tirables_que_les_offres_ni_triees_ni_labellisees_ni_deja_au_golden_set(engine):
+    from assistant_emploi.evaluation.golden_set import ajouter_a_labelliser
+    from assistant_emploi.evaluation.live_set import noter_label
+    from assistant_emploi.suivi.models import OffreTriee
+
+    with Session(engine) as session, session.begin():
+        libres = [evaluer_offre_fictive(session, f"Libre {i}", verdict="passer") for i in range(3)]
+        triee = evaluer_offre_fictive(session, "Triée", verdict="passer")
+        labellisee = evaluer_offre_fictive(session, "Labellisée", verdict="passer")
+        au_golden = evaluer_offre_fictive(session, "Au golden", verdict="passer")
+        en_cours = evaluer_offre_fictive(
+            session, "En cours", verdict="passer", etape="pre_tri_fait"
+        )
+        session.add(OffreTriee(offre_id=triee, decision="ignoree", decidee_le=HORLOGE.maintenant()))
+        noter_label(session, labellisee, "go", adequation_id=None, donne_le=HORLOGE.maintenant())
+        ajouter_a_labelliser(session, au_golden, "au_golden", HORLOGE)
+
+        rapport = tirer_pour_le_golden_set(session, HORLOGE)
+
+    assert rapport.disponibles["passer"] == 3
+    with Session(engine) as session:
+        tirees = {g.offre_id for g in _golden(session) if g.origine == "tirage"}
+    assert tirees == set(libres)
+    assert en_cours not in tirees
+
+
+def test_les_offres_evaluees_sans_texte_complet_sont_exclues_et_comptees(engine):
+    with Session(engine) as session, session.begin():
+        avec_texte = evaluer_offre_fictive(session, "Avec texte", verdict="passer")
+        sans_texte = [
+            evaluer_offre_fictive(session, "Résumé seul 1", verdict="passer", texte_complet=False),
+            evaluer_offre_fictive(
+                session, "Résumé seul 2", eliminee_par_critere=True, texte_complet=False
+            ),
+        ]
+        # Éliminée au Pré-tri : le texte complet n'est jamais lu (`texte_complet` nul), et c'est
+        # justement la strate des fausses éliminations à mesurer : elle reste tirable.
+        pre_tri = evaluer_offre_fictive(session, "Pré-tri", eliminee=True)
+
+        rapport = tirer_pour_le_golden_set(session, HORLOGE)
+
+    assert rapport.exclues_sans_texte_complet == 2
+    assert _tires(engine) == {avec_texte, pre_tri}
+    assert not _tires(engine) & set(sans_texte)
+
+
+def test_le_dry_run_n_ecrit_rien_et_ne_montre_que_des_effectifs(engine, capsys):
+    from assistant_emploi.evaluation.tirage import main
+
+    with Session(engine) as session, session.begin():
+        _population(session)
+        evaluer_offre_fictive(session, "Résumé Seul", verdict="passer", texte_complet=False)
+
+    code = main(["--dry-run"], engine=engine, horloge=HORLOGE)
+
+    sortie = capsys.readouterr().out
+    assert code == 0
+    assert _tires(engine) == set()
+    assert "12 éliminées au Pré-tri sur 20" in sortie
+    assert "10 éliminées par un Critère éliminatoire sur 15" in sortie
+    assert "12 « passer » sur 20" in sortie
+    assert "7 « postuler sous condition » sur 7" in sortie
+    assert "1 Offre exclue" in sortie and "texte complet" in sortie
+    assert "dry-run" in sortie
+    # Ni identité d'Offre, ni score, ni Verdict d'une Offre.
+    assert "Entreprise" not in sortie and "Résumé Seul" not in sortie
+    for secret in ("30.0", "65.0", "80.0", "tirage_"):
+        assert secret not in sortie
+
+
+def test_la_commande_ecrit_le_tirage_avec_la_graine_et_les_effectifs_donnes(engine, capsys):
+    from assistant_emploi.evaluation.tirage import main
+
+    with Session(engine) as session, session.begin():
+        _population(session)
+
+    code = main(
+        ["--graine", "5", "--pre-tri", "2", "--critere-eliminatoire", "1", "--passer", "3"],
+        engine=engine,
+        horloge=HORLOGE,
+    )
+
+    assert code == 0
+    with Session(engine) as session:
+        assert len(_golden(session)) == 2 + 1 + 3 + 7
+    assert "13 Offres tirées" in capsys.readouterr().out

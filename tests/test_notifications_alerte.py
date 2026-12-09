@@ -206,3 +206,25 @@ def test_une_offre_d_alerte_devoilee_ne_recoit_jamais_d_alerte_immediate(
 
     assert resultat is None
     assert push.envoyees == []
+
+
+@pytest.mark.parametrize("devoilee", [False, True])
+def test_une_offre_tirage_ne_declenche_aucune_notification_meme_devoilee(
+    evaluer, a_l_aveugle, session, push, devoilee
+):
+    from assistant_emploi.evaluation.golden_set import devoiler
+
+    haute = a_l_aveugle(evaluer("Pixelia", score=91.0, alerte=True), "tirage")
+    basse = a_l_aveugle(evaluer("Cobaltix", verdict="passer", score=12.0), "tirage")
+    if devoilee:
+        for offre in (haute, basse):
+            devoiler(session, offre, LE_4_DECEMBRE)  # Théo vient de voir le score au Tri
+        session.commit()
+
+    resultats = [
+        envoyer_alerte_immediate(session, push, offre, horloge=LE_4_DECEMBRE)
+        for offre in (haute, basse)
+    ]
+
+    assert resultats == [None, None]
+    assert push.envoyees == []

@@ -90,6 +90,21 @@ def test_une_offre_a_l_aveugle_ne_passe_jamais_en_ignoree_ni_ne_trahit_son_pre_t
     assert {o.offre.id for o in lire_tri(session).pile} == {eliminee, ordinaire}
 
 
+def test_une_offre_tirage_ne_passe_jamais_en_ignoree_non_plus(
+    evaluer, a_l_aveugle, passer_la_tache, session
+):
+    eliminee = a_l_aveugle(evaluer("Pixelia", eliminee=True, evaluee_le=_evaluee_le(1)), "tirage")
+    a_passer = a_l_aveugle(
+        evaluer("Cobaltix", verdict="passer", score=20.0, evaluee_le=_evaluee_le(1)), "tirage"
+    )
+
+    passer_la_tache()
+
+    assert lire_fiche(session, eliminee).decision is None
+    assert lire_fiche(session, a_passer).decision is None
+    assert {o.offre.id for o in lire_tri(session).pile} == {eliminee, a_passer}
+
+
 def test_le_delai_court_depuis_la_premiere_adequation_meme_apres_une_reevaluation(
     evaluer, passer_la_tache, session
 ):
