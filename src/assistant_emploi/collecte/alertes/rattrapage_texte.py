@@ -8,8 +8,12 @@ golden set en premier), **sans LLM**, directement dans son processus et non par 
 pose le texte lu sur l'Apparition, puis met en file la réévaluation de cette seule Offre
 (`reevaluer=True`, qui enregistre une nouvelle Adéquation à côté de l'ancienne). Une Offre dont la
 lecture échoue ne met rien en file et ne paie aucune Adéquation : un refus passager (429, 999,
-5xx, réseau) la laisse reprenable au passage suivant, un refus définitif (404, page de connexion,
-description vide) la marque et elle n'est plus reprise. Y compris pour une Offre éliminée au
+5xx, réseau, page servie sans description : peut-être un défi anti-robot) la laisse reprenable au
+passage suivant, un refus définitif (404, 410, redirection vers la page de connexion) la marque et
+elle n'est plus reprise. Une Offre réellement sans description est donc relue à chaque passage,
+sans LLM. Après 5 refus passagers d'affilée (`--arret-apres N`), la commande s'arrête, dit combien
+d'Offres restent à lire et sort avec le code 2 ; un succès ou un refus définitif remet le compte à
+zéro. Y compris pour une Offre éliminée au
 Pré-tri : sans cela, la présence du texte trahirait l'étape d'une Offre à l'aveugle (#103).
 
 Le délai de `LINKEDIN_DELAI_LECTURES` (30 s) sépare deux requêtes : le rattrapage de N Offres dure
@@ -52,6 +56,9 @@ from assistant_emploi.evaluation.alerte_aveugle import a_l_aveugle
 from assistant_emploi.evaluation.models import OffreGolden
 from assistant_emploi.horloge import Horloge, HorlogeReelle
 from assistant_emploi.travaux import job_queue_depuis_url, mettre_en_file_adequation
+
+ARRET_APRES_REFUS_PASSAGERS = 5
+"""Le nombre de refus passagers d'affilée après lequel la commande s'arrête."""
 
 
 @dataclass(frozen=True)
@@ -116,6 +123,13 @@ def main(
 ) -> int:
     parseur = argparse.ArgumentParser(prog="rattrapage_texte", description=__doc__.split("\n")[0])
     parseur.add_argument("--dry-run", action="store_true", help="n'affiche que les effectifs")
+    parseur.add_argument(
+        "--arret-apres",
+        type=int,
+        default=ARRET_APRES_REFUS_PASSAGERS,
+        metavar="N",
+        help="s'arrête après N refus passagers d'affilée (code 2), LinkedIn bloquant sans doute",
+    )
     arguments = parseur.parse_args(argv)
     reglages = reglages or Settings()
     if not reglages.linkedin_lecture:
@@ -145,12 +159,20 @@ def main(
         return 0
     pages = pages or PagesLinkedInHttp.pour_linkedin(delai=reglages.linkedin_delai_lectures)
     file = job_queue or job_queue_depuis_url(reglages.database_url)
-    bilan = asyncio.run(_rattraper(engine, lot, pages, file, horloge or HorlogeReelle()))
+    bilan = asyncio.run(
+        _rattraper(engine, lot, pages, file, horloge or HorlogeReelle(), arguments.arret_apres)
+    )
     print(
         f"{bilan.mises_en_file} Offres lues et mises en file pour réévaluation "
         f"({bilan.y_attendaient} y attendaient déjà) ; {bilan.passagers} refus passagers "
         f"(reprenables), {bilan.definitifs} refus définitifs (marquées)."
     )
+    if bilan.restantes:
+        print(
+            f"Arrêt après {arguments.arret_apres} refus passagers d'affilée (LinkedIn bloque "
+            f"peut-être) : {bilan.restantes} Offres restent à lire."
+        )
+        return 2
     return 0
 
 
@@ -160,16 +182,23 @@ class _Bilan:
     y_attendaient: int = 0
     passagers: int = 0
     definitifs: int = 0
+    restantes: int = 0
+    """Les Offres pas encore lues à l'arrêt de la commande ; zéro si elle est allée au bout."""
 
 
 async def _rattraper(
-    engine: Engine, lot: Lot, pages: PagesLinkedIn, file: App, horloge: Horloge
+    engine: Engine, lot: Lot, pages: PagesLinkedIn, file: App, horloge: Horloge, arret_apres: int
 ) -> _Bilan:
     """Lit la page de chaque Offre du lot, une à la fois (le délai sépare les requêtes) ; seule
-    celle qui a obtenu son texte est mise en file."""
+    celle qui a obtenu son texte est mise en file. Après `arret_apres` refus passagers d'affilée
+    (un succès ou un refus définitif remet le compte à zéro), elle s'arrête."""
     bilan = _Bilan()
+    d_affilee = 0
     async with file.open_async():
-        for offre_id in lot.offres:
+        for rang, offre_id in enumerate(lot.offres):
+            if d_affilee >= arret_apres:
+                bilan.restantes = len(lot.offres) - rang
+                break
             with Session(engine) as session:
                 apparition = apparition_a_lire(session.get_one(OffreCanonique, offre_id))
                 url = apparition.url if apparition else None
@@ -186,9 +215,12 @@ async def _rattraper(
                             horloge.maintenant().astimezone(UTC),
                         )
                     bilan.definitifs += 1
+                    d_affilee = 0
                 else:
                     bilan.passagers += 1
+                    d_affilee += 1
                 continue
+            d_affilee = 0
             with Session(engine) as session, session.begin():
                 appliquer_texte_linkedin(session.get_one(OffreCanonique, offre_id), url, lu)
             if await mettre_en_file_adequation(file, offre_id, reevaluer=True) is None:

@@ -102,13 +102,13 @@ def file():
     return App(connector=connector), connector
 
 
-def _lancer(engine, file, *arguments: str, pages=None) -> PagesFactices:
+def _lancer(engine, file, *arguments: str, pages=None, code_attendu=0) -> PagesFactices:
     pages = pages or PagesFactices()
     code = rattrapage_texte.main(
         [*arguments], engine=engine, job_queue=file[0], pages=pages,
         horloge=HorlogeReglable(LE_9_DECEMBRE),
     )  # fmt: skip
-    assert code == 0
+    assert code == code_attendu
     return pages
 
 
@@ -251,3 +251,46 @@ def test_sans_lecture_linkedin_le_rattrapage_refuse_de_tourner(engine, file, cap
 
     assert "LINKEDIN_LECTURE" in capsys.readouterr().out
     assert pages.urls == [] and _travaux(file) == []
+
+
+PASSAGER = LectureLinkedInRefusee("linkedin.com a répondu 429.")
+DEFINITIF = LectureLinkedInRefusee("404", definitif=True)
+
+
+def _refus(*numeros: int, erreur=PASSAGER) -> PagesFactices:
+    return PagesFactices({f"40000000{n:02d}/": erreur for n in numeros})
+
+
+def test_apres_cinq_refus_passagers_d_affilee_la_commande_s_arrete_et_dit_ce_qui_reste(
+    engine, file, capsys
+):
+    offres = [_offre(engine, n) for n in range(1, 9)]
+
+    pages = _lancer(engine, file, pages=_refus(*range(1, 9)), code_attendu=2)
+
+    assert len(pages.urls) == 5  # les trois dernières n'ont pas été lues
+    sortie = capsys.readouterr().out
+    assert "3 Offres restent à lire" in sortie and "5 refus passagers d'affilée" in sortie
+    assert _travaux(file) == [] and not any(_echouee(engine, o) for o in offres)
+
+
+def test_un_succes_ou_un_refus_definitif_remet_le_compteur_a_zero(engine, file):
+    for n in range(1, 8):
+        _offre(engine, n)
+    # Quatre refus passagers, un succès (n° 5), puis trois passagers et un définitif : jamais 5.
+    pages = PagesFactices({**_refus(1, 2, 3, 4, 6, 7).refus, **_refus(8, erreur=DEFINITIF).refus})
+    _offre(engine, 8)
+
+    _lancer(engine, file, pages=pages, code_attendu=0)
+
+    assert len(pages.urls) == 8
+
+
+def test_le_seuil_d_arret_se_regle_par_arret_apres(engine, file, capsys):
+    for n in range(1, 6):
+        _offre(engine, n)
+
+    pages = _lancer(engine, file, "--arret-apres", "2", pages=_refus(*range(1, 6)), code_attendu=2)
+
+    assert len(pages.urls) == 2
+    assert "3 Offres restent à lire" in capsys.readouterr().out

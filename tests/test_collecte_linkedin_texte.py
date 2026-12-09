@@ -6,6 +6,7 @@ fragment de l'endpoint invité ; aucun test n'ouvre de connexion.
 
 import asyncio
 import logging
+from dataclasses import replace
 from pathlib import Path
 
 import httpx
@@ -37,7 +38,10 @@ class PagesFausses:
         reponse = self.reponses.pop(0)
         if isinstance(reponse, Exception):
             raise reponse
-        return lire_page((FIXTURES / reponse).read_text(), classes_blocs=CLASSES_BLOCS)
+        page = lire_page((FIXTURES / reponse).read_text(), classes_blocs=CLASSES_BLOCS)
+        # La page de connexion est celle où une redirection a mené ; les autres, l'adresse lue.
+        finale = "https://www.linkedin.com/authwall?trk=x" if reponse == "authwall.html" else url
+        return replace(page, url_finale=finale)
 
 
 class Temps:
@@ -214,14 +218,68 @@ def _http(statut: int) -> PageInaccessible:
         ((_http(404), _http(404)), True),
         ((_http(410), _http(404)), True),
         (("authwall.html", "authwall.html"), True),  # redirigée vers la page de connexion
-        (("description_vide.html", "description_vide.html"), True),
+        (("description_vide.html", "description_vide.html"), False),  # peut-être un défi anti-robot
         ((_http(429), _http(429)), False),
         ((_http(999), _http(429)), False),
         ((_http(503), _http(503)), False),
         ((PageInaccessible("Le délai est dépassé."),) * 2, False),  # panne réseau
         ((_http(404), _http(429)), False),  # un seul des deux dit « disparue »
         (("description_vide.html", _http(429)), False),
+        (("description_vide.html", "authwall.html"), False),  # un seul des deux le dit
     ],
 )
 def test_seul_un_refus_definitif_est_distingue_d_un_refus_passager(reponses, definitif):
     assert _refus(*reponses).definitif is definitif
+
+
+@pytest.mark.parametrize(
+    "redirection", ["/authwall?trk=x", "/login", "/uas/login?session_redirect=y"]
+)
+def test_une_redirection_vers_une_page_de_connexion_linkedin_est_definitive(redirection):
+    def repondre(requete: httpx.Request) -> httpx.Response:
+        if requete.url.path.startswith(("/jobs-guest", "/jobs/view")):
+            return httpx.Response(302, headers={"location": redirection})
+        return httpx.Response(
+            200,
+            text=(FIXTURES / "authwall.html").read_text(),
+            headers={"content-type": "text/html"},
+        )
+
+    async def public(hote: str) -> list[str]:
+        return ["8.8.8.8"]
+
+    temps = Temps()
+    lecteur = PagesLinkedInHttp.pour_linkedin(
+        delai=0.0,
+        client=httpx.AsyncClient(transport=httpx.MockTransport(repondre)),
+        resoudre=public,
+        attendre=temps.attendre,
+        maintenant=temps.maintenant,
+    )
+
+    with pytest.raises(LectureLinkedInRefusee) as erreur:
+        _lire(lecteur)
+
+    assert erreur.value.definitif is True
+
+
+def test_un_defi_anti_robot_servi_en_200_sans_description_ne_marque_pas_l_offre():
+    page = "<html><head><meta http-equiv='refresh' content='1;url=https://www.linkedin.com'></head></html>"
+
+    def repondre(requete: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text=page, headers={"content-type": "text/html"})
+
+    async def public(hote: str) -> list[str]:
+        return ["8.8.8.8"]
+
+    lecteur = PagesLinkedInHttp.pour_linkedin(
+        delai=0.0,
+        client=httpx.AsyncClient(transport=httpx.MockTransport(repondre)),
+        resoudre=public,
+        attendre=Temps().attendre,
+    )
+
+    with pytest.raises(LectureLinkedInRefusee) as erreur:
+        _lire(lecteur)
+
+    assert erreur.value.definitif is False

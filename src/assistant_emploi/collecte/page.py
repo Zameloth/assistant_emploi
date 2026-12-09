@@ -12,7 +12,7 @@ import json
 import re
 import socket
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from html import unescape
 from html.parser import HTMLParser
 from typing import Any, Protocol
@@ -240,6 +240,9 @@ class Page:
     blocs: dict[str, str] = field(default_factory=dict)
     """Le texte du premier bloc non vide de chacune des classes CSS demandées (`classes_blocs`),
     sans le reste de la page ; une classe absente de la page, ou au bloc vide, n'a pas d'entrée."""
+    url_finale: str | None = None
+    """L'adresse de la page lue, après les redirections suivies (vide pour une page lue d'un
+    HTML déjà en main). Une redirection vers une page de connexion s'y reconnaît."""
 
 
 def _propre(texte: str) -> str | None:
@@ -370,4 +373,4 @@ class PagesHttpx:
         html = re.sub(
             r"\x00", "", bytes(octets[:TAILLE_MAX]).decode(reponse.encoding or "utf-8", "replace")
         )
-        return lire_page(html, classes_blocs=self._classes_blocs)
+        return replace(lire_page(html, classes_blocs=self._classes_blocs), url_finale=url)

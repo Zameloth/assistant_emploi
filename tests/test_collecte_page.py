@@ -328,3 +328,14 @@ def test_sans_classe_demandee_une_page_n_a_aucun_bloc():
     html = (Path(__file__).parent / "fixtures" / "linkedin" / "offre_sans_json_ld.html").read_text()
 
     assert lire_page(html).blocs == {}
+
+
+def test_l_url_finale_apres_redirection_est_exposee_sur_la_page():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/jobs/42":
+            return httpx.Response(302, headers={"location": "/connexion?retour=42"})
+        return httpx.Response(200, text=HTML, headers={"content-type": "text/html"})
+
+    page = _recuperer(handler, "https://careers.atelier-fictif.example/jobs/42")
+
+    assert page.url_finale == "https://careers.atelier-fictif.example/connexion?retour=42"

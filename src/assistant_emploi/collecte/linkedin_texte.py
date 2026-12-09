@@ -21,6 +21,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -52,15 +53,16 @@ CLASSE_CRITERES = "description__job-criteria-list"
 CLASSES_BLOCS = (CLASSE_DESCRIPTION, CLASSE_CRITERES)
 
 _STATUTS_DEFINITIFS = {404, 410}
+_CHEMINS_DE_CONNEXION = ("/authwall", "/login", "/uas/login")
 _TYPE_D_EMPLOI = {"employment type", "type d'emploi", "type d’emploi"}
 
 
 class LectureLinkedInRefusee(Exception):
     """LinkedIn n'a pas donné le texte de l'Offre ; le message dit pourquoi.
 
-    `definitif` : l'Offre n'a pas de texte à attendre (404 ou 410, page de connexion ou description
-    vide sur une page servie). Un refus passager (429, 999, 5xx, panne réseau, délai) se reprend
-    à la prochaine lecture."""
+    `definitif` : l'Offre n'a pas de texte à attendre (404 ou 410, ou redirection vers la page de
+    connexion). Un refus passager (429, 999, 5xx, panne réseau, délai, page servie sans
+    description : peut-être un défi anti-robot) se reprend à la prochaine lecture."""
 
     def __init__(self, message: str, *, definitif: bool = False) -> None:
         super().__init__(message)
@@ -180,12 +182,26 @@ def _contrat_des_criteres(criteres: str | None) -> Contrat | None:
     return None
 
 
+def _est_une_page_de_connexion(url: str | None) -> bool:
+    """La redirection a mené à la page de connexion : seul refus d'une page servie que l'on tient
+    pour définitif. Une page vide sans cela peut être un défi anti-robot : passager."""
+    chemin = urlsplit(url or "").path
+    return chemin.startswith(_CHEMINS_DE_CONNEXION)
+
+
 def _texte_de(page: Page) -> TexteLinkedIn:
     offre = page.offre
     texte = (offre.texte if offre else None) or page.blocs.get(CLASSE_DESCRIPTION)
     if not texte or not texte.strip():
+        connexion = _est_une_page_de_connexion(page.url_finale)
         raise LectureLinkedInRefusee(
-            "La page n'a pas de description (page de connexion ou Offre retirée).", definitif=True
+            "La page n'a pas de description"
+            + (
+                " (redirigée vers la page de connexion)."
+                if connexion
+                else " (défi ou Offre retirée)."
+            ),
+            definitif=connexion,
         )
     contrat = (offre.contrat if offre else None) or _contrat_des_criteres(
         page.blocs.get(CLASSE_CRITERES)
