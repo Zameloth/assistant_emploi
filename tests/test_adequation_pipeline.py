@@ -6,6 +6,7 @@ Dépôt du persona.
 """
 
 import asyncio
+import logging
 import os
 import re
 import shutil
@@ -21,6 +22,7 @@ from procrastinate.testing import InMemoryConnector
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart, UserPromptPart
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.adequation.agents import PromptsAdequation, SortiePreTri, variables_pre_tri
@@ -30,8 +32,10 @@ from assistant_emploi.adequation.contexte import (
     ContexteMcp,
     contexte_mcp,
 )
+from assistant_emploi.adequation.models import Adequation
 from assistant_emploi.adequation.pipeline import PipelineAdequation, derniere_adequation
 from assistant_emploi.collecte.ats import ClientEnregistre, Greenhouse, Reponse
+from assistant_emploi.collecte.linkedin_texte import LectureLinkedInRefusee, TexteLinkedIn
 from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.collecte.service import enregistrer_offre
 from assistant_emploi.collecte.vocabulaire import ChampsCollectes
@@ -205,13 +209,14 @@ def evaluer(engine, facade):
 def pipeline(engine, facade):
     """Un pipeline sur un faux LLM, à évaluer plusieurs fois."""
 
-    def _pipeline(modeles: FauxModeles) -> PipelineAdequation:
+    def _pipeline(modeles: FauxModeles, **options) -> PipelineAdequation:
         return PipelineAdequation(
             engine=engine,
             socle=SocleLLM(modeles, JournalCouts(engine)),
             contexte=ContexteMcp(facade),
             registre_ats={},
             horloge=HorlogeReglable(INSTANT),
+            **options,
         )
 
     return _pipeline
@@ -661,6 +666,23 @@ def test_un_echec_de_l_adequation_complete_garde_le_pre_tri_et_la_relance_repart
     assert adequation.complete.verdict == "postuler"
 
 
+def test_une_reevaluation_interrompue_reprend_au_lieu_de_repayer_un_pre_tri(engine, pipeline):
+    offre_id = _offre(engine, titre="ML Engineer junior")
+    sorties = {"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER}
+    asyncio.run(pipeline(FauxModeles(sorties)).evaluer(offre_id))
+    en_panne = FauxModeles(sorties, en_panne=frozenset({"adequation_complete"}))
+
+    with pytest.raises(PanneDuModele):
+        asyncio.run(pipeline(en_panne).evaluer(offre_id, reevaluer=True))
+    retablie = FauxModeles(sorties)
+    nouvelle = asyncio.run(pipeline(retablie).evaluer(offre_id, reevaluer=True))  # la reprise
+
+    assert retablie.appels == ["adequation_complete"]
+    with Session(engine) as session:
+        nombre = session.scalar(select(func.count()).select_from(Adequation))
+    assert nombre == 2 and nouvelle.terminee
+
+
 def test_une_offre_deja_evaluee_ne_l_est_pas_une_seconde_fois_sauf_demande(engine, pipeline):
     offre_id = _offre(engine, titre="ML Engineer junior")
     modeles = FauxModeles({"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER})
@@ -903,3 +925,191 @@ def test_une_offre_du_polling_dont_l_ats_a_donne_le_texte_n_est_pas_retelecharge
     assert client.appels == []
     assert adequation.complete.texte_complet is True
     assert TEXTE_LUMEN in modeles.contenus["adequation_complete"]
+
+
+URL_LINKEDIN = "https://www.linkedin.com/comm/jobs/view/4000000001/"
+TEXTE_LINKEDIN = (
+    "Vous rejoignez l'équipe qui entraîne et sert nos modèles de prévision de la demande. "
+    "Stack : Python, PyTorch, Docker."
+)
+
+
+class LecteurLinkedInFactice:
+    """Le port `LecteurLinkedIn`, sans réseau : un texte, ou le refus donné."""
+
+    def __init__(self, lu: TexteLinkedIn | Exception) -> None:
+        self.lu = lu
+        self.urls: list[str] = []
+
+    async def lire(self, url: str) -> TexteLinkedIn:
+        self.urls.append(url)
+        if isinstance(self.lu, Exception):
+            raise self.lu
+        return self.lu
+
+
+def _offre_linkedin(engine, **champs) -> int:
+    champs.setdefault("entreprise", "Lumen Analytics")
+    champs.setdefault("titre", "Data Scientist junior (H/F)")
+    champs.setdefault("url", URL_LINKEDIN)
+    with Session(engine) as session:
+        resultat = enregistrer_offre(
+            session, source="linkedin", vue_le=datetime(2026, 12, 2, tzinfo=UTC), **champs
+        )
+        session.commit()
+        return resultat.offre.id
+
+
+def test_le_texte_d_une_offre_d_alerte_linkedin_est_lu_sur_sa_page_publique(engine, evaluer):
+    offre_id = _offre_linkedin(engine)
+    lecteur = LecteurLinkedInFactice(TexteLinkedIn(TEXTE_LINKEDIN))
+
+    adequation, modeles = evaluer(
+        offre_id,
+        {"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER},
+        lecteur_linkedin=lecteur,
+    )
+
+    assert lecteur.urls == [URL_LINKEDIN]
+    assert adequation.complete.texte_complet is True
+    assert TEXTE_LINKEDIN in modeles.contenus["adequation_complete"]
+    assert TEXTE_LINKEDIN not in modeles.contenus["pre_tri"]
+    with Session(engine) as session:
+        offre = session.get_one(OffreCanonique, offre_id)
+        (apparition,) = offre.apparitions
+        assert apparition.source == "linkedin"
+        assert apparition.texte == TEXTE_LINKEDIN  # sur l'Apparition LinkedIn
+        assert offre.texte_le_plus_long == TEXTE_LINKEDIN  # donc au Tri et aux Labels
+
+
+def test_un_refus_de_linkedin_laisse_l_offre_evaluee_sur_son_resume_avec_un_avertissement(
+    engine, evaluer, caplog
+):
+    offre_id = _offre_linkedin(engine)
+    lecteur = LecteurLinkedInFactice(LectureLinkedInRefusee("linkedin.com a répondu 429."))
+
+    with caplog.at_level(logging.WARNING):
+        adequation, modeles = evaluer(
+            offre_id,
+            {"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER},
+            lecteur_linkedin=lecteur,
+        )
+
+    assert modeles.appels == ["pre_tri", "adequation_complete"]
+    assert adequation.complete.texte_complet is False
+    assert "Texte complet indisponible" in modeles.contenus["adequation_complete"]
+    assert any(f"Offre {offre_id}" in m and "LinkedIn" in m for m in caplog.messages)
+    with Session(engine) as session:
+        assert session.get_one(OffreCanonique, offre_id).texte_le_plus_long is None
+
+
+def test_le_texte_linkedin_deja_lu_n_est_pas_relu_a_la_reevaluation(engine, pipeline):
+    offre_id = _offre_linkedin(engine)
+    lecteur = LecteurLinkedInFactice(TexteLinkedIn(TEXTE_LINKEDIN))
+    evaluateur = pipeline(
+        FauxModeles({"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER}),
+        lecteur_linkedin=lecteur,
+    )
+
+    asyncio.run(evaluateur.evaluer(offre_id))
+    asyncio.run(evaluateur.evaluer(offre_id, reevaluer=True))
+
+    assert len(lecteur.urls) == 1
+
+
+def test_la_ville_et_le_contrat_manquants_sont_repris_sans_ecraser_une_valeur_connue(
+    engine, evaluer
+):
+    sans_ville = _offre_linkedin(engine, collectes=ChampsCollectes(contrat="cdd"))
+    lu = TexteLinkedIn(TEXTE_LINKEDIN, ville="Paris", contrat="cdi")
+
+    evaluer(
+        sans_ville,
+        {"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER},
+        lecteur_linkedin=LecteurLinkedInFactice(lu),
+    )
+
+    with Session(engine) as session:
+        offre = session.get_one(OffreCanonique, sans_ville)
+        assert (offre.ville, offre.contrat) == ("Paris", "cdd")  # le CDD connu reste
+    connue = _offre_linkedin(
+        engine, entreprise="Vectorielle Santé", titre="Ingénieur ML", ville="Lyon",
+        url="https://www.linkedin.com/comm/jobs/view/4000000002/",
+    )  # fmt: skip
+
+    evaluer(
+        connue,
+        {"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER},
+        lecteur_linkedin=LecteurLinkedInFactice(lu),
+    )
+
+    with Session(engine) as session:
+        offre = session.get_one(OffreCanonique, connue)
+        assert (offre.ville, offre.contrat) == ("Lyon", "cdi")  # la ville connue reste
+
+
+def test_une_offre_dont_l_ats_a_donne_le_texte_n_est_pas_lue_sur_linkedin(engine, evaluer):
+    offre_id = _offre_linkedin(engine)
+    with Session(engine) as session:  # le même poste, vu aussi sur son ATS
+        enregistrer_offre(
+            session,
+            source="greenhouse",
+            vue_le=datetime(2026, 12, 2, tzinfo=UTC),
+            entreprise="Lumen Analytics",
+            titre="Data Scientist junior (H/F)",
+            url=URL_GREENHOUSE,
+        )
+        session.commit()
+    lecteur = LecteurLinkedInFactice(TexteLinkedIn("texte de LinkedIn"))
+
+    adequation, modeles = evaluer(
+        offre_id,
+        {"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER},
+        registre_ats=greenhouse(TEXTE_LUMEN),
+        lecteur_linkedin=lecteur,
+    )
+
+    assert lecteur.urls == []
+    assert TEXTE_LUMEN in modeles.contenus["adequation_complete"]
+
+
+def test_le_texte_linkedin_d_une_offre_a_l_aveugle_est_lu_meme_si_le_pre_tri_l_elimine(
+    engine, evaluer, a_l_aveugle
+):
+    pre_tri = {**PRE_TRI_RETENUE, "contrat": "stage", "estimation": 10}
+    offre_id = a_l_aveugle(_offre_linkedin(engine))
+    lecteur = LecteurLinkedInFactice(TexteLinkedIn(TEXTE_LINKEDIN))
+
+    adequation, modeles = evaluer(offre_id, {"pre_tri": pre_tri}, lecteur_linkedin=lecteur)
+
+    assert adequation.etape_elimination == "pre_tri"
+    assert modeles.appels == ["pre_tri"]
+    assert len(lecteur.urls) == 1
+    with Session(engine) as session:
+        assert session.get(OffreCanonique, offre_id).texte_le_plus_long == TEXTE_LINKEDIN
+
+
+def test_le_texte_linkedin_deja_lu_n_empeche_pas_l_ats_d_un_autre_lien_de_donner_le_sien(
+    engine, evaluer
+):
+    offre_id = _offre_linkedin(engine, texte=TEXTE_LINKEDIN)
+    with Session(engine) as session:
+        enregistrer_offre(
+            session,
+            source="greenhouse",
+            vue_le=datetime(2026, 12, 2, tzinfo=UTC),
+            entreprise="Lumen Analytics",
+            titre="Data Scientist junior (H/F)",
+            url=URL_GREENHOUSE,
+        )
+        session.commit()
+
+    evaluer(
+        offre_id,
+        {"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER},
+        registre_ats=greenhouse(TEXTE_LUMEN),
+    )
+
+    with Session(engine) as session:
+        textes = {a.source: a.texte for a in session.get_one(OffreCanonique, offre_id).apparitions}
+    assert textes["greenhouse"] == TEXTE_LUMEN

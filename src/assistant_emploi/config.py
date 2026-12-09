@@ -108,6 +108,10 @@ class Settings(BaseSettings):
     # séparés par des virgules), en plus des pubs Proton.
     messagerie_expediteurs_ecartes: Annotated[list[str], NoDecode] = []
 
+    # Secondes minimales entre deux lectures de pages publiques LinkedIn (texte des Offres
+    # d'alerte, #105) : la sobriété qui évite un 429.
+    linkedin_delai_lectures: float = Field(default=5.0, ge=0)
+
     # Traces OTel vers Langfuse : exportées seulement si les trois sont renseignés.
     # `LANGFUSE_BASE_URL` est le nom actuel des SDK Langfuse ; `LANGFUSE_HOST`, l'ancien.
     langfuse_host: str | None = Field(

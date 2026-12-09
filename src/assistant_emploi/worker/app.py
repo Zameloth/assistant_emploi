@@ -211,8 +211,13 @@ def construire_app(
         logger.info("Bonjour %s", nom)
 
     @app.task(name=NOM_TRAVAIL_ADEQUATION, retry=REPRISE_ADEQUATION)
-    async def evaluer_offre(offre_id: int) -> None:
-        """Pré-tri, texte complet et Adéquation complète d'une Offre ; idempotent."""
+    async def evaluer_offre(offre_id: int, reevaluer: bool = False) -> None:
+        """Pré-tri, texte complet et Adéquation complète d'une Offre ; idempotent. Une
+        réévaluation (rattrapage du texte des Offres LinkedIn) n'envoie aucune notification :
+        ni la neutre d'une Offre à l'aveugle, que Théo a déjà reçue, ni une Alerte immédiate."""
+        if reevaluer:
+            await pipeline_adequation().evaluer(offre_id, reevaluer=True)
+            return
         adequation = await pipeline_adequation().evaluer(offre_id)
         if adequation is not None and (adequation.alerte_immediate or await _a_l_aveugle(offre_id)):
             # Une Offre à l'aveugle reçoit une notification neutre, jamais d'Alerte immédiate.

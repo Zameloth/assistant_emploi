@@ -29,6 +29,22 @@ _BLOCS = {
     "article", "header", "footer", "nav", "main", "table", "dt", "dd", "pre", "blockquote",
 }  # fmt: skip
 _BRUIT = {"nav", "footer", "aside", "button", "select", "dialog"}
+_VIDES = {
+    "area",
+    "base",
+    "br",
+    "col",
+    "embed",
+    "hr",
+    "img",
+    "input",
+    "link",
+    "meta",
+    "source",
+    "wbr",
+}
+_CLASSE_DESCRIPTION = "show-more-less-html__markup"
+"""La classe du bloc qui porte la description d'une Offre sur la page publique de LinkedIn."""
 
 
 class _LecteurHtml(HTMLParser):
@@ -48,10 +64,21 @@ class _LecteurHtml(HTMLParser):
         self._dans_h1 = False
         self._debut_h1 = 0
         self.texte_h1 = ""
+        self._bloc: tuple[int, int] | None = None  # (début dans `_morceaux`, profondeur)
+        self.bloc_description: str | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag == "title":
             self._titre = True
+        if self._bloc is not None and tag not in _VIDES:
+            self._bloc = (self._bloc[0], self._bloc[1] + 1)
+        elif (
+            self._bloc is None
+            and self.bloc_description is None
+            and not self._ignore
+            and _CLASSE_DESCRIPTION in (dict(attrs).get("class") or "").split()
+        ):
+            self._bloc = (len(self._morceaux), 1)
         if tag == "meta":
             meta = dict(attrs)
             if (meta.get("name") or "").lower() == "description":
@@ -76,6 +103,13 @@ class _LecteurHtml(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if tag == "title":
             self._titre = False
+        if self._bloc is not None and tag not in _VIDES:
+            debut, profondeur = self._bloc
+            if profondeur > 1:
+                self._bloc = (debut, profondeur - 1)
+            else:
+                self.bloc_description = self._texte_depuis(debut) or None
+                self._bloc = None
         if tag == "h1":
             self._dans_h1 = False
         if tag == "script":
@@ -101,10 +135,16 @@ class _LecteurHtml(HTMLParser):
         Offres (résultats, similaires) que les portails mettent avant."""
         return self._h1 == 1
 
-    def texte(self) -> str:
-        morceaux = self._morceaux[self._debut_h1 :] if self.ancre else self._morceaux
+    @staticmethod
+    def _lignes(morceaux: list[str]) -> str:
         lignes = (" ".join(ligne.split()) for ligne in "".join(morceaux).splitlines())
         return "\n".join(ligne for ligne in lignes if ligne)
+
+    def _texte_depuis(self, debut: int) -> str:
+        return self._lignes(self._morceaux[debut:])
+
+    def texte(self) -> str:
+        return self._lignes(self._morceaux[self._debut_h1 :] if self.ancre else self._morceaux)
 
 
 def _lire(html: str) -> _LecteurHtml:
@@ -197,6 +237,9 @@ class Page:
     """Les champs du bloc JSON-LD `JobPosting` de la page, quand elle en porte un."""
     indices: IndicesPage = IndicesPage()
     """Titre, `<h1>` et méta de la page : ils désignent l'Offre visée."""
+    description_offre: str | None = None
+    """Le texte du bloc de description d'une page LinkedIn (`show-more-less-html__markup`), sans
+    le reste de la page (connexion, Offres similaires, pied de page) ; vide si elle n'en a pas."""
 
 
 def _propre(texte: str) -> str | None:
@@ -209,6 +252,7 @@ def lire_page(html: str) -> Page:
     return Page(
         texte=_texte(lecteur),
         offre=_offre_json_ld(lecteur.blocs_json_ld),
+        description_offre=lecteur.bloc_description,
         indices=IndicesPage(
             titre_page=_propre(lecteur.titre),
             h1=_propre(lecteur.texte_h1) if lecteur.ancre else None,

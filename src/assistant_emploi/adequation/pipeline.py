@@ -53,6 +53,15 @@ from assistant_emploi.collecte.ats.enrichissement import (
     recuperer_par_lien,
 )
 from assistant_emploi.collecte.ats.port import Ats, ErreurAts
+from assistant_emploi.collecte.linkedin_texte import (
+    SOURCE as SOURCE_LINKEDIN,
+)
+from assistant_emploi.collecte.linkedin_texte import (
+    LecteurLinkedIn,
+    LecteurLinkedInHttp,
+    LectureLinkedInRefusee,
+    appliquer_texte_linkedin,
+)
 from assistant_emploi.collecte.models import Apparition, OffreCanonique
 from assistant_emploi.collecte.service import en_utc
 from assistant_emploi.collecte.url import analyser_url
@@ -206,10 +215,12 @@ class _Jugement:
 
 
 def _texte_de_l_ats(apparition: Apparition) -> bool:
-    """Vrai si l'Apparition vient de l'ATS de son lien et porte son texte."""
+    """Vrai si l'Apparition vient de l'ATS de son lien et porte son texte (le texte lu sur la page
+    d'une Source comme LinkedIn n'est pas celui d'un ATS)."""
     reference = analyser_url(apparition.url) if apparition.url else None
     return (
         reference is not None
+        and reference.cle_ats is not None
         and reference.source == apparition.source
         and bool((apparition.texte or "").strip())
     )
@@ -232,6 +243,7 @@ class PipelineAdequation:
         horloge: Horloge,
         etage_complete: Etage = Etage.REDACTION,
         prompts: PromptsAdequation | None = None,
+        lecteur_linkedin: LecteurLinkedIn | None = None,
     ):
         self._engine = engine
         self._socle = socle
@@ -240,6 +252,7 @@ class PipelineAdequation:
         self._horloge = horloge
         self._etage_complete = etage_complete
         self._prompts = prompts or PromptsAdequation.par_defaut()
+        self._lecteur_linkedin = lecteur_linkedin
 
     @classmethod
     def depuis_reglages(
@@ -247,14 +260,18 @@ class PipelineAdequation:
     ) -> "PipelineAdequation":
         """Le pipeline de production : socle LLM selon `LLM_MODE`, façade MCP du service Dépôt,
         API publiques des ATS (par `client_ats`, le client partagé du processus, ou un client
-        à lui), horloge réelle, étage `LLM_ETAGE_ADEQUATION`."""
+        à lui), page publique des Offres LinkedIn, horloge réelle, étage `LLM_ETAGE_ADEQUATION`."""
+        horloge = HorlogeReelle()
         return cls(
             engine=engine,
             socle=SocleLLM.depuis_reglages(reglages, engine),
             contexte=contexte_mcp(reglages),
             registre_ats=registre_ats(client_ats or ClientRegule(TransportHttpx())),
-            horloge=HorlogeReelle(),
+            horloge=horloge,
             etage_complete=Etage(reglages.llm_etage_adequation),
+            lecteur_linkedin=LecteurLinkedInHttp.pour_linkedin(
+                horloge=horloge, delai=reglages.linkedin_delai_lectures
+            ),
         )
 
     async def evaluer(self, offre_id: int, *, reevaluer: bool = False) -> AdequationLue:
@@ -262,9 +279,12 @@ class PipelineAdequation:
 
         Une Offre déjà évaluée garde son Adéquation (un travail repris ne paie pas deux fois) ;
         une évaluation interrompue après le Pré-tri reprend à l'Adéquation complète. Avec
-        `reevaluer`, une nouvelle Adéquation est enregistrée à côté de l'ancienne.
+        `reevaluer`, une nouvelle Adéquation est enregistrée à côté de l'ancienne ; si elle a été
+        interrompue, la reprise la poursuit au lieu d'en commencer une troisième.
         """
-        en_cours = None if reevaluer else await asyncio.to_thread(self._derniere, offre_id)
+        en_cours = await asyncio.to_thread(self._derniere, offre_id)
+        if reevaluer and en_cours is not None and en_cours.terminee:
+            en_cours = None
         if en_cours is not None and en_cours.etape == "terminee":
             await self._texte_de_la_carte_a_l_aveugle(offre_id)  # reprise après une panne
             return en_cours
@@ -275,7 +295,7 @@ class PipelineAdequation:
             if en_cours.etape == "terminee":
                 await self._texte_de_la_carte_a_l_aveugle(offre_id)
                 return en_cours
-        texte = await asyncio.to_thread(self._texte_complet, offre_id)
+        texte = await self._texte_complet(offre_id)
         offre = await asyncio.to_thread(self._offre, offre_id)  # l'ATS a pu compléter ses champs
         jugement = await self._adequation_complete(offre, contexte, texte, en_cours.champs)
         return await asyncio.to_thread(self._finaliser, en_cours.id, jugement)
@@ -285,7 +305,7 @@ class PipelineAdequation:
         état dirait si le Pré-tri a éliminé l'Offre. Idempotent : un texte déjà fourni par l'ATS
         n'est pas redemandé."""
         if await asyncio.to_thread(self._a_l_aveugle, offre_id):
-            await asyncio.to_thread(self._texte_complet, offre_id)
+            await self._texte_complet(offre_id)
 
     async def _pre_trier(self, offre: _Offre, contexte: Contexte) -> AdequationLue:
         """Première passe, sur le résumé ; enregistrée aussitôt, pour ne jamais la repayer."""
@@ -400,8 +420,51 @@ class PipelineAdequation:
                 collectes=offre.champs,
             )
 
-    def _texte_complet(self, offre_id: int) -> str | None:
-        """Le plus long texte connu de l'Offre, après l'avoir demandé à l'ATS de ses liens.
+    async def _texte_complet(self, offre_id: int) -> str | None:
+        """Le plus long texte connu de l'Offre : celui de l'ATS de ses liens ; à défaut, celui de
+        la page publique LinkedIn d'une Offre d'alerte (une seule lecture, jamais relue une fois
+        le texte posé). Un refus de LinkedIn n'arrête pas l'Adéquation : le résumé reste."""
+        await asyncio.to_thread(self._texte_de_l_ats_des_liens, offre_id)
+        if self._lecteur_linkedin is not None:
+            url = await asyncio.to_thread(self._url_linkedin_a_lire, offre_id)
+            if url is not None:
+                await self._lire_linkedin(offre_id, url)
+        return await asyncio.to_thread(self._texte_le_plus_long, offre_id)
+
+    def _url_linkedin_a_lire(self, offre_id: int) -> str | None:
+        """L'URL de l'Apparition LinkedIn sans texte d'une Offre qu'aucun ATS n'a texte."""
+        with Session(self._engine) as session:
+            apparitions = session.get_one(OffreCanonique, offre_id).apparitions
+            if any(_texte_de_l_ats(a) for a in apparitions):
+                return None
+            return next(
+                (
+                    a.url
+                    for a in apparitions
+                    if a.source == SOURCE_LINKEDIN and a.url and not (a.texte or "").strip()
+                ),
+                None,
+            )
+
+    async def _lire_linkedin(self, offre_id: int, url: str) -> None:
+        assert self._lecteur_linkedin is not None
+        try:
+            lu = await self._lecteur_linkedin.lire(url)
+        except LectureLinkedInRefusee as refus:
+            logger.warning(
+                "Offre %s : texte complet indisponible chez LinkedIn (%s)", offre_id, refus
+            )
+            return
+        with Session(self._engine) as session, session.begin():
+            offre = session.get_one(OffreCanonique, offre_id)
+            appliquer_texte_linkedin(session, offre, url, lu)
+
+    def _texte_le_plus_long(self, offre_id: int) -> str | None:
+        with Session(self._engine) as session:
+            return session.get_one(OffreCanonique, offre_id).texte_le_plus_long
+
+    def _texte_de_l_ats_des_liens(self, offre_id: int) -> None:
+        """Demande le texte complet à l'ATS des liens de l'Offre.
 
         Une panne de l'ATS n'arrête pas l'Adéquation : l'Offre est évaluée sur ce qu'elle a. Une
         Offre dont l'ATS a déjà donné le texte (le polling d'une Entreprise cible) n'est pas
@@ -425,8 +488,6 @@ class PipelineAdequation:
                         session, offre, url, trouvee, vue_le=self._horloge.maintenant()
                     )
                 break
-        with Session(self._engine) as session:
-            return session.get_one(OffreCanonique, offre_id).texte_le_plus_long
 
     def _inserer(self, ligne: Adequation) -> AdequationLue:
         with Session(self._engine) as session, session.begin():

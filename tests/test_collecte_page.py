@@ -1,4 +1,5 @@
 import asyncio
+from pathlib import Path
 
 import httpx
 import pytest
@@ -289,3 +290,18 @@ def test_les_indices_de_la_page_sont_le_titre_le_h1_et_les_meta():
     assert indices.h1 == "Data Engineer (H/F)"
     assert indices.description == "Atelier Fictif recrute un Data Engineer à Lyon"
     assert indices.og_title == "Offre Data Engineer"
+
+
+def test_le_bloc_de_description_d_une_page_linkedin_est_separe_du_bruit_de_la_page():
+    html = (Path(__file__).parent / "fixtures" / "linkedin" / "offre_sans_json_ld.html").read_text()
+
+    description = lire_page(html).description_offre
+
+    assert description is not None
+    assert (
+        "Construire des pipelines d'entraînement en Python et PyTorch" in description.splitlines()
+    )
+    assert "CDI, hybride (2 jours sur site)." in description
+    for bruit in ("Offres similaires", "Connectez-vous", "Se connecter", "Voir plus", "Accord"):
+        assert bruit not in description
+    assert 'ne": "pas lire' not in description
