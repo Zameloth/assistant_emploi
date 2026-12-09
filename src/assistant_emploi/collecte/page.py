@@ -12,7 +12,7 @@ import json
 import re
 import socket
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from html import unescape
 from html.parser import HTMLParser
 from typing import Any, Protocol
@@ -43,15 +43,14 @@ _VIDES = {
     "source",
     "wbr",
 }
-_CLASSE_DESCRIPTION = "show-more-less-html__markup"
-"""La classe du bloc qui porte la description d'une Offre sur la page publique de LinkedIn."""
 
 
 class _LecteurHtml(HTMLParser):
     """Texte lisible d'une page, blocs JSON-LD rencontrés."""
 
-    def __init__(self) -> None:
+    def __init__(self, classes_blocs: tuple[str, ...] = ()) -> None:
         super().__init__(convert_charrefs=True)
+        self._classes_blocs = classes_blocs
         self._morceaux: list[str] = []
         self._ignore = 0
         self._titre = False
@@ -64,21 +63,21 @@ class _LecteurHtml(HTMLParser):
         self._dans_h1 = False
         self._debut_h1 = 0
         self.texte_h1 = ""
-        self._bloc: tuple[int, int] | None = None  # (début dans `_morceaux`, profondeur)
-        self.bloc_description: str | None = None
+        self._bloc: tuple[str, int, int] | None = (
+            None  # (classe, début dans `_morceaux`, profondeur)
+        )
+        self.blocs: dict[str, str] = {}
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag == "title":
             self._titre = True
         if self._bloc is not None and tag not in _VIDES:
-            self._bloc = (self._bloc[0], self._bloc[1] + 1)
-        elif (
-            self._bloc is None
-            and self.bloc_description is None
-            and not self._ignore
-            and _CLASSE_DESCRIPTION in (dict(attrs).get("class") or "").split()
-        ):
-            self._bloc = (len(self._morceaux), 1)
+            self._bloc = (self._bloc[0], self._bloc[1], self._bloc[2] + 1)
+        elif self._bloc is None and not self._ignore and self._classes_blocs:
+            classes = (dict(attrs).get("class") or "").split()
+            classe = next((c for c in self._classes_blocs if c in classes), None)
+            if classe is not None and classe not in self.blocs:
+                self._bloc = (classe, len(self._morceaux), 1)
         if tag == "meta":
             meta = dict(attrs)
             if (meta.get("name") or "").lower() == "description":
@@ -104,11 +103,12 @@ class _LecteurHtml(HTMLParser):
         if tag == "title":
             self._titre = False
         if self._bloc is not None and tag not in _VIDES:
-            debut, profondeur = self._bloc
+            classe, debut, profondeur = self._bloc
             if profondeur > 1:
-                self._bloc = (debut, profondeur - 1)
+                self._bloc = (classe, debut, profondeur - 1)
             else:
-                self.bloc_description = self._texte_depuis(debut) or None
+                if texte := self._texte_depuis(debut):
+                    self.blocs[classe] = texte
                 self._bloc = None
         if tag == "h1":
             self._dans_h1 = False
@@ -147,8 +147,8 @@ class _LecteurHtml(HTMLParser):
         return self._lignes(self._morceaux[self._debut_h1 :] if self.ancre else self._morceaux)
 
 
-def _lire(html: str) -> _LecteurHtml:
-    lecteur = _LecteurHtml()
+def _lire(html: str, classes_blocs: tuple[str, ...] = ()) -> _LecteurHtml:
+    lecteur = _LecteurHtml(classes_blocs)
     lecteur.feed(html)
     lecteur.close()
     return lecteur
@@ -237,22 +237,23 @@ class Page:
     """Les champs du bloc JSON-LD `JobPosting` de la page, quand elle en porte un."""
     indices: IndicesPage = IndicesPage()
     """Titre, `<h1>` et méta de la page : ils désignent l'Offre visée."""
-    description_offre: str | None = None
-    """Le texte du bloc de description d'une page LinkedIn (`show-more-less-html__markup`), sans
-    le reste de la page (connexion, Offres similaires, pied de page) ; vide si elle n'en a pas."""
+    blocs: dict[str, str] = field(default_factory=dict)
+    """Le texte du premier bloc non vide de chacune des classes CSS demandées (`classes_blocs`),
+    sans le reste de la page ; une classe absente de la page, ou au bloc vide, n'a pas d'entrée."""
 
 
 def _propre(texte: str) -> str | None:
     return " ".join(texte.split()) or None
 
 
-def lire_page(html: str) -> Page:
-    """Le texte, les champs JSON-LD et les indices d'une page HTML."""
-    lecteur = _lire(html)
+def lire_page(html: str, *, classes_blocs: tuple[str, ...] = ()) -> Page:
+    """Le texte, les champs JSON-LD et les indices d'une page HTML, et le texte des blocs des
+    `classes_blocs` demandées (la description d'une Offre que le portail isole dans un bloc)."""
+    lecteur = _lire(html, classes_blocs)
     return Page(
         texte=_texte(lecteur),
         offre=_offre_json_ld(lecteur.blocs_json_ld),
-        description_offre=lecteur.bloc_description,
+        blocs=lecteur.blocs,
         indices=IndicesPage(
             titre_page=_propre(lecteur.titre),
             h1=_propre(lecteur.texte_h1) if lecteur.ancre else None,
@@ -299,8 +300,13 @@ class PagesHttpx:
     """
 
     def __init__(
-        self, client: httpx.AsyncClient | None = None, *, resoudre: Resolveur = resoudre_hote
+        self,
+        client: httpx.AsyncClient | None = None,
+        *,
+        resoudre: Resolveur = resoudre_hote,
+        classes_blocs: tuple[str, ...] = (),
     ) -> None:
+        self._classes_blocs = classes_blocs
         self._client = client or httpx.AsyncClient(
             timeout=DELAI_PAR_DEFAUT,
             headers={"User-Agent": "assistant-emploi", "Accept": "text/html"},
@@ -356,4 +362,4 @@ class PagesHttpx:
         html = re.sub(
             r"\x00", "", bytes(octets[:TAILLE_MAX]).decode(reponse.encoding or "utf-8", "replace")
         )
-        return lire_page(html)
+        return lire_page(html, classes_blocs=self._classes_blocs)

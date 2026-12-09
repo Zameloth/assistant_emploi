@@ -149,8 +149,10 @@ services:
       MESSAGERIE_EXPEDITEURS_ECARTES: ${MESSAGERIE_EXPEDITEURS_ECARTES:-}
       # Heure (Paris) du Digest quotidien, hors de la sauvegarde (3 h 45 à 4 h 15).
       DIGEST_HEURE: ${DIGEST_HEURE:-08:00}
-      # Secondes minimales entre deux lectures de la page publique d'une Offre LinkedIn (#105).
-      LINKEDIN_DELAI_LECTURES: ${LINKEDIN_DELAI_LECTURES:-5}
+      # Texte des Offres d'alerte LinkedIn (#105) : lecture de leur page publique, sans compte.
+      # `false` : aucune requête LinkedIn. Secondes minimales entre deux requêtes.
+      LINKEDIN_LECTURE: ${LINKEDIN_LECTURE:-true}
+      LINKEDIN_DELAI_LECTURES: ${LINKEDIN_DELAI_LECTURES:-30}
       # Web Push (VAPID) : le worker annonce les Dossiers prêts à relire, envoie le Digest et les
       # Alertes immédiates. Vides : pas de push, et la tâche `digest` échoue (pas de heartbeat).
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}

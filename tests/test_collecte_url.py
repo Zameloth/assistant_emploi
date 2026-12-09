@@ -160,3 +160,12 @@ def test_normaliser_url_ignore_fragment_tracking_et_casse_de_lhote():
 
     assert normaliser_url(brute) == "https://example.com/careers/1?id=7"
     assert normaliser_url(brute) == normaliser_url("https://example.com/careers/1?id=7")
+
+
+def test_l_id_de_la_source_d_une_url_linkedin_est_donne_par_la_reference():
+    reference = analyser_url("https://www.linkedin.com/comm/jobs/view/4000000001/?trackingId=x")
+
+    assert reference is not None and reference.id_source == "4000000001"
+    assert (
+        analyser_url("https://boards.greenhouse.io/lumenanalytics/jobs/1000002").id_source is None
+    )  # type: ignore[union-attr]

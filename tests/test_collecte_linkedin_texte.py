@@ -1,28 +1,27 @@
 """La lecture de la page publique d'une Offre LinkedIn, sans compte (#105).
 
-Les pages sont des fixtures synthétiques qui reprennent la structure de la page invité ; aucun
-test n'ouvre de connexion.
+Les pages sont des fixtures synthétiques qui reprennent la structure de la page publique et du
+fragment de l'endpoint invité ; aucun test n'ouvre de connexion.
 """
 
 import asyncio
 import logging
-from datetime import datetime, timedelta
 from pathlib import Path
 
 import httpx
 import pytest
 
 from assistant_emploi.collecte.linkedin_texte import (
-    LecteurLinkedInHttp,
+    CLASSES_BLOCS,
     LectureLinkedInRefusee,
+    PagesLinkedInHttp,
     TexteLinkedIn,
 )
 from assistant_emploi.collecte.page import Page, PageInaccessible, lire_page
-from assistant_emploi.horloge import PARIS, HorlogeReglable
 
-INSTANT = datetime(2026, 12, 9, 9, 0, tzinfo=PARIS)
 FIXTURES = Path(__file__).parent / "fixtures" / "linkedin"
-URL_EMAIL = "https://www.linkedin.com/comm/jobs/view/4000000001/"
+URL_EMAIL = "https://www.linkedin.com/comm/jobs/view/4000000001/?trackingId=abc"
+URL_INVITE = "https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/4000000001"
 URL_PUBLIQUE = "https://www.linkedin.com/jobs/view/4000000001/"
 
 
@@ -38,93 +37,126 @@ class PagesFausses:
         reponse = self.reponses.pop(0)
         if isinstance(reponse, Exception):
             raise reponse
-        return lire_page((FIXTURES / reponse).read_text())
+        return lire_page((FIXTURES / reponse).read_text(), classes_blocs=CLASSES_BLOCS)
 
 
-def _lecteur(pages: PagesFausses, *, delai: float = 0.0, horloge=None, attendre=None):
-    horloge = horloge or HorlogeReglable(INSTANT)
+class Temps:
+    """Un temps monotone réglable, et un `sleep` qui le fait avancer."""
 
-    async def _attendre(secondes: float) -> None:
-        horloge.avancer(timedelta(seconds=secondes))
+    def __init__(self) -> None:
+        self.t = 1000.0
+        self.attentes: list[float] = []
 
-    return LecteurLinkedInHttp(pages, horloge=horloge, delai=delai, attendre=attendre or _attendre)
+    def maintenant(self) -> float:
+        return self.t
+
+    async def attendre(self, secondes: float) -> None:
+        self.attentes.append(secondes)
+        self.t += secondes
 
 
-def _lire(lecteur: LecteurLinkedInHttp, url: str = URL_EMAIL) -> TexteLinkedIn:
+def _pages(pages: PagesFausses, *, delai: float = 0.0, temps: Temps | None = None):
+    temps = temps or Temps()
+    return PagesLinkedInHttp(
+        pages, delai=delai, attendre=temps.attendre, maintenant=temps.maintenant
+    )
+
+
+def _lire(lecteur: PagesLinkedInHttp, url: str = URL_EMAIL) -> TexteLinkedIn:
     return asyncio.run(lecteur.lire(url))
 
 
-def test_la_description_du_json_ld_est_le_texte_de_l_offre_avec_sa_ville():
-    pages = PagesFausses("offre_json_ld.html")
+def test_l_endpoint_invite_est_lu_en_premier_et_donne_le_texte_le_contrat_et_pas_le_bruit():
+    pages = PagesFausses("guest_offre.html")
 
-    lu = _lire(_lecteur(pages))
+    lu = _lire(_pages(pages))
 
-    assert pages.urls == [URL_PUBLIQUE]  # la page invité, pas le lien de suivi de l'email
-    assert lu.ville == "Paris"
-    assert "Construire des pipelines d'entraînement en Python et PyTorch" in lu.texte.splitlines()
-    assert "Texte tronqué en doublon" not in lu.texte
-    assert "Offres similaires" not in lu.texte
+    assert pages.urls == [URL_INVITE]  # l'ID vient de l'URL de l'email, pas son lien de suivi
+    assert lu.texte.startswith("Le stage")
+    assert "Python, scikit-learn" in lu.texte.splitlines()
+    for bruit in ("Offres similaires", "Voir plus", "Ingénierie et informatique"):
+        assert bruit not in lu.texte
+    assert lu.contrat == "stage"  # « Type d'emploi » de la liste de critères
+    assert lu.ville is None  # le fragment n'a pas de JSON-LD, et la ville vient de l'email
 
 
-def test_sans_json_ld_le_texte_est_le_bloc_de_description():
-    lu = _lire(_lecteur(PagesFausses("offre_sans_json_ld.html")))
+def test_la_page_publique_sert_de_repli_si_l_endpoint_invite_est_refuse():
+    pages = PagesFausses(PageInaccessible("linkedin.com a répondu 429."), "offre_sans_json_ld.html")
 
+    lu = _lire(_pages(pages))
+
+    assert pages.urls == [URL_INVITE, URL_PUBLIQUE]
     assert lu.texte.startswith("Le poste")
     assert "CDI, hybride (2 jours sur site)." in lu.texte
-    assert "Offres similaires" not in lu.texte
     assert "Connectez-vous" not in lu.texte
-    assert lu.ville is None
+    assert lu.contrat is None  # « Temps plein » n'est pas un contrat
+
+
+def test_un_endpoint_invite_sans_description_est_un_refus_qui_laisse_le_repli():
+    pages = PagesFausses("description_vide.html", "offre_json_ld.html")
+
+    lu = _lire(_pages(pages))
+
+    assert pages.urls == [URL_INVITE, URL_PUBLIQUE]
+    assert "Construire des pipelines d'entraînement en Python et PyTorch" in lu.texte.splitlines()
+    assert lu.ville == "Paris"
+    assert "Texte tronqué en doublon" not in lu.texte
+
+
+def test_les_deux_lectures_sont_separees_par_le_delai_et_ne_font_qu_une_tentative():
+    temps = Temps()
+    lecteur = _pages(
+        PagesFausses(PageInaccessible("429"), "offre_json_ld.html"), delai=30.0, temps=temps
+    )
+
+    _lire(lecteur)
+
+    assert temps.attentes == [30.0]
+    assert (lecteur.lectures, lecteur.echecs) == (1, 0)
 
 
 @pytest.mark.parametrize("page", ["authwall.html", "description_vide.html"])
-def test_une_page_de_connexion_ou_sans_description_est_un_refus(page):
+def test_une_page_de_connexion_ou_sans_description_aux_deux_adresses_est_un_refus(page):
+    pages = PagesFausses(page, page)
+
     with pytest.raises(LectureLinkedInRefusee):
-        _lire(_lecteur(PagesFausses(page)))
+        _lire(_pages(pages))
+
+    assert pages.urls == [URL_INVITE, URL_PUBLIQUE]
 
 
 @pytest.mark.parametrize("erreur", ["429", "999", "délai"])
-def test_un_refus_http_ou_une_panne_reseau_est_un_refus(erreur):
-    pages = PagesFausses(PageInaccessible(f"linkedin.com a répondu {erreur} pour cette page."))
+def test_un_refus_http_ou_une_panne_reseau_aux_deux_adresses_est_un_refus(erreur):
+    refus = PageInaccessible(f"linkedin.com a répondu {erreur} pour cette page.")
 
     with pytest.raises(LectureLinkedInRefusee, match=erreur):
-        _lire(_lecteur(pages))
+        _lire(_pages(PagesFausses(refus, refus)))
 
 
 def test_une_url_qui_n_est_pas_celle_d_une_offre_linkedin_n_ouvre_aucune_connexion():
     pages = PagesFausses()
 
     with pytest.raises(LectureLinkedInRefusee):
-        _lire(_lecteur(pages), "https://boards.greenhouse.io/lumenanalytics/jobs/1000002")
+        _lire(_pages(pages), "https://boards.greenhouse.io/lumenanalytics/jobs/1000002")
 
     assert pages.urls == []
 
 
-def test_deux_lectures_sont_separees_par_le_delai_minimal():
-    horloge = HorlogeReglable(INSTANT)
-    attentes: list[float] = []
-
-    async def attendre(secondes: float) -> None:
-        attentes.append(secondes)
-        horloge.avancer(timedelta(seconds=secondes))
-
-    lecteur = _lecteur(
-        PagesFausses("offre_json_ld.html", "offre_json_ld.html", "offre_json_ld.html"),
-        delai=5.0,
-        horloge=horloge,
-        attendre=attendre,
-    )
+def test_le_delai_minimal_separe_deux_offres_et_se_mesure_sans_horloge_murale():
+    temps = Temps()
+    lecteur = _pages(PagesFausses(*["guest_offre.html"] * 3), delai=5.0, temps=temps)
 
     _lire(lecteur)  # la première lecture n'attend pas
-    horloge.avancer(timedelta(seconds=2))
-    _lire(lecteur)  # 3 s à attendre
-    horloge.avancer(timedelta(seconds=9))
-    _lire(lecteur)  # le délai est passé
+    temps.t += 2
+    _lire(lecteur, "https://www.linkedin.com/comm/jobs/view/4000000002/")  # 3 s à attendre
+    temps.t += 9
+    _lire(lecteur, "https://www.linkedin.com/comm/jobs/view/4000000003/")  # le délai est passé
 
-    assert attentes == [3.0]
+    assert temps.attentes == [3.0]
 
 
-def test_un_refus_compte_dans_la_part_des_echecs_et_est_journalise(caplog):
-    lecteur = _lecteur(PagesFausses("offre_json_ld.html", "authwall.html"))
+def test_un_refus_complet_compte_une_fois_dans_les_echecs_et_est_journalise(caplog):
+    lecteur = _pages(PagesFausses("guest_offre.html", "authwall.html", "authwall.html"))
 
     with caplog.at_level(logging.INFO):
         _lire(lecteur)
@@ -137,7 +169,7 @@ def test_un_refus_compte_dans_la_part_des_echecs_et_est_journalise(caplog):
     assert "50 %" in echec.getMessage()
 
 
-def test_la_lecture_reelle_n_envoie_ni_cookie_ni_nom_ni_email_et_suit_un_refus_sans_le_contourner():
+def test_la_lecture_reelle_n_envoie_ni_cookie_ni_nom_ni_email_et_ne_contourne_pas_un_refus():
     vues: list[httpx.Request] = []
 
     def repondre(requete: httpx.Request) -> httpx.Response:
@@ -147,15 +179,20 @@ def test_la_lecture_reelle_n_envoie_ni_cookie_ni_nom_ni_email_et_suit_un_refus_s
     async def public(hote: str) -> list[str]:
         return ["8.8.8.8"]
 
-    client = httpx.AsyncClient(transport=httpx.MockTransport(repondre))
-    lecteur = LecteurLinkedInHttp.pour_linkedin(
-        horloge=HorlogeReglable(INSTANT), delai=0.0, client=client, resoudre=public
+    temps = Temps()
+    lecteur = PagesLinkedInHttp.pour_linkedin(
+        delai=0.0,
+        client=httpx.AsyncClient(transport=httpx.MockTransport(repondre)),
+        resoudre=public,
+        attendre=temps.attendre,
+        maintenant=temps.maintenant,
     )
 
     with pytest.raises(LectureLinkedInRefusee, match="429"):
         _lire(lecteur)
 
-    (requete,) = vues  # une seule tentative
-    assert "cookie" not in requete.headers
-    agent = requete.headers["user-agent"]
-    assert "assistant" not in agent.lower() and "@" not in agent
+    assert [str(r.url) for r in vues] == [URL_INVITE, URL_PUBLIQUE]  # une tentative, sans insister
+    for requete in vues:
+        assert "cookie" not in requete.headers
+        agent = requete.headers["user-agent"]
+        assert "assistant" not in agent.lower() and "@" not in agent

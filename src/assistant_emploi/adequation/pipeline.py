@@ -57,10 +57,13 @@ from assistant_emploi.collecte.linkedin_texte import (
     SOURCE as SOURCE_LINKEDIN,
 )
 from assistant_emploi.collecte.linkedin_texte import (
-    LecteurLinkedIn,
-    LecteurLinkedInHttp,
     LectureLinkedInRefusee,
+    PagesLinkedIn,
+    PagesLinkedInHttp,
+    TexteLinkedIn,
+    apparition_a_lire,
     appliquer_texte_linkedin,
+    noter_lecture_echouee,
 )
 from assistant_emploi.collecte.models import Apparition, OffreCanonique
 from assistant_emploi.collecte.service import en_utc
@@ -173,6 +176,9 @@ class _Offre:
     historique: tuple[CandidatureResumee, ...]
     collectes: ChampsCollectes = INCONNUS
     """Ce que la collecte a stocké sur l'Offre canonique : connu, donc il prime sur le modèle."""
+    texte_linkedin: str | None = None
+    """Le texte lu sur la page LinkedIn de l'Offre : le Pré-tri en juge, comme il jugerait un
+    résumé. Un texte d'ATS, lui, n'est récupéré qu'après le Pré-tri."""
 
     def resume(self) -> str:
         lignes = [
@@ -185,6 +191,11 @@ class _Offre:
         if self.collectes.teletravail:
             lignes.append(f"Télétravail : {libelle(self.collectes.teletravail)}")
         return "\n".join(lignes)
+
+    def pour_pre_tri(self) -> str:
+        if not self.texte_linkedin:
+            return self.resume()
+        return f"{self.resume()}\n\n## Texte de l'Offre\n\n{self.texte_linkedin}"
 
     def pour_adequation_complete(self, texte: str | None) -> str:
         corps = texte or "(Texte complet indisponible : seul le résumé ci-dessus est connu.)"
@@ -243,7 +254,7 @@ class PipelineAdequation:
         horloge: Horloge,
         etage_complete: Etage = Etage.REDACTION,
         prompts: PromptsAdequation | None = None,
-        lecteur_linkedin: LecteurLinkedIn | None = None,
+        pages_linkedin: PagesLinkedIn | None = None,
     ):
         self._engine = engine
         self._socle = socle
@@ -252,7 +263,7 @@ class PipelineAdequation:
         self._horloge = horloge
         self._etage_complete = etage_complete
         self._prompts = prompts or PromptsAdequation.par_defaut()
-        self._lecteur_linkedin = lecteur_linkedin
+        self._pages_linkedin = pages_linkedin
 
     @classmethod
     def depuis_reglages(
@@ -261,17 +272,19 @@ class PipelineAdequation:
         """Le pipeline de production : socle LLM selon `LLM_MODE`, façade MCP du service Dépôt,
         API publiques des ATS (par `client_ats`, le client partagé du processus, ou un client
         à lui), page publique des Offres LinkedIn, horloge réelle, étage `LLM_ETAGE_ADEQUATION`."""
-        horloge = HorlogeReelle()
+        pages_linkedin = (
+            PagesLinkedInHttp.pour_linkedin(delai=reglages.linkedin_delai_lectures)
+            if reglages.linkedin_lecture
+            else None
+        )
         return cls(
             engine=engine,
             socle=SocleLLM.depuis_reglages(reglages, engine),
             contexte=contexte_mcp(reglages),
             registre_ats=registre_ats(client_ats or ClientRegule(TransportHttpx())),
-            horloge=horloge,
+            horloge=HorlogeReelle(),
             etage_complete=Etage(reglages.llm_etage_adequation),
-            lecteur_linkedin=LecteurLinkedInHttp.pour_linkedin(
-                horloge=horloge, delai=reglages.linkedin_delai_lectures
-            ),
+            pages_linkedin=pages_linkedin,
         )
 
     async def evaluer(self, offre_id: int, *, reevaluer: bool = False) -> AdequationLue:
@@ -288,6 +301,8 @@ class PipelineAdequation:
         if en_cours is not None and en_cours.etape == "terminee":
             await self._texte_de_la_carte_a_l_aveugle(offre_id)  # reprise après une panne
             return en_cours
+        if en_cours is None:  # le Pré-tri juge sur le texte d'une Offre LinkedIn sans autre texte
+            await self._lire_linkedin(offre_id, avant_l_ats=True)
         offre = await asyncio.to_thread(self._offre, offre_id)
         contexte = await self._contexte.lire()
         if en_cours is None:
@@ -318,7 +333,7 @@ class PipelineAdequation:
             model_settings=REGLAGES_DES_PASSES,
             offre_id=offre.id,
         )
-        pre_tri = (await agent.run(offre.resume())).output
+        pre_tri = (await agent.run(offre.pour_pre_tri())).output
         champs = ChampsOffre(
             titre=offre.titre, **pre_tri.model_dump(exclude={"estimation"})
         ).avec_connus(offre.collectes)
@@ -418,46 +433,73 @@ class PipelineAdequation:
                 ville=offre.ville,
                 historique=tuple(historique),
                 collectes=offre.champs,
+                texte_linkedin=max(
+                    (
+                        a.texte
+                        for a in offre.apparitions
+                        if a.source == SOURCE_LINKEDIN and a.texte and a.texte.strip()
+                    ),
+                    key=len,
+                    default=None,
+                ),
             )
 
     async def _texte_complet(self, offre_id: int) -> str | None:
         """Le plus long texte connu de l'Offre : celui de l'ATS de ses liens ; à défaut, celui de
-        la page publique LinkedIn d'une Offre d'alerte (une seule lecture, jamais relue une fois
-        le texte posé). Un refus de LinkedIn n'arrête pas l'Adéquation : le résumé reste."""
+        la page LinkedIn d'une Offre d'alerte, si elle n'a pas déjà été lue (avant le Pré-tri) ou
+        refusée. Un refus de LinkedIn n'arrête pas l'Adéquation : l'Offre garde son résumé."""
         await asyncio.to_thread(self._texte_de_l_ats_des_liens, offre_id)
-        if self._lecteur_linkedin is not None:
-            url = await asyncio.to_thread(self._url_linkedin_a_lire, offre_id)
-            if url is not None:
-                await self._lire_linkedin(offre_id, url)
+        await self._lire_linkedin(offre_id)
         return await asyncio.to_thread(self._texte_le_plus_long, offre_id)
 
-    def _url_linkedin_a_lire(self, offre_id: int) -> str | None:
-        """L'URL de l'Apparition LinkedIn sans texte d'une Offre qu'aucun ATS n'a texte."""
-        with Session(self._engine) as session:
-            apparitions = session.get_one(OffreCanonique, offre_id).apparitions
-            if any(_texte_de_l_ats(a) for a in apparitions):
-                return None
-            return next(
-                (
-                    a.url
-                    for a in apparitions
-                    if a.source == SOURCE_LINKEDIN and a.url and not (a.texte or "").strip()
-                ),
-                None,
-            )
-
-    async def _lire_linkedin(self, offre_id: int, url: str) -> None:
-        assert self._lecteur_linkedin is not None
+    async def _lire_linkedin(self, offre_id: int, *, avant_l_ats: bool = False) -> None:
+        """Lit la page LinkedIn de l'Offre si elle n'a aucun texte : une tentative, dont le refus
+        est noté sur l'Apparition (plus jamais relue). Avant l'ATS, une Offre dont un lien
+        révèle un ATS supporté attend qu'il réponde : le texte de l'ATS prime."""
+        if self._pages_linkedin is None:
+            return
+        url = await asyncio.to_thread(self._url_linkedin_a_lire, offre_id, avant_l_ats)
+        if url is None:
+            return
         try:
-            lu = await self._lecteur_linkedin.lire(url)
+            lu = await self._pages_linkedin.lire(url)
         except LectureLinkedInRefusee as refus:
             logger.warning(
                 "Offre %s : texte complet indisponible chez LinkedIn (%s)", offre_id, refus
             )
+            await asyncio.to_thread(self._noter_lecture_echouee, offre_id, url)
             return
-        with Session(self._engine) as session, session.begin():
+        await asyncio.to_thread(self._poser_texte_linkedin, offre_id, url, lu)
+
+    def _url_linkedin_a_lire(self, offre_id: int, avant_l_ats: bool) -> str | None:
+        with Session(self._engine) as session:
             offre = session.get_one(OffreCanonique, offre_id)
-            appliquer_texte_linkedin(session, offre, url, lu)
+            apparition = apparition_a_lire(offre)
+            if apparition is None:
+                return None
+            if avant_l_ats and any(self._ats_supporte(url) for url in offre.urls):
+                return None
+            return apparition.url
+
+    def _ats_supporte(self, url: str) -> bool:
+        reference = analyser_url(url)
+        return (
+            reference is not None
+            and reference.cle_ats is not None
+            and reference.source in self._registre_ats
+        )
+
+    def _poser_texte_linkedin(self, offre_id: int, url: str, lu: TexteLinkedIn) -> None:
+        with Session(self._engine) as session, session.begin():
+            appliquer_texte_linkedin(session.get_one(OffreCanonique, offre_id), url, lu)
+
+    def _noter_lecture_echouee(self, offre_id: int, url: str) -> None:
+        with Session(self._engine) as session, session.begin():
+            noter_lecture_echouee(
+                session.get_one(OffreCanonique, offre_id),
+                url,
+                self._horloge.maintenant().astimezone(UTC),
+            )
 
     def _texte_le_plus_long(self, offre_id: int) -> str | None:
         with Session(self._engine) as session:

@@ -17,6 +17,7 @@ from assistant_emploi.collecte.ats.texte import extraire_ville
 from assistant_emploi.collecte.models import Apparition, OffreCanonique
 from assistant_emploi.collecte.service import en_utc
 from assistant_emploi.collecte.url import analyser_url, normaliser_url
+from assistant_emploi.collecte.vocabulaire import ChampsCollectes
 
 
 def recuperer_par_lien(
@@ -30,6 +31,23 @@ def recuperer_par_lien(
     return registre[reference.source].recuperer(
         reference.slug, reference.id_offre, entreprise=entreprise
     )
+
+
+def completer_offre(
+    offre: OffreCanonique,
+    apparition: Apparition,
+    *,
+    texte: str | None,
+    lieu: str | None,
+    champs: ChampsCollectes,
+) -> None:
+    """Pose le texte lu sur l'Apparition et reprend la ville et les champs (contrat, télétravail)
+    qui manquaient à l'Offre ; une valeur connue n'est jamais écrasée. Commun à l'ATS et aux
+    pages des Sources (LinkedIn)."""
+    apparition.texte = texte
+    if not offre.ville and (ville := extraire_ville(lieu or "")):
+        offre.ville = ville
+    offre.completer_champs(champs)
 
 
 def appliquer_enrichissement(
@@ -60,10 +78,9 @@ def appliquer_enrichissement(
             vue_le=en_utc(vue_le),
         )
         session.add(apparition)
-    apparition.texte = trouvee.texte
-    if not offre.ville and (ville := extraire_ville(trouvee.lieu)):
-        offre.ville = ville
-    offre.completer_champs(trouvee.champs)
+    completer_offre(
+        offre, apparition, texte=trouvee.texte, lieu=trouvee.lieu, champs=trouvee.champs
+    )
     session.flush()
     return apparition
 

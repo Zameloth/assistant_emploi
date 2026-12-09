@@ -292,16 +292,19 @@ def test_les_indices_de_la_page_sont_le_titre_le_h1_et_les_meta():
     assert indices.og_title == "Offre Data Engineer"
 
 
-def test_le_bloc_de_description_d_une_page_linkedin_est_separe_du_bruit_de_la_page():
+def test_un_bloc_demande_par_sa_classe_est_separe_du_bruit_de_la_page():
+    html = (Path(__file__).parent / "fixtures" / "linkedin" / "offre_sans_json_ld.html").read_text()
+    classe = "show-more-less-html__markup"
+
+    bloc = lire_page(html, classes_blocs=(classe,)).blocs[classe]
+
+    assert "Construire des pipelines d'entraînement en Python et PyTorch" in bloc.splitlines()
+    assert "CDI, hybride (2 jours sur site)." in bloc
+    for bruit in ("Offres similaires", "Connectez-vous", "Se connecter", "Voir plus", "Accord"):
+        assert bruit not in bloc
+
+
+def test_sans_classe_demandee_une_page_n_a_aucun_bloc():
     html = (Path(__file__).parent / "fixtures" / "linkedin" / "offre_sans_json_ld.html").read_text()
 
-    description = lire_page(html).description_offre
-
-    assert description is not None
-    assert (
-        "Construire des pipelines d'entraînement en Python et PyTorch" in description.splitlines()
-    )
-    assert "CDI, hybride (2 jours sur site)." in description
-    for bruit in ("Offres similaires", "Connectez-vous", "Se connecter", "Voir plus", "Accord"):
-        assert bruit not in description
-    assert 'ne": "pas lire' not in description
+    assert lire_page(html).blocs == {}

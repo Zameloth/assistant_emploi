@@ -35,7 +35,11 @@ from assistant_emploi.adequation.contexte import (
 from assistant_emploi.adequation.models import Adequation
 from assistant_emploi.adequation.pipeline import PipelineAdequation, derniere_adequation
 from assistant_emploi.collecte.ats import ClientEnregistre, Greenhouse, Reponse
-from assistant_emploi.collecte.linkedin_texte import LectureLinkedInRefusee, TexteLinkedIn
+from assistant_emploi.collecte.linkedin_texte import (
+    LectureLinkedInRefusee,
+    PagesLinkedInHttp,
+    TexteLinkedIn,
+)
 from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.collecte.service import enregistrer_offre
 from assistant_emploi.collecte.vocabulaire import ChampsCollectes
@@ -934,8 +938,8 @@ TEXTE_LINKEDIN = (
 )
 
 
-class LecteurLinkedInFactice:
-    """Le port `LecteurLinkedIn`, sans réseau : un texte, ou le refus donné."""
+class PagesLinkedInFactice:
+    """Le port `PagesLinkedIn`, sans réseau : un texte, ou le refus donné."""
 
     def __init__(self, lu: TexteLinkedIn | Exception) -> None:
         self.lu = lu
@@ -960,20 +964,22 @@ def _offre_linkedin(engine, **champs) -> int:
         return resultat.offre.id
 
 
-def test_le_texte_d_une_offre_d_alerte_linkedin_est_lu_sur_sa_page_publique(engine, evaluer):
+def test_le_texte_d_une_offre_d_alerte_linkedin_est_lu_avant_le_pre_tri_qui_en_juge(
+    engine, evaluer
+):
     offre_id = _offre_linkedin(engine)
-    lecteur = LecteurLinkedInFactice(TexteLinkedIn(TEXTE_LINKEDIN))
+    pages = PagesLinkedInFactice(TexteLinkedIn(TEXTE_LINKEDIN))
 
     adequation, modeles = evaluer(
         offre_id,
         {"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER},
-        lecteur_linkedin=lecteur,
+        pages_linkedin=pages,
     )
 
-    assert lecteur.urls == [URL_LINKEDIN]
+    assert pages.urls == [URL_LINKEDIN]
     assert adequation.complete.texte_complet is True
     assert TEXTE_LINKEDIN in modeles.contenus["adequation_complete"]
-    assert TEXTE_LINKEDIN not in modeles.contenus["pre_tri"]
+    assert TEXTE_LINKEDIN in modeles.contenus["pre_tri"]  # lu avant : le Pré-tri en juge
     with Session(engine) as session:
         offre = session.get_one(OffreCanonique, offre_id)
         (apparition,) = offre.apparitions
@@ -986,13 +992,13 @@ def test_un_refus_de_linkedin_laisse_l_offre_evaluee_sur_son_resume_avec_un_aver
     engine, evaluer, caplog
 ):
     offre_id = _offre_linkedin(engine)
-    lecteur = LecteurLinkedInFactice(LectureLinkedInRefusee("linkedin.com a répondu 429."))
+    pages = PagesLinkedInFactice(LectureLinkedInRefusee("linkedin.com a répondu 429."))
 
     with caplog.at_level(logging.WARNING):
         adequation, modeles = evaluer(
             offre_id,
             {"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER},
-            lecteur_linkedin=lecteur,
+            pages_linkedin=pages,
         )
 
     assert modeles.appels == ["pre_tri", "adequation_complete"]
@@ -1005,16 +1011,16 @@ def test_un_refus_de_linkedin_laisse_l_offre_evaluee_sur_son_resume_avec_un_aver
 
 def test_le_texte_linkedin_deja_lu_n_est_pas_relu_a_la_reevaluation(engine, pipeline):
     offre_id = _offre_linkedin(engine)
-    lecteur = LecteurLinkedInFactice(TexteLinkedIn(TEXTE_LINKEDIN))
+    pages = PagesLinkedInFactice(TexteLinkedIn(TEXTE_LINKEDIN))
     evaluateur = pipeline(
         FauxModeles({"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER}),
-        lecteur_linkedin=lecteur,
+        pages_linkedin=pages,
     )
 
     asyncio.run(evaluateur.evaluer(offre_id))
     asyncio.run(evaluateur.evaluer(offre_id, reevaluer=True))
 
-    assert len(lecteur.urls) == 1
+    assert len(pages.urls) == 1
 
 
 def test_la_ville_et_le_contrat_manquants_sont_repris_sans_ecraser_une_valeur_connue(
@@ -1026,7 +1032,7 @@ def test_la_ville_et_le_contrat_manquants_sont_repris_sans_ecraser_une_valeur_co
     evaluer(
         sans_ville,
         {"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER},
-        lecteur_linkedin=LecteurLinkedInFactice(lu),
+        pages_linkedin=PagesLinkedInFactice(lu),
     )
 
     with Session(engine) as session:
@@ -1040,7 +1046,7 @@ def test_la_ville_et_le_contrat_manquants_sont_repris_sans_ecraser_une_valeur_co
     evaluer(
         connue,
         {"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER},
-        lecteur_linkedin=LecteurLinkedInFactice(lu),
+        pages_linkedin=PagesLinkedInFactice(lu),
     )
 
     with Session(engine) as session:
@@ -1060,16 +1066,16 @@ def test_une_offre_dont_l_ats_a_donne_le_texte_n_est_pas_lue_sur_linkedin(engine
             url=URL_GREENHOUSE,
         )
         session.commit()
-    lecteur = LecteurLinkedInFactice(TexteLinkedIn("texte de LinkedIn"))
+    pages = PagesLinkedInFactice(TexteLinkedIn("texte de LinkedIn"))
 
     adequation, modeles = evaluer(
         offre_id,
         {"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER},
         registre_ats=greenhouse(TEXTE_LUMEN),
-        lecteur_linkedin=lecteur,
+        pages_linkedin=pages,
     )
 
-    assert lecteur.urls == []
+    assert pages.urls == []
     assert TEXTE_LUMEN in modeles.contenus["adequation_complete"]
 
 
@@ -1078,13 +1084,13 @@ def test_le_texte_linkedin_d_une_offre_a_l_aveugle_est_lu_meme_si_le_pre_tri_l_e
 ):
     pre_tri = {**PRE_TRI_RETENUE, "contrat": "stage", "estimation": 10}
     offre_id = a_l_aveugle(_offre_linkedin(engine))
-    lecteur = LecteurLinkedInFactice(TexteLinkedIn(TEXTE_LINKEDIN))
+    pages = PagesLinkedInFactice(TexteLinkedIn(TEXTE_LINKEDIN))
 
-    adequation, modeles = evaluer(offre_id, {"pre_tri": pre_tri}, lecteur_linkedin=lecteur)
+    adequation, modeles = evaluer(offre_id, {"pre_tri": pre_tri}, pages_linkedin=pages)
 
     assert adequation.etape_elimination == "pre_tri"
     assert modeles.appels == ["pre_tri"]
-    assert len(lecteur.urls) == 1
+    assert len(pages.urls) == 1
     with Session(engine) as session:
         assert session.get(OffreCanonique, offre_id).texte_le_plus_long == TEXTE_LINKEDIN
 
@@ -1113,3 +1119,64 @@ def test_le_texte_linkedin_deja_lu_n_empeche_pas_l_ats_d_un_autre_lien_de_donner
     with Session(engine) as session:
         textes = {a.source: a.texte for a in session.get_one(OffreCanonique, offre_id).apparitions}
     assert textes["greenhouse"] == TEXTE_LUMEN
+
+
+def test_une_offre_linkedin_eliminee_au_pre_tri_a_son_texte_pour_le_tri_et_les_labels(
+    engine, evaluer
+):
+    """Lu avant le Pré-tri, le texte est posé même pour une Offre éliminée : sinon sa présence
+    trahirait l'étape de l'Offre à l'aveugle (#103)."""
+    pre_tri = {**PRE_TRI_RETENUE, "contrat": "stage", "estimation": 10}
+    offre_id = _offre_linkedin(engine, titre="Stage B")
+    pages = PagesLinkedInFactice(TexteLinkedIn(TEXTE_LINKEDIN))
+
+    adequation, modeles = evaluer(offre_id, {"pre_tri": pre_tri}, pages_linkedin=pages)
+
+    assert adequation.etape_elimination == "pre_tri" and modeles.appels == ["pre_tri"]
+    assert len(pages.urls) == 1
+    with Session(engine) as session:
+        assert session.get_one(OffreCanonique, offre_id).texte_le_plus_long == TEXTE_LINKEDIN
+
+
+def test_un_refus_est_note_sur_l_apparition_et_l_offre_n_est_lue_qu_une_fois(engine, pipeline):
+    offre_id = _offre_linkedin(engine)
+    pages = PagesLinkedInFactice(LectureLinkedInRefusee("linkedin.com a répondu 429."))
+    sorties = {"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER}
+    evaluateur = pipeline(FauxModeles(sorties), pages_linkedin=pages)
+
+    asyncio.run(evaluateur.evaluer(offre_id))  # le Pré-tri, puis l'Adéquation : une tentative
+    asyncio.run(evaluateur.evaluer(offre_id, reevaluer=True))  # plus aucune
+
+    assert len(pages.urls) == 1
+    with Session(engine) as session:
+        (apparition,) = session.get_one(OffreCanonique, offre_id).apparitions
+        assert apparition.lecture_texte_echouee_le is not None
+
+
+def test_une_offre_deja_lue_est_repretriee_sur_son_texte_a_la_reevaluation(engine, pipeline):
+    offre_id = _offre_linkedin(engine, texte=TEXTE_LINKEDIN)
+    modeles = FauxModeles({"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER})
+    pages = PagesLinkedInFactice(TexteLinkedIn("ne devrait pas être lu"))
+
+    asyncio.run(pipeline(modeles, pages_linkedin=pages).evaluer(offre_id, reevaluer=True))
+
+    assert pages.urls == []
+    assert TEXTE_LINKEDIN in modeles.contenus["pre_tri"]
+
+
+def test_sans_lecture_linkedin_aucune_requete_n_est_faite_et_l_offre_reste_sur_son_resume(
+    engine, monkeypatch, tmp_path
+):
+    appels = []
+    monkeypatch.setattr(
+        PagesLinkedInHttp, "pour_linkedin", classmethod(lambda cls, **kw: appels.append(kw))
+    )
+
+    PipelineAdequation.depuis_reglages(
+        Settings(linkedin_lecture=False, llm_cassettes=tmp_path), engine
+    )
+    assert appels == []
+    PipelineAdequation.depuis_reglages(
+        Settings(linkedin_delai_lectures=12.0, llm_cassettes=tmp_path), engine
+    )
+    assert appels == [{"delai": 12.0}]
