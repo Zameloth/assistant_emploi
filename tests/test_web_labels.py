@@ -269,3 +269,18 @@ def test_une_offre_tirage_est_dans_la_pile_des_labels_sans_score_ni_verdict_et_h
         assert interdit not in reponse.text
     assert client.post(f"/api/labels/{offre_id}", json={"valeur": "no_go"}).status_code == 204
     assert offre_id not in [o["id"] for o in client.get("/api/labels").json()["pile"]]
+
+
+def test_la_pile_des_labels_range_les_offres_a_l_aveugle_hors_de_l_ordre_des_identifiants(
+    client, evaluer, a_l_aveugle
+):
+    base = [o["id"] for o in client.get("/api/labels").json()["pile"]]  # les Candidatures
+    ids = [a_l_aveugle(evaluer(f"Entreprise {i}"), "tirage") for i in range(6)]
+
+    pile = [o["id"] for o in client.get("/api/labels").json()["pile"]]
+
+    assert pile[: len(base)] == base  # les Candidatures passées gardent leur ordre d'ajout
+    aveugles = pile[len(base) :]
+    assert sorted(aveugles) == ids
+    assert aveugles != ids  # ni l'ordre des identifiants (collecte, par board), ni son inverse
+    assert aveugles != ids[::-1]

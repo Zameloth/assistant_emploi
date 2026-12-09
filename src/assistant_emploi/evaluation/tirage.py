@@ -14,7 +14,8 @@ Le tirage est réparti par étape de la dernière Adéquation terminée (l'étap
 Théo) et déterministe : les candidates sont classées par un hachage de la graine et de leur
 identifiant, les premières sont retenues. Une strate plus petite que son effectif donne moins
 d'Offres. Ne sont tirables que les Offres ni triées, ni labellisées, ni déjà au golden set, dont
-un texte est connu et dont l'Adéquation ne s'est pas faite sur le seul résumé. La commande refuse
+un texte est connu, dont l'Adéquation ne s'est pas faite sur le seul résumé et dont aucune
+Alerte immédiate n'est partie (son titre dit le score). La commande refuse
 de tirer à nouveau tant que des Offres de tirage existent (`--force` pour passer outre ; le
 dry-run ne refuse pas, il le signale). Aucun appel LLM ni réseau.
 """
@@ -90,6 +91,9 @@ class RapportTirage:
     """Les Offres d'une strate écartées faute de texte complet : leur Adéquation s'est faite sur
     leur seul résumé, ou aucun texte n'est connu (une Offre LinkedIn éliminée au Pré-tri arrive
     avec son résumé, ce qui trahirait sa strate). Théo ne pourrait pas les juger."""
+    exclues_deja_alertees: int
+    """Les Offres d'une strate écartées parce qu'une Alerte immédiate (dont le titre dit le score)
+    est déjà partie pour l'une de leurs Adéquations : Théo en a vu le score."""
     deja_tirees: int
     """Les Offres de tirage déjà au golden set avant ce tirage."""
 
@@ -111,7 +115,7 @@ def tirer_pour_le_golden_set(
     )
     if deja and ecrire and not forcer:
         raise TirageDejaFait(deja)
-    candidates, exclues = _candidates_par_strate(session)
+    candidates, exclues, alertees = _candidates_par_strate(session)
     choisies = {
         strate: sorted(ids, key=lambda i: _rang(graine, i))[: effectifs[strate]]
         for strate, ids in candidates.items()
@@ -126,6 +130,7 @@ def tirer_pour_le_golden_set(
         disponibles={s: len(ids) for s, ids in candidates.items()},
         tirees={s: len(ids) for s, ids in choisies.items()},
         exclues_sans_texte_complet=exclues,
+        exclues_deja_alertees=alertees,
         deja_tirees=deja or 0,
     )
 
@@ -156,7 +161,7 @@ def _strate(adequation: AdequationLue) -> Strate | None:
     }.get(adequation.verdict or "")
 
 
-def _candidates_par_strate(session: Session) -> tuple[dict[Strate, list[int]], int]:
+def _candidates_par_strate(session: Session) -> tuple[dict[Strate, list[int]], int, int]:
     vues = (
         set(session.scalars(select(OffreTriee.offre_id)))
         | set(session.scalars(select(Label.offre_id)))
@@ -164,21 +169,29 @@ def _candidates_par_strate(session: Session) -> tuple[dict[Strate, list[int]], i
         | set(session.scalars(select(CandidatureEnCache.offre_id)))
     )
     offre_ids = set(session.scalars(select(Adequation.offre_id).distinct())) - vues
+    # Toute Adéquation, pas la dernière seule : l'Alerte est partie avec celle d'alors.
+    alertees = set(
+        session.scalars(
+            select(Adequation.offre_id).where(Adequation.alerte_envoyee_le.is_not(None))
+        )
+    )
     sans_texte = {
         o.id
         for o in session.scalars(select(OffreCanonique).where(OffreCanonique.id.in_(offre_ids)))
         if o.texte_le_plus_long is None
     }
     par_strate: dict[Strate, list[int]] = {s.nom: [] for s in STRATES}
-    exclues = 0
+    exclues = deja_alertees = 0
     for offre_id, adequation in dernieres_adequations_terminees(session, offre_ids).items():
         if (strate := _strate(adequation)) is None:
             continue
-        if _sans_texte_complet(adequation) or offre_id in sans_texte:
+        if offre_id in alertees:
+            deja_alertees += 1
+        elif _sans_texte_complet(adequation) or offre_id in sans_texte:
             exclues += 1
         else:
             par_strate[strate].append(offre_id)
-    return par_strate, exclues
+    return par_strate, exclues, deja_alertees
 
 
 def _sans_texte_complet(adequation: AdequationLue) -> bool:
@@ -245,6 +258,11 @@ def main(
     print(
         f"{nb} {'Offres exclues' if nb > 1 else 'Offre exclue'} : "
         "évaluée sur son seul résumé, ou sans texte connu."
+    )
+    nb = rapport.exclues_deja_alertees
+    print(
+        f"{nb} {'Offres exclues' if nb > 1 else 'Offre exclue'} : "
+        "son Alerte immédiate est déjà partie."
     )
     total = sum(rapport.tirees.values())
     if arguments.dry_run:

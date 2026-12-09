@@ -27,6 +27,7 @@ test("une Offre tirage n'expose ni score ni Verdict avant le geste, puis les aff
   });
 
   await page.goto("/tri");
+  await page.getByRole("list", { name: "Pile" }).getByRole("button", { name: /Zephyrine/ }).click();
   const carte = page.getByRole("article", { name: /Zephyrine/ });
   await expect(carte).toBeVisible();
 

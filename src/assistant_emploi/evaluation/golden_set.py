@@ -6,6 +6,7 @@ Label donné une seconde fois pour le mode cohérence. Rien ici ne lit une Adéq
 voit jamais ni score ni Verdict.
 """
 
+import hashlib
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -155,6 +156,14 @@ def ajouter_a_labelliser(
     )
 
 
+def ordre_a_l_aveugle(id_golden: str) -> str:
+    """La clé de rang d'une Offre à l'aveugle (d'alerte ou de tirage) dans le Tri et dans la pile
+    Labels : un hachage de son identifiant golden. Les identifiants d'Offre suivent l'ordre de la
+    collecte (contigus par board) : les ranger par identifiant, ou par date d'ajout, laisserait
+    deviner d'où vient une série d'Offres."""
+    return hashlib.sha256(f"ordre:{id_golden}".encode()).hexdigest()
+
+
 def offres_du_golden_set(session: Session) -> list[OffreALabelliser]:
     """Toutes les Offres du golden set (labellisées ou non), dans l'ordre où elles ont été
     ajoutées."""
@@ -179,10 +188,21 @@ def offres_du_golden_set(session: Session) -> list[OffreALabelliser]:
 
 def offres_a_labelliser(session: Session, golden: GoldenSet) -> list[OffreALabelliser]:
     """La pile de l'onglet Labels : les Offres dont le fichier n'existe pas encore dans le golden
-    set du Dépôt (un fichier illisible compte : Théo le corrige à la main), dans l'ordre où elles
-    ont été ajoutées."""
+    set du Dépôt (un fichier illisible compte : Théo le corrige à la main). Les Candidatures
+    passées d'abord, dans l'ordre où elles ont été ajoutées, puis les Offres à l'aveugle (d'alerte
+    ou de tirage) dans l'ordre de `ordre_a_l_aveugle`."""
     existants = {offre.id for offre in golden.offres} | set(golden.illisibles)
-    return [o for o in offres_du_golden_set(session) if o.id_golden not in existants]
+    a_l_aveugle = set(
+        session.scalars(
+            select(OffreGolden.id_golden).where(OffreGolden.origine.in_(("alerte", "tirage")))
+        )
+    )
+    pile = [o for o in offres_du_golden_set(session) if o.id_golden not in existants]
+    return sorted(pile, key=lambda o: (o.id_golden in a_l_aveugle, _rang_labels(o, a_l_aveugle)))
+
+
+def _rang_labels(offre: OffreALabelliser, a_l_aveugle: set[str]) -> str:
+    return ordre_a_l_aveugle(offre.id_golden) if offre.id_golden in a_l_aveugle else ""
 
 
 def devoiler(session: Session, offre_id: int, horloge: Horloge) -> None:

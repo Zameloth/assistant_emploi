@@ -28,6 +28,9 @@ test("une Offre d'alerte tirée n'expose ni score ni Verdict avant le geste, pui
   });
 
   await page.goto("/tri");
+  // Les Offres à l'aveugle sont rangées par hachage, pas par arrivée : on choisit la sienne dans
+  // la pile, sans supposer qu'elle est la première.
+  await page.getByRole("list", { name: "Pile" }).getByRole("button", { name: /Verdalia/ }).click();
   const carte = page.getByRole("article", { name: /Verdalia/ });
   await expect(carte).toBeVisible();
 
@@ -38,14 +41,13 @@ test("une Offre d'alerte tirée n'expose ni score ni Verdict avant le geste, pui
 
   // ... ni dans les réponses de l'API (la pile, puis la fiche de l'Offre).
   const tri = await (await page.request.get("/api/tri")).json();
-  const [aveugle] = tri.pile;
-  expect(aveugle.entreprise).toBe("Verdalia");
+  const aveugle = tri.pile.find((o: { entreprise: string }) => o.entreprise === "Verdalia");
   expect(aveugle.a_l_aveugle).toBe(true);
   expect(aveugle.adequation).toBeNull();
   expect(tri.nb_passer).toBe(0);
   const fiche = await page.request.get(`/api/offres/${aveugle.id}`);
   expect((await fiche.json()).adequation).toBeNull();
-  const corps = [JSON.stringify(tri.pile[0]), await fiche.text(), ...reponsesAvant];
+  const corps = [JSON.stringify(aveugle), await fiche.text(), ...reponsesAvant];
   expect(reponsesAvant.length).toBeGreaterThan(0);
   for (const texte of corps) {
     const sansCles = texte.replace(/"a_l_aveugle"|"adequation":null|"etat_adequation"/g, "");

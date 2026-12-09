@@ -8,9 +8,10 @@ jamais été présentée, depuis sa première Adéquation terminée.
 Les Labels du live set sont écrits par `evaluation.live_set`.
 
 Une Offre d'alerte tirée au sort (`evaluation.alerte_aveugle`) est à l'aveugle tant que Théo n'a
-pas donné son Label du golden set : elle est toujours dans la pile, en tête et dans l'ordre où
-elle est arrivée, quel que soit son Verdict, et n'entre dans aucun décompte. Ni son score, ni son
-Verdict, ni son rang ne doivent la trahir ; l'API et les notifications masquent le reste.
+pas donné son Label du golden set : elle est toujours dans la pile, en tête et dans l'ordre d'un
+hachage de son identifiant golden, quel que soit son Verdict, et n'entre dans aucun décompte. Ni
+son score, ni son Verdict, ni son rang ne doivent la trahir ; l'API et les notifications masquent
+le reste.
 """
 
 from dataclasses import dataclass
@@ -31,8 +32,8 @@ from assistant_emploi.collecte.service import en_utc
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.evaluation.alerte_aveugle import (
     ORIGINES_A_L_AVEUGLE,
-    a_l_aveugle,
     est_a_l_aveugle,
+    rang_a_l_aveugle,
 )
 from assistant_emploi.evaluation.live_set import LabelLu, lire_label, noter_label
 from assistant_emploi.evaluation.models import MotifNoGo, OffreGolden, ValeurLabel
@@ -68,6 +69,8 @@ class OffreATrier:
     adequation: AdequationLue
     """Sa dernière Adéquation terminée."""
     a_l_aveugle: bool = False
+    ordre_a_l_aveugle: str = ""
+    """Sa clé de rang tant qu'elle est à l'aveugle (`evaluation.golden_set.ordre_a_l_aveugle`)."""
     """Offre d'alerte tirée dont Théo n'a pas encore donné le Label : son Adéquation ne se montre
     pas."""
 
@@ -148,10 +151,15 @@ def _en_attente(session: Session) -> list[_EnAttente]:
         .where(~_a_une_candidature())
     ).all()
     adequations = dernieres_adequations_terminees(session, [offre.id for offre, _, _ in lignes])
-    aveugles = a_l_aveugle(session, [offre.id for offre, _, _ in lignes])
+    aveugles = rang_a_l_aveugle(session, [offre.id for offre, _, _ in lignes])
     return [
         _EnAttente(
-            OffreATrier(_resumee(offre), adequations[offre.id], offre.id in aveugles),
+            OffreATrier(
+                _resumee(offre),
+                adequations[offre.id],
+                offre.id in aveugles,
+                aveugles.get(offre.id, ""),
+            ),
             en_utc(entree_le),
             decision == "plus_tard",
         )
@@ -159,11 +167,11 @@ def _en_attente(session: Session) -> list[_EnAttente]:
     ]
 
 
-def _ordre(offre: OffreATrier) -> tuple[bool, bool, float, int]:
-    """Les Offres à l'aveugle en tête, dans l'ordre d'arrivée (leur rang ne dit rien de leur
-    score) ; puis les Alertes immédiates, puis le score décroissant."""
+def _ordre(offre: OffreATrier) -> tuple[bool, bool, float, int | str]:
+    """Les Offres à l'aveugle en tête, dans l'ordre de leur clé de rang (un hachage : ni leur score,
+    ni l'ordre de la collecte) ; puis les Alertes immédiates, puis le score décroissant."""
     if offre.a_l_aveugle:
-        return (False, False, 0.0, offre.offre.id)
+        return (False, False, 0.0, offre.ordre_a_l_aveugle)
     return (True, not offre.adequation.alerte_immediate, -(offre.adequation.score or 0.0), 0)
 
 

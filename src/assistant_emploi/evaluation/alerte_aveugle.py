@@ -35,7 +35,7 @@ from sqlalchemy.orm import Session
 
 from assistant_emploi.adequation.pipeline import dernieres_adequations_terminees
 from assistant_emploi.depot.port import Depot
-from assistant_emploi.evaluation.golden_set import ajouter_a_labelliser
+from assistant_emploi.evaluation.golden_set import ajouter_a_labelliser, ordre_a_l_aveugle
 from assistant_emploi.evaluation.models import Label, OffreGolden, OrigineGolden
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.notifications.models import PresentationOffre
@@ -174,14 +174,19 @@ def est_a_l_aveugle(session: Session, offre_id: int) -> bool:
 
 def a_l_aveugle(session: Session, offre_ids: list[int]) -> set[int]:
     """Parmi ces Offres, celles qu'il faut encore montrer sans Adéquation."""
+    return set(rang_a_l_aveugle(session, offre_ids))
+
+
+def rang_a_l_aveugle(session: Session, offre_ids: list[int]) -> dict[int, str]:
+    """Parmi ces Offres, celles qu'il faut encore montrer sans Adéquation, avec leur clé de rang
+    (`ordre_a_l_aveugle`) : rien qui dise leur score ni l'ordre de la collecte."""
     if not offre_ids:
-        return set()
-    return set(
-        session.scalars(
-            select(OffreGolden.offre_id).where(
-                OffreGolden.offre_id.in_(offre_ids),
-                OffreGolden.origine.in_(ORIGINES_A_L_AVEUGLE),
-                OffreGolden.devoilee_le.is_(None),
-            )
+        return {}
+    lignes = session.execute(
+        select(OffreGolden.offre_id, OffreGolden.id_golden).where(
+            OffreGolden.offre_id.in_(offre_ids),
+            OffreGolden.origine.in_(ORIGINES_A_L_AVEUGLE),
+            OffreGolden.devoilee_le.is_(None),
         )
     )
+    return {offre_id: ordre_a_l_aveugle(id_golden) for offre_id, id_golden in lignes}

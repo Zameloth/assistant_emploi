@@ -256,9 +256,7 @@ def test_une_offre_a_l_aveugle_est_dans_la_pile_quel_que_soit_son_verdict_sans_e
     assert (tri["nb_passer"], tri["nb_eliminees"]) == (1, 0)
 
 
-def test_les_offres_a_l_aveugle_gardent_leur_rang_d_arrivee_quel_que_soit_leur_score(
-    client, evaluer, a_l_aveugle
-):
+def test_les_offres_a_l_aveugle_sont_en_tete_quel_que_soit_leur_score(client, evaluer, a_l_aveugle):
     ordinaire = evaluer("Pixelia", score=99.0, alerte=True)
     faible = a_l_aveugle(evaluer("Cobaltix", score=41.0))
     forte = a_l_aveugle(evaluer("Brumeval", score=95.0, alerte=True))
@@ -339,7 +337,7 @@ def test_une_offre_tirage_n_expose_ni_score_ni_verdict_ni_motifs_du_pre_tri_ni_r
     reponse = client.get("/api/tri")
 
     pile = reponse.json()["pile"]
-    assert [o["id"] for o in pile] == [eliminee, forte, ordinaire]  # leur rang d'arrivée
+    assert [o["id"] for o in pile] == [forte, eliminee, ordinaire]  # hachage de leur id golden
     for offre in pile[:2]:
         assert (offre["a_l_aveugle"], offre["adequation"]) == (True, None)
     for trahison in ("95.5", "postuler", "contrat", "stage", "Un poste de data chez Cobaltix"):
@@ -368,3 +366,17 @@ def test_le_label_d_une_offre_tirage_s_ecrit_au_golden_set_la_devoile_et_ne_reme
     assert f"tirage_{offre_id}" in [o.id for o in depot.golden_set().offres]
     assert stratification(depot.golden_set().offres).go == avant.go + 1
     assert client.app.state.job_queue.connector.jobs == {}
+
+
+def test_les_offres_a_l_aveugle_ne_sont_pas_rangees_par_identifiant_mais_en_tete(
+    client, evaluer, a_l_aveugle
+):
+    # Les identifiants suivent l'ordre de collecte (contigus par board) : les ranger par
+    # identifiant laisserait deviner d'où vient une série d'Offres. Ordre attendu : celui du
+    # hachage de « ordre:<id golden> », calculé à part (tirage_1..6).
+    ids = [a_l_aveugle(evaluer(f"Entreprise {i}", score=50.0 + i), "tirage") for i in range(6)]
+    ordinaire = evaluer("Ordinaire", score=99.0, alerte=True)
+
+    pile = [o["id"] for o in client.get("/api/tri").json()["pile"]]
+
+    assert pile == [ids[2], ids[1], ids[4], ids[3], ids[0], ids[5], ordinaire]

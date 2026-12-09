@@ -295,3 +295,37 @@ def test_la_commande_refuse_un_second_tirage_sauf_avec_force_et_le_dry_run_le_si
 
     assert main(["--force"], engine=engine, horloge=HORLOGE) == 0
     assert len(_tires(engine)) == 2 * premier
+
+
+def test_une_offre_dont_l_alerte_immediate_est_partie_n_est_jamais_tiree_et_est_comptee(
+    engine, capsys
+):
+    from assistant_emploi.adequation.models import Adequation
+    from assistant_emploi.evaluation.tirage import main
+
+    with Session(engine) as session, session.begin():
+        libre = evaluer_offre_fictive(session, "Libre", verdict="postuler", score=80.0)
+        alertee = evaluer_offre_fictive(session, "Alertée", verdict="postuler", score=95.0)
+        # Une ré-évaluation plus récente : l'Alerte est partie avec l'ancienne Adéquation, dont
+        # le titre disait le score à Théo.
+        evaluer_offre_fictive(
+            session,
+            "Alertée",
+            verdict="postuler",
+            score=90.0,
+            evaluee_le=dt.datetime(2026, 12, 5, tzinfo=dt.UTC),
+        )
+        premiere = session.scalars(
+            select(Adequation).where(Adequation.offre_id == alertee).order_by(Adequation.id)
+        ).first()
+        premiere.alerte_envoyee_le = dt.datetime(2026, 12, 3, tzinfo=dt.UTC)
+
+        rapport = tirer_pour_le_golden_set(session, HORLOGE, ecrire=False)
+
+    assert rapport.exclues_deja_alertees == 1
+    assert rapport.disponibles["postuler"] == 1
+    assert main(["--dry-run"], engine=engine, horloge=HORLOGE) == 0
+    assert "1 Offre exclue : son Alerte immédiate est déjà partie" in capsys.readouterr().out
+    with Session(engine) as session, session.begin():
+        tirer_pour_le_golden_set(session, HORLOGE)
+    assert _tires(engine) == {libre}
