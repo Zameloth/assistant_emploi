@@ -269,8 +269,10 @@ def lire_page(html: str, *, classes_blocs: tuple[str, ...] = ()) -> Page:
 class PageInaccessible(Exception):
     """La page de l'URL n'a pas pu être lue ; le message dit pourquoi, pour l'utilisateur."""
 
-    def __init__(self, message: str, *, statut: int | None = None) -> None:
+    def __init__(self, message: str, *, statut: int | None = None, hote: str | None = None) -> None:
         super().__init__(message)
+        self.hote = hote
+        """L'hôte qui a répondu, après les redirections suivies."""
         self.statut = statut
         """Le code HTTP de la réponse, quand il y en a une (absent : panne réseau, délai)."""
 
@@ -361,6 +363,7 @@ class PagesHttpx:
             raise PageInaccessible(
                 f"{hote} a répondu {reponse.status_code} pour cette page.",
                 statut=reponse.status_code,
+                hote=hote,
             )
         type_contenu = reponse.headers.get("content-type", "text/html").lower()
         if "html" not in type_contenu and not type_contenu.startswith("text/"):

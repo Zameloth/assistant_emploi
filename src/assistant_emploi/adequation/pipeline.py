@@ -485,7 +485,12 @@ class PipelineAdequation:
 
     def _poser_texte_linkedin(self, offre_id: int, url: str, lu: TexteLinkedIn) -> None:
         with Session(self._engine) as session, session.begin():
-            appliquer_texte_linkedin(session.get_one(OffreCanonique, offre_id), url, lu)
+            appliquer_texte_linkedin(
+                session.get_one(OffreCanonique, offre_id),
+                url,
+                lu,
+                self._horloge.maintenant().astimezone(UTC),
+            )
 
     def _noter_lecture_echouee(self, offre_id: int, url: str) -> None:
         with Session(self._engine) as session, session.begin():

@@ -3,6 +3,7 @@ assistant_emploi.collecte.alertes.rattrapage_texte`, ponctuel, lit la page des O
 LinkedIn évaluées sans texte, sans LLM, puis remet en file la réévaluation de celles qui l'ont
 obtenu."""
 
+import asyncio
 from datetime import UTC, datetime
 
 import pytest
@@ -20,6 +21,7 @@ from assistant_emploi.config import Settings
 from assistant_emploi.evaluation.models import OffreGolden
 from assistant_emploi.horloge import PARIS, HorlogeReglable
 from assistant_emploi.messagerie.models import MessageReleve
+from assistant_emploi.travaux import mettre_en_file_adequation
 
 LE_9_DECEMBRE = datetime(2026, 12, 9, 9, 0, tzinfo=PARIS)
 
@@ -36,8 +38,10 @@ def _message(session: Session) -> int:
     return message.id
 
 
-def _offre(engine, numero: int, *, source="linkedin", alerte=True, texte_complet=False,
-           etape="terminee", etape_elimination=None, texte=None, echouee=False) -> int:  # fmt: skip
+def _offre(
+    engine, numero: int, *, source="linkedin", alerte=True, texte_complet=False, etape="terminee",
+    etape_elimination=None, texte=None, echouee=False, lu_le=None,
+) -> int:  # fmt: skip
     """Une Offre vue par `source`, avec une Adéquation sauf si `etape` est `None`."""
     with Session(engine) as session, session.begin():
         offre = enregistrer_offre(
@@ -51,6 +55,8 @@ def _offre(engine, numero: int, *, source="linkedin", alerte=True, texte_complet
         ).offre
         if echouee:
             offre.apparitions[0].lecture_texte_echouee_le = LE_9_DECEMBRE
+        if lu_le:
+            offre.apparitions[0].texte_lu_le = lu_le
         if alerte:
             offre.apparitions[0].message_releve_id = _message(session)
         if etape is not None:
@@ -270,7 +276,7 @@ def test_apres_cinq_refus_passagers_d_affilee_la_commande_s_arrete_et_dit_ce_qui
 
     assert len(pages.urls) == 5  # les trois dernières n'ont pas été lues
     sortie = capsys.readouterr().out
-    assert "3 Offres restent à lire" in sortie and "5 refus passagers d'affilée" in sortie
+    assert "8 Offres restent à lire" in sortie and "5 refus passagers d'affilée" in sortie
     assert _travaux(file) == [] and not any(_echouee(engine, o) for o in offres)
 
 
@@ -293,4 +299,99 @@ def test_le_seuil_d_arret_se_regle_par_arret_apres(engine, file, capsys):
     pages = _lancer(engine, file, "--arret-apres", "2", pages=_refus(*range(1, 6)), code_attendu=2)
 
     assert len(pages.urls) == 2
-    assert "3 Offres restent à lire" in capsys.readouterr().out
+    assert "5 Offres restent à lire" in capsys.readouterr().out
+
+
+AVANT = datetime(2026, 12, 2, 9, tzinfo=UTC)  # avant l'Adéquation du 3 décembre
+APRES = datetime(2026, 12, 5, 9, tzinfo=UTC)  # après elle
+
+
+def test_un_texte_pose_mais_jamais_reevalue_est_remis_en_file_sans_relecture(engine, file):
+    """La commande a planté entre la pose du texte et la mise en file : l'Offre a son texte, donc
+    n'est plus « à lire », mais sa dernière Adéquation est antérieure à la lecture."""
+    offre_id = _offre(engine, 1, texte="Le texte lu", lu_le=APRES)
+
+    pages = _lancer(engine, file)
+
+    assert pages.urls == [] and _travaux(file) == [(offre_id, True)]
+
+
+def test_un_travail_deja_en_file_laisse_l_offre_reprenable_au_passage_suivant(engine, file, capsys):
+    offre_id = _offre(engine, 1, texte="Le texte lu", lu_le=APRES)
+    asyncio.run(_enfiler_sans_reevaluer(file[0], offre_id))  # le travail ordinaire attend
+
+    _lancer(engine, file)
+
+    assert _travaux(file) == [(offre_id, False)]  # pas de doublon : le verrou de file est gardé
+    assert "déjà en file, à reprendre au prochain passage" in capsys.readouterr().out
+    assert rattrapage_texte.offres_a_rattraper(engine).a_remettre == [offre_id]
+
+
+async def _enfiler_sans_reevaluer(app, offre_id: int) -> None:
+    async with app.open_async():
+        await mettre_en_file_adequation(app, offre_id)
+
+
+def test_une_offre_eliminee_au_pre_tri_apres_sa_lecture_n_est_jamais_reprise(engine, file):
+    _offre(
+        engine, 1, texte="Lu avant", lu_le=AVANT, texte_complet=None, etape_elimination="pre_tri"
+    )
+
+    pages = _lancer(engine, file)
+
+    assert pages.urls == [] and _travaux(file) == []
+
+
+def test_une_offre_reevaluee_ou_evaluee_sur_son_texte_sort_de_la_remise_en_file(engine, file):
+    reevaluee = _offre(engine, 1, texte="Le texte lu", lu_le=APRES)
+    complete = _offre(engine, 2, texte="Lu pendant l'Adéquation", lu_le=APRES, texte_complet=True)
+    with Session(engine) as session, session.begin():  # la réévaluation, plus récente
+        session.add(
+            Adequation(
+                offre_id=reevaluee, evaluee_le=datetime(2026, 12, 9, tzinfo=UTC), etape="terminee",
+                version_prompt_pre_tri="v1", modele_pre_tri="faux", estimation=80, champs={},
+                eliminations=[], texte_complet=True, alerte_immediate=False,
+            )
+        )  # fmt: skip
+
+    lot = rattrapage_texte.offres_a_rattraper(engine)
+
+    assert lot.a_lire == [] and lot.a_remettre == []
+    assert complete and not _travaux(file)
+
+
+def test_le_texte_lu_par_le_rattrapage_porte_sa_date_de_lecture(engine, file):
+    offre_id = _offre(engine, 1)
+
+    _lancer(engine, file)
+
+    with Session(engine) as session:
+        apparition = session.scalars(
+            select(Apparition).where(Apparition.offre_id == offre_id)
+        ).one()
+        assert apparition.texte_lu_le is not None
+        assert apparition.texte_lu_le.replace(tzinfo=None) == LE_9_DECEMBRE.astimezone(UTC).replace(
+            tzinfo=None
+        )
+
+
+def test_le_dry_run_compte_a_part_les_offres_a_lire_et_celles_a_remettre_en_file(
+    engine, file, capsys
+):
+    _offre(engine, 1)
+    _offre(engine, 2, texte="Le texte lu", lu_le=APRES)
+
+    pages = _lancer(engine, file, "--dry-run")
+
+    sortie = capsys.readouterr().out
+    assert "1 Offre à lire" in sortie and "1 Offre à remettre en file" in sortie
+    assert pages.urls == [] and _travaux(file) == []
+
+
+def test_un_arret_sur_la_derniere_offre_sort_quand_meme_avec_le_code_2(engine, file, capsys):
+    for n in range(1, 6):
+        _offre(engine, n)
+
+    _lancer(engine, file, pages=_refus(*range(1, 6)), code_attendu=2)
+
+    assert "5 Offres restent à lire" in capsys.readouterr().out

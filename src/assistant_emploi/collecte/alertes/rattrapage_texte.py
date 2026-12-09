@@ -12,9 +12,10 @@ lecture échoue ne met rien en file et ne paie aucune Adéquation : un refus pas
 passage suivant, un refus définitif (404, 410, redirection vers la page de connexion) la marque et
 elle n'est plus reprise. Une Offre réellement sans description est donc relue à chaque passage,
 sans LLM. Après 5 refus passagers d'affilée (`--arret-apres N`), la commande s'arrête, dit combien
-d'Offres restent à lire et sort avec le code 2 ; un succès ou un refus définitif remet le compte à
-zéro. Y compris pour une Offre éliminée au
-Pré-tri : sans cela, la présence du texte trahirait l'étape d'une Offre à l'aveugle (#103).
+d'Offres restent à lire (celles refusées en passager comprises) et sort avec le code 2, même si
+l'arrêt tombe sur la dernière Offre ; un succès ou un refus définitif remet le compte à
+zéro. Y compris pour une Offre éliminée au Pré-tri : sans cela, la présence du texte trahirait
+l'étape d'une Offre à l'aveugle (#103).
 
 Le délai de `LINKEDIN_DELAI_LECTURES` (30 s) sépare deux requêtes : le rattrapage de N Offres dure
 au moins N x 30 s, et une lecture qui se replie sur `/jobs/view` en prend le double. Lire dans la
@@ -23,8 +24,14 @@ seules les réévaluations y passent, une à la fois, et elles ne relisent rien 
 posé). À surveiller malgré tout : une réévaluation (Pré-tri et Adéquation, plusieurs dizaines
 de secondes de LLM) retarde les autres travaux de la file.
 
-Idempotente : une Offre qui a son texte sort du lot, donc n'est réévaluée qu'une fois, quand son
-texte arrive. Une Offre d'alerte à l'aveugle le reste : sa réévaluation n'envoie aucune
+Le lot est rejoué depuis l'état de la base à chaque passage, donc idempotent et reprenable après
+un plantage : une Offre dont le texte a été posé (`texte_lu_le`) après le début de sa dernière
+Adéquation terminée, sans que celle-ci l'ait vu, est remise en file sans relecture ; elle sort du
+lot dès que sa réévaluation commence. Si un travail ordinaire de la même Offre attend déjà (même
+verrou de file `adequation:<id>`), la mise en file est refusée : la commande le signale (« déjà en
+file, à reprendre au prochain passage ») et l'Offre reste du lot jusqu'à sa réévaluation. Une
+Offre éliminée au Pré-tri qui a lu son texte avant son Pré-tri n'en est pas : son Adéquation est
+postérieure à la lecture. Une Offre d'alerte à l'aveugle le reste : sa réévaluation n'envoie aucune
 notification, et son Adéquation ne s'affiche qu'après le Label. `--dry-run` n'affiche que des
 effectifs : il ne lit rien et n'écrit rien, ni en base ni en file. La commande refuse de tourner
 si `LINKEDIN_LECTURE` est faux.
@@ -54,7 +61,7 @@ from assistant_emploi.config import Settings
 from assistant_emploi.db import get_engine
 from assistant_emploi.evaluation.alerte_aveugle import a_l_aveugle
 from assistant_emploi.evaluation.models import OffreGolden
-from assistant_emploi.horloge import Horloge, HorlogeReelle
+from assistant_emploi.horloge import Horloge, HorlogeReelle, en_utc
 from assistant_emploi.travaux import job_queue_depuis_url, mettre_en_file_adequation
 
 ARRET_APRES_REFUS_PASSAGERS = 5
@@ -63,8 +70,13 @@ ARRET_APRES_REFUS_PASSAGERS = 5
 
 @dataclass(frozen=True)
 class Lot:
-    offres: list[int]
-    """Les Offres à rattraper, celles du golden set d'abord, puis par identifiant."""
+    a_lire: list[int]
+    """Les Offres d'alerte LinkedIn évaluées sans aucun texte, sans échec définitif : leur page
+    est à lire. Celles du golden set d'abord, puis par identifiant."""
+    a_remettre: list[int]
+    """Les Offres dont le texte a été posé après le début de leur dernière Adéquation terminée,
+    sans que celle-ci l'ait vu : à remettre en file sans relecture (la commande a pu planter entre
+    la pose et la mise en file, ou un travail ordinaire attendait avec le même verrou)."""
     nb_golden: int
     nb_aveugle: int
     nb_en_echec: int
@@ -72,12 +84,15 @@ class Lot:
 
     @property
     def total(self) -> int:
-        return len(self.offres)
+        return len(self.a_lire) + len(self.a_remettre)
 
 
 def offres_a_rattraper(engine: Engine) -> Lot:
-    """Les Offres d'alerte LinkedIn déjà évaluées et sans aucun texte, éliminées au Pré-tri
-    comprises, dont aucune lecture n'a été refusée pour de bon."""
+    """Le lot du rattrapage, rejoué de façon idempotente à chaque passage depuis l'état de la
+    base : les Offres d'alerte LinkedIn évaluées sans aucun texte (éliminées au Pré-tri comprises)
+    dont aucune lecture n'a été refusée pour de bon, et celles dont le texte, lu depuis, n'a pas
+    été vu par leur dernière Adéquation terminée. Une Offre éliminée au Pré-tri qui a lu son texte
+    avant son Pré-tri n'est pas du second groupe : son Adéquation est postérieure à la lecture."""
     with Session(engine) as session:
         apparitions = list(
             session.scalars(
@@ -90,26 +105,45 @@ def offres_a_rattraper(engine: Engine) -> Lot:
                 )
             )
         )
-        evaluees = set(
-            session.scalars(select(Adequation.offre_id).where(Adequation.etape == "terminee"))
+        terminees = session.execute(
+            select(Adequation.offre_id, Adequation.evaluee_le, Adequation.texte_complet)
+            .where(Adequation.etape == "terminee")
+            .order_by(Adequation.evaluee_le, Adequation.id)
         )
+        derniere = {offre_id: (debut, complet) for offre_id, debut, complet in terminees}
         avec_texte = {a.offre_id for a in apparitions if (a.texte or "").strip()}
         essayees = {a.offre_id for a in apparitions if a.lecture_texte_echouee_le is not None}
-        sans_texte = {a.offre_id for a in apparitions} & evaluees - avec_texte
-        a_reprendre = sorted(sans_texte - essayees)
+        sans_texte = {a.offre_id for a in apparitions} & derniere.keys() - avec_texte
+        lues_apres = {
+            a.offre_id
+            for a in apparitions
+            if a.texte_lu_le is not None
+            and a.offre_id in derniere
+            and derniere[a.offre_id][1] is not True  # évaluée sur son texte : rien à refaire
+            and en_utc(a.texte_lu_le) > en_utc(derniere[a.offre_id][0])
+        }
+        a_lire = sorted(sans_texte - essayees - lues_apres)
+        a_remettre = sorted(lues_apres)
+        tous = a_lire + a_remettre
         du_golden = set(
-            session.scalars(
-                select(OffreGolden.offre_id).where(OffreGolden.offre_id.in_(a_reprendre))
-            )
+            session.scalars(select(OffreGolden.offre_id).where(OffreGolden.offre_id.in_(tous)))
         )
-        aveugles = a_l_aveugle(session, a_reprendre)
-    offres = sorted(a_reprendre, key=lambda offre_id: (offre_id not in du_golden, offre_id))
+        aveugles = a_l_aveugle(session, tous)
+
+    def golden_d_abord(ids: list[int]) -> list[int]:
+        return sorted(ids, key=lambda offre_id: (offre_id not in du_golden, offre_id))
+
     return Lot(
-        offres,
+        golden_d_abord(a_lire),
+        golden_d_abord(a_remettre),
         nb_golden=len(du_golden),
         nb_aveugle=len(aveugles),
         nb_en_echec=len(sans_texte & essayees),
     )
+
+
+def _offres(nombre: int) -> str:
+    return f"{nombre} Offre{'s' if nombre > 1 else ''}"
 
 
 def main(
@@ -138,7 +172,7 @@ def main(
     engine = engine or get_engine()
     lot = offres_a_rattraper(engine)
     en_echec = (
-        f"{lot.nb_en_echec} Offre{'s' if lot.nb_en_echec > 1 else ''} déjà en échec définitif, "
+        f"{_offres(lot.nb_en_echec)} déjà en échec définitif, "
         f"non reprise{'s' if lot.nb_en_echec > 1 else ''}."
         if lot.nb_en_echec
         else ""
@@ -151,8 +185,9 @@ def main(
         )
         return 0
     print(
-        f"{lot.total} Offres à lire, d'alerte LinkedIn évaluées sans texte "
-        f"(dont {lot.nb_golden} du golden set, {lot.nb_aveugle} à l'aveugle). {en_echec}".strip()
+        f"{_offres(len(lot.a_lire))} à lire et {_offres(len(lot.a_remettre))} à remettre en file "
+        f"(texte déjà lu), d'alerte LinkedIn évaluées sans texte (dont {lot.nb_golden} du golden "
+        f"set, {lot.nb_aveugle} à l'aveugle). {en_echec}".strip()
     )
     if arguments.dry_run:
         print("Dry-run : rien n'est lu ni mis en file.")
@@ -163,14 +198,16 @@ def main(
         _rattraper(engine, lot, pages, file, horloge or HorlogeReelle(), arguments.arret_apres)
     )
     print(
-        f"{bilan.mises_en_file} Offres lues et mises en file pour réévaluation "
-        f"({bilan.y_attendaient} y attendaient déjà) ; {bilan.passagers} refus passagers "
-        f"(reprenables), {bilan.definitifs} refus définitifs (marquées)."
+        f"{_offres(bilan.mises_en_file)} mises en file pour réévaluation, "
+        f"{bilan.deja_en_file} déjà en file, à reprendre au prochain passage ; "
+        f"{bilan.passagers} refus passagers (reprenables), {bilan.definitifs} refus définitifs "
+        f"(marquées)."
     )
-    if bilan.restantes:
+    if bilan.arrete:
         print(
             f"Arrêt après {arguments.arret_apres} refus passagers d'affilée (LinkedIn bloque "
-            f"peut-être) : {bilan.restantes} Offres restent à lire."
+            f"peut-être) : {_offres(bilan.restantes)} "
+            f"{'restent' if bilan.restantes > 1 else 'reste'} à lire."
         )
         return 2
     return 0
@@ -179,26 +216,36 @@ def main(
 @dataclass
 class _Bilan:
     mises_en_file: int = 0
-    y_attendaient: int = 0
+    deja_en_file: int = 0
+    """Les Offres dont un travail attendait déjà avec le même verrou : elles restent du lot, et
+    seront remises en file au prochain passage."""
     passagers: int = 0
     definitifs: int = 0
+    arrete: bool = False
     restantes: int = 0
-    """Les Offres pas encore lues à l'arrêt de la commande ; zéro si elle est allée au bout."""
+    """À l'arrêt : les Offres pas encore lues, et celles refusées en passager pendant ce passage."""
+
+
+async def _remettre_en_file(file: App, offre_id: int, bilan: _Bilan) -> None:
+    if await mettre_en_file_adequation(file, offre_id, reevaluer=True) is None:
+        bilan.deja_en_file += 1
+    else:
+        bilan.mises_en_file += 1
 
 
 async def _rattraper(
     engine: Engine, lot: Lot, pages: PagesLinkedIn, file: App, horloge: Horloge, arret_apres: int
 ) -> _Bilan:
-    """Lit la page de chaque Offre du lot, une à la fois (le délai sépare les requêtes) ; seule
-    celle qui a obtenu son texte est mise en file. Après `arret_apres` refus passagers d'affilée
-    (un succès ou un refus définitif remet le compte à zéro), elle s'arrête."""
+    """Remet d'abord en file, sans relecture, les Offres dont le texte est déjà posé ; lit ensuite
+    la page de chaque Offre à lire, une à la fois (le délai sépare les requêtes), et ne met en file
+    que celle qui a obtenu son texte. Après `arret_apres` refus passagers d'affilée (un succès ou
+    un refus définitif remet le compte à zéro), elle s'arrête."""
     bilan = _Bilan()
     d_affilee = 0
     async with file.open_async():
-        for rang, offre_id in enumerate(lot.offres):
-            if d_affilee >= arret_apres:
-                bilan.restantes = len(lot.offres) - rang
-                break
+        for offre_id in lot.a_remettre:
+            await _remettre_en_file(file, offre_id, bilan)
+        for rang, offre_id in enumerate(lot.a_lire):
             with Session(engine) as session:
                 apparition = apparition_a_lire(session.get_one(OffreCanonique, offre_id))
                 url = apparition.url if apparition else None
@@ -219,14 +266,22 @@ async def _rattraper(
                 else:
                     bilan.passagers += 1
                     d_affilee += 1
+                    if d_affilee >= arret_apres:
+                        bilan.arrete = True
+                        bilan.restantes = len(lot.a_lire) - rang - 1 + bilan.passagers
+                        break
                 continue
             d_affilee = 0
+            # Le texte et sa date sont commités avant la mise en file : un plantage entre les deux
+            # laisse l'Offre dans `a_remettre`, remise en file au passage suivant sans relecture.
             with Session(engine) as session, session.begin():
-                appliquer_texte_linkedin(session.get_one(OffreCanonique, offre_id), url, lu)
-            if await mettre_en_file_adequation(file, offre_id, reevaluer=True) is None:
-                bilan.y_attendaient += 1
-            else:
-                bilan.mises_en_file += 1
+                appliquer_texte_linkedin(
+                    session.get_one(OffreCanonique, offre_id),
+                    url,
+                    lu,
+                    horloge.maintenant().astimezone(UTC),
+                )
+            await _remettre_en_file(file, offre_id, bilan)
     return bilan
 
 

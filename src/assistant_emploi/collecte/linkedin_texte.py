@@ -143,7 +143,8 @@ class PagesLinkedInHttp:
             self.echecs += 1
             # Définitif seulement si les deux adresses le disent : l'une a pu être limitée.
             final = LectureLinkedInRefusee(
-                str(refus[-1]), definitif=all(erreur.definitif for erreur in refus)
+                " puis ".join(str(erreur) for erreur in refus),
+                definitif=all(erreur.definitif for erreur in refus),
             )
             logger.warning(
                 "Lecture LinkedIn en échec %s : %s (%s échecs sur %s tentatives, %.0f %%)",
@@ -165,7 +166,8 @@ class PagesLinkedInHttp:
             return _texte_de(await self._pages.recuperer(adresse))
         except PageInaccessible as erreur:
             raise LectureLinkedInRefusee(
-                str(erreur), definitif=erreur.statut in _STATUTS_DEFINITIFS
+                str(erreur),
+                definitif=erreur.statut in _STATUTS_DEFINITIFS and _est_linkedin(erreur.hote),
             ) from erreur
         finally:
             self._derniere = self._maintenant()
@@ -185,8 +187,14 @@ def _contrat_des_criteres(criteres: str | None) -> Contrat | None:
 def _est_une_page_de_connexion(url: str | None) -> bool:
     """La redirection a mené à la page de connexion : seul refus d'une page servie que l'on tient
     pour définitif. Une page vide sans cela peut être un défi anti-robot : passager."""
-    chemin = urlsplit(url or "").path
-    return chemin.startswith(_CHEMINS_DE_CONNEXION)
+    morceaux = urlsplit(url or "")
+    return _est_linkedin(morceaux.hostname) and morceaux.path.startswith(_CHEMINS_DE_CONNEXION)
+
+
+def _est_linkedin(hote: str | None) -> bool:
+    """Seul un hôte de LinkedIn peut dire que l'Offre est disparue ou derrière la connexion : une
+    redirection vers un autre hôte n'est qu'un refus passager."""
+    return hote is not None and (hote == "linkedin.com" or hote.endswith(".linkedin.com"))
 
 
 def _texte_de(page: Page) -> TexteLinkedIn:
@@ -243,10 +251,14 @@ def _apparition_de(offre: OffreCanonique, url: str) -> Apparition:
     return apparition
 
 
-def appliquer_texte_linkedin(offre: OffreCanonique, url: str, lu: TexteLinkedIn) -> Apparition:
-    """Pose le texte sur l'Apparition LinkedIn de `url` et reprend la ville et le contrat qui
-    manquaient (une valeur connue n'est jamais écrasée), comme `appliquer_enrichissement`."""
+def appliquer_texte_linkedin(
+    offre: OffreCanonique, url: str, lu: TexteLinkedIn, quand: datetime
+) -> Apparition:
+    """Pose le texte sur l'Apparition LinkedIn de `url`, à la date `quand`, et reprend la ville et
+    le contrat qui manquaient (une valeur connue n'est jamais écrasée), comme
+    `appliquer_enrichissement`."""
     apparition = _apparition_de(offre, url)
+    apparition.texte_lu_le = quand
     completer_offre(
         offre,
         apparition,

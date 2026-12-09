@@ -209,7 +209,9 @@ def _refus(*reponses: str | Exception) -> LectureLinkedInRefusee:
 
 
 def _http(statut: int) -> PageInaccessible:
-    return PageInaccessible(f"linkedin.com a répondu {statut}.", statut=statut)
+    return PageInaccessible(
+        f"linkedin.com a répondu {statut}.", statut=statut, hote="www.linkedin.com"
+    )
 
 
 @pytest.mark.parametrize(
@@ -283,3 +285,49 @@ def test_un_defi_anti_robot_servi_en_200_sans_description_ne_marque_pas_l_offre(
         _lire(lecteur)
 
     assert erreur.value.definitif is False
+
+
+def _lecteur_avec_redirection(repondre):
+    async def public(hote: str) -> list[str]:
+        return ["8.8.8.8"]
+
+    return PagesLinkedInHttp.pour_linkedin(
+        delai=0.0,
+        client=httpx.AsyncClient(transport=httpx.MockTransport(repondre)),
+        resoudre=public,
+        attendre=Temps().attendre,
+    )
+
+
+@pytest.mark.parametrize(
+    ("hote", "statut", "chemin", "definitif"),
+    [
+        ("evil.example", 200, "/login", False),
+        ("evil.example", 404, "/jobs/view/4000000001/", False),
+        ("evil.example", 200, "/authwall", False),
+        ("fr.linkedin.com", 200, "/authwall", True),
+        ("www.linkedin.com", 404, "/gone", True),
+        ("notlinkedin.com", 200, "/login", False),
+    ],
+)
+def test_seul_un_hote_linkedin_rend_un_refus_definitif(hote, statut, chemin, definitif):
+    def repondre(requete: httpx.Request) -> httpx.Response:
+        if requete.url.host == "www.linkedin.com" and requete.url.path != "/gone":
+            return httpx.Response(302, headers={"location": f"https://{hote}{chemin}"})
+        corps = (FIXTURES / "authwall.html").read_text()
+        return httpx.Response(statut, text=corps, headers={"content-type": "text/html"})
+
+    with pytest.raises(LectureLinkedInRefusee) as erreur:
+        _lire(_lecteur_avec_redirection(repondre))
+
+    assert erreur.value.definitif is definitif
+
+
+def test_le_log_d_un_echec_cite_les_deux_refus(caplog):
+    lecteur = _pages(PagesFausses(_http(429), _http(404)))
+
+    with caplog.at_level(logging.WARNING), pytest.raises(LectureLinkedInRefusee):
+        _lire(lecteur)
+
+    message = caplog.records[-1].getMessage()
+    assert "passager" in message and "429" in message and "404" in message

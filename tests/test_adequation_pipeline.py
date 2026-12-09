@@ -1209,3 +1209,70 @@ def test_sans_lecture_linkedin_aucune_requete_n_est_faite_et_l_offre_reste_sur_s
         Settings(linkedin_delai_lectures=12.0, llm_cassettes=tmp_path), engine
     )
     assert appels == [{"delai": 12.0}]
+
+
+def test_le_texte_lu_par_l_adequation_porte_sa_date_de_lecture(engine, evaluer):
+    offre_id = _offre_linkedin(engine)
+
+    evaluer(
+        offre_id,
+        {"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER},
+        pages_linkedin=PagesLinkedInFactice(TexteLinkedIn(TEXTE_LINKEDIN)),
+    )
+
+    with Session(engine) as session:
+        (apparition,) = session.get_one(OffreCanonique, offre_id).apparitions
+        assert apparition.texte_lu_le is not None
+
+
+def test_la_reprise_apres_une_panne_d_une_offre_linkedin_a_l_aveugle_ne_relit_pas_la_page(
+    engine, facade, a_l_aveugle, monkeypatch
+):
+    pre_tri = {**PRE_TRI_RETENUE, "contrat": "stage", "estimation": 10}
+    offre_id = a_l_aveugle(_offre_linkedin(engine))
+    pages = PagesLinkedInFactice(TexteLinkedIn(TEXTE_LINKEDIN))
+    pipeline = PipelineAdequation(
+        engine=engine,
+        socle=SocleLLM(FauxModeles({"pre_tri": pre_tri}), JournalCouts(engine)),
+        contexte=ContexteMcp(facade),
+        registre_ats={},
+        horloge=HorlogeReglable(INSTANT),
+        pages_linkedin=pages,
+    )
+    texte_complet = pipeline._texte_complet
+
+    def en_panne(_offre_id: int, *_):
+        raise OSError("réseau")
+
+    monkeypatch.setattr(pipeline, "_texte_complet", en_panne)
+    with pytest.raises(OSError):
+        asyncio.run(pipeline.evaluer(offre_id))  # le Pré-tri est enregistré, le texte déjà lu
+    monkeypatch.setattr(pipeline, "_texte_complet", texte_complet)
+
+    asyncio.run(pipeline.evaluer(offre_id))  # la reprise du travail
+
+    assert len(pages.urls) == 1
+    with Session(engine) as session:
+        assert session.get(OffreCanonique, offre_id).texte_le_plus_long == TEXTE_LINKEDIN
+
+
+def test_une_panne_reseau_non_attrapee_pendant_la_lecture_est_reprise_sans_rien_avoir_paye(
+    engine, pipeline
+):
+    class PagesEnPanne(PagesLinkedInFactice):
+        async def lire(self, url: str) -> TexteLinkedIn:
+            if not self.urls:
+                self.urls.append(url)
+                raise OSError("réseau")
+            return await super().lire(url)
+
+    offre_id = _offre_linkedin(engine)
+    modeles = FauxModeles({"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER})
+    evaluateur = pipeline(modeles, pages_linkedin=PagesEnPanne(TexteLinkedIn(TEXTE_LINKEDIN)))
+
+    with pytest.raises(OSError):
+        asyncio.run(evaluateur.evaluer(offre_id))
+    assert modeles.appels == []  # lue avant le Pré-tri : rien n'a été payé
+    adequation = asyncio.run(evaluateur.evaluer(offre_id))
+
+    assert adequation.complete.texte_complet is True
