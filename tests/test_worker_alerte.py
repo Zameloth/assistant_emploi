@@ -33,7 +33,8 @@ class PipelineDejaFait:
     def __init__(self, engine) -> None:
         self._engine = engine
 
-    async def evaluer(self, offre_id: int) -> AdequationLue:
+    async def evaluer(self, offre_id: int, *, reevaluer: bool = False) -> AdequationLue:
+        self.reevaluer = reevaluer
         with Session(self._engine) as session:
             adequation = derniere_adequation(session, offre_id)
         assert adequation is not None
@@ -57,7 +58,7 @@ def push(engine, monkeypatch) -> PushFactice:
     get_engine.cache_clear()
 
 
-def _evaluer_dans_le_worker(engine, offre_id: int) -> dict[str, dict]:
+def _evaluer_dans_le_worker(engine, offre_id: int, *, reevaluer: bool = False) -> dict[str, dict]:
     """Les travaux de la file après passage du worker, par nom de tâche."""
     connector = InMemoryConnector()
     file = App(connector=connector)
@@ -67,7 +68,7 @@ def _evaluer_dans_le_worker(engine, offre_id: int) -> dict[str, dict]:
 
     async def scenario():
         async with file.open_async():
-            await mettre_en_file_adequation(file, offre_id)
+            await mettre_en_file_adequation(file, offre_id, reevaluer=reevaluer)
         await worker.run_worker_async(wait=False, install_signal_handlers=False)
 
     asyncio.run(scenario())
@@ -104,6 +105,22 @@ def test_une_offre_a_l_aveugle_met_la_notification_neutre_en_file_quel_que_soit_
         "Ingénieur data · Pixelia",
         "Ingénieur data · Cobaltix",
     ]
+
+
+def test_une_reevaluation_de_rattrapage_ne_notifie_rien_meme_a_l_aveugle(
+    engine, evaluer, a_l_aveugle, push
+):
+    """Le rattrapage du texte (#105) refait des Adéquations : une notification neutre en plus
+    redirait à Théo « une Offre à labelliser » qu'il a déjà reçue, et un Verdict postuler tardif
+    ne mérite pas une Alerte immédiate."""
+    aveugle = a_l_aveugle(evaluer("Pixelia", score=91.0, alerte=True))
+    ordinaire = evaluer("Cobaltix", score=91.0, alerte=True)
+
+    for offre in (aveugle, ordinaire):
+        travaux = _evaluer_dans_le_worker(engine, offre, reevaluer=True)
+        assert list(travaux) == ["adequation.evaluer"]
+
+    assert push.envoyees == []
 
 
 def test_une_offre_non_marquee_ne_met_aucune_alerte_en_file(engine, evaluer, push):

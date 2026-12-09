@@ -25,6 +25,11 @@ class ReferenceUrl:
         return self.cle_ats.split(":", 2)[1] if self.cle_ats else None
 
     @property
+    def id_source(self) -> str | None:
+        """L'ID de l'Offre chez sa Source (celui de `cle_source`)."""
+        return self.cle_source.split(":", 1)[1] if self.cle_source else None
+
+    @property
     def id_offre(self) -> str | None:
         """L'ID de l'Offre chez l'ATS (celui de `cle_ats`)."""
         return self.cle_ats.split(":", 2)[2] if self.cle_ats else None

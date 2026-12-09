@@ -37,9 +37,12 @@ def connector_depuis_url(database_url: str) -> PsycopgConnector:
     return PsycopgConnector(conninfo=conninfo.render_as_string(hide_password=False))
 
 
-async def mettre_en_file_adequation(job_queue: App, offre_id: int) -> int | None:
+async def mettre_en_file_adequation(
+    job_queue: App, offre_id: int, *, reevaluer: bool = False
+) -> int | None:
     """Met en file l'Adéquation d'une Offre ; renvoie l'identifiant du travail, ou `None` si
-    elle y attend déjà.
+    elle y attend déjà. Avec `reevaluer` (le rattrapage du texte des Offres LinkedIn, #105), une
+    nouvelle Adéquation est enregistrée à côté de l'ancienne, sans notification.
 
     Le `queueing_lock` refuse un second travail en attente pour la même Offre, le `lock`
     empêche deux workers de l'évaluer en même temps : l'Offre n'est pas payée deux fois. Le
@@ -48,6 +51,8 @@ async def mettre_en_file_adequation(job_queue: App, offre_id: int) -> int | None
     verrou = f"adequation:{offre_id}"
     tache = job_queue.configure_task(name=NOM_TRAVAIL_ADEQUATION, queueing_lock=verrou, lock=verrou)
     try:
+        if reevaluer:
+            return await tache.defer_async(offre_id=offre_id, reevaluer=True)
         return await tache.defer_async(offre_id=offre_id)
     except AlreadyEnqueued:
         return None

@@ -12,7 +12,7 @@ import json
 import re
 import socket
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from html import unescape
 from html.parser import HTMLParser
 from typing import Any, Protocol
@@ -29,13 +29,28 @@ _BLOCS = {
     "article", "header", "footer", "nav", "main", "table", "dt", "dd", "pre", "blockquote",
 }  # fmt: skip
 _BRUIT = {"nav", "footer", "aside", "button", "select", "dialog"}
+_VIDES = {
+    "area",
+    "base",
+    "br",
+    "col",
+    "embed",
+    "hr",
+    "img",
+    "input",
+    "link",
+    "meta",
+    "source",
+    "wbr",
+}
 
 
 class _LecteurHtml(HTMLParser):
     """Texte lisible d'une page, blocs JSON-LD rencontrés."""
 
-    def __init__(self) -> None:
+    def __init__(self, classes_blocs: tuple[str, ...] = ()) -> None:
         super().__init__(convert_charrefs=True)
+        self._classes_blocs = classes_blocs
         self._morceaux: list[str] = []
         self._ignore = 0
         self._titre = False
@@ -48,10 +63,21 @@ class _LecteurHtml(HTMLParser):
         self._dans_h1 = False
         self._debut_h1 = 0
         self.texte_h1 = ""
+        self._bloc: tuple[str, int, int] | None = (
+            None  # (classe, début dans `_morceaux`, profondeur)
+        )
+        self.blocs: dict[str, str] = {}
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag == "title":
             self._titre = True
+        if self._bloc is not None and tag not in _VIDES:
+            self._bloc = (self._bloc[0], self._bloc[1], self._bloc[2] + 1)
+        elif self._bloc is None and not self._ignore and self._classes_blocs:
+            classes = (dict(attrs).get("class") or "").split()
+            classe = next((c for c in self._classes_blocs if c in classes), None)
+            if classe is not None and classe not in self.blocs:
+                self._bloc = (classe, len(self._morceaux), 1)
         if tag == "meta":
             meta = dict(attrs)
             if (meta.get("name") or "").lower() == "description":
@@ -76,6 +102,14 @@ class _LecteurHtml(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if tag == "title":
             self._titre = False
+        if self._bloc is not None and tag not in _VIDES:
+            classe, debut, profondeur = self._bloc
+            if profondeur > 1:
+                self._bloc = (classe, debut, profondeur - 1)
+            else:
+                if texte := self._texte_depuis(debut):
+                    self.blocs[classe] = texte
+                self._bloc = None
         if tag == "h1":
             self._dans_h1 = False
         if tag == "script":
@@ -101,14 +135,20 @@ class _LecteurHtml(HTMLParser):
         Offres (résultats, similaires) que les portails mettent avant."""
         return self._h1 == 1
 
-    def texte(self) -> str:
-        morceaux = self._morceaux[self._debut_h1 :] if self.ancre else self._morceaux
+    @staticmethod
+    def _lignes(morceaux: list[str]) -> str:
         lignes = (" ".join(ligne.split()) for ligne in "".join(morceaux).splitlines())
         return "\n".join(ligne for ligne in lignes if ligne)
 
+    def _texte_depuis(self, debut: int) -> str:
+        return self._lignes(self._morceaux[debut:])
 
-def _lire(html: str) -> _LecteurHtml:
-    lecteur = _LecteurHtml()
+    def texte(self) -> str:
+        return self._lignes(self._morceaux[self._debut_h1 :] if self.ancre else self._morceaux)
+
+
+def _lire(html: str, classes_blocs: tuple[str, ...] = ()) -> _LecteurHtml:
+    lecteur = _LecteurHtml(classes_blocs)
     lecteur.feed(html)
     lecteur.close()
     return lecteur
@@ -197,18 +237,26 @@ class Page:
     """Les champs du bloc JSON-LD `JobPosting` de la page, quand elle en porte un."""
     indices: IndicesPage = IndicesPage()
     """Titre, `<h1>` et méta de la page : ils désignent l'Offre visée."""
+    blocs: dict[str, str] = field(default_factory=dict)
+    """Le texte du premier bloc non vide de chacune des classes CSS demandées (`classes_blocs`),
+    sans le reste de la page ; une classe absente de la page, ou au bloc vide, n'a pas d'entrée."""
+    url_finale: str | None = None
+    """L'adresse de la page lue, après les redirections suivies (vide pour une page lue d'un
+    HTML déjà en main). Une redirection vers une page de connexion s'y reconnaît."""
 
 
 def _propre(texte: str) -> str | None:
     return " ".join(texte.split()) or None
 
 
-def lire_page(html: str) -> Page:
-    """Le texte, les champs JSON-LD et les indices d'une page HTML."""
-    lecteur = _lire(html)
+def lire_page(html: str, *, classes_blocs: tuple[str, ...] = ()) -> Page:
+    """Le texte, les champs JSON-LD et les indices d'une page HTML, et le texte des blocs des
+    `classes_blocs` demandées (la description d'une Offre que le portail isole dans un bloc)."""
+    lecteur = _lire(html, classes_blocs)
     return Page(
         texte=_texte(lecteur),
         offre=_offre_json_ld(lecteur.blocs_json_ld),
+        blocs=lecteur.blocs,
         indices=IndicesPage(
             titre_page=_propre(lecteur.titre),
             h1=_propre(lecteur.texte_h1) if lecteur.ancre else None,
@@ -220,6 +268,13 @@ def lire_page(html: str) -> Page:
 
 class PageInaccessible(Exception):
     """La page de l'URL n'a pas pu être lue ; le message dit pourquoi, pour l'utilisateur."""
+
+    def __init__(self, message: str, *, statut: int | None = None, hote: str | None = None) -> None:
+        super().__init__(message)
+        self.hote = hote
+        """L'hôte qui a répondu, après les redirections suivies."""
+        self.statut = statut
+        """Le code HTTP de la réponse, quand il y en a une (absent : panne réseau, délai)."""
 
 
 class Pages(Protocol):
@@ -255,8 +310,13 @@ class PagesHttpx:
     """
 
     def __init__(
-        self, client: httpx.AsyncClient | None = None, *, resoudre: Resolveur = resoudre_hote
+        self,
+        client: httpx.AsyncClient | None = None,
+        *,
+        resoudre: Resolveur = resoudre_hote,
+        classes_blocs: tuple[str, ...] = (),
     ) -> None:
+        self._classes_blocs = classes_blocs
         self._client = client or httpx.AsyncClient(
             timeout=DELAI_PAR_DEFAUT,
             headers={"User-Agent": "assistant-emploi", "Accept": "text/html"},
@@ -300,7 +360,11 @@ class PagesHttpx:
 
     async def _lire(self, reponse: httpx.Response, url: str, hote: str) -> Page:
         if reponse.status_code >= 400:
-            raise PageInaccessible(f"{hote} a répondu {reponse.status_code} pour cette page.")
+            raise PageInaccessible(
+                f"{hote} a répondu {reponse.status_code} pour cette page.",
+                statut=reponse.status_code,
+                hote=hote,
+            )
         type_contenu = reponse.headers.get("content-type", "text/html").lower()
         if "html" not in type_contenu and not type_contenu.startswith("text/"):
             raise PageInaccessible(f"L'adresse {url} n'est pas une page web ({type_contenu}).")
@@ -312,4 +376,4 @@ class PagesHttpx:
         html = re.sub(
             r"\x00", "", bytes(octets[:TAILLE_MAX]).decode(reponse.encoding or "utf-8", "replace")
         )
-        return lire_page(html)
+        return replace(lire_page(html, classes_blocs=self._classes_blocs), url_finale=url)

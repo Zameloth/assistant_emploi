@@ -91,6 +91,14 @@ class Apparition(Base):
     """Ce que l'email d'alerte disait de l'Offre (`Mention` : « Recrutement actif »,
     « Candidature simplifiée ») ; vide hors des alertes."""
 
+    lecture_texte_echouee_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """Quand LinkedIn a refusé la lecture de la page de l'Offre (#105) : l'Offre n'est plus
+    lue, ni reprise par le rattrapage, pour ne pas repayer une Adéquation à chaque essai."""
+
+    texte_lu_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """Quand le texte de la page LinkedIn a été posé (#105) : si l'Adéquation terminée de l'Offre
+    commence avant, elle a été faite sans lui, et le rattrapage la remet en file."""
+
     offre: Mapped[OffreCanonique] = relationship(back_populates="apparitions")
 
 
