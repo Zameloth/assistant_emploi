@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
-from sqlalchemy import Engine, Exists, Select, func, select
+from sqlalchemy import Engine, Exists, Select, and_, case, func, select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.adequation.pipeline import (
@@ -29,9 +29,13 @@ from assistant_emploi.adequation.pipeline import (
 from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.collecte.service import en_utc
 from assistant_emploi.depot.port import Depot
-from assistant_emploi.evaluation.alerte_aveugle import a_l_aveugle, est_a_l_aveugle
+from assistant_emploi.evaluation.alerte_aveugle import (
+    ORIGINES_A_L_AVEUGLE,
+    a_l_aveugle,
+    est_a_l_aveugle,
+)
 from assistant_emploi.evaluation.live_set import LabelLu, lire_label, noter_label
-from assistant_emploi.evaluation.models import MotifNoGo, ValeurLabel
+from assistant_emploi.evaluation.models import MotifNoGo, OffreGolden, ValeurLabel
 from assistant_emploi.horloge import PARIS, Horloge
 from assistant_emploi.notifications.models import PresentationOffre
 from assistant_emploi.suivi.cache import CandidatureResumee
@@ -95,15 +99,24 @@ class FicheOffre:
 
 def selection_du_tri() -> Select[tuple[OffreCanonique, datetime]]:
     """Les Offres candidates au Tri, avec la date où elles y sont entrées : celle de leur
-    première présentation, ou à défaut de leur première Adéquation terminée."""
+    première présentation, ou à défaut de leur première Adéquation terminée. Pour une Offre à
+    l'aveugle (d'alerte ou de tirage) dévoilée, celle de son dévoilement : c'est alors que Théo la
+    voit, quelle que soit l'ancienneté de son Adéquation."""
     evaluees = offres_evaluees().subquery()
+    entree = case(
+        (
+            and_(
+                OffreGolden.origine.in_(ORIGINES_A_L_AVEUGLE), OffreGolden.devoilee_le.is_not(None)
+            ),
+            OffreGolden.devoilee_le,
+        ),
+        else_=func.coalesce(PresentationOffre.presentee_le, evaluees.c.premiere_le),
+    )
     return (
-        select(
-            OffreCanonique,
-            func.coalesce(PresentationOffre.presentee_le, evaluees.c.premiere_le),
-        )
+        select(OffreCanonique, entree)
         .join(evaluees, evaluees.c.offre_id == OffreCanonique.id)
         .outerjoin(PresentationOffre, PresentationOffre.offre_id == OffreCanonique.id)
+        .outerjoin(OffreGolden, OffreGolden.offre_id == OffreCanonique.id)
         .order_by(OffreCanonique.id)
     )
 

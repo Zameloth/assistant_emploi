@@ -49,9 +49,10 @@ class OffreGolden(Base):
     ajoutee_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     origine: Mapped[OrigineGolden] = mapped_column(String(16), server_default="candidature")
     """`candidature` : l'`annonce.md` d'une Candidature passée ; `alerte` : une Offre d'alerte
-    tirée au sort, labellisée à l'aveugle depuis le Tri (#87) ; `tirage` : une Offre déjà évaluée,
-    tirée au sort par la commande ponctuelle parmi celles que Théo n'a jamais vues (#103), traitée
-    à l'aveugle comme une Offre d'alerte mais hors de la cible des 45 et sans notification."""
+    tirée au sort, labellisée à l'aveugle depuis le Tri (#87) ; `tirage` : une Offre de tirage à
+    l'aveugle, déjà évaluée, tirée au sort par la commande ponctuelle parmi celles que Théo n'a
+    jamais vues (#103), traitée à l'aveugle comme une Offre d'alerte mais hors de la cible des 45
+    et sans notification."""
     source: Mapped[str | None] = mapped_column(String)
     """La Source de l'Offre d'alerte au tirage (plafond par Source et par jour) ; vide sinon."""
     tiree_le_jour: Mapped[date | None] = mapped_column(Date)

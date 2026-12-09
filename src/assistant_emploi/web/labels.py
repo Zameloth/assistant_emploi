@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from assistant_emploi.db import get_session
 from assistant_emploi.depot.port import Depot
+from assistant_emploi.evaluation.alerte_aveugle import attend_son_entreprise_cible
 from assistant_emploi.evaluation.coherence import (
     accord_de_coherence,
     offres_de_coherence,
@@ -165,7 +166,7 @@ def _ecrire_le_label(
 ) -> tuple[bool, bool]:
     """(Offre d'alerte, Label déjà donné)."""
     golden = session.get(OffreGolden, offre_id)
-    d_alerte = golden is not None and golden.origine == "alerte"
+    d_alerte = golden is not None and attend_son_entreprise_cible(golden.origine)
     try:
         labelliser(
             session, depot, offre_id, label.valeur, horloge, motif=label.motif, note=label.note

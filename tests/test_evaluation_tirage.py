@@ -22,7 +22,7 @@ HORLOGE = HorlogeReglable(dt.datetime(2026, 12, 9, 9, tzinfo=PARIS))
 
 
 def _population(
-    session: Session, *, pre_tri=20, critere=15, passer=20, sous_condition=7, postuler=5
+    session: Session, *, pre_tri=20, critere=15, passer=20, sous_condition=7, postuler=11
 ) -> dict[str, list[int]]:
     """Des Offres évaluées, par étape de leur dernière Adéquation (entreprises fictives)."""
     ids: dict[str, list[int]] = {k: [] for k in ("pre_tri", "critere", "passer", "sc", "postuler")}
@@ -32,8 +32,8 @@ def _population(
             nom = f"Entreprise {sum(len(v) for v in ids.values())}"
             ids[strate].append(evaluer_offre_fictive(session, nom, **options))
 
-    _ajouter("pre_tri", pre_tri, eliminee=True)
-    _ajouter("critere", critere, eliminee_par_critere=True)
+    _ajouter("pre_tri", pre_tri, elimination="pre_tri")
+    _ajouter("critere", critere, elimination="texte_complet")
     _ajouter("passer", passer, verdict="passer", score=30.0)
     _ajouter("sc", sous_condition, verdict="postuler_sous_condition", score=65.0)
     _ajouter("postuler", postuler, verdict="postuler", score=80.0)
@@ -54,10 +54,11 @@ def test_le_tirage_respecte_les_effectifs_par_strate_et_les_ecrit_comme_offres_t
         "critere_eliminatoire": 10,
         "passer": 12,
         "sous_condition": 7,
+        "postuler": 8,
     }
     with Session(engine) as session:
         golden = _golden(session)
-    assert len(golden) == 41
+    assert len(golden) == 49
     assert {g.origine for g in golden} == {"tirage"}
     assert all(g.id_golden == f"tirage_{g.offre_id}" for g in golden)
     assert all(g.devoilee_le is None for g in golden)
@@ -66,7 +67,7 @@ def test_le_tirage_respecte_les_effectifs_par_strate_et_les_ecrit_comme_offres_t
     assert len(tires & set(ids["critere"])) == 10
     assert len(tires & set(ids["passer"])) == 12
     assert tires >= set(ids["sc"])
-    assert not tires & set(ids["postuler"])  # aucune strate « postuler »
+    assert len(tires & set(ids["postuler"])) == 8
     assert EFFECTIFS_PAR_DEFAUT["sous_condition"] is None
 
 
@@ -104,6 +105,7 @@ def test_les_effectifs_se_reglent_et_une_strate_plus_petite_donne_moins_d_offres
                 "critere_eliminatoire": 2,
                 "passer": 0,
                 "sous_condition": 4,
+                "postuler": 1,
             },
         )
 
@@ -112,14 +114,16 @@ def test_les_effectifs_se_reglent_et_une_strate_plus_petite_donne_moins_d_offres
         "critere_eliminatoire": 2,
         "passer": 0,
         "sous_condition": 4,
+        "postuler": 1,
     }
     assert rapport.disponibles == {
         "pre_tri": 3,
         "critere_eliminatoire": 15,
         "passer": 20,
         "sous_condition": 7,
+        "postuler": 11,
     }
-    assert len(_tires(engine)) == 9
+    assert len(_tires(engine)) == 10
 
 
 def test_ne_sont_tirables_que_les_offres_ni_triees_ni_labellisees_ni_deja_au_golden_set(engine):
@@ -154,12 +158,12 @@ def test_les_offres_evaluees_sans_texte_complet_sont_exclues_et_comptees(engine)
         sans_texte = [
             evaluer_offre_fictive(session, "Résumé seul 1", verdict="passer", texte_complet=False),
             evaluer_offre_fictive(
-                session, "Résumé seul 2", eliminee_par_critere=True, texte_complet=False
+                session, "Résumé seul 2", elimination="texte_complet", texte_complet=False
             ),
         ]
         # Éliminée au Pré-tri : le texte complet n'est jamais lu (`texte_complet` nul), et c'est
         # justement la strate des fausses éliminations à mesurer : elle reste tirable.
-        pre_tri = evaluer_offre_fictive(session, "Pré-tri", eliminee=True)
+        pre_tri = evaluer_offre_fictive(session, "Pré-tri", elimination="pre_tri")
 
         rapport = tirer_pour_le_golden_set(session, HORLOGE)
 
@@ -184,7 +188,8 @@ def test_le_dry_run_n_ecrit_rien_et_ne_montre_que_des_effectifs(engine, capsys):
     assert "10 éliminées par un Critère éliminatoire sur 15" in sortie
     assert "12 « passer » sur 20" in sortie
     assert "7 « postuler sous condition » sur 7" in sortie
-    assert "1 Offre exclue" in sortie and "texte complet" in sortie
+    assert "8 « postuler » sur 11" in sortie
+    assert "1 Offre exclue" in sortie and "texte connu" in sortie
     assert "dry-run" in sortie
     # Ni identité d'Offre, ni score, ni Verdict d'une Offre.
     assert "Entreprise" not in sortie and "Résumé Seul" not in sortie
@@ -199,12 +204,94 @@ def test_la_commande_ecrit_le_tirage_avec_la_graine_et_les_effectifs_donnes(engi
         _population(session)
 
     code = main(
-        ["--graine", "5", "--pre-tri", "2", "--critere-eliminatoire", "1", "--passer", "3"],
+        [
+            "--graine",
+            "5",
+            "--pre-tri",
+            "2",
+            "--critere-eliminatoire",
+            "1",
+            "--passer",
+            "3",
+            "--postuler",
+            "4",
+        ],
         engine=engine,
         horloge=HORLOGE,
     )
 
     assert code == 0
     with Session(engine) as session:
-        assert len(_golden(session)) == 2 + 1 + 3 + 7
-    assert "13 Offres tirées" in capsys.readouterr().out
+        assert len(_golden(session)) == 2 + 1 + 3 + 7 + 4
+    assert "17 Offres tirées" in capsys.readouterr().out
+
+
+class _HorlogeQuiAvance(HorlogeReglable):
+    """Une horloge comme la réelle : chaque lecture est plus tardive que la précédente."""
+
+    def maintenant(self):
+        instant = super().maintenant()
+        self.avancer(dt.timedelta(microseconds=1))
+        return instant
+
+
+def test_l_ordre_de_la_pile_des_labels_ne_suit_pas_les_strates(engine):
+    from assistant_emploi.evaluation.golden_set import offres_du_golden_set
+
+    with Session(engine) as session, session.begin():
+        ids = _population(session)
+        tirer_pour_le_golden_set(
+            session, _HorlogeQuiAvance(dt.datetime(2026, 12, 9, 9, tzinfo=PARIS))
+        )
+    with Session(engine) as session:
+        pile = [o.offre_id for o in offres_du_golden_set(session)]
+
+    # Un seul instant pour tout le tirage : l'ordre est celui des identifiants, qui ne dit rien
+    # de la strate (sinon les premières Offres seraient toutes éliminées au Pré-tri).
+    assert pile == sorted(pile)
+    assert len({o.ajoutee_le for o in _golden(Session(engine))}) == 1
+    assert set(pile[:12]) != set(ids["pre_tri"][:12])
+
+
+def test_les_offres_sans_texte_connu_sont_exclues_meme_au_pre_tri_et_comptees_une_fois(engine):
+    with Session(engine) as session, session.begin():
+        avec_texte = evaluer_offre_fictive(session, "Avec texte", elimination="pre_tri")
+        # Un résumé seul (alerte LinkedIn) trahirait sa strate : ni texte, ni tirage.
+        sans_texte = [
+            evaluer_offre_fictive(session, "Sans texte 1", elimination="pre_tri", texte=None),
+            evaluer_offre_fictive(session, "Sans texte 2", verdict="passer", texte="  "),
+            evaluer_offre_fictive(
+                session, "Sans texte 3", verdict="passer", texte=None, texte_complet=False
+            ),
+        ]
+
+        rapport = tirer_pour_le_golden_set(session, HORLOGE)
+
+    assert rapport.exclues_sans_texte_complet == 3
+    assert _tires(engine) == {avec_texte}
+    assert not _tires(engine) & set(sans_texte)
+
+
+def test_la_commande_refuse_un_second_tirage_sauf_avec_force_et_le_dry_run_le_signale(
+    engine, capsys
+):
+    from assistant_emploi.evaluation.tirage import main
+
+    with Session(engine) as session, session.begin():
+        _population(session, pre_tri=30, critere=30, passer=30, sous_condition=0, postuler=30)
+    assert main([], engine=engine, horloge=HORLOGE) == 0
+    premier = len(_tires(engine))
+    capsys.readouterr()
+
+    assert main([], engine=engine, horloge=HORLOGE) == 1
+    refus = capsys.readouterr()
+    assert "--force" in refus.err and f"{premier} Offres" in refus.err
+    assert len(_tires(engine)) == premier
+
+    assert main(["--dry-run"], engine=engine, horloge=HORLOGE) == 0
+    sortie = capsys.readouterr().out
+    assert f"{premier} Offres de tirage" in sortie and "--force" in sortie
+    assert len(_tires(engine)) == premier
+
+    assert main(["--force"], engine=engine, horloge=HORLOGE) == 0
+    assert len(_tires(engine)) == 2 * premier

@@ -68,7 +68,7 @@ def test_plus_tard_n_est_pas_une_decision_mais_pas_interesse_en_est_une(
 
 
 def test_une_offre_eliminee_ne_passe_jamais_en_ignoree(evaluer, passer_la_tache, session):
-    eliminee = evaluer("Pixelia", eliminee=True, evaluee_le=_evaluee_le(1))
+    eliminee = evaluer("Pixelia", elimination="pre_tri", evaluee_le=_evaluee_le(1))
     a_passer = evaluer("Cobaltix", verdict="passer", score=20.0, evaluee_le=_evaluee_le(1))
 
     passer_la_tache()
@@ -80,7 +80,7 @@ def test_une_offre_eliminee_ne_passe_jamais_en_ignoree(evaluer, passer_la_tache,
 def test_une_offre_a_l_aveugle_ne_passe_jamais_en_ignoree_ni_ne_trahit_son_pre_tri(
     evaluer, a_l_aveugle, passer_la_tache, session
 ):
-    eliminee = a_l_aveugle(evaluer("Pixelia", eliminee=True, evaluee_le=_evaluee_le(1)))
+    eliminee = a_l_aveugle(evaluer("Pixelia", elimination="pre_tri", evaluee_le=_evaluee_le(1)))
     ordinaire = a_l_aveugle(evaluer("Cobaltix", evaluee_le=_evaluee_le(1)))
 
     passer_la_tache()
@@ -93,7 +93,9 @@ def test_une_offre_a_l_aveugle_ne_passe_jamais_en_ignoree_ni_ne_trahit_son_pre_t
 def test_une_offre_tirage_ne_passe_jamais_en_ignoree_non_plus(
     evaluer, a_l_aveugle, passer_la_tache, session
 ):
-    eliminee = a_l_aveugle(evaluer("Pixelia", eliminee=True, evaluee_le=_evaluee_le(1)), "tirage")
+    eliminee = a_l_aveugle(
+        evaluer("Pixelia", elimination="pre_tri", evaluee_le=_evaluee_le(1)), "tirage"
+    )
     a_passer = a_l_aveugle(
         evaluer("Cobaltix", verdict="passer", score=20.0, evaluee_le=_evaluee_le(1)), "tirage"
     )
@@ -103,6 +105,25 @@ def test_une_offre_tirage_ne_passe_jamais_en_ignoree_non_plus(
     assert lire_fiche(session, eliminee).decision is None
     assert lire_fiche(session, a_passer).decision is None
     assert {o.offre.id for o in lire_tri(session).pile} == {eliminee, a_passer}
+
+
+@pytest.mark.parametrize("origine", ["alerte", "tirage"])
+def test_le_delai_d_une_offre_a_l_aveugle_court_depuis_son_devoilement(
+    evaluer, a_l_aveugle, passer_la_tache, session, origine
+):
+    from assistant_emploi.evaluation.golden_set import devoiler
+
+    # Évaluées il y a 25 jours, jamais présentées : sans le dévoilement, elles seraient ignorées.
+    recente = a_l_aveugle(evaluer("Pixelia", evaluee_le=_evaluee_le(8)), origine)
+    ancienne = a_l_aveugle(evaluer("Cobaltix", evaluee_le=_evaluee_le(8)), origine)
+    devoiler(session, recente, HorlogeReglable(datetime(2026, 12, 2, 8, tzinfo=UTC)))
+    devoiler(session, ancienne, HorlogeReglable(datetime(2026, 11, 10, 8, tzinfo=UTC)))
+    session.commit()
+
+    passer_la_tache()
+
+    session.expire_all()
+    assert [lire_fiche(session, o).decision for o in (recente, ancienne)] == [None, "ignoree"]
 
 
 def test_le_delai_court_depuis_la_premiere_adequation_meme_apres_une_reevaluation(

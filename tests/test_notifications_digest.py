@@ -62,7 +62,7 @@ def test_le_digest_titre_le_nombre_d_offres_et_cite_les_trois_meilleures(evaluer
 def test_les_offres_passer_eliminees_ou_deja_triees_ne_sont_pas_a_regarder(evaluer, session, push):
     evaluer("Pixelia", score=70.0)
     evaluer("Cobaltix", verdict="passer", score=20.0)
-    evaluer("Verdalia", eliminee=True)
+    evaluer("Verdalia", elimination="pre_tri")
     ecartee = evaluer("Lumidoc", score=90.0)
     ecarter(session, ecartee, LE_4_DECEMBRE, note="trop loin")
     session.commit()
@@ -76,7 +76,7 @@ def test_les_offres_passer_eliminees_ou_deja_triees_ne_sont_pas_a_regarder(evalu
 
 def test_un_jour_sans_offre_a_regarder_aucune_notification_ne_part(evaluer, session, push):
     evaluer("Cobaltix", verdict="passer", score=20.0)
-    evaluer("Verdalia", eliminee=True)
+    evaluer("Verdalia", elimination="pre_tri")
 
     resultat = envoyer_digest(session, push, horloge=LE_4_DECEMBRE)
 

@@ -78,8 +78,8 @@ def test_les_alertes_immediates_viennent_en_tete_puis_les_meilleurs_scores(clien
 def test_les_offres_a_passer_ou_eliminees_sont_seulement_comptees(client, evaluer):
     a_trier = evaluer("Pixelia")
     evaluer("Cobaltix", verdict="passer", score=30.0)
-    evaluer("Brumeval", eliminee=True)
-    evaluer("Ondalis", eliminee=True)
+    evaluer("Brumeval", elimination="pre_tri")
+    evaluer("Ondalis", elimination="pre_tri")
 
     tri = client.get("/api/tri").json()
 
@@ -247,7 +247,7 @@ def test_une_offre_a_l_aveugle_est_dans_la_pile_quel_que_soit_son_verdict_sans_e
     client, evaluer, a_l_aveugle
 ):
     a_passer = a_l_aveugle(evaluer("Cobaltix", verdict="passer", score=20.0))
-    eliminee = a_l_aveugle(evaluer("Brumeval", eliminee=True))
+    eliminee = a_l_aveugle(evaluer("Brumeval", elimination="pre_tri"))
     evaluer("Ondalis", verdict="passer", score=30.0)
 
     tri = client.get("/api/tri").json()
@@ -333,7 +333,7 @@ def test_une_offre_tirage_n_expose_ni_score_ni_verdict_ni_motifs_du_pre_tri_ni_r
     client, evaluer, a_l_aveugle
 ):
     ordinaire = evaluer("Pixelia", score=99.0, alerte=True)
-    eliminee = a_l_aveugle(evaluer("Brumeval", eliminee=True), "tirage")
+    eliminee = a_l_aveugle(evaluer("Brumeval", elimination="pre_tri"), "tirage")
     forte = a_l_aveugle(evaluer("Cobaltix", score=95.5, alerte=True, condition="Remote."), "tirage")
 
     reponse = client.get("/api/tri")

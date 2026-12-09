@@ -313,7 +313,13 @@ with Session(engine) as session, session.begin():
     tirer_pour_le_golden_set(
         session,
         horloge,
-        effectifs={"pre_tri": 0, "critere_eliminatoire": 0, "passer": 1, "sous_condition": 0},
+        effectifs={
+            "pre_tri": 0,
+            "critere_eliminatoire": 0,
+            "passer": 1,
+            "sous_condition": 0,
+            "postuler": 0,
+        },
     )
     # Deux Offres du golden set labellisées il y a trois semaines : le mode cohérence les
     # re-présente.

@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
-from assistant_emploi.adequation.models import Adequation, EtapeAdequation
+from assistant_emploi.adequation.models import Adequation, EtapeAdequation, EtapeElimination
 from assistant_emploi.adequation.score import Verdict
 from assistant_emploi.collecte.service import enregistrer_offre
 
@@ -27,8 +27,7 @@ def evaluer_offre_fictive(
     verdict: Verdict = "postuler",
     score: float = 72.0,
     alerte: bool = False,
-    eliminee: bool = False,
-    eliminee_par_critere: bool = False,
+    elimination: EtapeElimination | None = None,
     texte_complet: bool = True,
     etape: EtapeAdequation = "terminee",
     texte: str | None = "Nous cherchons un ingénieur data. Python, SQL.",
@@ -39,8 +38,9 @@ def evaluer_offre_fictive(
     """Enregistre l'Offre (rattachée par son URL, `https://example.com/<entreprise>/1` par
     défaut, si elle existe déjà) et lui ajoute une Adéquation ; renvoie l'identifiant de l'Offre.
 
-    `eliminee` : écartée au Pré-tri ; `eliminee_par_critere` : écartée par un Critère éliminatoire
-    à l'Adéquation complète ; `texte_complet=False` : évaluée sur son seul résumé.
+    `elimination` : l'étape où un Critère éliminatoire écarte l'Offre (`pre_tri` : sans Adéquation
+    complète ; `texte_complet` : à l'Adéquation complète) ; `texte_complet=False` : évaluée sur son
+    seul résumé.
     `etape="pre_tri_fait"` : Adéquation complète à faire.
     """
     offre = enregistrer_offre(
@@ -53,24 +53,18 @@ def evaluer_offre_fictive(
         texte=texte,
         vue_le=datetime(2026, 12, 1, tzinfo=UTC),
     ).offre
-    complete = not eliminee and etape == "terminee"
+    complete = elimination != "pre_tri" and etape == "terminee"
     session.add(
         Adequation(
             offre_id=offre.id,
             evaluee_le=evaluee_le,
-            etape="terminee" if eliminee else etape,
+            etape="terminee" if elimination == "pre_tri" else etape,
             version_prompt_pre_tri="pre_tri.v1",
             modele_pre_tri="factice",
             estimation=60,
             champs={"titre": "Ingénieur data"},
-            eliminations=[{"critere": "contrat", "motif": "stage"}]
-            if eliminee or eliminee_par_critere
-            else [],
-            etape_elimination="pre_tri"
-            if eliminee
-            else "texte_complet"
-            if eliminee_par_critere
-            else None,
+            eliminations=[{"critere": "contrat", "motif": "stage"}] if elimination else [],
+            etape_elimination=elimination,
             version_prompt="adequation_complete.v1" if complete else None,
             modele="factice" if complete else None,
             texte_complet=texte_complet if complete else None,

@@ -60,9 +60,9 @@ def offres_de_coherence(
         for o in golden.offres
         if o.label.donne_le is not None and o.label.donne_le <= limite
     }
-    # Pas les Offres d'alerte ni `tirage` : Théo a vu leur score juste après leur Label, il ne les
-    # relit plus à l'aveugle.
-    alertes = set(
+    # Pas les Offres d'alerte ni de tirage à l'aveugle : Théo a vu leur score juste après leur
+    # Label, il ne les relit plus à l'aveugle.
+    vues_a_l_aveugle = set(
         session.scalars(
             select(OffreGolden.id_golden).where(OffreGolden.origine.in_(ORIGINES_A_L_AVEUGLE))
         )
@@ -70,7 +70,9 @@ def offres_de_coherence(
     candidates = [
         o
         for o in offres_du_golden_set(session)
-        if o.id_golden in anciennes and o.id_golden not in deja and o.id_golden not in alertes
+        if o.id_golden in anciennes
+        and o.id_golden not in deja
+        and o.id_golden not in vues_a_l_aveugle
     ]
     return sorted(candidates, key=_ordre)[: max(restantes, 0)]
 

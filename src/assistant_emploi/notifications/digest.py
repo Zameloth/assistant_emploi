@@ -27,7 +27,7 @@ from datetime import date, datetime
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from assistant_emploi.evaluation.alerte_aveugle import offres_tirage
+from assistant_emploi.evaluation.tirage import offres_tirage
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.notifications.libelles import intitule_offre
 from assistant_emploi.notifications.models import DigestEnvoye
@@ -89,8 +89,8 @@ def envoyer_digest(
     """Envoie le Digest du jour ; `None` (rien n'est envoyé) un jour sans Offre à regarder, ou
     si le Digest du jour est déjà parti. L'appelant commite."""
     jour = horloge.aujourd_hui()
-    # Les Offres `tirage` (#103) n'ont pas de Digest : à l'aveugle, ou dévoilées, Théo les a vues
-    # au Tri.
+    # Les Offres de tirage à l'aveugle (#103) n'ont pas de Digest : à l'aveugle, ou dévoilées,
+    # Théo les a vues au Tri.
     ecartees = offres_presentees(session) | offres_tirage(session)
     nouvelles = [o for o in lire_tri(session).pile if o.offre.id not in ecartees]
     if not nouvelles or session.get(DigestEnvoye, jour) is not None:

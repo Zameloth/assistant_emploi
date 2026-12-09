@@ -104,7 +104,7 @@ def _tete(distant: Path) -> str:
 @pytest.mark.parametrize(
     "options",
     [
-        {"url": URL_ORME, "eliminee": True},  # écartée au Pré-tri
+        {"url": URL_ORME, "elimination": "pre_tri"},  # écartée au Pré-tri
         {"url": URL_ORME, "evaluee": False},  # pas encore pré-triée
         {"url": "https://carrieres.example.com/orme/offres/12"},  # lien sans ATS supporté
         {"url": "https://orme.wd3.myworkdayjobs.com/fr-FR/Carrieres/job/Paris/Data_R123"},

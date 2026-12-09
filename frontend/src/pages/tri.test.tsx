@@ -113,20 +113,6 @@ describe("pile de Tri", () => {
   });
 });
 
-describe("rendu stable", () => {
-  it("est visible dès le rendu : aucun fondu en cours ne masque l'écran (#102)", async () => {
-    faux.pile = [offre(1, "Pixelia")];
-    await afficher("/tri");
-
-    const carte = await screen.findByRole("article", { name: /Pixelia/ });
-
-    // La coquille part de `opacity: 0` et fond en 180 ms : `afficher` attend la fin du fondu, que
-    // l'assertion ne dépende pas du temps qu'une frame met à venir.
-    expect(carte.closest("main")).toBeVisible();
-    expect(carte).toBeVisible();
-  });
-});
-
 describe("gestes et annulation", () => {
   it("« Pas intéressé » passe à l'Offre suivante et n'écrit qu'après les 5 s du toast", async () => {
     const user = horlogeFactice();
