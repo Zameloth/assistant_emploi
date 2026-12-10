@@ -256,16 +256,21 @@ class PipelineAdequation:
 
     @classmethod
     def depuis_reglages(
-        cls, reglages: Settings, engine: Engine, client_ats: Client | None = None
+        cls,
+        reglages: Settings,
+        engine: Engine,
+        client_ats: Client | None = None,
+        pages_linkedin: PagesLinkedIn | None = None,
     ) -> "PipelineAdequation":
         """Le pipeline de production : socle LLM selon `LLM_MODE`, façade MCP du service Dépôt,
         API publiques des ATS (par `client_ats`, le client partagé du processus, ou un client
-        à lui), page publique des Offres LinkedIn, horloge réelle, étage `LLM_ETAGE_ADEQUATION`."""
-        pages_linkedin = (
-            PagesLinkedInHttp.pour_linkedin(delai=reglages.linkedin_delai_lectures)
-            if reglages.linkedin_lecture
-            else None
-        )
+        à lui), page publique des Offres LinkedIn (par `pages_linkedin`, le lecteur partagé du
+        processus, ou un lecteur à lui : un seul délai entre deux requêtes), horloge réelle, étage
+        `LLM_ETAGE_ADEQUATION`."""
+        if not reglages.linkedin_lecture:
+            pages_linkedin = None
+        elif pages_linkedin is None:
+            pages_linkedin = PagesLinkedInHttp.pour_linkedin(delai=reglages.linkedin_delai_lectures)
         return cls(
             engine=engine,
             socle=SocleLLM.depuis_reglages(reglages, engine),

@@ -1211,6 +1211,23 @@ def test_sans_lecture_linkedin_aucune_requete_n_est_faite_et_l_offre_reste_sur_s
     assert appels == [{"delai": 12.0}]
 
 
+def test_le_pipeline_de_production_lit_avec_les_pages_linkedin_du_processus(
+    engine, monkeypatch, tmp_path
+):
+    appels = []
+    monkeypatch.setattr(
+        PagesLinkedInHttp, "pour_linkedin", classmethod(lambda cls, **kw: appels.append(kw))
+    )
+    pages = PagesLinkedInFactice(TexteLinkedIn(TEXTE_LINKEDIN))
+
+    pipeline = PipelineAdequation.depuis_reglages(
+        Settings(llm_cassettes=tmp_path), engine, pages_linkedin=pages
+    )
+
+    assert appels == []  # un seul lecteur, donc un seul délai entre deux requêtes
+    assert pipeline._pages_linkedin is pages
+
+
 def test_le_texte_lu_par_l_adequation_porte_sa_date_de_lecture(engine, evaluer):
     offre_id = _offre_linkedin(engine)
 

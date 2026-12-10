@@ -166,7 +166,10 @@ async def _precharger(dossier: str) -> list[int]:
 def _pipeline_adequation() -> PipelineAdequation:
     """Le pipeline du processus, assemblé au premier travail d'Adéquation."""
     return PipelineAdequation.depuis_reglages(
-        Settings(), get_engine(), processus.client_ats_du_processus()
+        Settings(),
+        get_engine(),
+        processus.client_ats_du_processus(),
+        pages_linkedin=processus.pages_linkedin_du_processus(),
     )
 
 
