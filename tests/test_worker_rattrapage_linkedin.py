@@ -34,6 +34,7 @@ from assistant_emploi.worker.planification import (
     TACHES_PLANIFIEES,
     FenetreDeSauvegardeError,
     tache_rattrapage_linkedin,
+    verifier_hors_fenetre_de_sauvegarde,
 )
 
 LE_10_DECEMBRE = HorlogeReglable(datetime(2026, 12, 10, 2, 15, 20, tzinfo=PARIS))
@@ -88,7 +89,11 @@ class PipelineAlertant:
     """Le pipeline d'Adéquation factice, sans LLM : toute Adéquation qu'il rend appellerait une
     Alerte immédiate, si le travail ne reconnaissait pas la réévaluation."""
 
+    def __init__(self) -> None:
+        self.appels: list[tuple[int, bool]] = []
+
     async def evaluer(self, offre_id: int, reevaluer: bool = False):
+        self.appels.append((offre_id, reevaluer))
         return SimpleNamespace(alerte_immediate=True)
 
 
@@ -105,12 +110,12 @@ def pages(engine, monkeypatch):
     get_engine.cache_clear()
 
 
-def _passer_la_tache(engine):
+def _passer_la_tache(engine, pipeline=None):
     connector = InMemoryConnector()
     heartbeats = Heartbeats(engine, LE_10_DECEMBRE)
     tache = tache_rattrapage_linkedin(Settings(_env_file=None))
     app = construire_app(
-        connector, heartbeats, (tache,), pipeline_adequation=lambda: PipelineAlertant()
+        connector, heartbeats, (tache,), pipeline_adequation=lambda: pipeline or PipelineAlertant()
     )
 
     async def scenario():
@@ -266,3 +271,46 @@ def test_le_pipeline_d_adequation_du_worker_lit_avec_les_pages_du_processus(monk
     app_worker._pipeline_adequation.__wrapped__()
 
     assert vus["pages"] is pages
+
+
+def test_la_reevaluation_mise_en_file_est_evaluee_avec_reevaluer(engine, pages):
+    offre_id = offre_d_alerte(engine, 1)
+    pipeline = PipelineAlertant()
+
+    _passer_la_tache(engine, pipeline)
+
+    # Sans `reevaluer=True`, le pipeline rendrait l'Adéquation existante : un travail pour rien.
+    assert pipeline.appels == [(offre_id, True)]
+
+
+def test_un_passage_qui_franchit_minuit_est_confronte_a_la_sauvegarde_du_lendemain():
+    with pytest.raises(FenetreDeSauvegardeError):  # 23 h 30 + 4 h 42 de passage
+        verifier_hors_fenetre_de_sauvegarde("30 23 * * *", duree=timedelta(hours=4, minutes=42))
+
+
+def test_un_passage_du_29_mars_compte_l_heure_d_ete_sautee():
+    # 1 h 30 + 1 h 22 : 2 h 52 à l'heure murale, mais 3 h 52 en vrai le 29 mars 2026.
+    with pytest.raises(FenetreDeSauvegardeError):
+        verifier_hors_fenetre_de_sauvegarde(
+            "30 1 * * *",
+            HorlogeReglable(datetime(2026, 1, 5, tzinfo=PARIS)),
+            duree=timedelta(minutes=82),
+        )
+
+
+def test_lecture_coupee_le_pipeline_du_worker_ne_construit_pas_les_pages_linkedin(monkeypatch):
+    from assistant_emploi.worker import app as app_worker
+
+    def interdit():
+        raise AssertionError("un client HTTP serait créé pour rien")
+
+    monkeypatch.setattr(processus, "pages_linkedin_du_processus", interdit)
+    monkeypatch.setattr(processus, "client_ats_du_processus", lambda: None)
+    monkeypatch.setenv("LINKEDIN_LECTURE", "false")
+    monkeypatch.setattr(app_worker, "get_engine", lambda: None)
+    monkeypatch.setattr(
+        "assistant_emploi.adequation.pipeline.PipelineAdequation.depuis_reglages",
+        classmethod(lambda cls, *args, **kwargs: None),
+    )
+
+    app_worker._pipeline_adequation.__wrapped__()

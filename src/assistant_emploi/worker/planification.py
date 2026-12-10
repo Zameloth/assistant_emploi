@@ -4,7 +4,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from functools import lru_cache
 
 from croniter import croniter
@@ -63,10 +63,13 @@ def verifier_hors_fenetre_de_sauvegarde(
     iterateur = croniter(cron, debut - timedelta(seconds=1))
     while (instant := iterateur.get_next(datetime)) < fin:
         depart = instant.astimezone(PARIS)
-        for jour in (depart.date() - timedelta(days=1), depart.date()):
+        # En UTC : le passage à l'heure d'été n'est pas absorbé par l'heure murale. Le passage
+        # peut franchir minuit : la fenêtre du jour et celle du lendemain.
+        fin_passage = depart.astimezone(UTC) + duree
+        for jour in (depart.date(), depart.date() + timedelta(days=1)):
             debut = datetime.combine(jour, DEBUT_FENETRE_SAUVEGARDE, tzinfo=PARIS)
             fin_fenetre = datetime.combine(jour, FIN_FENETRE_SAUVEGARDE, tzinfo=PARIS)
-            if depart <= fin_fenetre and depart + duree >= debut:
+            if depart <= fin_fenetre and fin_passage >= debut:
                 raise FenetreDeSauvegardeError(
                     f"{cron!r} se déclenche à {instant:%d/%m %H:%M}"
                     + (f" pour {duree.total_seconds():.0f} s" if duree else "")
@@ -184,7 +187,12 @@ def tache_rattrapage_linkedin(reglages: Settings) -> TachePlanifiee:
     attend `linkedin_delai_lectures`, plus l'attente HTTP (10 s), le tout doublé si elle se replie
     sur `/jobs/view` : le délai maximal couvre le plafond d'Offres par passage, avec une marge de
     2 min, et le passage entier doit éviter la fenêtre de sauvegarde (le 29 mars, 2 h 15 n'existe
-    pas et le cron part à 3 h : 3 h 42 au plus tard)."""
+    pas et le cron part à 3 h : 3 h 42 au plus tard).
+
+    Limites connues : le passage est supposé partir à l'heure du cron (un arriéré dans la file, à
+    concurrence de 1, le décalerait) ; le délai d'attente d'httpx vaut par opération (connexion,
+    lecture), pas pour toute la requête, donc `delai_max` n'est pas un majorant strict : un
+    dépassement fait échouer la tâche sans heartbeat, les textes déjà posés restent."""
     par_lecture = 2 * (reglages.linkedin_delai_lectures + DELAI_PAR_DEFAUT)
     return TachePlanifiee(
         "rattrapage_linkedin",

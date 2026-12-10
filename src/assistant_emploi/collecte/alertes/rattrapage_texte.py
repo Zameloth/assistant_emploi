@@ -307,11 +307,13 @@ async def rattraper(
     boucle du worker est partagée avec procrastinate."""
     bilan = Bilan(a_lire=len(lot.a_lire) + lot.nb_hors_plafond, deja_en_echec=lot.nb_en_echec)
     d_affilee = 0
+    ignorees = 0  # texte posé entre la sélection et la lecture : plus à lire
     for offre_id in lot.a_remettre:
         await _remettre_en_file(file, offre_id, bilan)
     for offre_id in lot.a_lire:
         url = await asyncio.to_thread(_url_a_lire, engine, offre_id)
         if url is None:
+            ignorees += 1
             continue
         try:
             lu = await pages.lire(url)
@@ -335,7 +337,7 @@ async def rattraper(
         maintenant = horloge.maintenant().astimezone(UTC)
         await asyncio.to_thread(_poser_le_texte, engine, offre_id, url, lu, maintenant)
         await _remettre_en_file(file, offre_id, bilan)
-    bilan.restantes = bilan.a_lire - bilan.lues - bilan.definitifs
+    bilan.restantes = bilan.a_lire - bilan.lues - bilan.definitifs - ignorees
     return bilan
 
 

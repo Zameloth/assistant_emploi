@@ -165,11 +165,15 @@ async def _precharger(dossier: str) -> list[int]:
 @cache
 def _pipeline_adequation() -> PipelineAdequation:
     """Le pipeline du processus, assemblé au premier travail d'Adéquation."""
+    reglages = Settings()
     return PipelineAdequation.depuis_reglages(
-        Settings(),
+        reglages,
         get_engine(),
         processus.client_ats_du_processus(),
-        pages_linkedin=processus.pages_linkedin_du_processus(),
+        # Lecture coupée : pas de lecteur, donc pas de client HTTP ouvert pour rien.
+        pages_linkedin=processus.pages_linkedin_du_processus()
+        if reglages.linkedin_lecture
+        else None,
     )
 
 

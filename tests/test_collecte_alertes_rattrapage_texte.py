@@ -326,3 +326,20 @@ def test_la_commande_ouvre_et_ferme_sa_file(engine, file):
     _lancer(engine, file)
 
     assert file[1].states[-2:] == ["open_async", "closed_async"]
+
+
+def test_une_offre_dont_le_texte_est_arrive_entre_la_selection_et_la_lecture_n_est_plus_restante(
+    engine, file
+):
+    offre_id = offre_d_alerte(engine, 1, texte="Posé entre-temps")
+    lot = rattrapage_texte.Lot([offre_id], [], nb_golden=0, nb_aveugle=0, nb_en_echec=0)
+
+    async def passer():
+        async with file[0].open_async():
+            return await rattrapage_texte.rattraper(
+                engine, lot, PagesFactices(), file[0], HorlogeReglable(LE_9_DECEMBRE), 5
+            )
+
+    bilan = asyncio.run(passer())
+
+    assert (bilan.lues, bilan.restantes) == (0, 0)

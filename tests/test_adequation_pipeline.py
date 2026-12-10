@@ -1228,6 +1228,16 @@ def test_le_pipeline_de_production_lit_avec_les_pages_linkedin_du_processus(
     assert pipeline._pages_linkedin is pages
 
 
+def test_lecture_coupee_le_lecteur_partage_du_worker_n_est_pas_utilise(engine, tmp_path):
+    pipeline = PipelineAdequation.depuis_reglages(
+        Settings(linkedin_lecture=False, llm_cassettes=tmp_path),
+        engine,
+        pages_linkedin=PagesLinkedInFactice(TexteLinkedIn(TEXTE_LINKEDIN)),
+    )
+
+    assert pipeline._pages_linkedin is None
+
+
 def test_le_texte_lu_par_l_adequation_porte_sa_date_de_lecture(engine, evaluer):
     offre_id = _offre_linkedin(engine)
 
