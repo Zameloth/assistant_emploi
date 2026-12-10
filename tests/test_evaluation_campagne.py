@@ -7,6 +7,7 @@ rendrait périmée, et aucun vrai appel n'est fait.
 """
 
 import asyncio
+import json
 from decimal import Decimal
 
 import pytest
@@ -16,6 +17,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from assistant_emploi.config import Settings
 from assistant_emploi.depot.fichiers import load_golden_set
 from assistant_emploi.evaluation.campagne import Configuration, bake_off, passer_golden_set
+from assistant_emploi.evaluation.langfuse_campagne import DatasetCree
 from assistant_emploi.evaluation.marqueurs import Marqueurs
 from assistant_emploi.evaluation.metriques import calculer_metriques
 from assistant_emploi.llm import Cassettes, Etage, JournalCouts, SocleLLM, traces_du_processus
@@ -205,7 +207,7 @@ def test_chaque_offre_a_sa_trace_d_experience_marquee_du_run_des_prompts_des_mod
                 reglages=reglages,
                 fabrique_socle=_scripte,
                 nom_du_run="essai-low",
-                dataset_id="dataset-1",
+                dataset=DatasetCree(nom="golden-set-x", id="dataset-1"),
             )
         )
 
@@ -233,7 +235,7 @@ def test_chaque_offre_a_sa_trace_d_experience_marquee_du_run_des_prompts_des_mod
     # `dataset-run-items` n'écrit plus rien en mode `events_only`).
     assert attributs["langfuse.experiment.name"] == "essai-low"
     assert attributs["langfuse.experiment.dataset.id"] == "dataset-1"
-    assert attributs["langfuse.experiment.item.id"] == f"golden-set:{lumen.id}"
+    assert attributs["langfuse.experiment.item.id"] == f"golden-set-x:{lumen.id}"
     assert attributs["langfuse.experiment.item.expected_output"] == '{"label": "go"}'
     assert attributs["langfuse.experiment.item.root_observation_id"] == format(
         racine.context.span_id, "016x"
@@ -242,6 +244,21 @@ def test_chaque_offre_a_sa_trace_d_experience_marquee_du_run_des_prompts_des_mod
         reglages.llm_modele_redaction
     )
     assert attributs["langfuse.environment"] == "sdk-experiment"
+    # La comparaison des items d'une expérience lit l'entrée et la sortie sur la ligne racine :
+    # ni le texte de l'Offre, ni le Label (déjà en sortie attendue).
+    assert json.loads(attributs["langfuse.observation.input"]) == {
+        "id_golden": lumen.id,
+        "intitule": lumen.intitule,
+        "entreprise": lumen.entreprise,
+    }
+    sortie = json.loads(attributs["langfuse.observation.output"])
+    assert sortie == {
+        "verdict": "postuler",
+        "score": passe.resultats[0].score,
+        "elimination": None,
+        "alerte_immediate": True,
+    }
+    assert lumen.texte[:30] not in attributs["langfuse.observation.input"]
     experiment_id = attributs["langfuse.experiment.id"]
     # Les appels du pipeline, dans la même trace, portent les mêmes attributs : Langfuse range
     # les observations à plat et en tire coût et latence de l'expérience.

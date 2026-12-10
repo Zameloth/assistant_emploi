@@ -7,7 +7,8 @@ import pytest
 from campagne_support import ModelesScriptes
 
 from assistant_emploi.config import Settings
-from assistant_emploi.evaluation.campagne_matching import main
+from assistant_emploi.evaluation.campagne_matching import main, prefixe_par_defaut
+from assistant_emploi.evaluation.langfuse_campagne import DatasetCree
 from assistant_emploi.llm import Etage, JournalCouts, SocleLLM
 
 
@@ -36,7 +37,7 @@ class DatasetEspion:
         if self.panne:
             raise self.panne
         self.appels.append(len(offres))
-        return "dataset-1"
+        return DatasetCree(nom="golden-set", id="dataset-1")
 
 
 def test_la_commande_imprime_les_metriques_et_le_seuil_a_reporter_a_la_main(reglages, capsys):
@@ -143,3 +144,11 @@ def test_un_golden_set_vide_fait_echouer_la_commande(reglages, capsys):
 
     assert code == 1
     assert "golden set vide" in capsys.readouterr().err
+
+
+def test_le_prefixe_par_defaut_des_runs_est_unique_meme_dans_la_meme_seconde():
+    # Deux campagnes au même nom fusionneraient dans une seule expérience Langfuse.
+    prefixes = {prefixe_par_defaut() for _ in range(20)}
+
+    assert len(prefixes) == 20
+    assert all(p.startswith("campagne-") for p in prefixes)

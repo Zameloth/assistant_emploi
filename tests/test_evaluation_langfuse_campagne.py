@@ -10,7 +10,7 @@ from pydantic import SecretStr
 
 from assistant_emploi.config import Settings
 from assistant_emploi.depot.fichiers import Label, OffreLabellisee
-from assistant_emploi.evaluation.langfuse_campagne import DatasetLangfuse
+from assistant_emploi.evaluation.langfuse_campagne import DatasetCree, DatasetLangfuse
 
 
 def offre(id: str, label: str) -> OffreLabellisee:
@@ -42,7 +42,7 @@ def test_preparer_cree_le_dataset_par_l_api_v2_puis_une_entree_par_offre_et_rend
 
     dataset_id = dataset.preparer([offre("a", "go"), offre("b", "no-go")])
 
-    assert dataset_id == "dataset-42"
+    assert dataset_id == DatasetCree(nom="golden-set-test", id="dataset-42")
     assert [(r.method, r.url.path) for r in requetes] == [
         ("POST", "/api/public/v2/datasets"),
         ("POST", "/api/public/dataset-items"),

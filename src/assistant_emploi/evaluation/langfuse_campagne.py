@@ -19,10 +19,12 @@ import hashlib
 import json
 from base64 import b64encode
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 import httpx
 from opentelemetry.util.types import AttributeValue
 
+from assistant_emploi.adequation.pipeline import AdequationLue
 from assistant_emploi.config import Settings
 from assistant_emploi.depot.fichiers import OffreLabellisee
 from assistant_emploi.evaluation.marqueurs import Marqueurs
@@ -30,6 +32,14 @@ from assistant_emploi.evaluation.marqueurs import Marqueurs
 DATASET_PAR_DEFAUT = "golden-set"
 ENVIRONNEMENT_D_EXPERIENCE = "sdk-experiment"
 """L'environnement que le SDK Langfuse donne aux traces d'une expérience."""
+
+
+@dataclass(frozen=True)
+class DatasetCree:
+    """Le dataset créé dans Langfuse : son nom (qui préfixe les identifiants d'entrée) et son id."""
+
+    nom: str
+    id: str
 
 
 def id_item(id_golden: str, dataset: str = DATASET_PAR_DEFAUT) -> str:
@@ -55,23 +65,47 @@ def attributs_de_trace(
     return attributs
 
 
+def attributs_racine(
+    offre: OffreLabellisee, adequation: AdequationLue
+) -> dict[str, AttributeValue]:
+    """L'entrée et la sortie du span racine : la comparaison des items d'une expérience les lit
+    sur cette ligne. Jamais le texte de l'Offre, ni le Label (déjà en sortie attendue)."""
+    return {
+        "langfuse.observation.input": json.dumps(
+            {"id_golden": offre.id, "intitule": offre.intitule, "entreprise": offre.entreprise},
+            ensure_ascii=False,
+        ),
+        "langfuse.observation.output": json.dumps(
+            {
+                "verdict": adequation.verdict,
+                "score": adequation.score,
+                "elimination": adequation.etape_elimination,
+                "alerte_immediate": adequation.alerte_immediate,
+            }
+        ),
+    }
+
+
 def attributs_experience(
     offre: OffreLabellisee,
     marqueurs: Marqueurs,
     *,
     nom_du_run: str,
-    dataset_id: str | None,
+    dataset: DatasetCree | None,
     root_observation_id: str,
 ) -> dict[str, AttributeValue]:
     """Les attributs d'expérience de la trace d'une Offre, à poser sur son span racine et sur
     tous ses descendants (`llm.traces.propager_attributs`). `root_observation_id` est l'identifiant
     du span racine : Langfuse ne compte une entrée d'expérience que sur la ligne où il égale
     `span_id`."""
+    dataset_id = dataset.id if dataset else None
     experience = hashlib.sha256(f"{dataset_id or ''}:{nom_du_run}".encode()).hexdigest()[:16]
     attributs: dict[str, AttributeValue] = {
         "langfuse.experiment.id": experience,
         "langfuse.experiment.name": nom_du_run,
-        "langfuse.experiment.item.id": id_item(offre.id),
+        "langfuse.experiment.item.id": id_item(
+            offre.id, dataset.nom if dataset else DATASET_PAR_DEFAUT
+        ),
         "langfuse.experiment.item.expected_output": json.dumps({"label": offre.label.valeur}),
         "langfuse.experiment.item.root_observation_id": root_observation_id,
         "langfuse.environment": ENVIRONNEMENT_D_EXPERIENCE,
@@ -114,9 +148,9 @@ class DatasetLangfuse:
         reponse.raise_for_status()
         return reponse.json()
 
-    def preparer(self, offres: Sequence[OffreLabellisee]) -> str:
+    def preparer(self, offres: Sequence[OffreLabellisee]) -> DatasetCree:
         """Crée (ou met à jour : upserts) le dataset et une entrée par Offre, avec son Label
-        attendu ; rend l'identifiant du dataset, que portent les traces de l'expérience."""
+        attendu ; rend le dataset, dont les traces de l'expérience portent le nom et l'id."""
         dataset = self._poster(
             "v2/datasets",
             {"name": self._dataset, "description": "Golden set du matching (campagne #69)"},
@@ -136,4 +170,4 @@ class DatasetLangfuse:
                     "metadata": {"pieges": list(offre.pieges)},
                 },
             )
-        return dataset["id"]
+        return DatasetCree(nom=self._dataset, id=dataset["id"])

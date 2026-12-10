@@ -20,6 +20,7 @@ ou de modèle, là où le service Dépôt est joignable (le conteneur `worker` s
 
 import argparse
 import asyncio
+import secrets
 import sys
 from collections.abc import Sequence
 from typing import Protocol, get_args
@@ -37,7 +38,7 @@ from assistant_emploi.evaluation.campagne import (
     bake_off,
     passer_golden_set,
 )
-from assistant_emploi.evaluation.langfuse_campagne import DatasetLangfuse
+from assistant_emploi.evaluation.langfuse_campagne import DatasetCree, DatasetLangfuse
 from assistant_emploi.evaluation.marqueurs import Marqueurs
 from assistant_emploi.evaluation.rapport import rapport_configuration, rapport_passe
 from assistant_emploi.horloge import HorlogeReelle
@@ -47,7 +48,14 @@ REPETITIONS_DU_BAKE_OFF = 3
 
 
 class Dataset(Protocol):
-    def preparer(self, offres: Sequence[OffreLabellisee]) -> str: ...
+    def preparer(self, offres: Sequence[OffreLabellisee]) -> DatasetCree: ...
+
+
+def prefixe_par_defaut() -> str:
+    """Le préfixe des runs d'une campagne : la date à la seconde et un suffixe aléatoire. Deux
+    campagnes de même nom fusionnent dans une seule expérience Langfuse (son identifiant vient du
+    dataset et du nom du run) : un `--nom` explicite doit donc être unique à son auteur."""
+    return HorlogeReelle().maintenant().strftime("campagne-%Y%m%d-%H%M%S-") + secrets.token_hex(2)
 
 
 def _liste(texte: str | None, defaut: str) -> list[str]:
@@ -84,7 +92,11 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
         default=REPETITIONS_DU_BAKE_OFF,
         help=f"bake-off : répétitions par configuration (défaut : {REPETITIONS_DU_BAKE_OFF})",
     )
-    analyseur.add_argument("--nom", help="préfixe du nom des runs Langfuse (défaut : la date)")
+    analyseur.add_argument(
+        "--nom",
+        help="préfixe du nom des runs Langfuse ; réutilisé, il fusionne les expériences"
+        " (défaut : date à la seconde et suffixe aléatoire)",
+    )
     analyseur.add_argument(
         "--sans-langfuse", action="store_true", help="n'exporte ni dataset ni expérience Langfuse"
     )
@@ -102,7 +114,7 @@ def _lancer(
     reglages: Settings,
     fabrique_socle: FabriqueSocle | None,
     prefixe: str,
-    dataset_id: str | None,
+    dataset_cree: DatasetCree | None,
 ) -> tuple[list[Passe], str]:
     """Les passes de la campagne, et leur rapport."""
     if not arguments.bake_off:
@@ -112,7 +124,7 @@ def _lancer(
                 reglages=reglages,
                 fabrique_socle=fabrique_socle,
                 nom_du_run=Marqueurs.depuis_reglages(reglages).nom_du_run(prefixe),
-                dataset_id=dataset_id,
+                dataset=dataset_cree,
             )
         )
         return [passe], rapport_passe(passe)
@@ -130,7 +142,7 @@ def _lancer(
             repetitions=arguments.repetitions,
             fabrique_socle=fabrique_socle,
             prefixe_du_run=prefixe,
-            dataset_id=dataset_id,
+            dataset=dataset_cree,
         )
     )
     passes = [passe for resultat in resultats for passe in resultat.passes]
@@ -158,29 +170,31 @@ def main(
         print(f"{len(golden.illisibles)} fichiers illisibles ignorés : {golden.illisibles}")
     if dataset is None and not arguments.sans_langfuse:
         dataset = DatasetLangfuse.depuis_reglages(reglages)
-    dataset_id = None
+    dataset_cree = None
     if dataset is not None and not arguments.sans_langfuse:
         try:  # avant la passe : un Langfuse en panne ne doit pas coûter de vrais appels LLM
-            dataset_id = dataset.preparer(golden.offres)
+            dataset_cree = dataset.preparer(golden.offres)
         except httpx.HTTPError as erreur:
             print(f"Dataset Langfuse refusé, campagne non lancée : {erreur}", file=sys.stderr)
             return 1
-    prefixe = arguments.nom or HorlogeReelle().maintenant().strftime("campagne-%Y%m%d-%H%M")
+    prefixe = arguments.nom or prefixe_par_defaut()
 
     with traces_du_processus(reglages) as traces:
         passes, rapport = _lancer(
-            arguments, golden.offres, reglages, fabrique_socle, prefixe, dataset_id
+            arguments, golden.offres, reglages, fabrique_socle, prefixe, dataset_cree
         )
     print(rapport)
     print()
     if arguments.sans_langfuse:
         print("Langfuse ignoré (--sans-langfuse).")
-    elif dataset_id is None:
+    elif dataset_cree is None:
         print("Langfuse non configuré : aucune expérience exportée.")
     elif traces is None:
         print("Dataset Langfuse à jour, mais les traces ne sont pas exportées (réglages).")
     else:
-        print(f"{len(passes)} runs d'expérience exportés vers Langfuse (dataset {dataset_id}).")
+        print(
+            f"{len(passes)} runs d'expérience exportés vers Langfuse (dataset {dataset_cree.nom})."
+        )
     return 0
 
 

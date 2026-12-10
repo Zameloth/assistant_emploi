@@ -22,7 +22,12 @@ from assistant_emploi.collecte.service import enregistrer_offre
 from assistant_emploi.config import Effort, Settings
 from assistant_emploi.db import Base
 from assistant_emploi.depot.fichiers import OffreLabellisee
-from assistant_emploi.evaluation.langfuse_campagne import attributs_de_trace, attributs_experience
+from assistant_emploi.evaluation.langfuse_campagne import (
+    DatasetCree,
+    attributs_de_trace,
+    attributs_experience,
+    attributs_racine,
+)
 from assistant_emploi.evaluation.marqueurs import Marqueurs
 from assistant_emploi.evaluation.metriques import (
     Dispersion,
@@ -61,13 +66,13 @@ async def passer_golden_set(
     fabrique_socle: FabriqueSocle | None = None,
     horloge: Horloge | None = None,
     nom_du_run: str | None = None,
-    dataset_id: str | None = None,
+    dataset: DatasetCree | None = None,
 ) -> Passe:
     """Passe chaque Offre du golden set dans le pipeline de production (Pré-tri, texte, Adéquation
     complète), un après l'autre. Le socle LLM suit `reglages` (`LLM_MODE`, modèles, efforts) ;
     `fabrique_socle` le remplace (tests). Aucun ATS ni page LinkedIn n'est lu : l'Offre est jugée
     sur le texte du golden set, celui que Théo a labellisé. Avec `nom_du_run`, la trace de chaque
-    Offre porte les attributs de l'expérience Langfuse de ce nom (liée au dataset `dataset_id`)."""
+    Offre porte les attributs de l'expérience Langfuse de ce nom (liée à ce `dataset`)."""
     horloge = horloge or HorlogeReelle()
     marqueurs = Marqueurs.depuis_reglages(reglages)
     contexte = contexte_mcp(reglages)
@@ -85,7 +90,7 @@ async def passer_golden_set(
                 etage_complete=Etage(reglages.llm_etage_adequation),
             )
             resultats = [
-                await _mesurer(offre, pipeline, engine, horloge, marqueurs, nom_du_run, dataset_id)
+                await _mesurer(offre, pipeline, engine, horloge, marqueurs, nom_du_run, dataset)
                 for offre in offres
             ]
         finally:
@@ -100,7 +105,7 @@ async def _mesurer(
     horloge: Horloge,
     marqueurs: Marqueurs,
     nom_du_run: str | None,
-    dataset_id: str | None,
+    dataset: DatasetCree | None,
 ) -> ResultatOffre:
     offre_id = await asyncio.to_thread(_enregistrer, offre, engine, horloge)
     with span_de_tache("evaluation_matching") as span:
@@ -110,11 +115,12 @@ async def _mesurer(
                 offre,
                 marqueurs,
                 nom_du_run=nom_du_run,
-                dataset_id=dataset_id,
+                dataset=dataset,
                 root_observation_id=format(span.get_span_context().span_id, "016x"),
             )
         with propager_attributs(span, attributs):
             adequation = await pipeline.evaluer(offre_id)
+        span.set_attributes(attributs_racine(offre, adequation))
     appels = await asyncio.to_thread(JournalCouts(engine).appels_de_l_offre, offre_id)
     couts = [a.cout for a in appels if a.cout is not None]
     latences = [a.latence_ms for a in appels if a.latence_ms is not None]
@@ -203,7 +209,7 @@ async def bake_off(
     fabrique_socle: FabriqueSocle | None = None,
     horloge: Horloge | None = None,
     prefixe_du_run: str | None = None,
-    dataset_id: str | None = None,
+    dataset: DatasetCree | None = None,
 ) -> list[ResultatConfiguration]:
     """Passe le golden set `repetitions` fois dans chaque configuration, l'une après l'autre.
     OpenRouter retire `temperature: 0` sur Sonnet et Haiku 5.5 : une configuration ne rend pas
@@ -219,7 +225,7 @@ async def bake_off(
                 fabrique_socle=fabrique_socle,
                 horloge=horloge,
                 nom_du_run=prefixe_du_run and marqueurs.nom_du_run(prefixe_du_run, n),
-                dataset_id=dataset_id,
+                dataset=dataset,
             )
             for n in range(1, repetitions + 1)
         ]
