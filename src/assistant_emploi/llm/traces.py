@@ -93,6 +93,7 @@ def annoter_span_courant(appel: Appel) -> None:
         "version_prompt": appel.version_prompt,
         "etage": str(appel.etage),
         "modele": appel.modele,
+        **({"effort": appel.effort} if appel.effort else {}),
     }.items():
         span.set_attribute(f"langfuse.observation.metadata.{cle}", valeur)
         span.set_attribute(f"langfuse.trace.metadata.{cle}", valeur)

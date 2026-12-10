@@ -21,6 +21,10 @@ def chemin_dist_par_defaut() -> Path:
     return Path("/app/frontend/dist")
 
 
+Effort = Literal["low", "medium", "high"]
+"""Effort de raisonnement demandé au modèle d'un étage (réglage `LLM_EFFORT_*`)."""
+
+
 class Settings(BaseSettings):
     """Configuration lue dans l'environnement (voir `.env.example`)."""
 
@@ -69,9 +73,11 @@ class Settings(BaseSettings):
     llm_modele_triage: str = "anthropic/claude-haiku-5.5"
     llm_modele_redaction: str = "anthropic/claude-sonnet-5.5"
     # Effort de raisonnement par étage, transmis à OpenRouter : le raisonnement est facturé
-    # comme de la sortie. Sans effort, les modèles raisonnent à leur défaut (`high`, `medium`).
-    llm_effort_triage: Literal["low", "medium", "high"] = "low"
-    llm_effort_redaction: Literal["low", "medium", "high"] = "low"
+    # comme de la sortie. Toujours explicite : `high` équivaut au défaut de Sonnet 5.5, `medium`
+    # à celui de Haiku 5.5. Un modèle sans raisonnement ignore l'effort, que le journal note
+    # quand même.
+    llm_effort_triage: Effort = "low"
+    llm_effort_redaction: Effort = "low"
     openrouter_api_key: SecretStr | None = None
     # Étage de l'Adéquation complète ; le Pré-tri est toujours à l'étage `triage`.
     llm_etage_adequation: Literal["triage", "redaction"] = "redaction"

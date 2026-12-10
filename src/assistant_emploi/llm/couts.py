@@ -5,6 +5,7 @@ from decimal import Decimal
 from sqlalchemy import Date, DateTime, Engine, Integer, Numeric, String, func, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
+from assistant_emploi.config import Effort
 from assistant_emploi.db import Base
 from assistant_emploi.horloge import PARIS, Horloge, HorlogeReelle
 from assistant_emploi.llm.ports import Appel, Etage
@@ -32,9 +33,11 @@ class AppelLLM(Base):
     offre_id: Mapped[int | None] = mapped_column(Integer, index=True)
     """L'Offre pour laquelle l'appel a été fait, pour le coût par Offre. Sans clé étrangère :
     le journal des coûts survit à l'Offre."""
-    effort: Mapped[str | None] = mapped_column(String(16))
-    """Effort de raisonnement demandé (`low`, `medium`, `high`) ; vide : celui du modèle."""
+    effort: Mapped[Effort | None] = mapped_column(String(16))
+    """Effort de raisonnement envoyé (`low`, `medium`, `high`) ; vide : aucun n'a été demandé
+    (avant #104). Un modèle sans raisonnement l'ignore, il est noté quand même."""
     tokens_entree: Mapped[int | None] = mapped_column(Integer)
+    """Tokens d'entrée au total, cache lu et écrit compris : ne pas les y ajouter."""
     tokens_sortie: Mapped[int | None] = mapped_column(Integer)
     """Raisonnement compris : il est facturé comme de la sortie."""
     tokens_raisonnement: Mapped[int | None] = mapped_column(Integer)
@@ -49,6 +52,7 @@ class Tokens:
     """Ce qu'un appel a consommé, tel que le fournisseur le déclare."""
 
     entree: int
+    """Cache lu et écrit compris."""
     sortie: int
     raisonnement: int
     cache_lus: int
@@ -73,7 +77,7 @@ class AppelJournalise:
     modele: str
     cout: Decimal | None
     latence_ms: int | None
-    effort: str | None = None
+    effort: Effort | None = None
     tokens_entree: int | None = None
     tokens_sortie: int | None = None
     tokens_raisonnement: int | None = None

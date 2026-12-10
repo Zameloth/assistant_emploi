@@ -29,13 +29,18 @@ from assistant_emploi.llm.ports import Appel, Etage, SourceModeles
 from assistant_emploi.llm.prompts import Prompt
 
 REGLAGES_HORS_CLE = frozenset({"thinking"})
-"""Réglages qui ne changent pas la clé d'une cassette : l'effort de raisonnement part au
-fournisseur réel (testé sur sa requête), mais ne rejoue pas une autre réponse. Sans cela, changer
-`LLM_EFFORT_*` obligerait à réenregistrer (donc à payer) toutes les cassettes."""
+"""Réglages hors de la clé d'une cassette : l'effort de raisonnement n'en change pas la clé, sans
+quoi changer `LLM_EFFORT_*` obligerait à réenregistrer (donc à payer) toutes les cassettes. Il est
+en revanche écrit dans la cassette (`appel.effort`) et vérifié au rejeu."""
 
 
 class CassetteManquante(LookupError):
     """Aucune réponse enregistrée pour cette requête : il faut (ré)enregistrer la cassette."""
+
+
+class CassetteEffortDifferent(LookupError):
+    """La cassette a été enregistrée à un autre effort de raisonnement que celui demandé : la
+    rejouer attribuerait à cet effort les tokens et le raisonnement d'un autre."""
 
 
 class Cassettes:
@@ -115,9 +120,20 @@ class _ModeleCassette(Model):
         cle = hashlib.sha256(json.dumps(requete, sort_keys=True).encode()).hexdigest()[:16]
         chemin = self._dossier / self._appel.tache / f"{cle}.json"
 
-        reponse = await asyncio.to_thread(_lire, chemin)
-        if reponse is not None:
-            return reponse
+        effort = _effort(model_settings)
+        lue = await asyncio.to_thread(_lire, chemin)
+        if lue is not None:
+            reponse, appel_enregistre = lue
+            # Sans clé `effort` (cassette d'avant #104) : effort inconnu, rejouée telle quelle.
+            stocke = appel_enregistre.get("effort", effort)
+            if stocke == effort:
+                return reponse
+            if self._reel is None:
+                raise CassetteEffortDifferent(
+                    f"Cassette du prompt « {self._appel.tache} » enregistrée à l'effort "
+                    f"{stocke}, effort demandé : {effort} ({chemin}). "
+                    "Réenregistrez-la avec LLM_MODE=enregistrement."
+                )
 
         if self._reel is None:
             raise CassetteManquante(
@@ -128,7 +144,9 @@ class _ModeleCassette(Model):
             )
 
         reponse = await self._reel.request(messages, model_settings, model_request_parameters)
-        await asyncio.to_thread(_ecrire, chemin, self._appel, requete, reponse)
+        await asyncio.to_thread(
+            _ecrire, chemin, replace(self._appel, effort=effort), requete, reponse
+        )
         return reponse
 
     @asynccontextmanager
@@ -146,7 +164,12 @@ class _ModeleCassette(Model):
         yield  # pragma: no cover
 
 
-def _lire(chemin: Path) -> ModelResponse | None:
+def _effort(reglages: ModelSettings | None) -> str | None:
+    effort = (reglages or {}).get("thinking")
+    return effort if isinstance(effort, str) else None
+
+
+def _lire(chemin: Path) -> tuple[ModelResponse, dict[str, Any]] | None:
     if not chemin.exists():
         return None
     contenu = json.loads(chemin.read_text(encoding="utf-8"))
@@ -154,7 +177,7 @@ def _lire(chemin: Path) -> ModelResponse | None:
     assert isinstance(reponse, ModelResponse)
     details = {k: v for k, v in (reponse.provider_details or {}).items() if k != "cost"}
     reponse.provider_details = details or None
-    return reponse
+    return reponse, contenu["appel"]
 
 
 def _ecrire(chemin: Path, appel: Appel, requete: dict[str, Any], reponse: ModelResponse) -> None:

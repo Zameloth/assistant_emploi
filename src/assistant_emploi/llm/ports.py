@@ -1,9 +1,10 @@
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal, Protocol
+from typing import Protocol
 
 from pydantic_ai.models import Model
 
+from assistant_emploi.config import Effort
 from assistant_emploi.llm.prompts import Prompt
 
 
@@ -12,10 +13,6 @@ class Etage(StrEnum):
 
     TRIAGE = "triage"
     REDACTION = "redaction"
-
-
-Effort = Literal["low", "medium", "high"]
-"""Effort de raisonnement demandé au modèle d'un étage (réglage `LLM_EFFORT_*`)."""
 
 
 @dataclass(frozen=True)
@@ -27,7 +24,7 @@ class Appel:
     version_prompt: str
     etage: Etage
     modele: str
-    effort: str | None = None
+    effort: Effort | None = None
     """Effort de raisonnement demandé ; vide quand le modèle garde son défaut."""
 
 

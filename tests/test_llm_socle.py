@@ -18,6 +18,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from assistant_emploi.config import Settings
 from assistant_emploi.horloge import HorlogeReglable
 from assistant_emploi.llm import (
+    CassetteEffortDifferent,
     CassetteManquante,
     Cassettes,
     Etage,
@@ -552,10 +553,13 @@ def test_un_span_de_tache_va_aux_traces_du_processus_englobant_apres_une_imbrica
         assert identifiant_de_trace(span) is None
 
 
-def _socle_openrouter_espion(engine, corps: list[dict], **socle):
+def _socle_openrouter_espion(engine, corps: list[dict], usage: dict | None = None, **socle):
     def repondre(requete: httpx2.Request) -> httpx2.Response:
         corps.append(json.loads(requete.content))
-        return httpx2.Response(200, json=_completion("ok"))
+        completion = _completion("ok")
+        if usage:
+            completion["usage"] = usage
+        return httpx2.Response(200, json=completion)
 
     reel = OpenRouter(
         "sk-or-test",
@@ -599,52 +603,121 @@ def test_le_cache_du_prefixe_arrive_dans_la_requete_sans_toucher_a_l_offre(engin
     assert "cache_control" not in json.dumps(utilisateur)
 
 
-def test_changer_l_effort_ne_change_pas_la_cassette_rejouee(engine, tmp_path):
+def _socle_cassettes(engine, dossier, effort, enregistreur=None):
+    return SocleLLM(
+        modeles=Cassettes(dossier, NOMS_MODELES, enregistreur=enregistreur),
+        couts=JournalCouts(engine),
+        efforts={Etage.TRIAGE: effort} if effort else None,
+    )
+
+
+def test_une_cassette_a_un_autre_effort_que_demande_est_un_echec_explicite(engine, tmp_path):
+    dossier = tmp_path / "cassettes"
+    _pre_tri(_socle_cassettes(engine, dossier, "low", enregistreur=FauxModeles()))
+
+    with pytest.raises(CassetteEffortDifferent, match="low.*medium"):
+        _pre_tri(_socle_cassettes(engine, dossier, "medium"))
+
+    assert _pre_tri(_socle_cassettes(engine, dossier, "low")) == PreTri(elimine=False)
+
+
+def test_en_enregistrement_un_autre_effort_reenregistre_la_cassette(engine, tmp_path):
+    dossier = tmp_path / "cassettes"
     reel = FauxModeles()
-    enregistrement = SocleLLM(
-        modeles=Cassettes(tmp_path / "cassettes", NOMS_MODELES, enregistreur=reel),
-        couts=JournalCouts(engine),
-    )
-    rejeu = SocleLLM(
-        modeles=Cassettes(tmp_path / "cassettes", NOMS_MODELES),
-        couts=JournalCouts(engine),
-        efforts={Etage.TRIAGE: "high"},
-    )
+    _pre_tri(_socle_cassettes(engine, dossier, "low", enregistreur=reel))
 
-    _pre_tri(enregistrement)
+    _pre_tri(_socle_cassettes(engine, dossier, "medium", enregistreur=reel))
 
-    assert _pre_tri(rejeu) == PreTri(elimine=False)
+    assert len(reel.instructions_recues) == 2
+    assert _pre_tri(_socle_cassettes(engine, dossier, "medium")) == PreTri(elimine=False)
+    [fichier] = (dossier / "pre_tri").glob("*.json")
+    assert json.loads(fichier.read_text())["appel"]["effort"] == "medium"
+
+
+def test_une_cassette_sans_effort_enregistre_reste_rejouee_a_n_importe_quel_effort(
+    engine, tmp_path
+):
+    dossier = tmp_path / "cassettes"
+    _pre_tri(_socle_cassettes(engine, dossier, "low", enregistreur=FauxModeles()))
+    [fichier] = (dossier / "pre_tri").glob("*.json")
+    contenu = json.loads(fichier.read_text())
+    del contenu["appel"]["effort"]  # une cassette d'avant #104
+    fichier.write_text(json.dumps(contenu))
+
+    assert _pre_tri(_socle_cassettes(engine, dossier, "high")) == PreTri(elimine=False)
+
+
+def test_un_effort_de_tache_l_emporte_et_le_journal_note_l_effort_envoye(engine):
+    corps: list[dict] = []
+    socle = _socle_openrouter_espion(engine, corps, efforts={Etage.REDACTION: "low"})
+
+    socle.agent(
+        PROMPT,
+        etage=Etage.REDACTION,
+        variables={"attentes": ""},
+        model_settings={"thinking": "high"},
+        offre_id=3,
+    ).run_sync("Offre")
+
+    assert corps[0]["reasoning"] == {"effort": "high", "enabled": True}
+    [appel] = JournalCouts(engine).appels_de_l_offre(3)
+    assert appel.effort == "high"
+
+
+def test_un_effort_de_tache_nul_n_ecrase_pas_celui_de_l_etage(engine):
+    corps: list[dict] = []
+    socle = _socle_openrouter_espion(engine, corps, efforts={Etage.REDACTION: "low"})
+
+    socle.agent(
+        PROMPT, etage=Etage.REDACTION, variables={"attentes": ""}, model_settings={"thinking": None}
+    ).run_sync("Offre")
+
+    assert corps[0]["reasoning"] == {"effort": "low", "enabled": True}
+
+
+@pytest.mark.parametrize("effort", [False, True, "minimal", "xhigh"])
+def test_un_effort_de_tache_hors_low_medium_high_est_refuse(engine, effort):
+    socle = _socle_openrouter_espion(engine, [], efforts={Etage.REDACTION: "low"})
+
+    with pytest.raises(ValueError, match="effort"):
+        socle.agent(
+            PROMPT,
+            etage=Etage.REDACTION,
+            variables={"attentes": ""},
+            model_settings={"thinking": effort},
+        )
 
 
 def test_le_journal_porte_l_effort_et_les_tokens_de_cache_de_chaque_appel(engine):
-    def repondre(requete: httpx2.Request) -> httpx2.Response:
-        completion = _completion("ok")
-        completion["usage"] = {
-            "prompt_tokens": 6500,
-            "completion_tokens": 400,
-            "total_tokens": 6900,
-            "cost": 0.0123,
-            "prompt_tokens_details": {"cached_tokens": 6000, "cache_write_tokens": 300},
-            "completion_tokens_details": {"reasoning_tokens": 250},
-        }
-        return httpx2.Response(200, json=completion)
-
-    reel = OpenRouter(
-        "sk-or-test",
-        {
-            Etage.TRIAGE: "anthropic/claude-haiku-5.5",
-            Etage.REDACTION: "anthropic/claude-sonnet-5.5",
-        },
-        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(repondre)),
-    )
-    journal = JournalCouts(engine)
-    socle = SocleLLM(reel, journal, efforts={Etage.REDACTION: "medium"})
+    usage = {
+        "prompt_tokens": 6500,
+        "completion_tokens": 400,
+        "total_tokens": 6900,
+        "cost": 0.0123,
+        "prompt_tokens_details": {"cached_tokens": 6000, "cache_write_tokens": 300},
+        "completion_tokens_details": {"reasoning_tokens": 250},
+    }
+    socle = _socle_openrouter_espion(engine, [], usage, efforts={Etage.REDACTION: "medium"})
 
     socle.agent(
         PROMPT, etage=Etage.REDACTION, variables={"attentes": ""}, cache_prefixe=True, offre_id=7
     ).run_sync("Offre")
 
-    [appel] = journal.appels_de_l_offre(7)
+    [appel] = JournalCouts(engine).appels_de_l_offre(7)
     assert appel.effort == "medium"
     assert (appel.tokens_entree, appel.tokens_sortie, appel.tokens_raisonnement) == (6500, 400, 250)
     assert (appel.tokens_cache_lus, appel.tokens_cache_ecrits) == (6000, 300)
+
+
+def test_la_trace_porte_l_effort_en_metadonnee_filtrable(engine):
+    exporteur = InMemorySpanExporter()
+
+    with traces_du_processus(Settings(_env_file=None), exporteur=exporteur):
+        _pre_tri(SocleLLM(FauxModeles(), JournalCouts(engine), efforts={Etage.TRIAGE: "medium"}))
+
+    attributs = [dict(span.attributes or {}) for span in exporteur.get_finished_spans()]
+    attendus = {
+        "langfuse.observation.metadata.effort": "medium",
+        "langfuse.trace.metadata.effort": "medium",
+    }
+    assert any(attendus.items() <= span.items() for span in attributs), attributs

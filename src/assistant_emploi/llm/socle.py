@@ -4,7 +4,7 @@ from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from decimal import Decimal
-from typing import Any
+from typing import Any, get_args
 
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.messages import ModelMessage, ModelResponse
@@ -13,11 +13,11 @@ from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings
 from sqlalchemy import Engine
 
-from assistant_emploi.config import Settings
+from assistant_emploi.config import Effort, Settings
 from assistant_emploi.llm.cassettes import Cassettes
 from assistant_emploi.llm.couts import JournalCouts, Tokens
 from assistant_emploi.llm.openrouter import OpenRouter
-from assistant_emploi.llm.ports import Appel, Effort, Etage, SourceModeles
+from assistant_emploi.llm.ports import Appel, Etage, SourceModeles
 from assistant_emploi.llm.prompts import Prompt
 from assistant_emploi.llm.traces import annoter_span_courant
 
@@ -152,15 +152,19 @@ class SocleLLM:
         """
         source = self._modeles.modele(etage, prompt)
         reglages = ModelSettings(**(model_settings or {}))
-        if etage in self._efforts:
-            reglages.setdefault("thinking", self._efforts[etage])
-        effort = reglages.get("thinking")
+        effort = reglages.pop("thinking", None)
+        if effort is None:
+            effort = self._efforts.get(etage)
+        if effort is not None:
+            if effort not in get_args(Effort):
+                raise ValueError(f"effort {effort!r} refusé : low, medium ou high")
+            reglages["thinking"] = effort
         appel = Appel(
             tache=prompt.nom,
             version_prompt=prompt.version,
             etage=etage,
             modele=source.model_name,
-            effort=effort if isinstance(effort, str) else None,
+            effort=effort,
         )
         modele = _ModeleJournalise(source, appel=appel, couts=self._couts, offre_id=offre_id)
         if cache_prefixe if cache_prefixe is not None else etage == Etage.TRIAGE:
