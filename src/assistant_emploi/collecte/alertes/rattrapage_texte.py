@@ -32,14 +32,18 @@ verrou de file `adequation:<id>`), la mise en file est refusée : la commande le
 file, à reprendre au prochain passage ») et l'Offre reste du lot jusqu'à sa réévaluation. Une
 Offre éliminée au Pré-tri qui a lu son texte avant son Pré-tri n'en est pas : son Adéquation est
 postérieure à la lecture. Une Offre d'alerte à l'aveugle le reste : sa réévaluation n'envoie aucune
-notification, et son Adéquation ne s'affiche qu'après le Label. `--dry-run` n'affiche que des
+notification, et son Adéquation ne s'affiche qu'après le Label.
+
+La tâche planifiée `rattrapage_linkedin` (#106, `worker/planification.py`) appelle le même
+`rattraper` la nuit, sur un lot plafonné (`Lot.plafonne`), et réussit sans rien faire si
+`LINKEDIN_LECTURE` est faux. `--dry-run` n'affiche que des
 effectifs : il ne lit rien et n'écrit rien, ni en base ni en file. La commande refuse de tourner
 si `LINKEDIN_LECTURE` est faux.
 """
 
 import argparse
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC
 
 from procrastinate import App
@@ -86,6 +90,12 @@ class Lot:
     @property
     def total(self) -> int:
         return len(self.a_lire) + len(self.a_remettre)
+
+    def plafonne(self, plafond: int) -> "Lot":
+        """Au plus `plafond` Offres à lire (les premières : celles du golden set d'abord) ; les
+        autres restent du lot au passage suivant. Celles à remettre en file ne lisent rien : elles
+        ne comptent pas."""
+        return replace(self, a_lire=self.a_lire[:plafond])
 
 
 def offres_a_rattraper(engine: Engine) -> Lot:
@@ -196,7 +206,7 @@ def main(
     pages = pages or PagesLinkedInHttp.pour_linkedin(delai=reglages.linkedin_delai_lectures)
     file = job_queue or job_queue_depuis_url(reglages.database_url)
     bilan = asyncio.run(
-        _rattraper(engine, lot, pages, file, horloge or HorlogeReelle(), arguments.arret_apres)
+        rattraper(engine, lot, pages, file, horloge or HorlogeReelle(), arguments.arret_apres)
     )
     print(
         f"{_offres(bilan.mises_en_file)} mises en file pour réévaluation, "
@@ -215,7 +225,9 @@ def main(
 
 
 @dataclass
-class _Bilan:
+class Bilan:
+    lues: int = 0
+    """Les Offres dont la page a livré son texte pendant ce passage."""
     mises_en_file: int = 0
     deja_en_file: int = 0
     """Les Offres dont un travail attendait déjà avec le même verrou : elles restent du lot, et
@@ -226,22 +238,30 @@ class _Bilan:
     restantes: int = 0
     """À l'arrêt : les Offres pas encore lues, et celles refusées en passager pendant ce passage."""
 
+    def en_log(self) -> str:
+        """Le bilan en `clé=valeur`, pour le journal de la tâche planifiée."""
+        return (
+            f"lues={self.lues} refus_passagers={self.passagers} refus_definitifs={self.definitifs} "
+            f"remises_en_file={self.mises_en_file} deja_en_file={self.deja_en_file} "
+            f"arret={'oui' if self.arrete else 'non'} restantes={self.restantes}"
+        )
 
-async def _remettre_en_file(file: App, offre_id: int, bilan: _Bilan) -> None:
+
+async def _remettre_en_file(file: App, offre_id: int, bilan: Bilan) -> None:
     if await mettre_en_file_adequation(file, offre_id, reevaluer=True) is None:
         bilan.deja_en_file += 1
     else:
         bilan.mises_en_file += 1
 
 
-async def _rattraper(
+async def rattraper(
     engine: Engine, lot: Lot, pages: PagesLinkedIn, file: App, horloge: Horloge, arret_apres: int
-) -> _Bilan:
+) -> Bilan:
     """Remet d'abord en file, sans relecture, les Offres dont le texte est déjà posé ; lit ensuite
     la page de chaque Offre à lire, une à la fois (le délai sépare les requêtes), et ne met en file
     que celle qui a obtenu son texte. Après `arret_apres` refus passagers d'affilée (un succès ou
     un refus définitif remet le compte à zéro), elle s'arrête."""
-    bilan = _Bilan()
+    bilan = Bilan()
     d_affilee = 0
     async with file.open_async():
         for offre_id in lot.a_remettre:
@@ -273,6 +293,7 @@ async def _rattraper(
                         break
                 continue
             d_affilee = 0
+            bilan.lues += 1
             # Le texte et sa date sont commités avant la mise en file : un plantage entre les deux
             # laisse l'Offre dans `a_remettre`, remise en file au passage suivant sans relecture.
             with Session(engine) as session, session.begin():

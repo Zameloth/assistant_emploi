@@ -1,6 +1,7 @@
 """Les tâches planifiées (cron, Europe/Paris) et la garde de la fenêtre de sauvegarde."""
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
@@ -10,6 +11,11 @@ from croniter import croniter
 from procrastinate import App
 
 from assistant_emploi.collecte.alertes.lecture import alertes_en_attente
+from assistant_emploi.collecte.alertes.rattrapage_texte import (
+    ARRET_APRES_REFUS_PASSAGERS,
+    offres_a_rattraper,
+    rattraper,
+)
 from assistant_emploi.collecte.polling import poller_entreprises_cibles
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_engine
@@ -32,6 +38,8 @@ from assistant_emploi.travaux import (
 from assistant_emploi.worker import processus
 from assistant_emploi.worker.rattrapage import remettre_en_file_sans_adequation
 from assistant_emploi.worker.reprise import reprendre_travaux_abandonnes
+
+logger = logging.getLogger(__name__)
 
 # Aucune tâche planifiée ne se déclenche pendant la sauvegarde de la base.
 DEBUT_FENETRE_SAUVEGARDE = time(3, 45)
@@ -128,6 +136,41 @@ def tache_digest(heure: time) -> TachePlanifiee:
     return TachePlanifiee("digest", f"{heure.minute} {heure.hour} * * *", _digest)
 
 
+async def _rattrapage_linkedin(app: App, reglages: Settings) -> None:
+    """Lit la page des Offres d'alerte LinkedIn évaluées sans texte, au plus `plafond` par passage,
+    et remet en file la réévaluation de celles dont le texte est arrivé : le même code que la
+    commande `rattrapage_texte`. Interrupteur coupé : aucune requête, la tâche réussit."""
+    if not reglages.linkedin_lecture:
+        logger.info("Rattrapage LinkedIn : lecture coupée (LINKEDIN_LECTURE=false), rien à faire")
+        return
+    engine = get_engine()
+    lot = (await asyncio.to_thread(offres_a_rattraper, engine)).plafonne(
+        reglages.linkedin_rattrapage_plafond
+    )
+    bilan = await rattraper(
+        engine,
+        lot,
+        processus.pages_linkedin_du_processus(),
+        app,
+        processus.horloge_du_processus(),
+        ARRET_APRES_REFUS_PASSAGERS,
+    )
+    logger.info("Rattrapage LinkedIn : %s", bilan.en_log())
+
+
+def tache_rattrapage_linkedin(reglages: Settings) -> TachePlanifiee:
+    """Le rattrapage nocturne du texte des Offres LinkedIn (cron réglable, #106). Une lecture attend
+    `linkedin_delai_lectures` (le double si elle se replie sur `/jobs/view`) : le délai maximal
+    couvre le plafond d'Offres par passage, avec une marge."""
+    par_lecture = 2 * reglages.linkedin_delai_lectures
+    return TachePlanifiee(
+        "rattrapage_linkedin",
+        reglages.linkedin_rattrapage_cron,
+        lambda app: _rattrapage_linkedin(app, reglages),
+        delai_max=reglages.linkedin_rattrapage_plafond * par_lecture + 300.0,
+    )
+
+
 @lru_cache
 def _messagerie() -> Messagerie:
     """La messagerie du processus : IMAP vers Proton Bridge, d'après les réglages."""
@@ -215,4 +258,6 @@ TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (
     ),
     # Une notification par jour, à l'heure de DIGEST_HEURE (hors sauvegarde, vérifié ici).
     tache_digest(Settings().digest_heure),
+    # La nuit : lit le texte des Offres d'alerte LinkedIn restées sans, au plus 30 par passage.
+    tache_rattrapage_linkedin(Settings()),
 )
