@@ -99,6 +99,13 @@ def annoter_span_courant(appel: Appel) -> None:
         span.set_attribute(f"langfuse.trace.metadata.{cle}", valeur)
 
 
+def annoter_effort_inconnu() -> None:
+    """Remplace l'effort du span courant : la réponse rejouée n'a pas d'effort enregistré."""
+    span = trace.get_current_span()
+    for portee in ("observation", "trace"):
+        span.set_attribute(f"langfuse.{portee}.metadata.effort", "inconnu")
+
+
 def _exporteur_langfuse(reglages: Settings) -> SpanExporter | None:
     if not (
         reglages.langfuse_host and reglages.langfuse_public_key and reglages.langfuse_secret_key

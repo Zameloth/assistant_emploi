@@ -34,6 +34,10 @@ quoi changer `LLM_EFFORT_*` obligerait à réenregistrer (donc à payer) toutes 
 en revanche écrit dans la cassette (`appel.effort`) et vérifié au rejeu."""
 
 
+EFFORT_INCONNU = "effort_inconnu"
+"""Clé de `provider_details` posée sur la réponse d'une cassette sans effort enregistré."""
+
+
 class CassetteManquante(LookupError):
     """Aucune réponse enregistrée pour cette requête : il faut (ré)enregistrer la cassette."""
 
@@ -124,14 +128,23 @@ class _ModeleCassette(Model):
         lue = await asyncio.to_thread(_lire, chemin)
         if lue is not None:
             reponse, appel_enregistre = lue
-            # Sans clé `effort` (cassette d'avant #104) : effort inconnu, rejouée telle quelle.
-            stocke = appel_enregistre.get("effort", effort)
+            if "effort" not in appel_enregistre:
+                # Cassette d'avant #104 : rejouée telle quelle (même en enregistrement : on ne
+                # paie pas toutes les anciennes d'un coup), mais son effort est inconnu, ce que
+                # le journal et les traces notent (`EFFORT_INCONNU`).
+                reponse.provider_details = {
+                    **(reponse.provider_details or {}),
+                    EFFORT_INCONNU: True,
+                }
+                return reponse
+            stocke = appel_enregistre["effort"]
             if stocke == effort:
                 return reponse
             if self._reel is None:
+                enregistree = f"à l'effort {stocke}" if stocke else "sans effort"
                 raise CassetteEffortDifferent(
-                    f"Cassette du prompt « {self._appel.tache} » enregistrée à l'effort "
-                    f"{stocke}, effort demandé : {effort} ({chemin}). "
+                    f"Cassette du prompt « {self._appel.tache} » enregistrée {enregistree}, "
+                    f"effort demandé : {effort or 'aucun'} ({chemin}). "
                     "Réenregistrez-la avec LLM_MODE=enregistrement."
                 )
 

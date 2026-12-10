@@ -2,7 +2,7 @@ import asyncio
 import time
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from decimal import Decimal
 from typing import Any, get_args
 
@@ -14,12 +14,12 @@ from pydantic_ai.settings import ModelSettings
 from sqlalchemy import Engine
 
 from assistant_emploi.config import Effort, Settings
-from assistant_emploi.llm.cassettes import Cassettes
+from assistant_emploi.llm.cassettes import EFFORT_INCONNU, Cassettes
 from assistant_emploi.llm.couts import JournalCouts, Tokens
 from assistant_emploi.llm.openrouter import OpenRouter
 from assistant_emploi.llm.ports import Appel, Etage, SourceModeles
 from assistant_emploi.llm.prompts import Prompt
-from assistant_emploi.llm.traces import annoter_span_courant
+from assistant_emploi.llm.traces import annoter_effort_inconnu, annoter_span_courant
 
 
 class _ModeleJournalise(WrapperModel):
@@ -37,6 +37,7 @@ class _ModeleJournalise(WrapperModel):
         model_settings: ModelSettings | None,
         model_request_parameters: ModelRequestParameters,
     ) -> ModelResponse:
+        self._verifier_effort(model_settings)
         annoter_span_courant(self._appel)
         debut = time.perf_counter()
         reponse = await super().request(messages, model_settings, model_request_parameters)
@@ -51,6 +52,7 @@ class _ModeleJournalise(WrapperModel):
         model_request_parameters: ModelRequestParameters,
         run_context: RunContext[Any] | None = None,
     ) -> AsyncGenerator[StreamedResponse]:
+        self._verifier_effort(model_settings)
         annoter_span_courant(self._appel)
         debut = time.perf_counter()
         async with super().request_stream(
@@ -60,11 +62,27 @@ class _ModeleJournalise(WrapperModel):
         # Le coût n'est connu qu'à la fin du flux, dans sa réponse finale.
         await self._journaliser(flux.get(), debut)
 
+    def _verifier_effort(self, model_settings: ModelSettings | None) -> None:
+        """L'effort se règle à `socle.agent`, pas au run : sinon le journal noterait un autre
+        effort que celui qui part au fournisseur."""
+        demande = (model_settings or {}).get("thinking")
+        if demande != self._appel.effort:
+            raise ValueError(
+                f"effort {demande!r} demandé au run, celui de l'agent est {self._appel.effort!r} : "
+                "l'effort se règle dans `socle.agent(model_settings=...)`"
+            )
+
     async def _journaliser(self, reponse: ModelResponse, debut: float) -> None:
         latence_ms = round((time.perf_counter() - debut) * 1000)
+        appel = self._appel
+        if (reponse.provider_details or {}).get(EFFORT_INCONNU):
+            # Réponse d'une cassette sans effort enregistré : on ne sait pas à quel effort elle
+            # a été produite.
+            appel = replace(appel, effort=None)
+            annoter_effort_inconnu()
         await asyncio.to_thread(
             self._couts.enregistrer,
-            self._appel,
+            appel,
             _cout(reponse),
             latence_ms=latence_ms,
             offre_id=self._offre_id,
@@ -76,6 +94,11 @@ def _cout(reponse: ModelResponse) -> Decimal | None:
     """Le coût renvoyé par OpenRouter, en `Decimal` exact depuis sa forme décimale JSON."""
     cout = (reponse.provider_details or {}).get("cost")
     return None if cout is None else Decimal(str(cout))
+
+
+def _verifier_effort_autorise(effort: object) -> None:
+    if effort not in get_args(Effort):
+        raise ValueError(f"effort {effort!r} refusé : low, medium ou high")
 
 
 def _tokens(reponse: ModelResponse) -> Tokens:
@@ -104,6 +127,8 @@ class SocleLLM:
         *,
         efforts: Mapping[Etage, Effort] | None = None,
     ):
+        for effort in (efforts or {}).values():
+            _verifier_effort_autorise(effort)
         self._modeles = modeles
         self._couts = couts
         self._efforts = dict(efforts or {})
@@ -156,8 +181,7 @@ class SocleLLM:
         if effort is None:
             effort = self._efforts.get(etage)
         if effort is not None:
-            if effort not in get_args(Effort):
-                raise ValueError(f"effort {effort!r} refusé : low, medium ou high")
+            _verifier_effort_autorise(effort)
             reglages["thinking"] = effort
         appel = Appel(
             tache=prompt.nom,

@@ -721,3 +721,65 @@ def test_la_trace_porte_l_effort_en_metadonnee_filtrable(engine):
         "langfuse.trace.metadata.effort": "medium",
     }
     assert any(attendus.items() <= span.items() for span in attributs), attributs
+
+
+def _agent_de_cassette(socle, offre_id=None):
+    return socle.agent(
+        PROMPT,
+        etage=Etage.TRIAGE,
+        output_type=PreTri,
+        variables={"attentes": "CDI"},
+        offre_id=offre_id,
+    )
+
+
+def _cassette_d_avant_104(engine, dossier):
+    _pre_tri(_socle_cassettes(engine, dossier, "low", enregistreur=FauxModeles()))
+    [fichier] = (dossier / "pre_tri").glob("*.json")
+    contenu = json.loads(fichier.read_text())
+    del contenu["appel"]["effort"]
+    fichier.write_text(json.dumps(contenu))
+    return fichier
+
+
+def test_le_rejeu_d_une_cassette_sans_effort_journalise_un_effort_inconnu(engine, tmp_path):
+    dossier = tmp_path / "cassettes"
+    _cassette_d_avant_104(engine, dossier)
+    exporteur = InMemorySpanExporter()
+
+    with traces_du_processus(Settings(_env_file=None), exporteur=exporteur):
+        _agent_de_cassette(_socle_cassettes(engine, dossier, "high"), offre_id=9).run_sync(
+            "Offre : développeur Python, Paris"
+        )
+
+    [appel] = JournalCouts(engine).appels_de_l_offre(9)
+    assert appel.effort is None
+    efforts = {
+        dict(span.attributes or {}).get("langfuse.observation.metadata.effort")
+        for span in exporteur.get_finished_spans()
+    }
+    assert "high" not in efforts
+    assert "inconnu" in efforts
+
+
+def test_une_cassette_enregistree_sans_effort_est_refusee_a_un_effort_demande(engine, tmp_path):
+    dossier = tmp_path / "cassettes"
+    _pre_tri(_socle_cassettes(engine, dossier, None, enregistreur=FauxModeles()))
+    [fichier] = (dossier / "pre_tri").glob("*.json")
+    assert json.loads(fichier.read_text())["appel"]["effort"] is None
+
+    with pytest.raises(CassetteEffortDifferent, match="enregistrée sans effort"):
+        _pre_tri(_socle_cassettes(engine, dossier, "low"))
+
+
+def test_un_effort_passe_au_run_est_refuse(engine):
+    socle = _socle_openrouter_espion(engine, [], efforts={Etage.REDACTION: "low"})
+    agent = socle.agent(PROMPT, etage=Etage.REDACTION, variables={"attentes": ""})
+
+    with pytest.raises(ValueError, match="effort"):
+        agent.run_sync("Offre", model_settings={"thinking": "high"})
+
+
+def test_un_effort_invalide_est_refuse_a_la_construction_du_socle(engine):
+    with pytest.raises(ValueError, match="effort"):
+        SocleLLM(FauxModeles(), JournalCouts(engine), efforts={Etage.TRIAGE: "max"})  # type: ignore[dict-item]

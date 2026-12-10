@@ -161,7 +161,15 @@ def socle_sur_cassettes(engine):
     """Le Socle LLM de production, sur les cassettes du dépôt. `ENREGISTRER_CASSETTES=1` (avec
     `OPENROUTER_API_KEY`) enregistre les cassettes manquantes par de vrais appels OpenRouter."""
     mode = "enregistrement" if os.environ.get("ENREGISTRER_CASSETTES") == "1" else "cassette"
-    reglages = Settings(_env_file=None, llm_mode=mode, llm_cassettes=CASSETTES)
+    # Effort fixé : les cassettes sont enregistrées à `low`, un LLM_EFFORT_* du shell n'y change
+    # rien.
+    reglages = Settings(
+        _env_file=None,
+        llm_mode=mode,
+        llm_cassettes=CASSETTES,
+        llm_effort_triage="low",
+        llm_effort_redaction="low",
+    )
     return SocleLLM.depuis_reglages(reglages, engine)
 
 
