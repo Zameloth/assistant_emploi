@@ -11,7 +11,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, time
-from typing import Literal, get_args
+from typing import get_args
 
 from pydantic import HttpUrl, TypeAdapter, ValidationError
 from sqlalchemy import select
@@ -20,7 +20,14 @@ from sqlalchemy.orm import Session
 
 from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.collecte.service import enregistrer_offre
-from assistant_emploi.depot.fichiers import GoldenSet, Label, OffreLabellisee, OffreSuivie, Piege
+from assistant_emploi.depot.fichiers import (
+    GoldenSet,
+    Label,
+    LabelGolden,
+    OffreLabellisee,
+    OffreSuivie,
+    Piege,
+)
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.evaluation.annonces import (
     couper_les_appreciations,
@@ -218,7 +225,7 @@ class LabelDejaDonne(Exception):
     réécrit pas, ce qui préserverait mal les corrections faites à la main."""
 
 
-def valeur_du_fichier(valeur: ValeurLabel) -> Literal["go", "no-go"]:
+def valeur_du_fichier(valeur: ValeurLabel) -> LabelGolden:
     """`no_go` (API, base) s'écrit `no-go` dans les fichiers du Dépôt emploi."""
     return "go" if valeur == "go" else "no-go"
 

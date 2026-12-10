@@ -6,15 +6,14 @@ taux indéfini n'est pas un taux nul.
 """
 
 import statistics
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal
 
+from assistant_emploi.adequation.models import EtapeElimination
 from assistant_emploi.adequation.score import Verdict
-
-LabelGolden = Literal["go", "no-go"]
-Elimination = Literal["pre_tri", "texte_complet"]
+from assistant_emploi.depot.fichiers import LabelGolden
 
 
 @dataclass(frozen=True)
@@ -26,7 +25,7 @@ class ResultatOffre:
     label: LabelGolden
     sans_texte_complet: bool = False
     """L'Offre n'a que son résumé (#105) : comptée à part, hors de toutes les métriques."""
-    elimination: Elimination | None = None
+    elimination: EtapeElimination | None = None
     verdict: Verdict | None = None
     """Vide pour une Offre éliminée au Pré-tri (pas d'Adéquation complète)."""
     score: float | None = None
@@ -186,6 +185,61 @@ def calculer_metriques(resultats: Sequence[ResultatOffre]) -> Metriques:
     )
 
 
+Genre = Literal["pourcentage", "auc", "score", "cout", "latence"]
+"""La nature d'une métrique chiffrée : le rapport en tire son format."""
+
+
+@dataclass(frozen=True)
+class DefinitionMetrique:
+    """Une métrique chiffrée de `Metriques`, définie une seule fois : son libellé, son genre et la
+    façon d'en lire la valeur. Le rapport et la dispersion entre répétitions la parcourent."""
+
+    nom: str
+    """La clé de `dispersion_des_repetitions`."""
+    libelle: str
+    genre: Genre
+    valeur: Callable[[Metriques], float | Decimal | None]
+
+
+METRIQUES = (
+    DefinitionMetrique(
+        "taux_fausse_elimination",
+        "Fausse élimination du Pré-tri",
+        "pourcentage",
+        lambda m: m.taux_fausse_elimination,
+    ),
+    DefinitionMetrique("rappel_go", "Rappel sur go", "pourcentage", lambda m: m.rappel_go),
+    DefinitionMetrique(
+        "precision_alerte",
+        "Précision de l'Alerte immédiate",
+        "pourcentage",
+        lambda m: m.precision_alerte,
+    ),
+    DefinitionMetrique("auc", "AUC du score", "auc", lambda m: m.auc),
+    DefinitionMetrique(
+        "taux_drapeau", "Drapeau d'incohérence", "pourcentage", lambda m: m.taux_drapeau
+    ),
+    DefinitionMetrique(
+        "taux_citations_introuvables",
+        "Citations introuvables",
+        "pourcentage",
+        lambda m: m.taux_citations_introuvables,
+    ),
+    DefinitionMetrique("cout_moyen", "Coût par Offre", "cout", lambda m: m.cout_moyen),
+    DefinitionMetrique(
+        "latence_moyenne_ms", "Latence par Offre", "latence", lambda m: m.latence_moyenne_ms
+    ),
+)
+SEUIL_ALERTE = DefinitionMetrique(
+    "seuil_alerte",
+    "Seuil de l'Alerte immédiate",
+    "score",
+    lambda m: m.seuil_alerte.seuil if m.seuil_alerte else None,
+)
+"""À part : le rapport d'une passe le détaille (précision, alertes), la dispersion le compte
+comme les autres."""
+
+
 @dataclass(frozen=True)
 class Dispersion:
     """Une métrique sur les répétitions d'une même configuration."""
@@ -202,22 +256,10 @@ def dispersion_des_repetitions(passes: Sequence[Metriques]) -> dict[str, Dispers
     température nulle sur Sonnet et Haiku 5.5 : une même configuration ne rend pas deux fois la
     même chose, #69). Une répétition sans valeur est sautée ; une métrique qu'aucune n'a pu
     calculer est absente."""
-    series: dict[str, list[float]] = {
-        "taux_fausse_elimination": [],
-        "rappel_go": [],
-        "precision_alerte": [],
-        "auc": [],
-        "seuil_alerte": [],
-        "taux_drapeau": [],
-        "taux_citations_introuvables": [],
-        "cout_moyen": [],
-        "latence_moyenne_ms": [],
+    series = {
+        d.nom: [float(v) for m in passes if (v := d.valeur(m)) is not None]
+        for d in (*METRIQUES, SEUIL_ALERTE)
     }
-    for m in passes:
-        valeurs = {**vars(m), "seuil_alerte": m.seuil_alerte and m.seuil_alerte.seuil}
-        for nom, serie in series.items():
-            if valeurs[nom] is not None:
-                serie.append(float(valeurs[nom]))
     return {
         nom: Dispersion(
             moyenne=statistics.fmean(serie),

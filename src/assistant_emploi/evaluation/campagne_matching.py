@@ -1,0 +1,188 @@
+"""Commande de la campagne d'évaluation du matching (#9, #69) : `make eval`.
+
+    python -m assistant_emploi.evaluation.campagne_matching
+    python -m assistant_emploi.evaluation.campagne_matching --bake-off \\
+        --modeles-pre-tri anthropic/claude-haiku-5.5 \\
+        --modeles-adequation anthropic/claude-sonnet-5.5,anthropic/claude-haiku-5.5 \\
+        --efforts low,medium,high
+
+Lit le golden set du Dépôt emploi (`DEPOT_API_URL`) et passe ses Offres dans le pipeline
+d'Adéquation, dans une base jetable : ni la base du Projet ni le Dépôt ne sont écrits. Imprime les
+métriques et le seuil de l'Alerte immédiate, à reporter à la main dans `attentes.yaml` (la
+commande n'écrit pas ce fichier). Avec Langfuse configuré, le dataset du golden set est créé avant
+la passe, et la trace de chaque Offre porte les attributs d'une expérience (un run par passe).
+Sort en erreur (code 1) si le golden set est vide ou si Langfuse refuse le dataset (avant tout
+appel LLM).
+
+Coûte de vrais appels LLM en `LLM_MODE=reel` : à lancer à la main, à chaque changement de prompt
+ou de modèle, là où le service Dépôt est joignable (le conteneur `worker` sur aspire).
+"""
+
+import argparse
+import asyncio
+import sys
+from collections.abc import Sequence
+from typing import Protocol, get_args
+
+import httpx
+
+from assistant_emploi.config import Effort, Settings
+from assistant_emploi.depot.client import client_depot
+from assistant_emploi.depot.fichiers import OffreLabellisee
+from assistant_emploi.depot.port import Depot
+from assistant_emploi.evaluation.campagne import (
+    Configuration,
+    FabriqueSocle,
+    Passe,
+    bake_off,
+    passer_golden_set,
+)
+from assistant_emploi.evaluation.langfuse_campagne import DatasetLangfuse
+from assistant_emploi.evaluation.marqueurs import Marqueurs
+from assistant_emploi.evaluation.rapport import rapport_configuration, rapport_passe
+from assistant_emploi.horloge import HorlogeReelle
+from assistant_emploi.llm import traces_du_processus
+
+REPETITIONS_DU_BAKE_OFF = 3
+
+
+class Dataset(Protocol):
+    def preparer(self, offres: Sequence[OffreLabellisee]) -> str: ...
+
+
+def _liste(texte: str | None, defaut: str) -> list[str]:
+    return [element.strip() for element in (texte or defaut).split(",") if element.strip()]
+
+
+def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
+    analyseur = argparse.ArgumentParser(
+        prog="python -m assistant_emploi.evaluation.campagne_matching",
+        description="Passe le golden set dans le pipeline d'Adéquation et mesure le matching.",
+    )
+    analyseur.add_argument(
+        "--bake-off",
+        action="store_true",
+        help="croise les modèles et les efforts, chaque configuration répétée",
+    )
+    analyseur.add_argument(
+        "--modeles-pre-tri",
+        help="bake-off : modèles du Pré-tri, séparés par des virgules (défaut : LLM_MODELE_TRIAGE)",
+    )
+    analyseur.add_argument(
+        "--modeles-adequation",
+        help="bake-off : modèles de l'Adéquation complète (défaut : LLM_MODELE_REDACTION)",
+    )
+    analyseur.add_argument(
+        "--efforts",
+        default="low,medium,high",
+        help="bake-off : efforts de raisonnement (Pré-tri et Adéquation complète), séparés par"
+        " des virgules",
+    )
+    analyseur.add_argument(
+        "--repetitions",
+        type=int,
+        default=REPETITIONS_DU_BAKE_OFF,
+        help=f"bake-off : répétitions par configuration (défaut : {REPETITIONS_DU_BAKE_OFF})",
+    )
+    analyseur.add_argument("--nom", help="préfixe du nom des runs Langfuse (défaut : la date)")
+    analyseur.add_argument(
+        "--sans-langfuse", action="store_true", help="n'exporte ni dataset ni expérience Langfuse"
+    )
+    arguments = analyseur.parse_args(argv)
+    arguments.efforts = _liste(arguments.efforts, "")
+    for effort in arguments.efforts:
+        if effort not in get_args(Effort):
+            analyseur.error(f"effort {effort!r} refusé : low, medium ou high")
+    return arguments
+
+
+def _lancer(
+    arguments: argparse.Namespace,
+    offres: Sequence[OffreLabellisee],
+    reglages: Settings,
+    fabrique_socle: FabriqueSocle | None,
+    prefixe: str,
+    dataset_id: str | None,
+) -> tuple[list[Passe], str]:
+    """Les passes de la campagne, et leur rapport."""
+    if not arguments.bake_off:
+        passe = asyncio.run(
+            passer_golden_set(
+                offres,
+                reglages=reglages,
+                fabrique_socle=fabrique_socle,
+                nom_du_run=Marqueurs.depuis_reglages(reglages).nom_du_run(prefixe),
+                dataset_id=dataset_id,
+            )
+        )
+        return [passe], rapport_passe(passe)
+    configurations = [
+        Configuration(pre_tri, adequation, effort)
+        for pre_tri in _liste(arguments.modeles_pre_tri, reglages.llm_modele_triage)
+        for adequation in _liste(arguments.modeles_adequation, reglages.llm_modele_redaction)
+        for effort in arguments.efforts
+    ]
+    resultats = asyncio.run(
+        bake_off(
+            offres,
+            configurations,
+            reglages=reglages,
+            repetitions=arguments.repetitions,
+            fabrique_socle=fabrique_socle,
+            prefixe_du_run=prefixe,
+            dataset_id=dataset_id,
+        )
+    )
+    passes = [passe for resultat in resultats for passe in resultat.passes]
+    return passes, "\n\n".join(rapport_configuration(r) for r in resultats)
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    reglages: Settings | None = None,
+    depot: Depot | None = None,
+    fabrique_socle: FabriqueSocle | None = None,
+    dataset: Dataset | None = None,
+) -> int:
+    arguments = _arguments(argv)
+    reglages = reglages or Settings()
+    golden = (depot or client_depot(reglages)).golden_set()
+    if not golden.offres:
+        print(
+            f"Refusé : golden set vide ({len(golden.illisibles)} fichiers illisibles).",
+            file=sys.stderr,
+        )
+        return 1
+    if golden.illisibles:
+        print(f"{len(golden.illisibles)} fichiers illisibles ignorés : {golden.illisibles}")
+    if dataset is None and not arguments.sans_langfuse:
+        dataset = DatasetLangfuse.depuis_reglages(reglages)
+    dataset_id = None
+    if dataset is not None and not arguments.sans_langfuse:
+        try:  # avant la passe : un Langfuse en panne ne doit pas coûter de vrais appels LLM
+            dataset_id = dataset.preparer(golden.offres)
+        except httpx.HTTPError as erreur:
+            print(f"Dataset Langfuse refusé, campagne non lancée : {erreur}", file=sys.stderr)
+            return 1
+    prefixe = arguments.nom or HorlogeReelle().maintenant().strftime("campagne-%Y%m%d-%H%M")
+
+    with traces_du_processus(reglages) as traces:
+        passes, rapport = _lancer(
+            arguments, golden.offres, reglages, fabrique_socle, prefixe, dataset_id
+        )
+    print(rapport)
+    print()
+    if arguments.sans_langfuse:
+        print("Langfuse ignoré (--sans-langfuse).")
+    elif dataset_id is None:
+        print("Langfuse non configuré : aucune expérience exportée.")
+    elif traces is None:
+        print("Dataset Langfuse à jour, mais les traces ne sont pas exportées (réglages).")
+    else:
+        print(f"{len(passes)} runs d'expérience exportés vers Langfuse (dataset {dataset_id}).")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -497,10 +497,14 @@ Piege = Literal[
 """Les pièges volontaires du Protocole d'évaluation du matching."""
 
 
+LabelGolden = Literal["go", "no-go"]
+"""La valeur d'un Label dans les fichiers du golden set."""
+
+
 class Label(_Schema):
     """Le jugement go / no-go sur une Offre, avec un motif facultatif pour un no-go."""
 
-    valeur: Literal["go", "no-go"]
+    valeur: LabelGolden
     motif: NomCritereEliminatoire | Literal["autre"] | None = None
     note: str | None = None
     donne_le: dt.date | None = None

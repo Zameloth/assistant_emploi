@@ -1,4 +1,4 @@
-"""La commande `python -m assistant_emploi.evaluation.eval_matching` (`make eval`, #69) : elle lit
+"""La commande `python -m assistant_emploi.evaluation.campagne_matching` (`make eval`, #69) : lit
 le golden set du Dépôt, passe les Offres dans le pipeline et imprime le rapport. Ici sur le
 persona synthétique, avec le modèle scripté de `campagne_support` à la place du LLM."""
 
@@ -7,7 +7,7 @@ import pytest
 from campagne_support import ModelesScriptes
 
 from assistant_emploi.config import Settings
-from assistant_emploi.evaluation.eval_matching import main
+from assistant_emploi.evaluation.campagne_matching import main
 from assistant_emploi.llm import Etage, JournalCouts, SocleLLM
 
 
@@ -27,15 +27,16 @@ def scripte(engine, reglages):
     )
 
 
-class ExperienceEspion:
+class DatasetEspion:
     def __init__(self, panne: Exception | None = None):
-        self.passes = []
+        self.appels = []
         self.panne = panne
 
-    def enregistrer(self, passe, offres):
+    def preparer(self, offres):
         if self.panne:
             raise self.panne
-        self.passes.append((passe.nom_du_run, len(offres)))
+        self.appels.append(len(offres))
+        return "dataset-1"
 
 
 def test_la_commande_imprime_les_metriques_et_le_seuil_a_reporter_a_la_main(reglages, capsys):
@@ -44,6 +45,11 @@ def test_la_commande_imprime_les_metriques_et_le_seuil_a_reporter_a_la_main(regl
     sortie = capsys.readouterr().out
     assert code == 0
     assert "16 Offres mesurées, 0 sans texte complet (comptées à part)" in sortie
+    assert "Pré-tri : prompt v1, modèle anthropic/claude-haiku-5.5, effort low" in sortie
+    assert (
+        "Adéquation complète : prompt v1, modèle anthropic/claude-sonnet-5.5, effort low" in sortie
+    )
+    assert "Seuil d'Alerte immédiate actuel (attentes.yaml) : 80,0" in sortie
     assert "Fausse élimination du Pré-tri : 16,7 %" in sortie
     assert "Rappel sur go : 66,7 %" in sortie
     assert "Précision de l'Alerte immédiate : 75,0 %" in sortie
@@ -63,56 +69,70 @@ def test_la_commande_imprime_les_metriques_et_le_seuil_a_reporter_a_la_main(regl
 
 def test_le_bake_off_repete_les_configurations_et_rapporte_la_variance(reglages, capsys):
     code = main(
-        ["--bake-off", "--modeles", "modele/a", "--efforts", "low,high", "--repetitions", "2"],
+        [
+            "--bake-off",
+            "--modeles-pre-tri",
+            "modele/a",
+            "--modeles-adequation",
+            "modele/c,modele/d",
+            "--efforts",
+            "low,high",
+            "--repetitions",
+            "2",
+        ],
         reglages=reglages,
         fabrique_socle=scripte,
     )
 
     sortie = capsys.readouterr().out
     assert code == 0
-    assert "Configuration modele/a, effort low : 2 répétitions" in sortie
-    assert "Configuration modele/a, effort high : 2 répétitions" in sortie
+    # 1 modèle de Pré-tri x 2 modèles d'Adéquation x 2 efforts = 4 configurations.
+    assert sortie.count(" : 2 répétitions") == 4
+    assert "Configuration Pré-tri modele/a, Adéquation complète modele/c, effort low :" in sortie
+    assert "Configuration Pré-tri modele/a, Adéquation complète modele/d, effort high :" in sortie
     assert "Rappel sur go : 66,7 % ± 0,0 (de 66,7 % à 66,7 %)" in sortie
     assert "Seuil de l'Alerte immédiate : 92,7 ± 0,0" in sortie
 
 
-def test_chaque_passe_va_dans_langfuse_sous_un_run_nomme(reglages, capsys):
-    experience = ExperienceEspion()
+def test_le_dataset_est_cree_avant_les_passes_et_leur_run_porte_les_deux_modeles(reglages, capsys):
+    dataset = DatasetEspion()
+    socles = []
 
-    main(
-        [
-            "--bake-off",
-            "--modeles",
-            "m",
-            "--efforts",
-            "low",
-            "--repetitions",
-            "2",
-            "--nom",
-            "essai",
-        ],
+    def fabrique(engine, reglages_de_la_passe):
+        socles.append(dataset.appels[:])  # le dataset existait déjà quand le socle est monté
+        return scripte(engine, reglages_de_la_passe)
+
+    code = main(
+        ["--bake-off", "--efforts", "low", "--repetitions", "2", "--nom", "essai"],
         reglages=reglages,
-        fabrique_socle=scripte,
-        experience=experience,
+        fabrique_socle=fabrique,
+        dataset=dataset,
     )
 
-    assert experience.passes == [("essai-m-low-r1", 16), ("essai-m-low-r2", 16)]
+    assert code == 0
+    assert dataset.appels == [16]
+    assert socles == [[16], [16]]
+    assert "Langfuse" in capsys.readouterr().out
 
 
-def test_un_langfuse_en_panne_n_efface_pas_le_rapport_mais_fait_echouer_la_commande(
-    reglages, capsys
-):
-    experience = ExperienceEspion(panne=httpx.ConnectError("Langfuse injoignable"))
+def test_un_dataset_refuse_arrete_la_commande_avant_tout_appel_llm(reglages, capsys):
+    dataset = DatasetEspion(panne=httpx.ConnectError("Langfuse injoignable"))
+    socles = []
 
-    code = main([], reglages=reglages, fabrique_socle=scripte, experience=experience)
+    code = main(
+        [],
+        reglages=reglages,
+        fabrique_socle=lambda *a: socles.append(a),
+        dataset=dataset,
+    )
 
     capture = capsys.readouterr()
     assert code == 1
-    assert "Rappel sur go : 66,7 %" in capture.out
+    assert socles == []  # aucun appel LLM n'a été payé
     assert "Langfuse injoignable" in capture.err
 
 
-def test_un_golden_set_vide_fait_echouer_la_commande(reglages, capsys, monkeypatch):
+def test_un_golden_set_vide_fait_echouer_la_commande(reglages, capsys):
     class DepotVide:
         def golden_set(self):
             from assistant_emploi.depot.fichiers import GoldenSet

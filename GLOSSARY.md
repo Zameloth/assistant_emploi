@@ -76,10 +76,10 @@ _Avoid_: Offre cachée, Offre test
 
 **Campagne d'évaluation**:
 Une passe du golden set dans le pipeline d'Adéquation (`make eval`), qui mesure le matching : fausse élimination du Pré-tri, rappel sur go, précision de l'Alerte immédiate, AUC du score, hygiène, coût. Les Offres du golden set sans texte complet sont comptées à part. Elle calcule le seuil de l'Alerte immédiate (le plus petit score dont la précision atteint 90 %), que Théo reporte à la main dans `attentes.yaml`. Lancée à la main, jamais par la CI.
-_Avoid_: benchmark, eval (nom de la commande seulement)
+_Avoid_: benchmark, eval (seulement dans `make eval` et le marqueur pytest `eval`)
 
 **Bake-off**:
-Une Campagne d'évaluation qui croise les modèles de triage et l'effort de raisonnement (`low`, `medium`, `high`), chaque configuration répétée plusieurs fois (3 par défaut) : les sorties de Sonnet et Haiku 5.5 ne sont pas déterministes, même à température 0, donc la variance entre répétitions fait partie du résultat.
+Une Campagne d'évaluation qui croise les modèles du Pré-tri et de l'Adéquation complète avec l'effort de raisonnement (`low`, `medium`, `high`), chaque configuration répétée plusieurs fois (3 par défaut) : les sorties de Sonnet et Haiku 5.5 ne sont pas déterministes, même à température 0, donc la variance entre répétitions fait partie du résultat. Il ne couvre pas la rédaction des lettres et Réponses.
 _Avoid_: comparatif, A/B test
 
 **Live set**:

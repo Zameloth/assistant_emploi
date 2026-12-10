@@ -7,12 +7,12 @@
 #
 #   make eval                                         une passe, réglages du worker
 #   make eval ARGS="--sans-langfuse"
-#   make eval-bake-off                                modèle de triage x effort, 3 répétitions
-#   make eval-bake-off ARGS="--modeles anthropic/claude-haiku-5.5 --efforts low,high --repetitions 5"
+#   make eval-bake-off                                modèles x effort, 3 répétitions
+#   make eval-bake-off ARGS="--modeles-adequation anthropic/claude-sonnet-5.5,anthropic/claude-haiku-5.5 --efforts low,high --repetitions 5"
 
 COMPOSE ?= docker compose
 ARGS ?=
-EVAL = $(COMPOSE) exec -e LLM_MODE=reel worker python -m assistant_emploi.evaluation.eval_matching
+EVAL = $(COMPOSE) exec -e LLM_MODE=reel worker python -m assistant_emploi.evaluation.campagne_matching
 
 .PHONY: eval eval-bake-off test-eval
 
@@ -25,4 +25,4 @@ eval-bake-off:
 # La partie déterministe de la campagne, celle de la CI : golden set synthétique, cassettes.
 test-eval:
 	uv run pytest tests/test_evaluation_metriques.py tests/test_evaluation_campagne.py \
-		tests/test_evaluation_experience_langfuse.py tests/test_evaluation_commande.py
+		tests/test_evaluation_langfuse_campagne.py tests/test_evaluation_campagne_matching.py

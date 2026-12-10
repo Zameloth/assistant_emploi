@@ -6,15 +6,17 @@ les spans d'un processus court seraient perdus.
 """
 
 from base64 import b64encode
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 
+from opentelemetry import context as otel_context
 from opentelemetry import trace
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace import SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 from opentelemetry.trace import INVALID_SPAN, Span
+from opentelemetry.util.types import AttributeValue
 from pydantic_ai import Agent
 from pydantic_ai.models.instrumented import InstrumentationSettings
 
@@ -31,8 +33,38 @@ def configurer_traces(
     if exporteur is None:
         return None
     traces = TracerProvider(resource=Resource.create({"service.name": "assistant-emploi"}))
+    traces.add_span_processor(_PropagateurDAttributs())
     traces.add_span_processor(BatchSpanProcessor(exporteur))
     return traces
+
+
+_ATTRIBUTS_PROPAGES = "assistant_emploi.attributs_propages"
+"""Clé du contexte OTel des attributs que `propager_attributs` pose sur les descendants."""
+
+
+class _PropagateurDAttributs(SpanProcessor):
+    """Copie sur chaque span qui démarre les attributs propagés par son contexte parent."""
+
+    def on_start(self, span, parent_context=None) -> None:  # type: ignore[no-untyped-def]
+        attributs = otel_context.get_value(_ATTRIBUTS_PROPAGES, parent_context)
+        if attributs:
+            span.set_attributes(attributs)  # type: ignore[arg-type]
+
+
+@contextmanager
+def propager_attributs(span: Span, attributs: Mapping[str, AttributeValue]) -> Iterator[None]:
+    """Pose ces attributs sur `span` et sur tous les spans démarrés dans le bloc. Langfuse v4
+    range les observations dans une table à plat : les attributs de trace (session, tags,
+    métadonnées) et d'expérience qu'elle filtre doivent figurer sur chaque observation, pas
+    seulement sur la racine. Sans traces exportées, le span est invalide et rien n'est posé."""
+    span.set_attributes(attributs)
+    deja = otel_context.get_value(_ATTRIBUTS_PROPAGES) or {}
+    propages = {**deja, **attributs}
+    jeton = otel_context.attach(otel_context.set_value(_ATTRIBUTS_PROPAGES, propages))
+    try:
+        yield
+    finally:
+        otel_context.detach(jeton)
 
 
 _traces_courantes: TracerProvider | None = None

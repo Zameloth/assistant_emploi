@@ -10,7 +10,7 @@ import os
 
 import pytest
 
-from assistant_emploi.evaluation.eval_matching import main
+from assistant_emploi.evaluation.campagne_matching import main
 
 pytestmark = pytest.mark.eval
 

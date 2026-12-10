@@ -30,7 +30,7 @@ from assistant_emploi.llm import (
     configurer_traces,
     traces_du_processus,
 )
-from assistant_emploi.llm.traces import identifiant_de_trace, span_de_tache
+from assistant_emploi.llm.traces import identifiant_de_trace, propager_attributs, span_de_tache
 
 RACINE = Path(__file__).resolve().parents[1]
 
@@ -551,6 +551,30 @@ def test_un_span_de_tache_va_aux_traces_du_processus_englobant_apres_une_imbrica
     assert trace == format(enregistre.context.trace_id, "032x")
     with span_de_tache("hors_processus") as span:
         assert identifiant_de_trace(span) is None
+
+
+def test_les_attributs_propages_vont_sur_le_span_et_sur_tous_ses_descendants():
+    """Langfuse v4 lit les attributs de trace et d'expérience sur chaque observation."""
+    exporteur = InMemorySpanExporter()
+
+    with (
+        traces_du_processus(Settings(_env_file=None), exporteur=exporteur),
+        span_de_tache("tache") as span,
+    ):
+        with (
+            propager_attributs(span, {"cle.a": "x", "liste": ["t1", "t2"]}),
+            span_de_tache("enfant"),
+            span_de_tache("petit_enfant"),
+        ):
+            pass
+        with span_de_tache("apres"):
+            pass
+
+    spans = {s.name: s.attributes for s in exporteur.get_finished_spans()}
+    for nom in ("tache", "enfant", "petit_enfant"):
+        assert spans[nom]["cle.a"] == "x"
+        assert tuple(spans[nom]["liste"]) == ("t1", "t2")
+    assert "cle.a" not in spans["apres"]
 
 
 def _socle_openrouter_espion(engine, corps: list[dict], usage: dict | None = None, **socle):

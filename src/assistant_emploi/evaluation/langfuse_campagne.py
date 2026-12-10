@@ -1,0 +1,139 @@
+"""Ce que la campagne dit à Langfuse (#69), version 4.91 auto-hébergée.
+
+Deux canaux, dans l'ordre :
+
+1. Avant la passe, l'API publique crée le dataset du golden set et ses entrées (`DatasetLangfuse`) :
+   `POST /api/public/v2/datasets` (upsert par nom, rend l'`id` du dataset) puis
+   `POST /api/public/dataset-items` (upsert par `id`).
+2. Pendant la passe, la trace de chaque Offre porte des attributs OTel d'expérience
+   (`attributs_experience`). C'est le seul lien trace <-> expérience : en mode d'écriture
+   `events_only` (le défaut de Langfuse 4.91), `POST /api/public/dataset-run-items` n'écrit plus
+   rien, il rend un identifiant stable. Les noms d'attributs sont ceux de l'ingestion OTel de
+   Langfuse (`packages/shared/src/server/otel/attributes.ts`) et du SDK Python v4.
+
+Le texte des Offres n'est pas envoyé dans le dataset : il reste dans le Dépôt emploi (il est dans
+les traces, comme celui de toute Adéquation).
+"""
+
+import hashlib
+import json
+from base64 import b64encode
+from collections.abc import Sequence
+
+import httpx
+from opentelemetry.util.types import AttributeValue
+
+from assistant_emploi.config import Settings
+from assistant_emploi.depot.fichiers import OffreLabellisee
+from assistant_emploi.evaluation.marqueurs import Marqueurs
+
+DATASET_PAR_DEFAUT = "golden-set"
+ENVIRONNEMENT_D_EXPERIENCE = "sdk-experiment"
+"""L'environnement que le SDK Langfuse donne aux traces d'une expérience."""
+
+
+def id_item(id_golden: str, dataset: str = DATASET_PAR_DEFAUT) -> str:
+    """L'identifiant, stable, de l'entrée du dataset d'une Offre du golden set."""
+    return f"{dataset}:{id_golden}"
+
+
+def attributs_de_trace(
+    offre: OffreLabellisee, marqueurs: Marqueurs, nom_du_run: str | None
+) -> dict[str, AttributeValue]:
+    """Les attributs de trace que Langfuse filtre : session (le run), tags, version du prompt de
+    l'Adéquation et métadonnées (Label et configuration)."""
+    attributs: dict[str, AttributeValue] = {
+        "langfuse.trace.tags": marqueurs.tags(),
+        "langfuse.version": marqueurs.version_prompt_adequation,
+        "langfuse.trace.metadata.id_golden": offre.id,
+        "langfuse.trace.metadata.label": offre.label.valeur,
+    }
+    for cle, valeur in marqueurs.metadonnees().items():
+        attributs[f"langfuse.trace.metadata.{cle}"] = valeur
+    if nom_du_run:
+        attributs["session.id"] = nom_du_run
+    return attributs
+
+
+def attributs_experience(
+    offre: OffreLabellisee,
+    marqueurs: Marqueurs,
+    *,
+    nom_du_run: str,
+    dataset_id: str | None,
+    root_observation_id: str,
+) -> dict[str, AttributeValue]:
+    """Les attributs d'expérience de la trace d'une Offre, à poser sur son span racine et sur
+    tous ses descendants (`llm.traces.propager_attributs`). `root_observation_id` est l'identifiant
+    du span racine : Langfuse ne compte une entrée d'expérience que sur la ligne où il égale
+    `span_id`."""
+    experience = hashlib.sha256(f"{dataset_id or ''}:{nom_du_run}".encode()).hexdigest()[:16]
+    attributs: dict[str, AttributeValue] = {
+        "langfuse.experiment.id": experience,
+        "langfuse.experiment.name": nom_du_run,
+        "langfuse.experiment.item.id": id_item(offre.id),
+        "langfuse.experiment.item.expected_output": json.dumps({"label": offre.label.valeur}),
+        "langfuse.experiment.item.root_observation_id": root_observation_id,
+        "langfuse.environment": ENVIRONNEMENT_D_EXPERIENCE,
+    }
+    if dataset_id:
+        attributs["langfuse.experiment.dataset.id"] = dataset_id
+    for cle, valeur in marqueurs.metadonnees().items():
+        attributs[f"langfuse.experiment.metadata.{cle}"] = valeur
+    return attributs
+
+
+class DatasetLangfuse:
+    def __init__(self, client: httpx.Client, *, dataset: str = DATASET_PAR_DEFAUT):
+        self._client = client
+        self._dataset = dataset
+
+    @classmethod
+    def depuis_reglages(
+        cls, reglages: Settings, transport: httpx.BaseTransport | None = None
+    ) -> "DatasetLangfuse | None":
+        """Le dataset de l'instance Langfuse des réglages, ou `None` sans Langfuse configuré."""
+        if not (
+            reglages.langfuse_host and reglages.langfuse_public_key and reglages.langfuse_secret_key
+        ):
+            return None
+        identifiants = (
+            f"{reglages.langfuse_public_key}:{reglages.langfuse_secret_key.get_secret_value()}"
+        )
+        jeton = b64encode(identifiants.encode()).decode()
+        client = httpx.Client(
+            base_url=reglages.langfuse_host.rstrip("/"),
+            headers={"Authorization": f"Basic {jeton}"},
+            timeout=30,
+            transport=transport,
+        )
+        return cls(client)
+
+    def _poster(self, chemin: str, corps: dict) -> dict:
+        reponse = self._client.post(f"/api/public/{chemin}", json=corps)
+        reponse.raise_for_status()
+        return reponse.json()
+
+    def preparer(self, offres: Sequence[OffreLabellisee]) -> str:
+        """Crée (ou met à jour : upserts) le dataset et une entrée par Offre, avec son Label
+        attendu ; rend l'identifiant du dataset, que portent les traces de l'expérience."""
+        dataset = self._poster(
+            "v2/datasets",
+            {"name": self._dataset, "description": "Golden set du matching (campagne #69)"},
+        )
+        for offre in offres:
+            self._poster(
+                "dataset-items",
+                {
+                    "datasetName": self._dataset,
+                    "id": id_item(offre.id, self._dataset),
+                    "input": {
+                        "id_golden": offre.id,
+                        "intitule": offre.intitule,
+                        "entreprise": offre.entreprise,
+                    },
+                    "expectedOutput": {"label": offre.label.valeur},
+                    "metadata": {"pieges": list(offre.pieges)},
+                },
+            )
+        return dataset["id"]

@@ -16,6 +16,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from assistant_emploi.config import Settings
 from assistant_emploi.depot.fichiers import load_golden_set
 from assistant_emploi.evaluation.campagne import Configuration, bake_off, passer_golden_set
+from assistant_emploi.evaluation.marqueurs import Marqueurs
 from assistant_emploi.evaluation.metriques import calculer_metriques
 from assistant_emploi.llm import Cassettes, Etage, JournalCouts, SocleLLM, traces_du_processus
 
@@ -134,7 +135,7 @@ def test_une_offre_sans_texte_complet_est_comptee_a_part(golden_set, reglages):
     assert [r.sans_texte_complet for r in passe.resultats] == [False, True]
 
 
-def test_le_bake_off_repete_chaque_configuration_avec_son_modele_son_effort_et_ses_cassettes(
+def test_le_bake_off_repete_chaque_configuration_avec_ses_modeles_son_effort_et_ses_cassettes(
     golden_set, reglages
 ):
     vus = []
@@ -143,7 +144,10 @@ def test_le_bake_off_repete_chaque_configuration_avec_son_modele_son_effort_et_s
         vus.append(reglages_de_la_passe)
         return _scripte(engine)
 
-    configurations = [Configuration("modele/a", "low"), Configuration("modele/b", "high")]
+    configurations = [
+        Configuration("modele/a", "modele/c", "low"),
+        Configuration("modele/b", "modele/c", "high"),
+    ]
 
     resultats = asyncio.run(
         bake_off(
@@ -159,23 +163,36 @@ def test_le_bake_off_repete_chaque_configuration_avec_son_modele_son_effort_et_s
     assert [r.configuration for r in resultats] == configurations
     assert [len(r.passes) for r in resultats] == [3, 3]
     assert [p.nom_du_run for p in resultats[1].passes] == [
-        "essai-modele/b-high-r1",
-        "essai-modele/b-high-r2",
-        "essai-modele/b-high-r3",
+        "essai-pretri-modele/b-high-adeq-modele/c-high-r1",
+        "essai-pretri-modele/b-high-adeq-modele/c-high-r2",
+        "essai-pretri-modele/b-high-adeq-modele/c-high-r3",
     ]
-    # Une passe par répétition, configuration après configuration.
-    assert [(v.llm_modele_triage, v.llm_effort_triage, v.llm_effort_redaction) for v in vus] == (
-        [("modele/a", "low", "low")] * 3 + [("modele/b", "high", "high")] * 3
+    # Le Pré-tri tourne à l'étage triage, l'Adéquation complète à l'étage « rédaction » de la
+    # passe : la campagne n'écrit aucune lettre, cet étage ne sert qu'à elle.
+    assert [
+        (
+            v.llm_modele_triage,
+            v.llm_modele_redaction,
+            v.llm_effort_triage,
+            v.llm_effort_redaction,
+            v.llm_etage_adequation,
+        )
+        for v in vus
+    ] == (
+        [("modele/a", "modele/c", "low", "low", "redaction")] * 3
+        + [("modele/b", "modele/c", "high", "high", "redaction")] * 3
     )
     # Une cassette ne garde qu'un effort : un dossier par effort sous `LLM_CASSETTES`.
     assert [v.llm_cassettes for v in vus] == (
         [reglages.llm_cassettes / "low"] * 3 + [reglages.llm_cassettes / "high"] * 3
     )
-    assert vus[0].llm_modele_redaction == reglages.llm_modele_redaction
+    marqueurs = resultats[1].passes[0].marqueurs
+    assert (marqueurs.modele_pre_tri, marqueurs.effort_pre_tri) == ("modele/b", "high")
+    assert (marqueurs.modele_adequation, marqueurs.effort_adequation) == ("modele/c", "high")
     assert resultats[0].dispersion["rappel_go"].ecart_type == 0.0  # un rejeu scripté ne varie pas
 
 
-def test_chaque_offre_a_sa_trace_marquee_du_run_de_la_version_du_prompt_du_modele_et_de_l_effort(
+def test_chaque_offre_a_sa_trace_d_experience_marquee_du_run_des_prompts_des_modeles_et_efforts(
     golden_set, reglages
 ):
     exporteur = InMemorySpanExporter()
@@ -184,31 +201,61 @@ def test_chaque_offre_a_sa_trace_marquee_du_run_de_la_version_du_prompt_du_model
     with traces_du_processus(reglages, exporteur=exporteur):
         passe = asyncio.run(
             passer_golden_set(
-                [lumen], reglages=reglages, fabrique_socle=_scripte, nom_du_run="essai-low"
+                [lumen],
+                reglages=reglages,
+                fabrique_socle=_scripte,
+                nom_du_run="essai-low",
+                dataset_id="dataset-1",
             )
         )
 
-    [racine] = [s for s in exporteur.get_finished_spans() if s.name == "evaluation_matching"]
+    spans = exporteur.get_finished_spans()
+    [racine] = [s for s in spans if s.name == "evaluation_matching"]
     attributs = racine.attributes
-    assert attributs["langfuse.session.id"] == "essai-low"
+    assert attributs["session.id"] == "essai-low"
     assert attributs["langfuse.trace.metadata.id_golden"] == lumen.id
     assert attributs["langfuse.trace.metadata.label"] == "go"
-    assert attributs["langfuse.trace.metadata.effort"] == "low"
-    assert attributs["langfuse.trace.metadata.modele_triage"] == "scripte/triage"
+    assert attributs["langfuse.trace.metadata.modele_pre_tri"] == reglages.llm_modele_triage
+    assert attributs["langfuse.trace.metadata.effort_pre_tri"] == "low"
     assert attributs["langfuse.trace.metadata.version_prompt_pre_tri"] == "v1"
-    assert attributs["langfuse.trace.metadata.version_prompt_adequation_complete"] == "v1"
+    assert attributs["langfuse.trace.metadata.modele_adequation"] == reglages.llm_modele_redaction
+    assert attributs["langfuse.trace.metadata.effort_adequation"] == "low"
+    assert attributs["langfuse.trace.metadata.version_prompt_adequation"] == "v1"
     assert set(attributs["langfuse.trace.tags"]) == {
-        "evaluation-matching",
-        "effort:low",
-        "modele-triage:scripte/triage",
+        "campagne-matching",
+        f"modele-pre-tri:{reglages.llm_modele_triage}",
+        "effort-pre-tri:low",
+        f"modele-adequation:{reglages.llm_modele_redaction}",
+        "effort-adequation:low",
         "prompt:v1",
     }
-    # Les appels du pipeline sont dans la même trace : Langfuse les rattache à l'Offre.
-    trace_id = format(racine.context.trace_id, "032x")
-    assert passe.traces == {lumen.id: trace_id}
-    appels = [
-        s for s in exporteur.get_finished_spans() if s.context.trace_id == racine.context.trace_id
-    ]
-    assert len(appels) > 1
-    assert passe.marqueurs.modele_triage == "scripte/triage"
-    assert (passe.marqueurs.version_prompt_pre_tri, passe.marqueurs.effort) == ("v1", "low")
+    # Le lien trace <-> expérience de Langfuse v4 : des attributs OTel d'expérience (le POST
+    # `dataset-run-items` n'écrit plus rien en mode `events_only`).
+    assert attributs["langfuse.experiment.name"] == "essai-low"
+    assert attributs["langfuse.experiment.dataset.id"] == "dataset-1"
+    assert attributs["langfuse.experiment.item.id"] == f"golden-set:{lumen.id}"
+    assert attributs["langfuse.experiment.item.expected_output"] == '{"label": "go"}'
+    assert attributs["langfuse.experiment.item.root_observation_id"] == format(
+        racine.context.span_id, "016x"
+    )
+    assert attributs["langfuse.experiment.metadata.modele_adequation"] == (
+        reglages.llm_modele_redaction
+    )
+    assert attributs["langfuse.environment"] == "sdk-experiment"
+    experiment_id = attributs["langfuse.experiment.id"]
+    # Les appels du pipeline, dans la même trace, portent les mêmes attributs : Langfuse range
+    # les observations à plat et en tire coût et latence de l'expérience.
+    enfants = [s for s in spans if s.context.trace_id == racine.context.trace_id and s != racine]
+    assert enfants
+    for enfant in enfants:
+        assert enfant.attributes["langfuse.experiment.id"] == experiment_id
+        assert enfant.attributes["session.id"] == "essai-low"
+    assert passe.marqueurs == Marqueurs.depuis_reglages(reglages)
+
+
+def test_la_passe_garde_le_seuil_d_alerte_immediate_actuel_du_depot(golden_set, reglages):
+    passe = asyncio.run(
+        passer_golden_set(golden_set[:1], reglages=reglages, fabrique_socle=_scripte)
+    )
+
+    assert passe.seuil_alerte_immediate_actuel == 80  # attentes.yaml du persona
