@@ -550,3 +550,101 @@ def test_un_span_de_tache_va_aux_traces_du_processus_englobant_apres_une_imbrica
     assert trace == format(enregistre.context.trace_id, "032x")
     with span_de_tache("hors_processus") as span:
         assert identifiant_de_trace(span) is None
+
+
+def _socle_openrouter_espion(engine, corps: list[dict], **socle):
+    def repondre(requete: httpx2.Request) -> httpx2.Response:
+        corps.append(json.loads(requete.content))
+        return httpx2.Response(200, json=_completion("ok"))
+
+    reel = OpenRouter(
+        "sk-or-test",
+        {
+            Etage.TRIAGE: "anthropic/claude-haiku-5.5",
+            Etage.REDACTION: "anthropic/claude-sonnet-5.5",
+        },
+        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(repondre)),
+    )
+    return SocleLLM(reel, JournalCouts(engine), **socle)
+
+
+@pytest.mark.parametrize("etage", [Etage.TRIAGE, Etage.REDACTION])
+def test_l_effort_de_l_etage_part_dans_la_requete_openrouter(engine, etage):
+    corps: list[dict] = []
+    socle = _socle_openrouter_espion(
+        engine, corps, efforts={Etage.TRIAGE: "low", Etage.REDACTION: "medium"}
+    )
+
+    socle.agent(PROMPT, etage=etage, variables={"attentes": ""}).run_sync("Offre")
+
+    attendu = {Etage.TRIAGE: "low", Etage.REDACTION: "medium"}[etage]
+    assert corps[0]["reasoning"] == {"effort": attendu, "enabled": True}
+
+
+def test_le_cache_du_prefixe_arrive_dans_la_requete_sans_toucher_a_l_offre(engine):
+    corps: list[dict] = []
+    socle = _socle_openrouter_espion(engine, corps)
+
+    socle.agent(
+        PROMPT, etage=Etage.REDACTION, variables={"attentes": "CDI"}, cache_prefixe=True
+    ).run_sync("Offre : développeur Python")
+
+    systeme, utilisateur = corps[0]["messages"]
+    assert systeme["role"] == "system"
+    assert systeme["content"][-1] == {
+        "type": "text",
+        "text": "Attentes du persona : CDI",
+        "cache_control": {"type": "ephemeral", "ttl": "5m"},
+    }
+    assert "cache_control" not in json.dumps(utilisateur)
+
+
+def test_changer_l_effort_ne_change_pas_la_cassette_rejouee(engine, tmp_path):
+    reel = FauxModeles()
+    enregistrement = SocleLLM(
+        modeles=Cassettes(tmp_path / "cassettes", NOMS_MODELES, enregistreur=reel),
+        couts=JournalCouts(engine),
+    )
+    rejeu = SocleLLM(
+        modeles=Cassettes(tmp_path / "cassettes", NOMS_MODELES),
+        couts=JournalCouts(engine),
+        efforts={Etage.TRIAGE: "high"},
+    )
+
+    _pre_tri(enregistrement)
+
+    assert _pre_tri(rejeu) == PreTri(elimine=False)
+
+
+def test_le_journal_porte_l_effort_et_les_tokens_de_cache_de_chaque_appel(engine):
+    def repondre(requete: httpx2.Request) -> httpx2.Response:
+        completion = _completion("ok")
+        completion["usage"] = {
+            "prompt_tokens": 6500,
+            "completion_tokens": 400,
+            "total_tokens": 6900,
+            "cost": 0.0123,
+            "prompt_tokens_details": {"cached_tokens": 6000, "cache_write_tokens": 300},
+            "completion_tokens_details": {"reasoning_tokens": 250},
+        }
+        return httpx2.Response(200, json=completion)
+
+    reel = OpenRouter(
+        "sk-or-test",
+        {
+            Etage.TRIAGE: "anthropic/claude-haiku-5.5",
+            Etage.REDACTION: "anthropic/claude-sonnet-5.5",
+        },
+        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(repondre)),
+    )
+    journal = JournalCouts(engine)
+    socle = SocleLLM(reel, journal, efforts={Etage.REDACTION: "medium"})
+
+    socle.agent(
+        PROMPT, etage=Etage.REDACTION, variables={"attentes": ""}, cache_prefixe=True, offre_id=7
+    ).run_sync("Offre")
+
+    [appel] = journal.appels_de_l_offre(7)
+    assert appel.effort == "medium"
+    assert (appel.tokens_entree, appel.tokens_sortie, appel.tokens_raisonnement) == (6500, 400, 250)
+    assert (appel.tokens_cache_lus, appel.tokens_cache_ecrits) == (6000, 300)

@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Protocol
+from typing import Literal, Protocol
 
 from pydantic_ai.models import Model
 
@@ -14,6 +14,10 @@ class Etage(StrEnum):
     REDACTION = "redaction"
 
 
+Effort = Literal["low", "medium", "high"]
+"""Effort de raisonnement demandé au modèle d'un étage (réglage `LLM_EFFORT_*`)."""
+
+
 @dataclass(frozen=True)
 class Appel:
     """Ce qui identifie un appel LLM partout où il est tracé : journal des coûts, traces,
@@ -23,6 +27,8 @@ class Appel:
     version_prompt: str
     etage: Etage
     modele: str
+    effort: str | None = None
+    """Effort de raisonnement demandé ; vide quand le modèle garde son défaut."""
 
 
 class SourceModeles(Protocol):

@@ -28,6 +28,11 @@ from pydantic_ai.settings import ModelSettings
 from assistant_emploi.llm.ports import Appel, Etage, SourceModeles
 from assistant_emploi.llm.prompts import Prompt
 
+REGLAGES_HORS_CLE = frozenset({"thinking"})
+"""Réglages qui ne changent pas la clé d'une cassette : l'effort de raisonnement part au
+fournisseur réel (testé sur sa requête), mais ne rejoue pas une autre réponse. Sans cela, changer
+`LLM_EFFORT_*` obligerait à réenregistrer (donc à payer) toutes les cassettes."""
+
 
 class CassetteManquante(LookupError):
     """Aucune réponse enregistrée pour cette requête : il faut (ré)enregistrer la cassette."""
@@ -182,7 +187,13 @@ def _requete(
     outils = [*parametres.function_tools, *parametres.output_tools]
     return {
         "modele": modele,
-        "reglages": json.loads(json.dumps(dict(reglages or {}), sort_keys=True, default=str)),
+        "reglages": json.loads(
+            json.dumps(
+                {k: v for k, v in (reglages or {}).items() if k not in REGLAGES_HORS_CLE},
+                sort_keys=True,
+                default=str,
+            )
+        ),
         "messages": [_message_canonique(message) for message in messages],
         "outils": [
             {

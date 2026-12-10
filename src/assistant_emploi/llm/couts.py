@@ -32,6 +32,27 @@ class AppelLLM(Base):
     offre_id: Mapped[int | None] = mapped_column(Integer, index=True)
     """L'Offre pour laquelle l'appel a été fait, pour le coût par Offre. Sans clé étrangère :
     le journal des coûts survit à l'Offre."""
+    effort: Mapped[str | None] = mapped_column(String(16))
+    """Effort de raisonnement demandé (`low`, `medium`, `high`) ; vide : celui du modèle."""
+    tokens_entree: Mapped[int | None] = mapped_column(Integer)
+    tokens_sortie: Mapped[int | None] = mapped_column(Integer)
+    """Raisonnement compris : il est facturé comme de la sortie."""
+    tokens_raisonnement: Mapped[int | None] = mapped_column(Integer)
+    tokens_cache_lus: Mapped[int | None] = mapped_column(Integer)
+    """Tokens d'entrée relus depuis le cache du préfixe (~0,1× du prix d'entrée)."""
+    tokens_cache_ecrits: Mapped[int | None] = mapped_column(Integer)
+    """Tokens d'entrée écrits dans le cache, quand le fournisseur le dit."""
+
+
+@dataclass(frozen=True)
+class Tokens:
+    """Ce qu'un appel a consommé, tel que le fournisseur le déclare."""
+
+    entree: int
+    sortie: int
+    raisonnement: int
+    cache_lus: int
+    cache_ecrits: int
 
 
 @dataclass(frozen=True)
@@ -52,6 +73,12 @@ class AppelJournalise:
     modele: str
     cout: Decimal | None
     latence_ms: int | None
+    effort: str | None = None
+    tokens_entree: int | None = None
+    tokens_sortie: int | None = None
+    tokens_raisonnement: int | None = None
+    tokens_cache_lus: int | None = None
+    tokens_cache_ecrits: int | None = None
 
 
 class JournalCouts:
@@ -72,6 +99,7 @@ class JournalCouts:
         *,
         latence_ms: int | None = None,
         offre_id: int | None = None,
+        tokens: Tokens | None = None,
     ) -> None:
         instant = self._horloge.maintenant()
         with Session(self._engine) as session, session.begin():
@@ -86,6 +114,12 @@ class JournalCouts:
                     cout=cout,
                     latence_ms=latence_ms,
                     offre_id=offre_id,
+                    effort=appel.effort,
+                    tokens_entree=tokens and tokens.entree,
+                    tokens_sortie=tokens and tokens.sortie,
+                    tokens_raisonnement=tokens and tokens.raisonnement,
+                    tokens_cache_lus=tokens and tokens.cache_lus,
+                    tokens_cache_ecrits=tokens and tokens.cache_ecrits,
                 )
             )
 
@@ -103,6 +137,12 @@ class JournalCouts:
                     modele=ligne.modele,
                     cout=ligne.cout,
                     latence_ms=ligne.latence_ms,
+                    effort=ligne.effort,
+                    tokens_entree=ligne.tokens_entree,
+                    tokens_sortie=ligne.tokens_sortie,
+                    tokens_raisonnement=ligne.tokens_raisonnement,
+                    tokens_cache_lus=ligne.tokens_cache_lus,
+                    tokens_cache_ecrits=ligne.tokens_cache_ecrits,
                 )
                 for ligne in lignes
             ]

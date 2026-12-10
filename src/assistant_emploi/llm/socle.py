@@ -15,9 +15,9 @@ from sqlalchemy import Engine
 
 from assistant_emploi.config import Settings
 from assistant_emploi.llm.cassettes import Cassettes
-from assistant_emploi.llm.couts import JournalCouts
+from assistant_emploi.llm.couts import JournalCouts, Tokens
 from assistant_emploi.llm.openrouter import OpenRouter
-from assistant_emploi.llm.ports import Appel, Etage, SourceModeles
+from assistant_emploi.llm.ports import Appel, Effort, Etage, SourceModeles
 from assistant_emploi.llm.prompts import Prompt
 from assistant_emploi.llm.traces import annoter_span_courant
 
@@ -68,6 +68,7 @@ class _ModeleJournalise(WrapperModel):
             _cout(reponse),
             latence_ms=latence_ms,
             offre_id=self._offre_id,
+            tokens=_tokens(reponse),
         )
 
 
@@ -75,6 +76,17 @@ def _cout(reponse: ModelResponse) -> Decimal | None:
     """Le coût renvoyé par OpenRouter, en `Decimal` exact depuis sa forme décimale JSON."""
     cout = (reponse.provider_details or {}).get("cost")
     return None if cout is None else Decimal(str(cout))
+
+
+def _tokens(reponse: ModelResponse) -> Tokens:
+    usage = reponse.usage
+    return Tokens(
+        entree=usage.input_tokens,
+        sortie=usage.output_tokens,
+        raisonnement=usage.output_reasoning_tokens,
+        cache_lus=usage.cache_read_tokens,
+        cache_ecrits=usage.cache_write_tokens,
+    )
 
 
 class SocleLLM:
@@ -85,14 +97,28 @@ class SocleLLM:
     des traces se règle une fois par processus (`traces_du_processus`).
     """
 
-    def __init__(self, modeles: SourceModeles, couts: JournalCouts):
+    def __init__(
+        self,
+        modeles: SourceModeles,
+        couts: JournalCouts,
+        *,
+        efforts: Mapping[Etage, Effort] | None = None,
+    ):
         self._modeles = modeles
         self._couts = couts
+        self._efforts = dict(efforts or {})
 
     @classmethod
     def depuis_reglages(cls, reglages: Settings, engine: Engine) -> "SocleLLM":
         """Assemble le socle selon `LLM_MODE` : `reel`, `cassette` (sans clé), `enregistrement`."""
-        return cls(modeles=_source_modeles(reglages), couts=JournalCouts(engine))
+        return cls(
+            modeles=_source_modeles(reglages),
+            couts=JournalCouts(engine),
+            efforts={
+                Etage.TRIAGE: reglages.llm_effort_triage,
+                Etage.REDACTION: reglages.llm_effort_redaction,
+            },
+        )
 
     def nom_du_modele(self, prompt: Prompt, *, etage: Etage) -> str:
         """Le modèle qui sert cet étage, tel qu'il est enregistré avec chaque résultat."""
@@ -125,11 +151,18 @@ class SocleLLM:
         l'Offre traitée, pour le coût par Offre.
         """
         source = self._modeles.modele(etage, prompt)
+        reglages = ModelSettings(**(model_settings or {}))
+        if etage in self._efforts:
+            reglages.setdefault("thinking", self._efforts[etage])
+        effort = reglages.get("thinking")
         appel = Appel(
-            tache=prompt.nom, version_prompt=prompt.version, etage=etage, modele=source.model_name
+            tache=prompt.nom,
+            version_prompt=prompt.version,
+            etage=etage,
+            modele=source.model_name,
+            effort=effort if isinstance(effort, str) else None,
         )
         modele = _ModeleJournalise(source, appel=appel, couts=self._couts, offre_id=offre_id)
-        reglages = ModelSettings(**(model_settings or {}))
         if cache_prefixe if cache_prefixe is not None else etage == Etage.TRIAGE:
             reglages["cache"] = {"messages": False}
         return Agent(

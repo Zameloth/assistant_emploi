@@ -132,6 +132,9 @@ services:
       LLM_MODELE_TRIAGE: ${LLM_MODELE_TRIAGE:-anthropic/claude-haiku-5.5}
       LLM_MODELE_REDACTION: ${LLM_MODELE_REDACTION:-anthropic/claude-sonnet-5.5}
       LLM_ETAGE_ADEQUATION: ${LLM_ETAGE_ADEQUATION:-redaction}
+      # Effort de raisonnement par étage (low, medium, high), transmis à OpenRouter.
+      LLM_EFFORT_TRIAGE: ${LLM_EFFORT_TRIAGE:-low}
+      LLM_EFFORT_REDACTION: ${LLM_EFFORT_REDACTION:-low}
       # Routage OpenRouter par étage ; vide : le fournisseur d'origine du modèle.
       LLM_FOURNISSEURS_TRIAGE: ${LLM_FOURNISSEURS_TRIAGE:-}
       LLM_FOURNISSEURS_REDACTION: ${LLM_FOURNISSEURS_REDACTION:-}
