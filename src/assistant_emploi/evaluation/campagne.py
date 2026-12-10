@@ -157,10 +157,27 @@ def _enregistrer(offre: OffreLabellisee, engine: Engine, horloge: Horloge) -> in
         ).offre.id
 
 
+SEPARATEUR_HEBERGEUR = "@"
+
+
+def separer_hebergeur(modele: str) -> tuple[str, str | None]:
+    """`deepseek/deepseek-v4.1-flash-1017@deepinfra` : le modèle OpenRouter et l'hébergeur
+    imposé. Sans `@`, aucun hébergeur : le fournisseur d'origine du modèle."""
+    nom, separateur, hebergeur = modele.partition(SEPARATEUR_HEBERGEUR)
+    if not nom or (separateur and (not hebergeur or SEPARATEUR_HEBERGEUR in hebergeur)):
+        raise ValueError(f"modèle {modele!r} refusé : modele ou modele@hebergeur")
+    return nom, hebergeur or None
+
+
 @dataclass(frozen=True)
 class Configuration:
     """Une configuration du bake-off : le modèle du Pré-tri et celui de l'Adéquation complète,
     avec un effort de raisonnement commun aux deux passes.
+
+    Un modèle peut imposer son hébergeur OpenRouter (`modele@hebergeur`), pour un modèle ouvert
+    que des dizaines d'hébergeurs servent (DeepSeek) : sans cela, ses appels se répartiraient
+    entre eux. L'hébergeur imposé coupe le repli de toute la configuration : une panne ne doit
+    ni envoyer le Profil à un hébergeur non choisi, ni mélanger deux hébergeurs dans une mesure.
 
     La campagne ne rédige rien : son étage « rédaction » ne sert qu'à l'Adéquation complète, qui
     y prend son modèle et son effort. La rédaction des lettres, Réponses et Passe de
@@ -173,13 +190,21 @@ class Configuration:
     def reglages(self, base: Settings) -> Settings:
         """Les réglages de la configuration. Une cassette ne garde qu'un effort : hors du mode
         `reel`, chaque effort a son dossier sous `LLM_CASSETTES`."""
+        modele_pre_tri, hebergeur_pre_tri = separer_hebergeur(self.modele_pre_tri)
+        modele_adequation, hebergeur_adequation = separer_hebergeur(self.modele_adequation)
         changements: dict[str, object] = {
-            "llm_modele_triage": self.modele_pre_tri,
-            "llm_modele_redaction": self.modele_adequation,
+            "llm_modele_triage": modele_pre_tri,
+            "llm_modele_redaction": modele_adequation,
+            # Toujours posés : le routage du worker (`LLM_FOURNISSEURS_*`) vaut pour ses
+            # modèles, pas pour ceux du bake-off.
+            "llm_fournisseurs_triage": [hebergeur_pre_tri] if hebergeur_pre_tri else None,
+            "llm_fournisseurs_redaction": [hebergeur_adequation] if hebergeur_adequation else None,
             "llm_effort_triage": self.effort,
             "llm_effort_redaction": self.effort,
             "llm_etage_adequation": "redaction",
         }
+        if hebergeur_pre_tri or hebergeur_adequation:
+            changements["llm_fournisseurs_repli"] = False
         if base.llm_cassettes is not None:
             changements["llm_cassettes"] = base.llm_cassettes / self.effort
         return base.model_copy(update=changements)

@@ -95,6 +95,18 @@ def test_le_bake_off_repete_les_configurations_et_rapporte_la_variance(reglages,
     assert "Seuil de l'Alerte immédiate : 92,7 ± 0,0" in sortie
 
 
+@pytest.mark.parametrize("modele", ["deepseek/flash@", "@deepinfra", "a/b@c@d"])
+def test_un_hebergeur_mal_ecrit_est_refuse_avant_tout_appel(reglages, modele, capsys):
+    with pytest.raises(SystemExit):
+        main(
+            ["--bake-off", "--modeles-adequation", modele],
+            reglages=reglages,
+            fabrique_socle=scripte,
+        )
+
+    assert "modele@hebergeur" in capsys.readouterr().err
+
+
 def test_le_dataset_est_cree_avant_les_passes_et_leur_run_porte_les_deux_modeles(reglages, capsys):
     dataset = DatasetEspion()
     socles = []

@@ -276,3 +276,40 @@ def test_la_passe_garde_le_seuil_d_alerte_immediate_actuel_du_depot(golden_set, 
     )
 
     assert passe.seuil_alerte_immediate_actuel == 80  # attentes.yaml du persona
+
+
+def test_un_modele_du_bake_off_peut_imposer_son_hebergeur_sans_repli(reglages):
+    base = reglages.model_copy(
+        update={"llm_fournisseurs_triage": ["anthropic"], "llm_fournisseurs_redaction": ["openai"]}
+    )
+
+    passe = Configuration("deepseek/flash@deepinfra", "openai/luna", "low").reglages(base)
+
+    # Le modèle part sans son hébergeur ; l'hébergeur est le seul fournisseur de son étage, sans
+    # repli : une panne de DeepInfra ne doit pas envoyer le Profil à un autre hébergeur.
+    assert (passe.llm_modele_triage, passe.llm_fournisseurs_triage) == (
+        "deepseek/flash",
+        ["deepinfra"],
+    )
+    # Sans hébergeur, le fournisseur d'origine du modèle, quels que soient les réglages du worker.
+    assert (passe.llm_modele_redaction, passe.llm_fournisseurs_redaction) == ("openai/luna", None)
+    assert passe.llm_fournisseurs_repli is False
+
+
+def test_sans_hebergeur_impose_le_bake_off_garde_le_repli_du_worker(reglages):
+    passe = Configuration("anthropic/haiku", "openai/luna", "low").reglages(reglages)
+
+    assert passe.llm_fournisseurs_triage is None
+    assert passe.llm_fournisseurs_repli is reglages.llm_fournisseurs_repli
+
+
+def test_les_marqueurs_nomment_l_hebergeur_impose(reglages):
+    passe = Configuration("deepseek/flash@deepinfra", "openai/luna", "high").reglages(reglages)
+
+    marqueurs = Marqueurs.depuis_reglages(passe)
+
+    assert marqueurs.modele_pre_tri == "deepseek/flash@deepinfra"
+    assert marqueurs.modele_adequation == "openai/luna"
+    assert marqueurs.nom_du_run("essai", 1) == (
+        "essai-pretri-deepseek/flash@deepinfra-high-adeq-openai/luna-high-r1"
+    )

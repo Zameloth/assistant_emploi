@@ -8,6 +8,12 @@ from assistant_emploi.config import Settings
 from assistant_emploi.llm import Etage
 
 
+def _avec_hebergeur(modele: str, fournisseurs: list[str] | None) -> str:
+    """Le modèle et ses hébergeurs imposés (`modele@hebergeur`, l'écriture du bake-off) : un
+    même modèle servi par deux hébergeurs fait deux expériences distinctes."""
+    return f"{modele}@{','.join(fournisseurs)}" if fournisseurs else modele
+
+
 @dataclass(frozen=True)
 class Marqueurs:
     """Le prompt, le modèle et l'effort de raisonnement de chacune des deux passes du pipeline :
@@ -25,15 +31,20 @@ class Marqueurs:
         cls, reglages: Settings, prompts: PromptsAdequation | None = None
     ) -> "Marqueurs":
         prompts = prompts or PromptsAdequation.par_defaut()
+        modele_triage = _avec_hebergeur(
+            reglages.llm_modele_triage, reglages.llm_fournisseurs_triage
+        )
         if Etage(reglages.llm_etage_adequation) == Etage.TRIAGE:
-            modele_adequation = reglages.llm_modele_triage
+            modele_adequation = modele_triage
             effort_adequation = reglages.llm_effort_triage
         else:
-            modele_adequation = reglages.llm_modele_redaction
+            modele_adequation = _avec_hebergeur(
+                reglages.llm_modele_redaction, reglages.llm_fournisseurs_redaction
+            )
             effort_adequation = reglages.llm_effort_redaction
         return cls(
             version_prompt_pre_tri=prompts.pre_tri.version,
-            modele_pre_tri=reglages.llm_modele_triage,
+            modele_pre_tri=modele_triage,
             effort_pre_tri=reglages.llm_effort_triage,
             version_prompt_adequation=prompts.complete.version,
             modele_adequation=modele_adequation,

@@ -3,7 +3,7 @@
     python -m assistant_emploi.evaluation.campagne_matching
     python -m assistant_emploi.evaluation.campagne_matching --bake-off \\
         --modeles-pre-tri anthropic/claude-haiku-5.5 \\
-        --modeles-adequation anthropic/claude-sonnet-5.5,anthropic/claude-haiku-5.5 \\
+        --modeles-adequation openai/gpt-6-luna,deepseek/deepseek-v4.1-flash-1017@deepinfra \\
         --efforts low,medium,high
 
 Lit le golden set du Dépôt emploi (`DEPOT_API_URL`) et passe ses Offres dans le pipeline
@@ -37,6 +37,7 @@ from assistant_emploi.evaluation.campagne import (
     Passe,
     bake_off,
     passer_golden_set,
+    separer_hebergeur,
 )
 from assistant_emploi.evaluation.langfuse_campagne import DatasetCree, DatasetLangfuse
 from assistant_emploi.evaluation.marqueurs import Marqueurs
@@ -74,11 +75,13 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     analyseur.add_argument(
         "--modeles-pre-tri",
-        help="bake-off : modèles du Pré-tri, séparés par des virgules (défaut : LLM_MODELE_TRIAGE)",
+        help="bake-off : modèles du Pré-tri, séparés par des virgules (défaut :"
+        " LLM_MODELE_TRIAGE) ; modele@hebergeur impose un hébergeur OpenRouter, sans repli",
     )
     analyseur.add_argument(
         "--modeles-adequation",
-        help="bake-off : modèles de l'Adéquation complète (défaut : LLM_MODELE_REDACTION)",
+        help="bake-off : modèles de l'Adéquation complète (défaut : LLM_MODELE_REDACTION) ;"
+        " modele@hebergeur comme pour le Pré-tri",
     )
     analyseur.add_argument(
         "--efforts",
@@ -102,6 +105,11 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     arguments = analyseur.parse_args(argv)
     arguments.efforts = _liste(arguments.efforts, "")
+    for modele in _liste(arguments.modeles_pre_tri, "") + _liste(arguments.modeles_adequation, ""):
+        try:
+            separer_hebergeur(modele)
+        except ValueError as erreur:
+            analyseur.error(f"{erreur} (écrire modele@hebergeur)")
     for effort in arguments.efforts:
         if effort not in get_args(Effort):
             analyseur.error(f"effort {effort!r} refusé : low, medium ou high")

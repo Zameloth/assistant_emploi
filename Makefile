@@ -8,7 +8,8 @@
 #   make eval                                         une passe, réglages du worker
 #   make eval ARGS="--sans-langfuse"
 #   make eval-bake-off                                modèles x effort, 3 répétitions
-#   make eval-bake-off ARGS="--modeles-adequation anthropic/claude-sonnet-5.5,anthropic/claude-haiku-5.5 --efforts low,high --repetitions 5"
+#   make eval-bake-off ARGS="--modeles-adequation openai/gpt-6-luna,deepseek/deepseek-v4.1-flash-1017@deepinfra --efforts low,high --repetitions 5"
+#   (modele@hebergeur impose un hébergeur OpenRouter, sans repli)
 
 COMPOSE ?= docker compose
 ARGS ?=
