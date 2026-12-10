@@ -5,9 +5,11 @@ PydanticAI au démarrage (lifespan web, lancement du worker) et le vide à l'arr
 les spans d'un processus court seraient perdus.
 """
 
+import json
 from base64 import b64encode
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from decimal import Decimal
 
 from opentelemetry import context as otel_context
 from opentelemetry import trace
@@ -129,6 +131,15 @@ def annoter_span_courant(appel: Appel) -> None:
     }.items():
         span.set_attribute(f"langfuse.observation.metadata.{cle}", valeur)
         span.set_attribute(f"langfuse.trace.metadata.{cle}", valeur)
+
+
+def annoter_cout(cout: Decimal) -> None:
+    """Pose sur la génération courante le coût rendu par OpenRouter. Langfuse ne connaît pas le
+    prix des modèles servis par OpenRouter (hébergeur, cache, raisonnement) : sans coût fourni, il
+    affiche 0. Attribut lu par l'ingestion OTel de Langfuse 4.91 (objet JSON, clé `total`)."""
+    trace.get_current_span().set_attribute(
+        "langfuse.observation.cost_details", json.dumps({"total": float(cout)})
+    )
 
 
 def annoter_effort_inconnu() -> None:

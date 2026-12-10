@@ -314,6 +314,35 @@ def test_la_trace_porte_pour_langfuse_la_version_du_prompt_et_le_modele(engine):
     assert any(attendus.items() <= span.items() for span in attributs), attributs
 
 
+def test_la_generation_porte_pour_langfuse_le_cout_rendu_par_openrouter(engine):
+    exporteur = InMemorySpanExporter()
+
+    with traces_du_processus(Settings(_env_file=None), exporteur=exporteur):
+        _pre_tri(SocleLLM(FauxModeles(cout=0.00123), JournalCouts(engine)))
+
+    # Langfuse ne connaît pas le prix des modèles servis par OpenRouter : sans coût fourni, il
+    # affiche 0. Le coût va sur la génération (le span `chat`), pas sur celui de l'agent, que
+    # Langfuse ignore pour le coût.
+    [generation] = [
+        dict(s.attributes or {})
+        for s in exporteur.get_finished_spans()
+        if (s.attributes or {}).get("gen_ai.operation.name") == "chat"
+    ]
+    assert json.loads(generation["langfuse.observation.cost_details"]) == {"total": 0.00123}
+
+
+def test_sans_cout_rendu_la_generation_ne_declare_aucun_cout(engine):
+    exporteur = InMemorySpanExporter()
+
+    with traces_du_processus(Settings(_env_file=None), exporteur=exporteur):
+        _pre_tri(SocleLLM(FauxModeles(), JournalCouts(engine)))
+
+    assert not any(
+        "langfuse.observation.cost_details" in (s.attributes or {})
+        for s in exporteur.get_finished_spans()
+    )
+
+
 def test_hors_du_processus_trace_les_agents_ne_sont_plus_instrumentes(engine):
     exporteur = InMemorySpanExporter()
     with traces_du_processus(Settings(_env_file=None), exporteur=exporteur):

@@ -19,7 +19,11 @@ from assistant_emploi.llm.couts import JournalCouts, Tokens
 from assistant_emploi.llm.openrouter import OpenRouter
 from assistant_emploi.llm.ports import Appel, Etage, SourceModeles
 from assistant_emploi.llm.prompts import Prompt
-from assistant_emploi.llm.traces import annoter_effort_inconnu, annoter_span_courant
+from assistant_emploi.llm.traces import (
+    annoter_cout,
+    annoter_effort_inconnu,
+    annoter_span_courant,
+)
 
 
 class _ModeleJournalise(WrapperModel):
@@ -80,10 +84,13 @@ class _ModeleJournalise(WrapperModel):
             # a été produite.
             appel = replace(appel, effort=None)
             annoter_effort_inconnu()
+        cout = _cout(reponse)
+        if cout is not None:
+            annoter_cout(cout)
         await asyncio.to_thread(
             self._couts.enregistrer,
             appel,
-            _cout(reponse),
+            cout,
             latence_ms=latence_ms,
             offre_id=self._offre_id,
             tokens=_tokens(reponse),
