@@ -31,13 +31,14 @@ def message_d_alerte(session: Session) -> int:
 def offre_d_alerte(
     engine, numero: int, *, source="linkedin", alerte=True, texte_complet=False, etape="terminee",
     etape_elimination=None, texte=None, echouee=False, lu_le=None,
+    vue_le=datetime(2026, 12, 2, tzinfo=UTC),
 ) -> int:  # fmt: skip
     """Une Offre vue par `source`, avec une Adéquation sauf si `etape` est `None`."""
     with Session(engine) as session, session.begin():
         offre = enregistrer_offre(
             session,
             source=source,
-            vue_le=datetime(2026, 12, 2, tzinfo=UTC),
+            vue_le=vue_le,
             entreprise=f"Entreprise {numero}",
             titre="Data Scientist junior (H/F)",
             url=f"https://www.{source}.com/comm/jobs/view/40000000{numero:02d}/",

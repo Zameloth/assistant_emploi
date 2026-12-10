@@ -74,8 +74,8 @@ def test_seules_les_offres_d_alerte_linkedin_evaluees_sans_aucun_texte_sont_lues
 
     pages = _lancer(engine, file)
 
-    assert [u[-11:] for u in pages.urls] == ["4000000001/", "4000000002/"]
-    assert _travaux(file) == [(sans_texte, True), (eliminee, True)]
+    assert [u[-11:] for u in pages.urls] == ["4000000002/", "4000000001/"]
+    assert _travaux(file) == [(eliminee, True), (sans_texte, True)]
 
 
 def test_le_texte_lu_est_pose_sur_l_apparition_puis_la_reevaluation_est_mise_en_file(engine, file):
@@ -119,17 +119,24 @@ def test_une_offre_n_est_reevaluee_qu_une_fois_quand_son_texte_arrive(engine, fi
     assert pages.urls == [] and _travaux(file) == [(offre_id, True)]
 
 
-def test_celles_du_golden_set_sont_lues_en_premier_et_une_offre_a_l_aveugle_le_reste(engine, file):
-    ordinaire = offre_d_alerte(engine, 1)
-    du_golden = offre_d_alerte(engine, 2)
-    a_l_aveugle = offre_d_alerte(engine, 3)
+def test_les_offres_les_plus_recentes_sont_lues_en_premier_golden_set_et_aveugle_compris(
+    engine, file
+):
+    ancienne = offre_d_alerte(engine, 1, vue_le=datetime(2026, 11, 1, tzinfo=UTC))
+    du_golden = offre_d_alerte(engine, 2, vue_le=datetime(2026, 11, 20, tzinfo=UTC))
+    a_l_aveugle = offre_d_alerte(engine, 3, vue_le=datetime(2026, 12, 5, tzinfo=UTC))
+    recente = offre_d_alerte(engine, 4, vue_le=datetime(2026, 12, 8, tzinfo=UTC))
+    jumelle = offre_d_alerte(engine, 5, vue_le=datetime(2026, 12, 8, tzinfo=UTC))
     au_golden_set(engine, du_golden)
     au_golden_set(engine, a_l_aveugle, origine="alerte")
 
     pages = _lancer(engine, file)
 
-    assert [u[-11:] for u in pages.urls] == ["4000000002/", "4000000003/", "4000000001/"]
-    assert [o for o, _ in _travaux(file)] == [du_golden, a_l_aveugle, ordinaire]
+    # La date de première vue de l'Offre, puis l'identifiant, décroissants. Le golden set n'a
+    # plus de priorité ; l'Offre à l'aveugle est lue aussi, sans quoi son texte trahirait son étape.
+    attendu = [jumelle, recente, a_l_aveugle, du_golden, ancienne]
+    assert [u[-3:] for u in pages.urls] == [f"{numero:02d}/" for numero in (5, 4, 3, 2, 1)]
+    assert [o for o, _ in _travaux(file)] == attendu
     with Session(engine) as session:  # rien n'est dévoilé
         assert session.scalar(select(func.count()).where(OffreGolden.devoilee_le.is_not(None))) == 0
 

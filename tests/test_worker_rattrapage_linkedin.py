@@ -7,7 +7,7 @@ worker sur une file en mémoire ; les pages LinkedIn sont factices, aucune requ�
 
 import asyncio
 import logging
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -170,17 +170,17 @@ def test_la_tache_s_arrete_au_plafond_d_offres_par_passage_et_reprend_le_reste_e
 
     _, premier = _passer_la_tache(engine)
     assert len(pages.urls) == 2
-    assert _reevaluations(premier) == ids[:2]
+    assert _reevaluations(premier) == [ids[2], ids[1]]  # les plus récentes d'abord
 
     pages.urls.clear()
     _, second = _passer_la_tache(engine)
     # Le pipeline factice n'enregistre pas d'Adéquation : les deux premières sont remises en file
-    # sans relecture, la troisième est lue.
-    assert [u[-11:] for u in pages.urls] == ["4000000003/"]
-    assert ids[2] in _reevaluations(second)
+    # sans relecture, la première (la plus ancienne) est lue.
+    assert [u[-11:] for u in pages.urls] == ["4000000001/"]
+    assert ids[0] in _reevaluations(second)
 
 
-def test_la_tache_s_arrete_apres_cinq_refus_passagers_d_affilee_et_reussit_quand_meme(
+def test_apres_cinq_refus_passagers_sans_aucune_lecture_reussie_la_tache_echoue(
     engine, pages, caplog
 ):
     refus = LectureLinkedInRefusee("429", definitif=False)
@@ -193,9 +193,49 @@ def test_la_tache_s_arrete_apres_cinq_refus_passagers_d_affilee_et_reussit_quand
 
     assert len(pages.urls) == 5
     assert _reevaluations(connector) == []
+    # Le bilan est journalisé avant l'échec : LinkedIn bloque peut-être, et le heartbeat vieillit.
     assert "lues=0 refus_passagers=5 refus_definitifs=0 remises_en_file=0" in caplog.text
     assert "arret=oui restantes=8" in caplog.text
+    assert heartbeats.derniere_reussite("rattrapage_linkedin") is None
+    assert [
+        j["status"] for j in connector.jobs.values() if j["task_name"].startswith("planifiee")
+    ] == ["failed"]
+
+
+def test_un_arret_apres_au_moins_une_lecture_reussie_est_un_succes(engine, pages, caplog):
+    refus = LectureLinkedInRefusee("429", definitif=False)
+    # Les plus récentes sont lues d'abord : la 8e (la plus récente) réussit, puis 5 refus.
+    pages.refus = {f"{numero:02d}/": refus for numero in range(1, 8)}
+    for numero in range(1, 9):
+        offre_d_alerte(engine, numero)
+
+    with caplog.at_level(logging.INFO):
+        heartbeats, _ = _passer_la_tache(engine)
+
+    assert "lues=1 refus_passagers=5" in caplog.text
+    assert "arret=oui" in caplog.text
     assert heartbeats.derniere_reussite("rattrapage_linkedin") == LE_10_DECEMBRE.maintenant()
+
+
+def test_des_offres_anciennes_en_refus_passager_persistant_n_affament_pas_les_recentes(
+    engine, pages, monkeypatch
+):
+    monkeypatch.setenv("LINKEDIN_RATTRAPAGE_PLAFOND", "10")
+    vide = LectureLinkedInRefusee("La page n'a pas de description.")
+    pages.refus = {f"{numero:02d}/": vide for numero in range(1, 6)}
+    for numero in range(1, 21):
+        ancienne = numero <= 5
+        offre_d_alerte(
+            engine, numero, vue_le=datetime(2026, 11 if ancienne else 12, numero, tzinfo=UTC)
+        )
+
+    lues = set()
+    for _ in range(3):
+        pages.urls.clear()
+        _passer_la_tache(engine)
+        lues |= {url[-3:-1] for url in pages.urls}
+
+    assert {f"{numero:02d}" for numero in range(6, 21)} <= lues
 
 
 def test_le_bilan_est_journalise_avec_lues_refus_et_remises_en_file(engine, pages, caplog):

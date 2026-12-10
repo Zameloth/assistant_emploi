@@ -3,8 +3,10 @@
     python -m assistant_emploi.collecte.alertes.rattrapage_texte [--dry-run]
 
 Avant #105, une Offre d'alerte LinkedIn n'avait aucun texte : son Pré-tri et son Adéquation se sont
-faits sur son seul résumé. La commande lit d'abord la page de chacune de ces Offres (celles du
-golden set en premier), **sans LLM**, directement dans son processus et non par la file : elle
+faits sur son seul résumé. La commande lit d'abord la page de chacune de ces Offres (les plus
+récentes en premier : les anciennes en refus passager persistant n'affament pas les nouvelles ;
+le golden set n'a plus de priorité), **sans LLM**, directement dans son processus et non par la
+file : elle
 pose le texte lu sur l'Apparition, puis met en file la réévaluation de cette seule Offre
 (`reevaluer=True`, qui enregistre une nouvelle Adéquation à côté de l'ancienne). Une Offre dont la
 lecture échoue ne met rien en file et ne paie aucune Adéquation : un refus passager (429, 999,
@@ -37,9 +39,10 @@ notification, et son Adéquation ne s'affiche qu'après le Label.
 
 La tâche planifiée `rattrapage_linkedin` (#106, `worker/planification.py`) appelle le même
 `rattraper` la nuit, sur un lot plafonné (`Lot.plafonne`), et réussit sans rien faire si
-`LINKEDIN_LECTURE` est faux. `--dry-run` n'affiche que des
-effectifs : il ne lit rien et n'écrit rien, ni en base ni en file. La commande refuse de tourner
-si `LINKEDIN_LECTURE` est faux.
+`LINKEDIN_LECTURE` est faux. Elle échoue, donc sans heartbeat, si elle s'arrête après N refus
+passagers d'affilée sans avoir lu une seule page ce soir-là ; un arrêt après au moins une lecture
+est un succès. `--dry-run` n'affiche que des effectifs : il ne lit rien et n'écrit rien, ni en base
+ni en file. La commande refuse de tourner si `LINKEDIN_LECTURE` est faux.
 """
 
 import argparse
@@ -80,7 +83,7 @@ tâche nocturne)."""
 class Lot:
     a_lire: list[int]
     """Les Offres d'alerte LinkedIn évaluées sans aucun texte, sans échec définitif : leur page
-    est à lire. Celles du golden set d'abord, puis par identifiant."""
+    est à lire. Les plus récentes d'abord (voir `offres_a_rattraper`)."""
     a_remettre: list[int]
     """Les Offres dont le texte a été posé après le début de leur dernière Adéquation terminée,
     sans que celle-ci l'ait vu : à remettre en file sans relecture (la commande a pu planter entre
@@ -97,7 +100,7 @@ class Lot:
         return len(self.a_lire) + len(self.a_remettre)
 
     def plafonne(self, plafond: int) -> "Lot":
-        """Au plus `plafond` Offres à lire (les premières : celles du golden set d'abord) ; les
+        """Au plus `plafond` Offres à lire (les premières : les plus récentes) ; les
         autres restent du lot au passage suivant. Celles à remettre en file ne lisent rien : elles
         ne comptent pas."""
         return replace(
@@ -109,7 +112,10 @@ class Lot:
 
 def offres_a_rattraper(engine: Engine) -> Lot:
     """Le lot du rattrapage, rejoué de façon idempotente à chaque passage depuis l'état de la
-    base : les Offres d'alerte LinkedIn évaluées sans aucun texte (éliminées au Pré-tri comprises)
+    base, les plus récentes d'abord (date de première vue de l'Offre, `creee_le`, puis identifiant,
+    décroissants : sans cela, des Offres anciennes en refus passager persistant, en tête chaque
+    nuit, affameraient les nouvelles ; le golden set n'a plus de priorité) : les Offres d'alerte
+    LinkedIn évaluées sans aucun texte (éliminées au Pré-tri comprises)
     dont aucune lecture n'a été refusée pour de bon, et celles dont le texte, lu depuis, n'a pas
     été vu par leur dernière Adéquation terminée. Une Offre éliminée au Pré-tri qui a lu son texte
     avant son Pré-tri n'est pas du second groupe : son Adéquation est postérieure à la lecture."""
@@ -142,20 +148,27 @@ def offres_a_rattraper(engine: Engine) -> Lot:
             and derniere[a.offre_id][1] is not True  # évaluée sur son texte : rien à refaire
             and en_utc(a.texte_lu_le) > en_utc(derniere[a.offre_id][0])
         }
-        a_lire = sorted(sans_texte - essayees - lues_apres)
-        a_remettre = sorted(lues_apres)
-        tous = a_lire + a_remettre
+        a_lire = sans_texte - essayees - lues_apres
+        tous = list(a_lire | lues_apres)
+        creees = {
+            offre_id: creee_le
+            for offre_id, creee_le in session.execute(
+                select(OffreCanonique.id, OffreCanonique.creee_le).where(
+                    OffreCanonique.id.in_(tous)
+                )
+            )
+        }
         du_golden = set(
             session.scalars(select(OffreGolden.offre_id).where(OffreGolden.offre_id.in_(tous)))
         )
         aveugles = a_l_aveugle(session, tous)
 
-    def golden_d_abord(ids: list[int]) -> list[int]:
-        return sorted(ids, key=lambda offre_id: (offre_id not in du_golden, offre_id))
+    def plus_recentes_d_abord(ids: set[int]) -> list[int]:
+        return sorted(ids, key=lambda offre_id: (en_utc(creees[offre_id]), offre_id), reverse=True)
 
     return Lot(
-        golden_d_abord(a_lire),
-        golden_d_abord(a_remettre),
+        plus_recentes_d_abord(a_lire),
+        plus_recentes_d_abord(lues_apres),
         nb_golden=len(du_golden),
         nb_aveugle=len(aveugles),
         nb_en_echec=len(sans_texte & essayees),

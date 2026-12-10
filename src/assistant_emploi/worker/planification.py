@@ -158,11 +158,17 @@ def tache_digest(heure: time) -> TachePlanifiee:
     return TachePlanifiee("digest", f"{heure.minute} {heure.hour} * * *", _digest)
 
 
+class LinkedInBloque(RuntimeError):
+    """Le rattrapage s'est arrêté après des refus passagers d'affilée sans lire une seule page."""
+
+
 async def _rattrapage_linkedin(app: App) -> None:
     """Lit la page des Offres d'alerte LinkedIn évaluées sans texte, au plus
     `LINKEDIN_RATTRAPAGE_PLAFOND` par passage, et remet en file la réévaluation de celles dont le
     texte est arrivé : le même code que la commande `rattrapage_texte`, sur l'App déjà ouverte du
-    worker. Interrupteur coupé : aucune requête, la tâche réussit."""
+    worker. Interrupteur coupé : aucune requête, la tâche réussit. Arrêt après N refus passagers
+    d'affilée sans aucune page lue : le bilan est journalisé, puis la tâche échoue (pas de
+    heartbeat : LinkedIn bloque sans doute) ; un arrêt après au moins une lecture est un succès."""
     reglages = Settings()
     if not reglages.linkedin_lecture:
         logger.info("Rattrapage LinkedIn : lecture coupée (LINKEDIN_LECTURE=false), rien à faire")
@@ -180,6 +186,8 @@ async def _rattrapage_linkedin(app: App) -> None:
         ARRET_APRES_REFUS_PASSAGERS,
     )
     logger.info("Rattrapage LinkedIn : %s", bilan.en_log())
+    if bilan.arrete and bilan.lues == 0:
+        raise LinkedInBloque(f"{bilan.passagers} refus passagers d'affilée, aucune page lue")
 
 
 def tache_rattrapage_linkedin(reglages: Settings) -> TachePlanifiee:
