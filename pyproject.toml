@@ -44,4 +44,7 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["tex: compile du LaTeX (TeX Live requis), lancé par le job `tests-tex` de la CI"]
+markers = [
+    "tex: compile du LaTeX (TeX Live requis), lancé par le job `tests-tex` de la CI",
+    "eval: campagne d'évaluation du matching sur le vrai golden set (LLM réel, payant), lancée à la main par `make eval`",
+]

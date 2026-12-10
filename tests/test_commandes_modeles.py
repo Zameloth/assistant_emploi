@@ -16,6 +16,7 @@ COMMANDES = [
     "assistant_emploi.collecte.alertes.__main__",
     "assistant_emploi.evaluation.tirage",
     "assistant_emploi.evaluation.importer",
+    "assistant_emploi.evaluation.eval_matching",
     "assistant_emploi.suivi.import_candidatures",
 ]
 

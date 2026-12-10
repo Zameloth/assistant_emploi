@@ -31,7 +31,7 @@ jobs:
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run pytest -m "not tex"
+      - run: uv run pytest -m "not tex and not eval"
 
   # La compilation LaTeX (service Dépôt, #57) et les templates du persona, dans un job à part : le
   # TeX Live pèse environ 2 Go, ruff et les autres tests ne l'attendent pas. Paquets Debian

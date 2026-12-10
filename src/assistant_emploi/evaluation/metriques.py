@@ -1,0 +1,230 @@
+"""Les métriques du Protocole d'évaluation du matching (#9) : des fonctions pures.
+
+Chaque fonction prend les `ResultatOffre` d'une campagne (un par Offre du golden set) et rend un
+nombre, ou `None` quand son dénominateur est vide (aucune go, aucune Alerte immédiate…) : un
+taux indéfini n'est pas un taux nul.
+"""
+
+import statistics
+from collections.abc import Sequence
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Literal
+
+from assistant_emploi.adequation.score import Verdict
+
+LabelGolden = Literal["go", "no-go"]
+Elimination = Literal["pre_tri", "texte_complet"]
+
+
+@dataclass(frozen=True)
+class ResultatOffre:
+    """Ce que la campagne a mesuré sur une Offre du golden set : son Label et ce que le
+    pipeline d'Adéquation en a fait."""
+
+    id: str
+    label: LabelGolden
+    sans_texte_complet: bool = False
+    """L'Offre n'a que son résumé (#105) : comptée à part, hors de toutes les métriques."""
+    elimination: Elimination | None = None
+    verdict: Verdict | None = None
+    """Vide pour une Offre éliminée au Pré-tri (pas d'Adéquation complète)."""
+    score: float | None = None
+    alerte_immediate: bool = False
+    drapeau_incoherence: bool = False
+    citations: int = 0
+    citations_introuvables: int = 0
+    cout: Decimal | None = None
+    """Le coût de tous les appels de l'Offre ; vide si le fournisseur n'en donne pas (rejeu)."""
+    latence_ms: int | None = None
+
+
+def taux_fausse_elimination(resultats: Sequence[ResultatOffre]) -> float | None:
+    """La part des Offres labellisées go que le Pré-tri a éliminées (cible ≈ 0)."""
+    go = [r for r in resultats if r.label == "go"]
+    if not go:
+        return None
+    return sum(r.elimination == "pre_tri" for r in go) / len(go)
+
+
+ColonneVerdict = Literal["postuler", "postuler_sous_condition", "passer", "eliminee"]
+COLONNES: tuple[ColonneVerdict, ...] = ("postuler", "postuler_sous_condition", "passer", "eliminee")
+"""Les trois Verdicts, plus « éliminée » : une Offre écartée par un Critère éliminatoire (au
+Pré-tri ou sur le texte complet) n'arrive jamais au Digest, quel que soit son Verdict."""
+
+_VERDICTS_RETENUS = ("postuler", "postuler_sous_condition")
+"""« À condition » compte comme go : ces Offres arrivent dans le Digest (#9)."""
+
+
+def _colonne(resultat: ResultatOffre) -> ColonneVerdict:
+    if resultat.elimination is not None or resultat.verdict is None:
+        return "eliminee"
+    return resultat.verdict
+
+
+def matrice_de_confusion(
+    resultats: Sequence[ResultatOffre],
+) -> dict[tuple[LabelGolden, ColonneVerdict], int]:
+    """Les effectifs de chaque case Label × Verdict ; toutes les cases sont présentes."""
+    matrice: dict[tuple[LabelGolden, ColonneVerdict], int] = {
+        (label, colonne): 0 for label in ("go", "no-go") for colonne in COLONNES
+    }
+    for resultat in resultats:
+        matrice[(resultat.label, _colonne(resultat))] += 1
+    return matrice
+
+
+def rappel_go(resultats: Sequence[ResultatOffre]) -> float | None:
+    """La part des Offres labellisées go qui arrivent au Digest : Verdict « postuler » ou
+    « à condition », et non éliminées."""
+    go = [r for r in resultats if r.label == "go"]
+    if not go:
+        return None
+    return sum(_colonne(r) in _VERDICTS_RETENUS for r in go) / len(go)
+
+
+def precision_alerte(resultats: Sequence[ResultatOffre]) -> float | None:
+    """La part des Alertes immédiates déclenchées sur une Offre labellisée go."""
+    alertes = [r for r in resultats if r.alerte_immediate]
+    if not alertes:
+        return None
+    return sum(r.label == "go" for r in alertes) / len(alertes)
+
+
+def auc_du_score(resultats: Sequence[ResultatOffre]) -> float | None:
+    """La probabilité qu'une Offre go ait un meilleur score qu'une no-go (le Digest est trié par
+    score). Une égalité compte pour une demi-paire. Les Offres sans score (éliminées au Pré-tri,
+    sans Adéquation complète) n'entrent pas dans le classement."""
+    go = [r.score for r in resultats if r.label == "go" and r.score is not None]
+    no_go = [r.score for r in resultats if r.label == "no-go" and r.score is not None]
+    if not go or not no_go:
+        return None
+    points = sum(1.0 if g > n else 0.5 if g == n else 0.0 for g in go for n in no_go)
+    return points / (len(go) * len(no_go))
+
+
+PRECISION_ALERTE_VISEE = 0.9
+"""La précision que l'Alerte immédiate doit atteindre (#9) : une alerte ratée tombe de toute
+façon dans le Digest, une fausse alerte dérange pour rien."""
+
+
+@dataclass(frozen=True)
+class SeuilAlerte:
+    seuil: float
+    """À reporter à la main dans `seuil_alerte_immediate` d'`attentes.yaml`."""
+    precision: float
+    alertes: int
+    """Les Offres qui auraient déclenché une Alerte immédiate à ce seuil."""
+
+
+def seuil_alerte_immediate(resultats: Sequence[ResultatOffre]) -> SeuilAlerte | None:
+    """Le plus petit score de Verdict « postuler » où la précision de l'Alerte immédiate (les
+    Offres « postuler » non éliminées qui l'atteignent, labellisées go) est d'au moins 90 %.
+    `None` si aucun score n'y arrive : mieux vaut ne pas alerter que mal alerter."""
+    candidates = [
+        (r.score, r.label)
+        for r in resultats
+        if r.verdict == "postuler" and r.elimination is None and r.score is not None
+    ]
+    for seuil in sorted({score for score, _ in candidates}):
+        alertes = [label for score, label in candidates if score >= seuil]
+        go = alertes.count("go")
+        if go * 10 >= len(alertes) * 9:  # entiers : 0,9 n'est pas exact en flottant
+            return SeuilAlerte(seuil=seuil, precision=go / len(alertes), alertes=len(alertes))
+    return None
+
+
+@dataclass(frozen=True)
+class Metriques:
+    """Les métriques d'une campagne (une passe du golden set dans le pipeline)."""
+
+    offres: int
+    """Les Offres mesurées (avec texte complet)."""
+    sans_texte_complet: int
+    """Les Offres du golden set évaluées sur leur seul résumé (#105), hors de toutes les mesures."""
+    go: int
+    no_go: int
+    taux_fausse_elimination: float | None
+    matrice: dict[tuple[LabelGolden, ColonneVerdict], int]
+    rappel_go: float | None
+    precision_alerte: float | None
+    auc: float | None
+    seuil_alerte: SeuilAlerte | None
+    taux_drapeau: float | None
+    taux_citations_introuvables: float | None
+    cout_moyen: Decimal | None
+    latence_moyenne_ms: float | None
+
+
+def calculer_metriques(resultats: Sequence[ResultatOffre]) -> Metriques:
+    """Toutes les métriques du Protocole sur les Offres mesurables ; celles qui n'ont pas leur
+    texte complet sont comptées à part."""
+    mesurees = [r for r in resultats if not r.sans_texte_complet]
+    completes = [r for r in mesurees if r.verdict is not None]
+    citations = sum(r.citations for r in completes)
+    couts = [r.cout for r in mesurees if r.cout is not None]
+    latences = [r.latence_ms for r in mesurees if r.latence_ms is not None]
+    return Metriques(
+        offres=len(mesurees),
+        sans_texte_complet=len(resultats) - len(mesurees),
+        go=sum(r.label == "go" for r in mesurees),
+        no_go=sum(r.label == "no-go" for r in mesurees),
+        taux_fausse_elimination=taux_fausse_elimination(mesurees),
+        matrice=matrice_de_confusion(mesurees),
+        rappel_go=rappel_go(mesurees),
+        precision_alerte=precision_alerte(mesurees),
+        auc=auc_du_score(mesurees),
+        seuil_alerte=seuil_alerte_immediate(mesurees),
+        taux_drapeau=(
+            sum(r.drapeau_incoherence for r in completes) / len(completes) if completes else None
+        ),
+        taux_citations_introuvables=(
+            sum(r.citations_introuvables for r in completes) / citations if citations else None
+        ),
+        cout_moyen=sum(couts, Decimal(0)) / len(couts) if couts else None,
+        latence_moyenne_ms=sum(latences) / len(latences) if latences else None,
+    )
+
+
+@dataclass(frozen=True)
+class Dispersion:
+    """Une métrique sur les répétitions d'une même configuration."""
+
+    moyenne: float
+    ecart_type: float
+    """De l'échantillon ; nul pour une seule répétition."""
+    minimum: float
+    maximum: float
+
+
+def dispersion_des_repetitions(passes: Sequence[Metriques]) -> dict[str, Dispersion]:
+    """La variance entre répétitions de chaque métrique chiffrée (OpenRouter retire la
+    température nulle sur Sonnet et Haiku 5.5 : une même configuration ne rend pas deux fois la
+    même chose, #69). Une répétition sans valeur est sautée ; une métrique qu'aucune n'a pu
+    calculer est absente."""
+    series: dict[str, list[float]] = {
+        "taux_fausse_elimination": [],
+        "rappel_go": [],
+        "precision_alerte": [],
+        "auc": [],
+        "seuil_alerte": [],
+        "taux_drapeau": [],
+        "taux_citations_introuvables": [],
+        "cout_moyen": [],
+        "latence_moyenne_ms": [],
+    }
+    for m in passes:
+        valeurs = {**vars(m), "seuil_alerte": m.seuil_alerte and m.seuil_alerte.seuil}
+        for nom, serie in series.items():
+            if valeurs[nom] is not None:
+                serie.append(float(valeurs[nom]))
+    return {
+        nom: Dispersion(
+            moyenne=statistics.fmean(serie),
+            ecart_type=statistics.stdev(serie) if len(serie) > 1 else 0.0,
+            minimum=min(serie),
+            maximum=max(serie),
+        )
+        for nom, serie in series.items()
+        if serie
+    }

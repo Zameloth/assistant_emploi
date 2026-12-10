@@ -74,6 +74,14 @@ _Avoid_: Offre cachée, Offre test
 Une Offre déjà évaluée, tirée au sort une fois, par une commande ponctuelle, parmi les Offres que Théo n'a jamais vues (ni triées, ni labellisées, ni déjà au golden set) : le premier passage en production en avait évalué des centaines avant qu'il ouvre le Tri. Le tirage est déterministe (graine fixée), réparti par étape de la dernière Adéquation (par défaut 12 éliminées au Pré-tri, 10 éliminées par un Critère éliminatoire, 12 « passer », toutes les « postuler sous condition » et 8 « postuler »), sans jamais ajouter de tirage à un tirage déjà fait sans `--force` ; il exclut les Offres sans texte connu ou évaluées sur leur seul résumé, qui trahiraient leur strate, et celles dont une Alerte immédiate est déjà partie (Théo en a vu le score). Elle est traitée à l'aveugle exactement comme une Offre d'alerte à l'aveugle (dans le Tri sans score, Verdict, motifs du Pré-tri ni rang, et dans la pile de l'onglet Labels, jusqu'au Label go ou no-go), mais elle ne compte pas dans la cible des 45 Offres d'alerte, ne déclenche aucune notification (ni « Une Offre à labelliser », ni Digest, ni Alerte immédiate) et ne revient pas dans le mode cohérence. Son délai « ignorée » court depuis son dévoilement, comme pour une Offre d'alerte à l'aveugle.
 _Avoid_: Offre cachée, Offre test
 
+**Campagne d'évaluation**:
+Une passe du golden set dans le pipeline d'Adéquation (`make eval`), qui mesure le matching : fausse élimination du Pré-tri, rappel sur go, précision de l'Alerte immédiate, AUC du score, hygiène, coût. Les Offres du golden set sans texte complet sont comptées à part. Elle calcule le seuil de l'Alerte immédiate (le plus petit score dont la précision atteint 90 %), que Théo reporte à la main dans `attentes.yaml`. Lancée à la main, jamais par la CI.
+_Avoid_: benchmark, eval (nom de la commande seulement)
+
+**Bake-off**:
+Une Campagne d'évaluation qui croise les modèles de triage et l'effort de raisonnement (`low`, `medium`, `high`), chaque configuration répétée plusieurs fois (3 par défaut) : les sorties de Sonnet et Haiku 5.5 ne sont pas déterministes, même à température 0, donc la variance entre répétitions fait partie du résultat.
+_Avoid_: comparatif, A/B test
+
 **Live set**:
 Les Labels donnés par Théo en triant les Offres après le Digest ; biaisé par ce que l'assistant a laissé passer, il sert à repérer une dérive, pas à mesurer.
 _Avoid_: jeu vivant, feedback
