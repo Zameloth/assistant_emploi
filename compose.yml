@@ -156,6 +156,9 @@ services:
       # `false` : aucune requête LinkedIn. Secondes minimales entre deux requêtes.
       LINKEDIN_LECTURE: ${LINKEDIN_LECTURE:-true}
       LINKEDIN_DELAI_LECTURES: ${LINKEDIN_DELAI_LECTURES:-30}
+      # Rattrapage nocturne (tâche `rattrapage_linkedin`, #106) : cron Paris, Offres lues par passage.
+      LINKEDIN_RATTRAPAGE_CRON: ${LINKEDIN_RATTRAPAGE_CRON:-15 2 * * *}
+      LINKEDIN_RATTRAPAGE_PLAFOND: ${LINKEDIN_RATTRAPAGE_PLAFOND:-30}
       # Web Push (VAPID) : le worker annonce les Dossiers prêts à relire, envoie le Digest et les
       # Alertes immédiates. Vides : pas de push, et la tâche `digest` échoue (pas de heartbeat).
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}

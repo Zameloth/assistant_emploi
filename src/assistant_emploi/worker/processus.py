@@ -1,6 +1,6 @@
 """Ce que les tâches et travaux du worker partagent du processus : le port `Push`, l'horloge, le
-service Dépôt, le Socle LLM, le client des ATS, la session de base. Les tests en substituent
-les fonctions (`monkeypatch.setattr(processus, ...)`)."""
+service Dépôt, le Socle LLM, le client des ATS, les pages LinkedIn, la session de base. Les tests
+en substituent les fonctions (`monkeypatch.setattr(processus, ...)`)."""
 
 import asyncio
 from collections.abc import Callable
@@ -9,6 +9,7 @@ from functools import cache
 from sqlalchemy.orm import Session
 
 from assistant_emploi.collecte.ats.client import Client, ClientRegule, TransportHttpx
+from assistant_emploi.collecte.linkedin_texte import PagesLinkedIn, PagesLinkedInHttp
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_engine
 from assistant_emploi.depot.client import client_depot
@@ -54,6 +55,14 @@ def socle_du_processus() -> SocleLLM:
 def client_ats_du_processus() -> Client:
     """Le client des API publiques des ATS du processus (appels espacés par ATS)."""
     return ClientRegule(TransportHttpx())
+
+
+@cache
+def pages_linkedin_du_processus() -> PagesLinkedIn:
+    """Les pages publiques LinkedIn du processus, partagées par le pipeline d'Adéquation et le
+    rattrapage nocturne : un seul lecteur, donc un seul délai entre deux requêtes pour tout le
+    worker."""
+    return PagesLinkedInHttp.pour_linkedin(delai=Settings().linkedin_delai_lectures)
 
 
 async def en_session[T](travail: Callable[[Session], T]) -> T:

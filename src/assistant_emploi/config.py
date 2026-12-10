@@ -123,6 +123,12 @@ class Settings(BaseSettings):
     linkedin_lecture: bool = True
     # Secondes minimales entre deux requêtes LinkedIn : la sobriété qui évite un 429.
     linkedin_delai_lectures: float = Field(default=30.0, ge=0)
+    # Cron (Europe/Paris) du rattrapage nocturne du texte des Offres LinkedIn (#106) ; refusé
+    # dans la fenêtre de la sauvegarde (3 h 45 à 4 h 15), le worker ne démarre pas.
+    linkedin_rattrapage_cron: str = "15 2 * * *"
+    # Offres lues au plus par passage : le worker n'a qu'une concurrence de 1, chaque lecture
+    # attend `linkedin_delai_lectures` ; les suivantes sont reprises la nuit suivante.
+    linkedin_rattrapage_plafond: int = Field(default=30, ge=1)
 
     # Traces OTel vers Langfuse : exportées seulement si les trois sont renseignés.
     # `LANGFUSE_BASE_URL` est le nom actuel des SDK Langfuse ; `LANGFUSE_HOST`, l'ancien.

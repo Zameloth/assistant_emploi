@@ -1,15 +1,22 @@
 """Les tâches planifiées (cron, Europe/Paris) et la garde de la fenêtre de sauvegarde."""
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from functools import lru_cache
 
 from croniter import croniter
 from procrastinate import App
 
 from assistant_emploi.collecte.alertes.lecture import alertes_en_attente
+from assistant_emploi.collecte.alertes.rattrapage_texte import (
+    ARRET_APRES_REFUS_PASSAGERS,
+    offres_a_rattraper,
+    rattraper,
+)
+from assistant_emploi.collecte.page import DELAI_PAR_DEFAUT
 from assistant_emploi.collecte.polling import poller_entreprises_cibles
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_engine
@@ -33,6 +40,8 @@ from assistant_emploi.worker import processus
 from assistant_emploi.worker.rattrapage import remettre_en_file_sans_adequation
 from assistant_emploi.worker.reprise import reprendre_travaux_abandonnes
 
+logger = logging.getLogger(__name__)
+
 # Aucune tâche planifiée ne se déclenche pendant la sauvegarde de la base.
 DEBUT_FENETRE_SAUVEGARDE = time(3, 45)
 FIN_FENETRE_SAUVEGARDE = time(4, 15)
@@ -42,16 +51,29 @@ class FenetreDeSauvegardeError(ValueError):
     """Une tâche planifiée se déclencherait pendant la fenêtre de sauvegarde."""
 
 
-def verifier_hors_fenetre_de_sauvegarde(cron: str, horloge: Horloge | None = None) -> None:
+def verifier_hors_fenetre_de_sauvegarde(
+    cron: str, horloge: Horloge | None = None, duree: timedelta = timedelta(0)
+) -> None:
     """Parcourt l'année courante et la suivante en heure de Paris (changements d'heure
-    compris), d'après l'horloge."""
+    compris), d'après l'horloge. Avec `duree`, le passage entier, du départ à `départ + duree`,
+    doit rester hors de la fenêtre, et non son seul départ."""
     annee = (horloge or HorlogeReelle()).aujourd_hui().year
     debut = datetime(annee, 1, 1, tzinfo=PARIS)
     fin = datetime(annee + 2, 1, 1, tzinfo=PARIS)
     iterateur = croniter(cron, debut - timedelta(seconds=1))
     while (instant := iterateur.get_next(datetime)) < fin:
-        if DEBUT_FENETRE_SAUVEGARDE <= instant.astimezone(PARIS).time() <= FIN_FENETRE_SAUVEGARDE:
-            raise FenetreDeSauvegardeError(f"{cron!r} se déclenche à {instant:%d/%m %H:%M}")
+        depart = instant.astimezone(PARIS)
+        # En UTC : le passage à l'heure d'été n'est pas absorbé par l'heure murale. Le passage
+        # peut franchir minuit : la fenêtre du jour et celle du lendemain.
+        fin_passage = depart.astimezone(UTC) + duree
+        for jour in (depart.date(), depart.date() + timedelta(days=1)):
+            debut = datetime.combine(jour, DEBUT_FENETRE_SAUVEGARDE, tzinfo=PARIS)
+            fin_fenetre = datetime.combine(jour, FIN_FENETRE_SAUVEGARDE, tzinfo=PARIS)
+            if depart <= fin_fenetre and fin_passage >= debut:
+                raise FenetreDeSauvegardeError(
+                    f"{cron!r} se déclenche à {instant:%d/%m %H:%M}"
+                    + (f" pour {duree.total_seconds():.0f} s" if duree else "")
+                )
 
 
 @dataclass(frozen=True)
@@ -62,9 +84,17 @@ class TachePlanifiee:
     cron: str
     executer: Callable[[App], Awaitable[object]]
     delai_max: float = 600.0  # secondes ; au-delà, la tâche échoue
+    delai_max_hors_sauvegarde: bool = False
+    """Vrai : le passage entier (`delai_max` après le départ) doit éviter la fenêtre de sauvegarde,
+    et pas seulement son départ."""
 
     def __post_init__(self) -> None:
-        verifier_hors_fenetre_de_sauvegarde(self.cron)
+        verifier_hors_fenetre_de_sauvegarde(
+            self.cron,
+            duree=timedelta(seconds=self.delai_max)
+            if self.delai_max_hors_sauvegarde
+            else timedelta(0),
+        )
 
 
 async def _demo(app: App) -> None:
@@ -126,6 +156,59 @@ async def _digest(app: App) -> None:
 def tache_digest(heure: time) -> TachePlanifiee:
     """Le Digest quotidien à `heure` (Paris) ; refusée dans la fenêtre de sauvegarde."""
     return TachePlanifiee("digest", f"{heure.minute} {heure.hour} * * *", _digest)
+
+
+class LinkedInBloque(RuntimeError):
+    """Le rattrapage s'est arrêté après des refus passagers d'affilée sans lire une seule page."""
+
+
+async def _rattrapage_linkedin(app: App) -> None:
+    """Lit la page des Offres d'alerte LinkedIn évaluées sans texte, au plus
+    `LINKEDIN_RATTRAPAGE_PLAFOND` par passage, et remet en file la réévaluation de celles dont le
+    texte est arrivé : le même code que la commande `rattrapage_texte`, sur l'App déjà ouverte du
+    worker. Interrupteur coupé : aucune requête, la tâche réussit. Arrêt après N refus passagers
+    d'affilée sans aucune page lue : le bilan est journalisé, puis la tâche échoue (pas de
+    heartbeat : LinkedIn bloque sans doute) ; un arrêt après au moins une lecture est un succès."""
+    reglages = Settings()
+    if not reglages.linkedin_lecture:
+        logger.info("Rattrapage LinkedIn : lecture coupée (LINKEDIN_LECTURE=false), rien à faire")
+        return
+    engine = get_engine()
+    lot = (await asyncio.to_thread(offres_a_rattraper, engine)).plafonne(
+        reglages.linkedin_rattrapage_plafond
+    )
+    bilan = await rattraper(
+        engine,
+        lot,
+        processus.pages_linkedin_du_processus(),
+        app,
+        processus.horloge_du_processus(),
+        ARRET_APRES_REFUS_PASSAGERS,
+    )
+    logger.info("Rattrapage LinkedIn : %s", bilan.en_log())
+    if bilan.arrete and bilan.lues == 0:
+        raise LinkedInBloque(f"{bilan.passagers} refus passagers d'affilée, aucune page lue")
+
+
+def tache_rattrapage_linkedin(reglages: Settings) -> TachePlanifiee:
+    """Le rattrapage nocturne du texte des Offres LinkedIn (cron réglable, #106). Une lecture
+    attend `linkedin_delai_lectures`, plus l'attente HTTP (10 s), le tout doublé si elle se replie
+    sur `/jobs/view` : le délai maximal couvre le plafond d'Offres par passage, avec une marge de
+    2 min, et le passage entier doit éviter la fenêtre de sauvegarde (le 29 mars, 2 h 15 n'existe
+    pas et le cron part à 3 h : 3 h 42 au plus tard).
+
+    Limites connues : le passage est supposé partir à l'heure du cron (un arriéré dans la file, à
+    concurrence de 1, le décalerait) ; le délai d'attente d'httpx vaut par opération (connexion,
+    lecture), pas pour toute la requête, donc `delai_max` n'est pas un majorant strict : un
+    dépassement fait échouer la tâche sans heartbeat, les textes déjà posés restent."""
+    par_lecture = 2 * (reglages.linkedin_delai_lectures + DELAI_PAR_DEFAUT)
+    return TachePlanifiee(
+        "rattrapage_linkedin",
+        reglages.linkedin_rattrapage_cron,
+        _rattrapage_linkedin,
+        delai_max=reglages.linkedin_rattrapage_plafond * par_lecture + 120.0,
+        delai_max_hors_sauvegarde=True,
+    )
 
 
 @lru_cache
@@ -215,4 +298,7 @@ TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (
     ),
     # Une notification par jour, à l'heure de DIGEST_HEURE (hors sauvegarde, vérifié ici).
     tache_digest(Settings().digest_heure),
+    # La nuit (LINKEDIN_RATTRAPAGE_CRON) : lit le texte des Offres d'alerte LinkedIn restées sans,
+    # au plus LINKEDIN_RATTRAPAGE_PLAFOND par passage.
+    tache_rattrapage_linkedin(Settings()),
 )

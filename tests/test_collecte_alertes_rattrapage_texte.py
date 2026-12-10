@@ -9,97 +9,18 @@ from datetime import UTC, datetime
 import pytest
 from procrastinate import App
 from procrastinate.testing import InMemoryConnector
+from rattrapage_texte_support import LE_9_DECEMBRE, PagesFactices, au_golden_set, offre_d_alerte
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.adequation.models import Adequation
 from assistant_emploi.collecte.alertes import rattrapage_texte
-from assistant_emploi.collecte.linkedin_texte import LectureLinkedInRefusee, TexteLinkedIn
+from assistant_emploi.collecte.linkedin_texte import LectureLinkedInRefusee
 from assistant_emploi.collecte.models import Apparition
-from assistant_emploi.collecte.service import enregistrer_offre
 from assistant_emploi.config import Settings
 from assistant_emploi.evaluation.models import OffreGolden
-from assistant_emploi.horloge import PARIS, HorlogeReglable
-from assistant_emploi.messagerie.models import MessageReleve
+from assistant_emploi.horloge import HorlogeReglable
 from assistant_emploi.travaux import mettre_en_file_adequation
-
-LE_9_DECEMBRE = datetime(2026, 12, 9, 9, 0, tzinfo=PARIS)
-
-
-def _message(session: Session) -> int:
-    message = MessageReleve(
-        dossier="Folders/Alertes", uidvalidity=1, uid=session.scalar(
-            select(func.count()).select_from(MessageReleve)) + 1,
-        empreinte="e", expediteur="jobalerts-noreply@linkedin.com", destinataires=[],
-        objet="Alerte", recu_le=LE_9_DECEMBRE, statut="lu", releve_le=LE_9_DECEMBRE,
-    )  # fmt: skip
-    session.add(message)
-    session.flush()
-    return message.id
-
-
-def _offre(
-    engine, numero: int, *, source="linkedin", alerte=True, texte_complet=False, etape="terminee",
-    etape_elimination=None, texte=None, echouee=False, lu_le=None,
-) -> int:  # fmt: skip
-    """Une Offre vue par `source`, avec une Adéquation sauf si `etape` est `None`."""
-    with Session(engine) as session, session.begin():
-        offre = enregistrer_offre(
-            session,
-            source=source,
-            vue_le=datetime(2026, 12, 2, tzinfo=UTC),
-            entreprise=f"Entreprise {numero}",
-            titre="Data Scientist junior (H/F)",
-            url=f"https://www.{source}.com/comm/jobs/view/40000000{numero:02d}/",
-            texte=texte,
-        ).offre
-        if echouee:
-            offre.apparitions[0].lecture_texte_echouee_le = LE_9_DECEMBRE
-        if lu_le:
-            offre.apparitions[0].texte_lu_le = lu_le
-        if alerte:
-            offre.apparitions[0].message_releve_id = _message(session)
-        if etape is not None:
-            session.add(
-                Adequation(
-                    offre_id=offre.id,
-                    evaluee_le=datetime(2026, 12, 3, tzinfo=UTC),
-                    etape=etape,
-                    version_prompt_pre_tri="v1",
-                    modele_pre_tri="faux",
-                    estimation=80,
-                    champs={},
-                    eliminations=[],
-                    etape_elimination=etape_elimination,
-                    texte_complet=texte_complet,
-                    alerte_immediate=False,
-                )
-            )
-        return offre.id
-
-
-def _golden(engine, offre_id: int, origine="candidature") -> None:
-    with Session(engine) as session, session.begin():
-        from assistant_emploi.evaluation.golden_set import ajouter_a_labelliser
-
-        ajouter_a_labelliser(
-            session, offre_id, f"g_{offre_id}", HorlogeReglable(LE_9_DECEMBRE), origine=origine
-        )
-
-
-class PagesFactices:
-    """Le port `PagesLinkedIn`, sans réseau : un texte par défaut, ou le refus donné par Offre."""
-
-    def __init__(self, refus: dict[str, LectureLinkedInRefusee] | None = None) -> None:
-        self.refus = refus or {}
-        self.urls: list[str] = []
-
-    async def lire(self, url: str) -> TexteLinkedIn:
-        self.urls.append(url)
-        for fin, erreur in self.refus.items():
-            if url.endswith(fin):
-                raise erreur
-        return TexteLinkedIn("Le texte lu sur la page.")
 
 
 @pytest.fixture
@@ -140,25 +61,25 @@ def _echouee(engine, offre_id: int) -> bool:
 
 
 def test_seules_les_offres_d_alerte_linkedin_evaluees_sans_aucun_texte_sont_lues(engine, file):
-    sans_texte = _offre(engine, 1)
-    eliminee = _offre(
+    sans_texte = offre_d_alerte(engine, 1)
+    eliminee = offre_d_alerte(
         engine, 2, texte_complet=None, etape_elimination="pre_tri"
     )  # sans texte aussi
-    _offre(engine, 3, texte="Le texte lu")  # a déjà son texte
-    _offre(engine, 4, alerte=False)  # LinkedIn, mais saisie à la main
-    _offre(engine, 5, source="indeed")  # une autre Source
-    _offre(engine, 6, etape=None)  # pas encore évaluée : l'évaluation normale lira la page
-    _offre(engine, 7, etape="pre_tri_fait", texte_complet=None)  # évaluation interrompue
-    _offre(engine, 8, echouee=True)  # refus définitif déjà noté
+    offre_d_alerte(engine, 3, texte="Le texte lu")  # a déjà son texte
+    offre_d_alerte(engine, 4, alerte=False)  # LinkedIn, mais saisie à la main
+    offre_d_alerte(engine, 5, source="indeed")  # une autre Source
+    offre_d_alerte(engine, 6, etape=None)  # pas encore évaluée : l'évaluation normale lira la page
+    offre_d_alerte(engine, 7, etape="pre_tri_fait", texte_complet=None)  # évaluation interrompue
+    offre_d_alerte(engine, 8, echouee=True)  # refus définitif déjà noté
 
     pages = _lancer(engine, file)
 
-    assert [u[-11:] for u in pages.urls] == ["4000000001/", "4000000002/"]
-    assert _travaux(file) == [(sans_texte, True), (eliminee, True)]
+    assert [u[-11:] for u in pages.urls] == ["4000000002/", "4000000001/"]
+    assert _travaux(file) == [(eliminee, True), (sans_texte, True)]
 
 
 def test_le_texte_lu_est_pose_sur_l_apparition_puis_la_reevaluation_est_mise_en_file(engine, file):
-    offre_id = _offre(engine, 1)
+    offre_id = offre_d_alerte(engine, 1)
 
     _lancer(engine, file)
 
@@ -167,7 +88,7 @@ def test_le_texte_lu_est_pose_sur_l_apparition_puis_la_reevaluation_est_mise_en_
 
 
 def test_un_refus_passager_ne_met_rien_en_file_ne_marque_rien_et_reste_reprenable(engine, file):
-    offre_id = _offre(engine, 1)
+    offre_id = offre_d_alerte(engine, 1)
     refus = {"4000000001/": LectureLinkedInRefusee("linkedin.com a répondu 429.")}
 
     _lancer(engine, file, pages=PagesFactices(refus))
@@ -179,7 +100,7 @@ def test_un_refus_passager_ne_met_rien_en_file_ne_marque_rien_et_reste_reprenabl
 
 
 def test_un_refus_definitif_marque_l_offre_sans_rien_mettre_en_file(engine, file):
-    offre_id = _offre(engine, 1)
+    offre_id = offre_d_alerte(engine, 1)
     refus = {"4000000001/": LectureLinkedInRefusee("404", definitif=True)}
 
     _lancer(engine, file, pages=PagesFactices(refus))
@@ -190,7 +111,7 @@ def test_un_refus_definitif_marque_l_offre_sans_rien_mettre_en_file(engine, file
 
 
 def test_une_offre_n_est_reevaluee_qu_une_fois_quand_son_texte_arrive(engine, file):
-    offre_id = _offre(engine, 1)
+    offre_id = offre_d_alerte(engine, 1)
 
     _lancer(engine, file)
     pages = _lancer(engine, file)
@@ -198,27 +119,34 @@ def test_une_offre_n_est_reevaluee_qu_une_fois_quand_son_texte_arrive(engine, fi
     assert pages.urls == [] and _travaux(file) == [(offre_id, True)]
 
 
-def test_celles_du_golden_set_sont_lues_en_premier_et_une_offre_a_l_aveugle_le_reste(engine, file):
-    ordinaire = _offre(engine, 1)
-    du_golden = _offre(engine, 2)
-    a_l_aveugle = _offre(engine, 3)
-    _golden(engine, du_golden)
-    _golden(engine, a_l_aveugle, origine="alerte")
+def test_les_offres_les_plus_recentes_sont_lues_en_premier_golden_set_et_aveugle_compris(
+    engine, file
+):
+    ancienne = offre_d_alerte(engine, 1, vue_le=datetime(2026, 11, 1, tzinfo=UTC))
+    du_golden = offre_d_alerte(engine, 2, vue_le=datetime(2026, 11, 20, tzinfo=UTC))
+    a_l_aveugle = offre_d_alerte(engine, 3, vue_le=datetime(2026, 12, 5, tzinfo=UTC))
+    recente = offre_d_alerte(engine, 4, vue_le=datetime(2026, 12, 8, tzinfo=UTC))
+    jumelle = offre_d_alerte(engine, 5, vue_le=datetime(2026, 12, 8, tzinfo=UTC))
+    au_golden_set(engine, du_golden)
+    au_golden_set(engine, a_l_aveugle, origine="alerte")
 
     pages = _lancer(engine, file)
 
-    assert [u[-11:] for u in pages.urls] == ["4000000002/", "4000000003/", "4000000001/"]
-    assert [o for o, _ in _travaux(file)] == [du_golden, a_l_aveugle, ordinaire]
+    # La date de première vue de l'Offre, puis l'identifiant, décroissants. Le golden set n'a
+    # plus de priorité ; l'Offre à l'aveugle est lue aussi, sans quoi son texte trahirait son étape.
+    attendu = [jumelle, recente, a_l_aveugle, du_golden, ancienne]
+    assert [u[-3:] for u in pages.urls] == [f"{numero:02d}/" for numero in (5, 4, 3, 2, 1)]
+    assert [o for o, _ in _travaux(file)] == attendu
     with Session(engine) as session:  # rien n'est dévoilé
         assert session.scalar(select(func.count()).where(OffreGolden.devoilee_le.is_not(None))) == 0
 
 
 def test_le_dry_run_n_affiche_que_des_effectifs_et_ne_lit_ni_n_ecrit_rien(engine, file, capsys):
-    _offre(engine, 1)
-    _golden(engine, _offre(engine, 2))
-    _golden(engine, _offre(engine, 3), origine="alerte")
-    _offre(engine, 4, texte="Le texte lu")
-    _offre(engine, 5, echouee=True)
+    offre_d_alerte(engine, 1)
+    au_golden_set(engine, offre_d_alerte(engine, 2))
+    au_golden_set(engine, offre_d_alerte(engine, 3), origine="alerte")
+    offre_d_alerte(engine, 4, texte="Le texte lu")
+    offre_d_alerte(engine, 5, echouee=True)
     with Session(engine) as session:
         avant = session.scalar(select(func.count()).select_from(Adequation))
 
@@ -242,7 +170,7 @@ def test_sans_aucune_offre_le_rattrapage_le_dit_et_ne_fait_rien(engine, file, ca
 
 
 def test_sans_lecture_linkedin_le_rattrapage_refuse_de_tourner(engine, file, capsys):
-    _offre(engine, 1)
+    offre_d_alerte(engine, 1)
     pages = PagesFactices()
 
     for arguments in ([], ["--dry-run"]):
@@ -270,7 +198,7 @@ def _refus(*numeros: int, erreur=PASSAGER) -> PagesFactices:
 def test_apres_cinq_refus_passagers_d_affilee_la_commande_s_arrete_et_dit_ce_qui_reste(
     engine, file, capsys
 ):
-    offres = [_offre(engine, n) for n in range(1, 9)]
+    offres = [offre_d_alerte(engine, n) for n in range(1, 9)]
 
     pages = _lancer(engine, file, pages=_refus(*range(1, 9)), code_attendu=2)
 
@@ -282,10 +210,10 @@ def test_apres_cinq_refus_passagers_d_affilee_la_commande_s_arrete_et_dit_ce_qui
 
 def test_un_succes_ou_un_refus_definitif_remet_le_compteur_a_zero(engine, file):
     for n in range(1, 8):
-        _offre(engine, n)
+        offre_d_alerte(engine, n)
     # Quatre refus passagers, un succès (n° 5), puis trois passagers et un définitif : jamais 5.
     pages = PagesFactices({**_refus(1, 2, 3, 4, 6, 7).refus, **_refus(8, erreur=DEFINITIF).refus})
-    _offre(engine, 8)
+    offre_d_alerte(engine, 8)
 
     _lancer(engine, file, pages=pages, code_attendu=0)
 
@@ -294,7 +222,7 @@ def test_un_succes_ou_un_refus_definitif_remet_le_compteur_a_zero(engine, file):
 
 def test_le_seuil_d_arret_se_regle_par_arret_apres(engine, file, capsys):
     for n in range(1, 6):
-        _offre(engine, n)
+        offre_d_alerte(engine, n)
 
     pages = _lancer(engine, file, "--arret-apres", "2", pages=_refus(*range(1, 6)), code_attendu=2)
 
@@ -309,7 +237,7 @@ APRES = datetime(2026, 12, 5, 9, tzinfo=UTC)  # après elle
 def test_un_texte_pose_mais_jamais_reevalue_est_remis_en_file_sans_relecture(engine, file):
     """La commande a planté entre la pose du texte et la mise en file : l'Offre a son texte, donc
     n'est plus « à lire », mais sa dernière Adéquation est antérieure à la lecture."""
-    offre_id = _offre(engine, 1, texte="Le texte lu", lu_le=APRES)
+    offre_id = offre_d_alerte(engine, 1, texte="Le texte lu", lu_le=APRES)
 
     pages = _lancer(engine, file)
 
@@ -317,7 +245,7 @@ def test_un_texte_pose_mais_jamais_reevalue_est_remis_en_file_sans_relecture(eng
 
 
 def test_un_travail_deja_en_file_laisse_l_offre_reprenable_au_passage_suivant(engine, file, capsys):
-    offre_id = _offre(engine, 1, texte="Le texte lu", lu_le=APRES)
+    offre_id = offre_d_alerte(engine, 1, texte="Le texte lu", lu_le=APRES)
     asyncio.run(_enfiler_sans_reevaluer(file[0], offre_id))  # le travail ordinaire attend
 
     _lancer(engine, file)
@@ -333,7 +261,7 @@ async def _enfiler_sans_reevaluer(app, offre_id: int) -> None:
 
 
 def test_une_offre_eliminee_au_pre_tri_apres_sa_lecture_n_est_jamais_reprise(engine, file):
-    _offre(
+    offre_d_alerte(
         engine, 1, texte="Lu avant", lu_le=AVANT, texte_complet=None, etape_elimination="pre_tri"
     )
 
@@ -343,8 +271,10 @@ def test_une_offre_eliminee_au_pre_tri_apres_sa_lecture_n_est_jamais_reprise(eng
 
 
 def test_une_offre_reevaluee_ou_evaluee_sur_son_texte_sort_de_la_remise_en_file(engine, file):
-    reevaluee = _offre(engine, 1, texte="Le texte lu", lu_le=APRES)
-    complete = _offre(engine, 2, texte="Lu pendant l'Adéquation", lu_le=APRES, texte_complet=True)
+    reevaluee = offre_d_alerte(engine, 1, texte="Le texte lu", lu_le=APRES)
+    complete = offre_d_alerte(
+        engine, 2, texte="Lu pendant l'Adéquation", lu_le=APRES, texte_complet=True
+    )
     with Session(engine) as session, session.begin():  # la réévaluation, plus récente
         session.add(
             Adequation(
@@ -361,7 +291,7 @@ def test_une_offre_reevaluee_ou_evaluee_sur_son_texte_sort_de_la_remise_en_file(
 
 
 def test_le_texte_lu_par_le_rattrapage_porte_sa_date_de_lecture(engine, file):
-    offre_id = _offre(engine, 1)
+    offre_id = offre_d_alerte(engine, 1)
 
     _lancer(engine, file)
 
@@ -378,8 +308,8 @@ def test_le_texte_lu_par_le_rattrapage_porte_sa_date_de_lecture(engine, file):
 def test_le_dry_run_compte_a_part_les_offres_a_lire_et_celles_a_remettre_en_file(
     engine, file, capsys
 ):
-    _offre(engine, 1)
-    _offre(engine, 2, texte="Le texte lu", lu_le=APRES)
+    offre_d_alerte(engine, 1)
+    offre_d_alerte(engine, 2, texte="Le texte lu", lu_le=APRES)
 
     pages = _lancer(engine, file, "--dry-run")
 
@@ -390,8 +320,33 @@ def test_le_dry_run_compte_a_part_les_offres_a_lire_et_celles_a_remettre_en_file
 
 def test_un_arret_sur_la_derniere_offre_sort_quand_meme_avec_le_code_2(engine, file, capsys):
     for n in range(1, 6):
-        _offre(engine, n)
+        offre_d_alerte(engine, n)
 
     _lancer(engine, file, pages=_refus(*range(1, 6)), code_attendu=2)
 
     assert "5 Offres restent à lire" in capsys.readouterr().out
+
+
+def test_la_commande_ouvre_et_ferme_sa_file(engine, file):
+    offre_d_alerte(engine, 1)
+
+    _lancer(engine, file)
+
+    assert file[1].states[-2:] == ["open_async", "closed_async"]
+
+
+def test_une_offre_dont_le_texte_est_arrive_entre_la_selection_et_la_lecture_n_est_plus_restante(
+    engine, file
+):
+    offre_id = offre_d_alerte(engine, 1, texte="Posé entre-temps")
+    lot = rattrapage_texte.Lot([offre_id], [], nb_golden=0, nb_aveugle=0, nb_en_echec=0)
+
+    async def passer():
+        async with file[0].open_async():
+            return await rattrapage_texte.rattraper(
+                engine, lot, PagesFactices(), file[0], HorlogeReglable(LE_9_DECEMBRE), 5
+            )
+
+    bilan = asyncio.run(passer())
+
+    assert (bilan.lues, bilan.restantes) == (0, 0)
