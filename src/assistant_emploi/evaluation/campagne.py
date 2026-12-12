@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 
+from pydantic_ai.exceptions import UnexpectedModelBehavior
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session
 
@@ -27,6 +28,7 @@ from assistant_emploi.evaluation.langfuse_campagne import (
     attributs_de_trace,
     attributs_experience,
     attributs_racine,
+    attributs_racine_echec,
 )
 from assistant_emploi.evaluation.marqueurs import Marqueurs
 from assistant_emploi.evaluation.metriques import (
@@ -118,12 +120,30 @@ async def _mesurer(
                 dataset=dataset,
                 root_observation_id=format(span.get_span_context().span_id, "016x"),
             )
-        with propager_attributs(span, attributs):
-            adequation = await pipeline.evaluer(offre_id)
-        span.set_attributes(attributs_racine(offre, adequation))
+        try:
+            with propager_attributs(span, attributs):
+                adequation = await pipeline.evaluer(offre_id)
+        except UnexpectedModelBehavior as erreur:
+            # La sortie du modèle reste refusée par le schéma après la relance : un défaut du
+            # modèle, que la campagne mesure (une erreur d'API, elle, arrête la campagne).
+            span.set_attributes(attributs_racine_echec(offre, erreur))
+            adequation = None
+        else:
+            span.set_attributes(attributs_racine(offre, adequation))
     appels = await asyncio.to_thread(JournalCouts(engine).appels_de_l_offre, offre_id)
     couts = [a.cout for a in appels if a.cout is not None]
     latences = [a.latence_ms for a in appels if a.latence_ms is not None]
+    cout = sum(couts, Decimal(0)) if couts else None
+    latence_ms = sum(latences) if latences else None
+    if adequation is None:
+        return ResultatOffre(
+            id=offre.id,
+            label=offre.label.valeur,
+            sans_texte_complet=not offre.texte.strip(),
+            echec_sortie=True,
+            cout=cout,
+            latence_ms=latence_ms,
+        )
     complete = adequation.complete
     criteres = complete.criteres if complete else []
     return ResultatOffre(
@@ -138,8 +158,8 @@ async def _mesurer(
         drapeau_incoherence=bool(complete and complete.drapeau_incoherence),
         citations=sum(len(c.citations_offre) + len(c.citations_fiches_projet) for c in criteres),
         citations_introuvables=len(complete.citations_introuvables) if complete else 0,
-        cout=sum(couts, Decimal(0)) if couts else None,
-        latence_ms=sum(latences) if latences else None,
+        cout=cout,
+        latence_ms=latence_ms,
     )
 
 

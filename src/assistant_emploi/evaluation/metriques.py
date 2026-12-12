@@ -25,6 +25,9 @@ class ResultatOffre:
     label: LabelGolden
     sans_texte_complet: bool = False
     """L'Offre n'a que son résumé (#105) : comptée à part, hors de toutes les métriques."""
+    echec_sortie: bool = False
+    """Le modèle a rendu une sortie que le schéma refuse, même relancé : l'Offre n'a pas
+    d'Adéquation. Comptée à part, hors des métriques de qualité ; son coût compte."""
     elimination: EtapeElimination | None = None
     verdict: Verdict | None = None
     """Vide pour une Offre éliminée au Pré-tri (pas d'Adéquation complète)."""
@@ -141,6 +144,11 @@ class Metriques:
     """Les Offres mesurées (avec texte complet)."""
     sans_texte_complet: int
     """Les Offres du golden set évaluées sur leur seul résumé (#105), hors de toutes les mesures."""
+    echecs_sortie: int
+    """Les Offres sans Adéquation : sortie refusée par le schéma, même relancée."""
+    taux_echec_sortie: float | None
+    """Les échecs de sortie parmi les Offres à texte complet : un modèle qui échoue souvent ne
+    peut pas servir en production, quelles que soient ses autres métriques."""
     go: int
     no_go: int
     taux_fausse_elimination: float | None
@@ -158,14 +166,20 @@ class Metriques:
 def calculer_metriques(resultats: Sequence[ResultatOffre]) -> Metriques:
     """Toutes les métriques du Protocole sur les Offres mesurables ; celles qui n'ont pas leur
     texte complet sont comptées à part."""
-    mesurees = [r for r in resultats if not r.sans_texte_complet]
+    avec_texte = [r for r in resultats if not r.sans_texte_complet]
+    mesurees = [r for r in avec_texte if not r.echec_sortie]
     completes = [r for r in mesurees if r.verdict is not None]
     citations = sum(r.citations for r in completes)
-    couts = [r.cout for r in mesurees if r.cout is not None]
-    latences = [r.latence_ms for r in mesurees if r.latence_ms is not None]
+    # Le coût et la latence comptent les échecs : leurs appels ont été faits et payés.
+    couts = [r.cout for r in avec_texte if r.cout is not None]
+    latences = [r.latence_ms for r in avec_texte if r.latence_ms is not None]
     return Metriques(
         offres=len(mesurees),
-        sans_texte_complet=len(resultats) - len(mesurees),
+        sans_texte_complet=len(resultats) - len(avec_texte),
+        echecs_sortie=len(avec_texte) - len(mesurees),
+        taux_echec_sortie=(
+            (len(avec_texte) - len(mesurees)) / len(avec_texte) if avec_texte else None
+        ),
         go=sum(r.label == "go" for r in mesurees),
         no_go=sum(r.label == "no-go" for r in mesurees),
         taux_fausse_elimination=taux_fausse_elimination(mesurees),
@@ -202,6 +216,12 @@ class DefinitionMetrique:
 
 
 METRIQUES = (
+    DefinitionMetrique(
+        "taux_echec_sortie",
+        "Échecs de sortie",
+        "pourcentage",
+        lambda m: m.taux_echec_sortie,
+    ),
     DefinitionMetrique(
         "taux_fausse_elimination",
         "Fausse élimination du Pré-tri",

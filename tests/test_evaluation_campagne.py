@@ -13,6 +13,8 @@ from decimal import Decimal
 import pytest
 from campagne_support import COUT_COMPLETE, COUT_PRE_TRI, ModelesScriptes
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from pydantic_ai.messages import ModelResponse, ToolCallPart
+from pydantic_ai.models.function import FunctionModel
 
 from assistant_emploi.config import Settings
 from assistant_emploi.depot.fichiers import load_golden_set
@@ -313,3 +315,51 @@ def test_les_marqueurs_nomment_l_hebergeur_impose(reglages):
     assert marqueurs.nom_du_run("essai", 1) == (
         "essai-pretri-deepseek/flash@deepinfra-high-adeq-openai/luna-high-r1"
     )
+
+
+class _SortieInvalide(ModelesScriptes):
+    """Le modèle de l'Adéquation complète rend une sortie que le schéma refuse, même relancé :
+    ce qu'a fait Mistral Small au calibrage (« inconnu » pour le contrat, puis une clé abîmée)."""
+
+    def modele(self, etage, prompt):
+        if prompt.nom == "pre_tri":
+            return super().modele(etage, prompt)
+
+        def repondre(messages, info):
+            self.appels += 1
+            return ModelResponse(
+                parts=[ToolCallPart(info.output_tools[0].name, {"champs": {"contrat": "inconnu"}})],
+                model_name="scripte/invalide",
+                provider_details={"cost": COUT_COMPLETE},
+            )
+
+        return FunctionModel(repondre, model_name="scripte/invalide")
+
+
+def test_une_sortie_invalide_compte_comme_echec_de_sortie_sans_arreter_la_passe(
+    golden_set, reglages
+):
+    modeles = _SortieInvalide()
+
+    passe = asyncio.run(
+        passer_golden_set(
+            golden_set,
+            reglages=reglages,
+            fabrique_socle=lambda engine, _r: SocleLLM(
+                modeles,
+                JournalCouts(engine),
+                efforts={Etage.TRIAGE: "low", Etage.REDACTION: "low"},
+            ),
+        )
+    )
+
+    # Toutes les Offres sont passées : celles que le Pré-tri élimine sont mesurées, les autres
+    # échouent à l'Adéquation complète, avec leurs appels payés (Pré-tri, essai et relance).
+    assert len(passe.resultats) == len(golden_set)
+    echecs = [r for r in passe.resultats if r.echec_sortie]
+    eliminees = [r for r in passe.resultats if r.elimination == "pre_tri"]
+    assert echecs and eliminees
+    assert len(echecs) + len(eliminees) == len(golden_set)
+    assert all(r.verdict is None for r in echecs)
+    assert {r.cout for r in echecs} == {Decimal(str(COUT_PRE_TRI + 2 * COUT_COMPLETE))}
+    assert calculer_metriques(passe.resultats).echecs_sortie == len(echecs)

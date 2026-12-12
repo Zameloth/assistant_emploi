@@ -262,3 +262,28 @@ def test_la_dispersion_saute_les_repetitions_sans_valeur_et_omet_les_metriques_t
 
 def test_une_seule_repetition_a_un_ecart_type_nul():
     assert dispersion_des_repetitions([passe(0.5)])["rappel_go"] == Dispersion(0.5, 0.0, 0.5, 0.5)
+
+
+def test_les_echecs_de_sortie_sont_comptes_a_part_mais_leur_cout_compte():
+    resultats = [
+        offre("a", "go", verdict="postuler", score=80, cout=Decimal("0.002")),
+        offre("b", "go", echec_sortie=True, cout=Decimal("0.004")),
+        offre("c", "no-go", verdict="passer", score=20, cout=Decimal("0.003")),
+        offre("d", "go", sans_texte_complet=True),
+    ]
+
+    m = calculer_metriques(resultats)
+
+    # « b » n'a pas de Verdict : il ne compte ni comme go ratée ni dans aucune autre mesure.
+    assert (m.offres, m.echecs_sortie, m.sans_texte_complet) == (2, 1, 1)
+    assert (m.go, m.no_go) == (1, 1)
+    assert m.rappel_go == 1.0
+    # 1 échec sur les 3 Offres à texte complet ; ses appels ont été payés.
+    assert m.taux_echec_sortie == 1 / 3
+    assert m.cout_moyen == Decimal("0.003")
+
+
+def test_sans_echec_le_taux_d_echec_de_sortie_est_nul():
+    m = calculer_metriques([offre("a", "go", verdict="postuler", score=80)])
+
+    assert (m.echecs_sortie, m.taux_echec_sortie) == (0, 0.0)

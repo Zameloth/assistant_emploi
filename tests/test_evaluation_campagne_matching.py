@@ -45,7 +45,7 @@ def test_la_commande_imprime_les_metriques_et_le_seuil_a_reporter_a_la_main(regl
 
     sortie = capsys.readouterr().out
     assert code == 0
-    assert "16 Offres mesurées, 0 sans texte complet (comptées à part)" in sortie
+    assert "16 Offres mesurées, 0 sans texte complet, 0 échecs de sortie (comptés à part)" in sortie
     assert "Pré-tri : prompt v1, modèle anthropic/claude-haiku-5.5, effort low" in sortie
     assert (
         "Adéquation complète : prompt v1, modèle anthropic/claude-sonnet-5.5, effort low" in sortie

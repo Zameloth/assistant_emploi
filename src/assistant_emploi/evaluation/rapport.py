@@ -52,7 +52,8 @@ def rapport_passe(passe: Passe) -> str:
         f" effort {marqueurs.effort_pre_tri}",
         f"Adéquation complète : prompt {marqueurs.version_prompt_adequation},"
         f" modèle {marqueurs.modele_adequation}, effort {marqueurs.effort_adequation}",
-        f"{m.offres} Offres mesurées, {m.sans_texte_complet} sans texte complet (comptées à part)",
+        f"{m.offres} Offres mesurées, {m.sans_texte_complet} sans texte complet,"
+        f" {m.echecs_sortie} échecs de sortie (comptés à part)",
         f"Labels : {m.go} go, {m.no_go} no-go",
         f"Seuil d'Alerte immédiate actuel (attentes.yaml) : "
         f"{_nombre(passe.seuil_alerte_immediate_actuel, 1)}",

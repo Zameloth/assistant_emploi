@@ -86,6 +86,20 @@ def attributs_racine(
     }
 
 
+def attributs_racine_echec(offre: OffreLabellisee, erreur: Exception) -> dict[str, AttributeValue]:
+    """L'entrée et la sortie du span racine quand le modèle n'a rendu aucune sortie valide."""
+    return {
+        "langfuse.observation.input": json.dumps(
+            {"id_golden": offre.id, "intitule": offre.intitule, "entreprise": offre.entreprise},
+            ensure_ascii=False,
+        ),
+        "langfuse.observation.output": json.dumps(
+            {"echec_sortie": f"{type(erreur).__name__}: {erreur}"}, ensure_ascii=False
+        ),
+        "langfuse.observation.level": "WARNING",
+    }
+
+
 def attributs_experience(
     offre: OffreLabellisee,
     marqueurs: Marqueurs,
