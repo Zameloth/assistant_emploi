@@ -270,6 +270,10 @@ def test_chaque_offre_a_sa_trace_d_experience_marquee_du_run_des_prompts_des_mod
         assert enfant.attributes["langfuse.experiment.id"] == experiment_id
         assert enfant.attributes["session.id"] == "essai-low"
     assert passe.marqueurs == Marqueurs.depuis_reglages(reglages)
+    # La passe garde de quoi noter l'Offre et le run dans Langfuse après coup.
+    assert passe.resultats[0].trace_id == format(racine.context.trace_id, "032x")
+    assert passe.resultats[0].span_racine_id == format(racine.context.span_id, "016x")
+    assert passe.experience_id == experiment_id
 
 
 def test_la_passe_garde_le_seuil_d_alerte_immediate_actuel_du_depot(golden_set, reglages):
@@ -363,3 +367,38 @@ def test_une_sortie_invalide_compte_comme_echec_de_sortie_sans_arreter_la_passe(
     assert all(r.verdict is None for r in echecs)
     assert {r.cout for r in echecs} == {Decimal(str(COUT_PRE_TRI + 2 * COUT_COMPLETE))}
     assert calculer_metriques(passe.resultats).echecs_sortie == len(echecs)
+
+
+def test_sans_traces_exportees_la_passe_n_a_ni_trace_ni_experience(golden_set, reglages):
+    passe = asyncio.run(
+        passer_golden_set(
+            golden_set[:1], reglages=reglages, fabrique_socle=_scripte, nom_du_run="essai"
+        )
+    )
+
+    assert passe.resultats[0].trace_id is None
+    assert passe.resultats[0].span_racine_id is None
+    assert passe.experience_id is not None  # le run est nommé, même sans traces
+
+
+def test_le_bake_off_appelle_noter_apres_chaque_passe(golden_set, reglages):
+    notees = []
+
+    resultats = asyncio.run(
+        bake_off(
+            golden_set[:2],
+            [Configuration("modele/a", "modele/c", "low")],
+            reglages=reglages,
+            repetitions=2,
+            fabrique_socle=_scripte,
+            prefixe_du_run="essai",
+            noter=notees.append,
+        )
+    )
+
+    assert notees == resultats[0].passes
+    assert [p.nom_du_run for p in notees] == [
+        "essai-pretri-modele/a-low-adeq-modele/c-low-r1",
+        "essai-pretri-modele/a-low-adeq-modele/c-low-r2",
+    ]
+    assert len({p.experience_id for p in notees}) == 2

@@ -29,6 +29,7 @@ from assistant_emploi.evaluation.langfuse_campagne import (
     attributs_experience,
     attributs_racine,
     attributs_racine_echec,
+    id_experience,
 )
 from assistant_emploi.evaluation.marqueurs import Marqueurs
 from assistant_emploi.evaluation.metriques import (
@@ -40,7 +41,7 @@ from assistant_emploi.evaluation.metriques import (
 )
 from assistant_emploi.horloge import Horloge, HorlogeReelle
 from assistant_emploi.llm import Etage, JournalCouts, SocleLLM
-from assistant_emploi.llm.traces import propager_attributs, span_de_tache
+from assistant_emploi.llm.traces import identifiant_de_trace, propager_attributs, span_de_tache
 
 FabriqueSocle = Callable[[Engine, Settings], SocleLLM]
 
@@ -59,6 +60,13 @@ class Passe:
     """Le `seuil_alerte_immediate` d'`attentes.yaml` pendant la passe : la précision de l'Alerte
     immédiate se mesure à ce seuil."""
     nom_du_run: str | None = None
+    experience_id: str | None = None
+    """L'identifiant de l'expérience Langfuse du run, où se rattachent ses scores."""
+
+
+Noter = Callable[["Passe"], None]
+"""Appelé à la fin de chaque passe (les scores Langfuse) : une campagne interrompue garde ceux
+des passes finies."""
 
 
 async def passer_golden_set(
@@ -69,12 +77,14 @@ async def passer_golden_set(
     horloge: Horloge | None = None,
     nom_du_run: str | None = None,
     dataset: DatasetCree | None = None,
+    noter: Noter | None = None,
 ) -> Passe:
     """Passe chaque Offre du golden set dans le pipeline de production (Pré-tri, texte, Adéquation
     complète), un après l'autre. Le socle LLM suit `reglages` (`LLM_MODE`, modèles, efforts) ;
     `fabrique_socle` le remplace (tests). Aucun ATS ni page LinkedIn n'est lu : l'Offre est jugée
     sur le texte du golden set, celui que Théo a labellisé. Avec `nom_du_run`, la trace de chaque
-    Offre porte les attributs de l'expérience Langfuse de ce nom (liée à ce `dataset`)."""
+    Offre porte les attributs de l'expérience Langfuse de ce nom (liée à ce `dataset`). `noter`
+    reçoit la passe finie."""
     horloge = horloge or HorlogeReelle()
     marqueurs = Marqueurs.depuis_reglages(reglages)
     contexte = contexte_mcp(reglages)
@@ -97,7 +107,16 @@ async def passer_golden_set(
             ]
         finally:
             engine.dispose()
-    return Passe(resultats, marqueurs, seuil, nom_du_run)
+    passe = Passe(
+        resultats,
+        marqueurs,
+        seuil,
+        nom_du_run,
+        experience_id=id_experience(nom_du_run, dataset) if nom_du_run else None,
+    )
+    if noter is not None:
+        noter(passe)
+    return passe
 
 
 async def _mesurer(
@@ -130,6 +149,8 @@ async def _mesurer(
             adequation = None
         else:
             span.set_attributes(attributs_racine(offre, adequation))
+    trace_id = identifiant_de_trace(span)
+    span_racine_id = format(span.get_span_context().span_id, "016x") if trace_id else None
     appels = await asyncio.to_thread(JournalCouts(engine).appels_de_l_offre, offre_id)
     couts = [a.cout for a in appels if a.cout is not None]
     latences = [a.latence_ms for a in appels if a.latence_ms is not None]
@@ -143,6 +164,8 @@ async def _mesurer(
             echec_sortie=True,
             cout=cout,
             latence_ms=latence_ms,
+            trace_id=trace_id,
+            span_racine_id=span_racine_id,
         )
     complete = adequation.complete
     criteres = complete.criteres if complete else []
@@ -160,6 +183,8 @@ async def _mesurer(
         citations_introuvables=len(complete.citations_introuvables) if complete else 0,
         cout=cout,
         latence_ms=latence_ms,
+        trace_id=trace_id,
+        span_racine_id=span_racine_id,
     )
 
 
@@ -255,6 +280,7 @@ async def bake_off(
     horloge: Horloge | None = None,
     prefixe_du_run: str | None = None,
     dataset: DatasetCree | None = None,
+    noter: Noter | None = None,
 ) -> list[ResultatConfiguration]:
     """Passe le golden set `repetitions` fois dans chaque configuration, l'une après l'autre.
     OpenRouter retire `temperature: 0` sur Sonnet et Haiku 5.5 : une configuration ne rend pas
@@ -271,6 +297,7 @@ async def bake_off(
                 horloge=horloge,
                 nom_du_run=prefixe_du_run and marqueurs.nom_du_run(prefixe_du_run, n),
                 dataset=dataset,
+                noter=noter,
             )
             for n in range(1, repetitions + 1)
         ]

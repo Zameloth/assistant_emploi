@@ -2,14 +2,18 @@
 le golden set du Dépôt, passe les Offres dans le pipeline et imprime le rapport. Ici sur le
 persona synthétique, avec le modèle scripté de `campagne_support` à la place du LLM."""
 
+from contextlib import contextmanager
+
 import httpx
 import pytest
 from campagne_support import ModelesScriptes
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from assistant_emploi.config import Settings
+from assistant_emploi.evaluation import campagne_matching
 from assistant_emploi.evaluation.campagne_matching import main, prefixe_par_defaut
 from assistant_emploi.evaluation.langfuse_campagne import DatasetCree
-from assistant_emploi.llm import Etage, JournalCouts, SocleLLM
+from assistant_emploi.llm import Etage, JournalCouts, SocleLLM, traces_du_processus
 
 
 @pytest.fixture
@@ -29,15 +33,36 @@ def scripte(engine, reglages):
 
 
 class DatasetEspion:
-    def __init__(self, panne: Exception | None = None):
+    def __init__(self, panne: Exception | None = None, panne_scores: Exception | None = None):
         self.appels = []
         self.panne = panne
+        self.panne_scores = panne_scores
+        self.lots = []
 
     def preparer(self, offres):
         if self.panne:
             raise self.panne
         self.appels.append(len(offres))
         return DatasetCree(nom="golden-set", id="dataset-1")
+
+    def noter(self, scores):
+        if self.panne_scores:
+            raise self.panne_scores
+        self.lots.append(scores)
+
+
+@pytest.fixture
+def traces_exportees(monkeypatch):
+    """Les traces de la commande partent dans un exporteur en mémoire, comme vers Langfuse."""
+    exporteur = InMemorySpanExporter()
+
+    @contextmanager
+    def traces(reglages):
+        with traces_du_processus(reglages, exporteur=exporteur) as fournisseur:
+            yield fournisseur
+
+    monkeypatch.setattr(campagne_matching, "traces_du_processus", traces)
+    return exporteur
 
 
 def test_la_commande_imprime_les_metriques_et_le_seuil_a_reporter_a_la_main(reglages, capsys):
@@ -164,3 +189,42 @@ def test_le_prefixe_par_defaut_des_runs_est_unique_meme_dans_la_meme_seconde():
 
     assert len(prefixes) == 20
     assert all(p.startswith("campagne-") for p in prefixes)
+
+
+def test_chaque_passe_note_ses_offres_et_son_run_dans_langfuse(reglages, traces_exportees, capsys):
+    dataset = DatasetEspion()
+
+    code = main(
+        ["--bake-off", "--efforts", "low", "--repetitions", "2", "--nom", "essai"],
+        reglages=reglages,
+        fabrique_socle=scripte,
+        dataset=dataset,
+    )
+
+    sortie = capsys.readouterr().out
+    assert code == 0
+    assert len(dataset.lots) == 2  # un lot par passe, envoyé dès la fin de la passe
+    racines = {
+        format(s.context.span_id, "016x")
+        for s in traces_exportees.get_finished_spans()
+        if s.name == "evaluation_matching"
+    }
+    for lot in dataset.lots:
+        par_offre = {s["observationId"] for s in lot if "observationId" in s}
+        assert par_offre <= racines
+        assert len(par_offre) == 16
+        assert any(s["name"] == "rappel_go" and "datasetRunId" in s for s in lot)
+    assert "2 runs d'expérience exportés vers Langfuse (dataset golden-set), notés" in sortie
+
+
+def test_des_scores_refuses_n_arretent_pas_la_campagne(reglages, traces_exportees, capsys):
+    dataset = DatasetEspion(panne_scores=httpx.ConnectError("Langfuse injoignable"))
+
+    code = main(["--nom", "essai"], reglages=reglages, fabrique_socle=scripte, dataset=dataset)
+
+    capture = capsys.readouterr()
+    assert code == 0  # la passe est payée : son rapport s'imprime quand même
+    assert "Rappel sur go" in capture.out
+    assert "Scores Langfuse non envoyés pour le run essai-" in capture.err
+    assert "Langfuse injoignable" in capture.err
+    assert "1 runs sans scores" in capture.out

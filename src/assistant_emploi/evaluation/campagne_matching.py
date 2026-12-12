@@ -10,7 +10,8 @@ Lit le golden set du Dépôt emploi (`DEPOT_API_URL`) et passe ses Offres dans l
 d'Adéquation, dans une base jetable : ni la base du Projet ni le Dépôt ne sont écrits. Imprime les
 métriques et le seuil de l'Alerte immédiate, à reporter à la main dans `attentes.yaml` (la
 commande n'écrit pas ce fichier). Avec Langfuse configuré, le dataset du golden set est créé avant
-la passe, et la trace de chaque Offre porte les attributs d'une expérience (un run par passe).
+la passe, la trace de chaque Offre porte les attributs d'une expérience (un run par passe), et
+chaque passe finie y est notée (scores par Offre et métriques du run).
 Sort en erreur (code 1) si le golden set est vide ou si Langfuse refuse le dataset (avant tout
 appel LLM).
 
@@ -39,7 +40,12 @@ from assistant_emploi.evaluation.campagne import (
     passer_golden_set,
     separer_hebergeur,
 )
-from assistant_emploi.evaluation.langfuse_campagne import DatasetCree, DatasetLangfuse
+from assistant_emploi.evaluation.langfuse_campagne import (
+    DatasetCree,
+    DatasetLangfuse,
+    ScoresRefuses,
+    scores_langfuse,
+)
 from assistant_emploi.evaluation.marqueurs import Marqueurs
 from assistant_emploi.evaluation.rapport import rapport_configuration, rapport_passe
 from assistant_emploi.horloge import HorlogeReelle
@@ -50,6 +56,27 @@ REPETITIONS_DU_BAKE_OFF = 3
 
 class Dataset(Protocol):
     def preparer(self, offres: Sequence[OffreLabellisee]) -> DatasetCree: ...
+
+    def noter(self, scores: Sequence[dict]) -> None: ...
+
+
+class NoteurDesPasses:
+    """Envoie les scores de chaque passe finie à Langfuse. Un refus n'arrête pas la campagne :
+    la passe est payée, son rapport s'imprime ; il est signalé, et compté."""
+
+    def __init__(self, dataset: Dataset):
+        self._dataset = dataset
+        self.refus = 0
+
+    def __call__(self, passe: Passe) -> None:
+        try:
+            self._dataset.noter(scores_langfuse(passe.resultats, passe.experience_id))
+        except (httpx.HTTPError, ScoresRefuses) as erreur:
+            self.refus += 1
+            print(
+                f"Scores Langfuse non envoyés pour le run {passe.nom_du_run} : {erreur}",
+                file=sys.stderr,
+            )
 
 
 def prefixe_par_defaut() -> str:
@@ -123,6 +150,7 @@ def _lancer(
     fabrique_socle: FabriqueSocle | None,
     prefixe: str,
     dataset_cree: DatasetCree | None,
+    noter: NoteurDesPasses | None,
 ) -> tuple[list[Passe], str]:
     """Les passes de la campagne, et leur rapport."""
     if not arguments.bake_off:
@@ -133,6 +161,7 @@ def _lancer(
                 fabrique_socle=fabrique_socle,
                 nom_du_run=Marqueurs.depuis_reglages(reglages).nom_du_run(prefixe),
                 dataset=dataset_cree,
+                noter=noter,
             )
         )
         return [passe], rapport_passe(passe)
@@ -151,6 +180,7 @@ def _lancer(
             fabrique_socle=fabrique_socle,
             prefixe_du_run=prefixe,
             dataset=dataset_cree,
+            noter=noter,
         )
     )
     passes = [passe for resultat in resultats for passe in resultat.passes]
@@ -187,9 +217,12 @@ def main(
             return 1
     prefixe = arguments.nom or prefixe_par_defaut()
 
+    noteur = None
     with traces_du_processus(reglages) as traces:
+        if dataset is not None and dataset_cree is not None and traces is not None:
+            noteur = NoteurDesPasses(dataset)
         passes, rapport = _lancer(
-            arguments, golden.offres, reglages, fabrique_socle, prefixe, dataset_cree
+            arguments, golden.offres, reglages, fabrique_socle, prefixe, dataset_cree, noteur
         )
     print(rapport)
     print()
@@ -200,8 +233,10 @@ def main(
     elif traces is None:
         print("Dataset Langfuse à jour, mais les traces ne sont pas exportées (réglages).")
     else:
+        notes = f"{noteur.refus} runs sans scores" if noteur and noteur.refus else "notés"
         print(
-            f"{len(passes)} runs d'expérience exportés vers Langfuse (dataset {dataset_cree.nom})."
+            f"{len(passes)} runs d'expérience exportés vers Langfuse (dataset {dataset_cree.nom}),"
+            f" {notes}."
         )
     return 0
 

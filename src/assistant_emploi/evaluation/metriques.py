@@ -39,6 +39,11 @@ class ResultatOffre:
     cout: Decimal | None = None
     """Le coût de tous les appels de l'Offre ; vide si le fournisseur n'en donne pas (rejeu)."""
     latence_ms: int | None = None
+    trace_id: str | None = None
+    """La trace Langfuse de l'Offre (32 chiffres hexadécimaux) ; vide sans traces exportées."""
+    span_racine_id: str | None = None
+    """Le span racine de la trace (16 chiffres hexadécimaux), où se posent les scores de
+    l'Offre."""
 
 
 def taux_fausse_elimination(resultats: Sequence[ResultatOffre]) -> float | None:

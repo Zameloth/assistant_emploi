@@ -10,6 +10,12 @@ Deux canaux, dans l'ordre :
    `events_only` (le défaut de Langfuse 4.91), `POST /api/public/dataset-run-items` n'écrit plus
    rien, il rend un identifiant stable. Les noms d'attributs sont ceux de l'ingestion OTel de
    Langfuse (`packages/shared/src/server/otel/attributes.ts`) et du SDK Python v4.
+3. Après chaque passe, `POST /api/public/scores` (en lot) note chaque Offre sur son span racine
+   (`scores_langfuse`) et le run par ses métriques, rattachées par `datasetRunId` à l'identifiant
+   de l'expérience. La comparaison des items lit les scores de la trace et de son span racine
+   (`experimentItemScoreCTE`, `repositories/experiments.ts`), la liste des runs ceux dont le
+   `dataset_run_id` est l'expérience. Langfuse rejette en silence, à l'ingestion, un score qu'il
+   juge invalide : les types et valeurs sont donc fixés ici (BOOLEAN 0 ou 1).
 
 Le texte des Offres n'est pas envoyé dans le dataset : il reste dans le Dépôt emploi (il est dans
 les traces, comme celui de toute Adéquation).
@@ -28,6 +34,12 @@ from assistant_emploi.adequation.pipeline import AdequationLue
 from assistant_emploi.config import Settings
 from assistant_emploi.depot.fichiers import OffreLabellisee
 from assistant_emploi.evaluation.marqueurs import Marqueurs
+from assistant_emploi.evaluation.metriques import (
+    METRIQUES,
+    SEUIL_ALERTE,
+    ResultatOffre,
+    calculer_metriques,
+)
 
 DATASET_PAR_DEFAUT = "golden-set"
 ENVIRONNEMENT_D_EXPERIENCE = "sdk-experiment"
@@ -45,6 +57,13 @@ class DatasetCree:
 def id_item(id_golden: str, dataset: str = DATASET_PAR_DEFAUT) -> str:
     """L'identifiant, stable, de l'entrée du dataset d'une Offre du golden set."""
     return f"{dataset}:{id_golden}"
+
+
+def id_experience(nom_du_run: str, dataset: DatasetCree | None) -> str:
+    """L'identifiant de l'expérience d'un run : stable pour un même dataset et un même nom (un
+    nom réutilisé fusionne deux campagnes)."""
+    dataset_id = dataset.id if dataset else ""
+    return hashlib.sha256(f"{dataset_id}:{nom_du_run}".encode()).hexdigest()[:16]
 
 
 def attributs_de_trace(
@@ -113,9 +132,8 @@ def attributs_experience(
     du span racine : Langfuse ne compte une entrée d'expérience que sur la ligne où il égale
     `span_id`."""
     dataset_id = dataset.id if dataset else None
-    experience = hashlib.sha256(f"{dataset_id or ''}:{nom_du_run}".encode()).hexdigest()[:16]
     attributs: dict[str, AttributeValue] = {
-        "langfuse.experiment.id": experience,
+        "langfuse.experiment.id": id_experience(nom_du_run, dataset),
         "langfuse.experiment.name": nom_du_run,
         "langfuse.experiment.item.id": id_item(
             offre.id, dataset.nom if dataset else DATASET_PAR_DEFAUT
@@ -129,6 +147,88 @@ def attributs_experience(
     for cle, valeur in marqueurs.metadonnees().items():
         attributs[f"langfuse.experiment.metadata.{cle}"] = valeur
     return attributs
+
+
+_CLASSEMENTS = {
+    ("go", True): "go_retenue",
+    ("go", False): "go_ratee",
+    ("no-go", True): "no-go_retenue",
+    ("no-go", False): "no-go_ecartee",
+}
+"""Retenue : l'Offre arrive au Digest (Verdict « postuler » ou « à condition », non éliminée),
+comme pour le rappel sur go (#9)."""
+
+
+def _retenue(resultat: ResultatOffre) -> bool:
+    return resultat.elimination is None and resultat.verdict in (
+        "postuler",
+        "postuler_sous_condition",
+    )
+
+
+def _score_offre(r: ResultatOffre, nom: str, type_: str, valeur: object) -> dict:
+    return {
+        "id": f"{r.trace_id}:{nom}",
+        "name": nom,
+        "traceId": r.trace_id,
+        "observationId": r.span_racine_id,
+        "environment": ENVIRONNEMENT_D_EXPERIENCE,
+        "dataType": type_,
+        "value": valeur,
+    }
+
+
+def scores_langfuse(resultats: Sequence[ResultatOffre], experience_id: str | None) -> list[dict]:
+    """Les scores Langfuse d'une passe, aux identifiants stables (renvoyés, ils remplacent).
+
+    Par Offre, sur son span racine : `echec_sortie` ; si le modèle a rendu une sortie, `juste`
+    (l'arrivée au Digest comparée au Label) et `classement` (filtrable) ; avec une Adéquation
+    complète, `score_adequation`, `drapeau_incoherence` et `citations_introuvables`. Une Offre sans
+    texte complet (hors des métriques) ou sans trace n'est pas notée.
+
+    Par run, avec `experience_id` : chaque métrique chiffrée de la passe et le seuil d'Alerte
+    immédiate calculé (les pourcentages en fraction, de 0 à 1) ; une métrique indéfinie n'a pas
+    de score plutôt qu'un zéro."""
+    scores: list[dict] = []
+    for r in resultats:
+        if r.sans_texte_complet or not (r.trace_id and r.span_racine_id):
+            continue
+        scores.append(_score_offre(r, "echec_sortie", "BOOLEAN", int(r.echec_sortie)))
+        if r.echec_sortie:
+            continue
+        retenue = _retenue(r)
+        scores += [
+            _score_offre(r, "juste", "BOOLEAN", int(retenue == (r.label == "go"))),
+            _score_offre(r, "classement", "CATEGORICAL", _CLASSEMENTS[(r.label, retenue)]),
+        ]
+        if r.verdict is not None:
+            if r.score is not None:
+                scores.append(_score_offre(r, "score_adequation", "NUMERIC", float(r.score)))
+            scores += [
+                _score_offre(r, "drapeau_incoherence", "BOOLEAN", int(r.drapeau_incoherence)),
+                _score_offre(r, "citations_introuvables", "NUMERIC", r.citations_introuvables),
+            ]
+    if experience_id:
+        metriques = calculer_metriques(resultats)
+        for definition in (*METRIQUES, SEUIL_ALERTE):
+            valeur = definition.valeur(metriques)
+            if valeur is None:
+                continue
+            scores.append(
+                {
+                    "id": f"{experience_id}:{definition.nom}",
+                    "name": definition.nom,
+                    "datasetRunId": experience_id,
+                    "environment": ENVIRONNEMENT_D_EXPERIENCE,
+                    "dataType": "NUMERIC",
+                    "value": float(valeur),
+                }
+            )
+    return scores
+
+
+class ScoresRefuses(Exception):
+    """Langfuse a refusé une partie d'un lot de scores (réponse 207)."""
 
 
 class DatasetLangfuse:
@@ -185,3 +285,15 @@ class DatasetLangfuse:
                 },
             )
         return DatasetCree(nom=self._dataset, id=dataset["id"])
+
+    def noter(self, scores: Sequence[dict]) -> None:
+        """Envoie un lot de scores (`scores_langfuse`) ; lève `ScoresRefuses` si Langfuse en
+        refuse une partie, une erreur HTTP s'il refuse le lot."""
+        if not scores:
+            return
+        reponse = self._client.post("/api/public/scores", json=list(scores))
+        reponse.raise_for_status()
+        if reponse.status_code == 207:
+            corps = reponse.json()
+            messages = "; ".join(e.get("message", "?") for e in corps.get("errors", []))
+            raise ScoresRefuses(f"{corps.get('rejected', '?')} scores refusés : {messages}")
