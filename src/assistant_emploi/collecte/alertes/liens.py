@@ -1,7 +1,12 @@
 """La résolution des liens de suivi des emails d'alerte (HelloWork, WTTJ) vers l'URL de l'Offre.
 
 La lecture des alertes l'appelle entre le lecteur et l'enregistrement des Offres, hors de toute
-transaction (`lecture._lire_un_message`) ; un lecteur ne la fait jamais.
+transaction (`lecture._lire_un_message`), pour une Offre vue qui n'a qu'un `lien_de_suivi` ; un
+lecteur ne la fait jamais. Pour HelloWork, c'est un repli : son lecteur décode l'URL de l'Offre du
+lien lui-même, et ne laisse au réseau que les liens au format inconnu.
+
+Un lien de suivi porte des identifiants, et souvent l'adresse du destinataire : il n'est jamais
+écrit dans un journal, une erreur ou la base (seuls son hôte et son empreinte le sont).
 
 Port `LiensDeSuivi` : `resoudre(lien)` rend l'URL de l'Offre, `None` pour un lien qui ne mène à
 aucune Offre reconnue, ou lève `LienIndisponible` sur une panne passagère. Adaptateurs :
@@ -9,12 +14,11 @@ aucune Offre reconnue, ou lève `LienIndisponible` sur une panne passagère. Ada
 désigne un hôte reconnu par `analyser_url`, sans jamais charger cette page, ou au bout de
 `SAUTS_MAX` sauts ; requêtes espacées, User-Agent générique, adresses non publiques refusées),
 `LiensDeSuiviEnCache` (cache persistant en base autour d'un autre adaptateur : un lien n'est
-résolu qu'une fois, même d'une lecture à l'autre) et `LiensDeSuiviFactices` (table, sans réseau).
+résolu qu'une fois, même d'une lecture à l'autre) et `LiensDeSuiviFactice` (table, sans réseau).
 Décision de Théo : la résolution est acceptée, même si elle compte comme un clic.
 """
 
 import hashlib
-import socket
 import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -27,37 +31,43 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from assistant_emploi.collecte.models import LienDeSuiviResolu
-from assistant_emploi.collecte.page import est_publique
-from assistant_emploi.collecte.url import analyser_url, normaliser_url
+from assistant_emploi.collecte.page import (
+    DELAI_PAR_DEFAUT,
+    USER_AGENT,
+    est_publique,
+    resoudre_hote_bloquant,
+)
+from assistant_emploi.collecte.url import analyser_url, est_hote_d_offres, normaliser_url
 from assistant_emploi.horloge import Horloge
 
-USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"
-"""Générique : ni le nom du projet ni une adresse email."""
 SAUTS_MAX = 5
 """Les requêtes au plus pour un lien : au-delà, il ne mène à aucune Offre reconnue."""
 ESPACEMENT_PAR_DEFAUT = 2.0
 """Les secondes au moins entre deux requêtes, tous liens confondus."""
-DELAI_PAR_DEFAUT = 10.0
-"""Le délai d'attente d'une réponse, en secondes."""
+
+
+_STATUTS_PASSAGERS = {403, 429}
+"""Un refus (anti-robot, limite de débit) plutôt qu'un lien mort : HelloWork répond 400 ou 404 à
+un lien invalide."""
 
 
 class LienIndisponible(Exception):
-    """Le lien n'a pas pu être suivi cette fois (réseau, délai, 429, 5xx) : rien n'en est retenu,
-    une autre lecture pourra le résoudre."""
+    """Le lien n'a pas pu être suivi cette fois (réseau, délai, 403, 429, 5xx, adresse non
+    publique, erreur imprévue) : la résolution n'est pas gardée en cache, et la lecture enregistre
+    l'Offre sans URL (la clé floue la déduplique). Le message ne cite que l'hôte."""
 
 
 class LiensDeSuivi(Protocol):
     """Port : l'URL de l'Offre où mène un lien de suivi."""
 
     def resoudre(self, lien: str) -> str | None:
-        """L'URL de l'Offre, sans paramètre de suivi, dès qu'une redirection désigne un hôte
-        reconnu par `analyser_url` (cette URL n'est jamais demandée) ; `None` si le lien ne mène
-        à aucune Offre reconnue : expiré (4xx), page qui n'en est pas une, plus de `SAUTS_MAX`
-        sauts. Lève `LienIndisponible` sur une panne passagère."""
+        """L'URL de l'Offre (reconnue par `analyser_url`, sans paramètre de suivi) où mène le
+        lien ; `None` s'il ne mène à aucune Offre reconnue. Lève `LienIndisponible` sur une panne
+        passagère."""
         ...
 
 
-class LiensDeSuiviFactices:
+class LiensDeSuiviFactice:
     """Adaptateur factice : la résolution de chaque lien lue dans une table, jamais de réseau. Une
     valeur `LienIndisponible` est levée ; un lien absent de la table est une erreur du test."""
 
@@ -80,7 +90,11 @@ class LiensDeSuiviEnCache:
     """Le cache persistant autour d'un adaptateur : une résolution (URL ou lien expiré) est
     gardée en base dès qu'elle est connue, dans sa propre transaction courte, pour ne plus
     jamais redemander le lien, même à une autre lecture ou après un plantage. Une panne
-    passagère (`LienIndisponible`) n'est pas gardée."""
+    passagère (`LienIndisponible`) n'est pas gardée.
+
+    Un `None` est gardé pour toujours : si `analyser_url` apprend à reconnaître un nouvel hôte ou
+    un nouveau chemin (#92, WTTJ), les liens qui y menaient restent « expirés » tant que la table
+    `lien_de_suivi_resolu` n'est pas vidée (au moins de ses lignes sans URL)."""
 
     def __init__(self, liens: LiensDeSuivi, engine: Engine, horloge: Horloge) -> None:
         self._liens = liens
@@ -105,25 +119,27 @@ class LiensDeSuiviEnCache:
         return url
 
 
-def resoudre_hote(hote: str) -> list[str]:
-    return [str(info[4][0]) for info in socket.getaddrinfo(hote, None, type=socket.SOCK_STREAM)]
-
-
 class LiensDeSuiviHttp:
-    """Adaptateur réel : les redirections suivies une à une (`follow_redirects=False`)."""
+    """Adaptateur réel : les redirections suivies une à une (`follow_redirects=False`), sans lire
+    les corps. Arrêt dès que l'URL est une Offre reconnue (rendue sans être demandée), ou une page
+    d'un hôte d'Offres qui n'en est pas une (l'accueil : `None`, sans la demander), ou au bout de
+    `SAUTS_MAX` requêtes (`None`). Un 4xx autre que 403 ou une page sans redirection donnent
+    `None` ; 403, 429, 5xx, réseau, adresse non publique et erreur imprévue lèvent
+    `LienIndisponible`. Les requêtes sont espacées d'au moins `espacement` secondes, avec un
+    User-Agent générique."""
 
     def __init__(
         self,
         client: httpx.Client | None = None,
         *,
-        delai: float = ESPACEMENT_PAR_DEFAUT,
-        resoudre: Callable[[str], list[str]] = resoudre_hote,
+        espacement: float = ESPACEMENT_PAR_DEFAUT,
+        resoudre: Callable[[str], list[str]] = resoudre_hote_bloquant,
         dormir: Callable[[float], None] = time.sleep,
         maintenant: Callable[[], float] = time.monotonic,
     ) -> None:
         self._client = client or httpx.Client(timeout=DELAI_PAR_DEFAUT)
         self._client.headers["User-Agent"] = USER_AGENT
-        self._delai = delai
+        self._espacement = espacement
         self._resoudre = resoudre
         self._dormir = dormir
         self._maintenant = maintenant
@@ -134,25 +150,38 @@ class LiensDeSuiviHttp:
         for _ in range(SAUTS_MAX):
             if analyser_url(url) is not None:
                 return normaliser_url(url)
-            if not self._joignable(url):
-                return None
-            self._espacer()
+            if est_hote_d_offres(url):
+                return None  # une page de la Source qui n'est pas une Offre : jamais demandée
             try:
-                with self._client.stream("GET", url, follow_redirects=False) as reponse:
-                    statut = reponse.status_code
-                    suite = reponse.headers.get("location") if reponse.is_redirect else None
-            except httpx.HTTPError as erreur:  # délai dépassé, connexion refusée, TLS…
-                raise LienIndisponible(
-                    f"{_hote(url)} injoignable ({type(erreur).__name__})"
-                ) from erreur
-            finally:
-                self._derniere = self._maintenant()
-            if statut == 429 or statut >= 500:
-                raise LienIndisponible(f"{_hote(url)} a répondu {statut}")
-            if not suite:
-                return None  # expiré (4xx) ou arrivé sur une page qui n'est pas une Offre
-            url = urljoin(url, suite)
+                suite = self._sauter(url)
+            except LienIndisponible:
+                raise
+            except Exception as erreur:  # le message d'une erreur imprévue peut citer le lien
+                raise LienIndisponible(f"{hote_du_lien(url)} : {type(erreur).__name__}") from None
+            if suite is None:
+                return None
+            url = suite
         return normaliser_url(url) if analyser_url(url) is not None else None
+
+    def _sauter(self, url: str) -> str | None:
+        """L'URL où redirige `url`, sans la suivre ; `None` si elle ne redirige pas (expirée,
+        4xx, page qui n'est pas une Offre) ou n'est pas une URL http(s)."""
+        if not self._joignable(url):
+            return None
+        self._espacer()
+        try:
+            with self._client.stream("GET", url, follow_redirects=False) as reponse:
+                statut = reponse.status_code
+                suite = reponse.headers.get("location") if reponse.is_redirect else None
+        except httpx.HTTPError as erreur:  # délai dépassé, connexion refusée, TLS…
+            raise LienIndisponible(
+                f"{hote_du_lien(url)} injoignable ({type(erreur).__name__})"
+            ) from None
+        finally:
+            self._derniere = self._maintenant()
+        if statut in _STATUTS_PASSAGERS or statut >= 500:
+            raise LienIndisponible(f"{hote_du_lien(url)} a répondu {statut}")
+        return urljoin(url, suite) if suite else None
 
     def _joignable(self, url: str) -> bool:
         """Une URL http(s) dont l'hôte pointe vers des adresses publiques : la lecture tourne dans
@@ -163,13 +192,16 @@ class LiensDeSuiviHttp:
             return False
         try:
             adresses = self._resoudre(morceaux.hostname)
-        except OSError as erreur:
-            raise LienIndisponible(f"{morceaux.hostname} introuvable") from erreur
-        return bool(adresses) and all(est_publique(a) for a in adresses)
+        except OSError:
+            raise LienIndisponible(f"{morceaux.hostname} introuvable") from None
+        if not adresses or not all(est_publique(a) for a in adresses):
+            # Peut-être un DNS passager : refusé cette fois, sans tenir le lien pour expiré.
+            raise LienIndisponible(f"{morceaux.hostname} pointe vers une adresse non publique")
+        return True
 
     def _espacer(self) -> None:
         if self._derniere is not None:
-            attente = self._delai - (self._maintenant() - self._derniere)
+            attente = self._espacement - (self._maintenant() - self._derniere)
             if attente > 0:
                 self._dormir(attente)
 
@@ -181,6 +213,10 @@ def liens_de_suivi_en_cache(engine: Engine, horloge: Horloge) -> Iterator[LiensD
         yield LiensDeSuiviEnCache(LiensDeSuiviHttp(client), engine, horloge)
 
 
-def _hote(url: str) -> str:
-    """L'hôte seul : un lien de suivi porte des identifiants qui n'ont rien à faire au journal."""
-    return urlsplit(url).hostname or "?"
+def hote_du_lien(url: str) -> str:
+    """L'hôte seul : un lien de suivi porte des identifiants (et l'adresse du destinataire) qui
+    n'ont rien à faire dans un journal ni dans une erreur."""
+    try:
+        return urlsplit(url).hostname or "?"
+    except ValueError:
+        return "?"

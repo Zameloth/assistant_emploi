@@ -30,6 +30,7 @@ from assistant_emploi.collecte.ats.texte import normaliser_contrat
 from assistant_emploi.collecte.models import Apparition, OffreCanonique
 from assistant_emploi.collecte.page import (
     DELAI_PAR_DEFAUT,
+    USER_AGENT,
     Page,
     PageInaccessible,
     Pages,
@@ -43,8 +44,6 @@ from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Contrat
 logger = logging.getLogger(__name__)
 
 SOURCE = "linkedin"
-USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"
-"""Générique : ni le nom du projet ni une adresse email."""
 
 CLASSE_DESCRIPTION = "show-more-less-html__markup"
 """La classe du bloc qui porte la description de l'Offre."""

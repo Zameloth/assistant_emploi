@@ -46,8 +46,12 @@ class OffreVue:
     texte: str | None = None
     """Le texte partiel de l'Offre (extrait de description) quand l'email en donne un."""
     mentions: tuple[Mention, ...] = ()
-    salaire: str | None = None
+    salaire_affiche: str | None = None
     """Le salaire tel que l'email l'affiche (« 45 000 - 55 000 € / an »), gardé sur l'Apparition."""
+
+
+class AucuneOffre(ValueError):
+    """Le lecteur n'a trouvé aucune Offre dans l'email : son gabarit a sans doute changé."""
 
 
 LireAlerte = Callable[[MessageAlerte], list[OffreVue]]

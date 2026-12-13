@@ -4,18 +4,28 @@ le profil (`notification@emails.hellowork.com`), au même gabarit.
 Chaque Offre est une carte `bg-dark-cards` : le titre (lien `font-mob-16`), l'entreprise (cellule
 `dark-style-color`, suivie parfois d'un badge « Super recruteur », ignoré), puis des étiquettes
 `bg-dark-tags` : le lieu avec son département (« Paris 15e - 75 »), le contrat et le salaire quand
-il est affiché. Les Offres « publiées dernièrement » sous la sélection sont des cartes pareilles :
-elles sont lues aussi.
+il est affiché (`salaire_affiche`). Les sections qui suivent la sélection (« Ces offres publiées
+dernièrement… », « Quand on a vu ces offres, on a pensé à vous ») sont des cartes pareilles : elles
+sont lues aussi. L'email ne donne aucune date de publication. Aucune carte : `AucuneOffre`.
 
-L'email ne donne que des liens de suivi (`emails.hellowork.com/clic/…`, un par lien de l'email) :
-celui du titre devient `lien_de_suivi`, que la lecture résout vers `hellowork.com/fr-fr/emplois/
-<id>.html` (clé de Source `hellowork:<id>`). Le lecteur, fonction pure, ne le résout jamais.
+L'email ne donne que des liens de suivi (`emails.hellowork.com/clic/<uuid>/<n>/<signature>/
+<charge>`, un par lien de l'email). Leur dernier segment est du base64url de « adresse du
+destinataire🪢URL de l'Offre » : le lecteur en décode l'URL de l'Offre du titre,
+`hellowork.com/fr-fr/emplois/<id>.html` (clé de Source `hellowork:<id>`), sans aucune requête, et
+ne garde jamais l'adresse. Si le lien ne se décode pas ainsi (format changé), l'Offre vue porte
+`lien_de_suivi`, que la lecture résout par le réseau (`LiensDeSuivi`) : le lecteur, fonction pure,
+ne le fait jamais.
 """
 
+import base64
+import binascii
+import re
 from html.parser import HTMLParser
+from urllib.parse import urlsplit
 
-from assistant_emploi.collecte.alertes.lecteur import MessageAlerte, OffreVue
+from assistant_emploi.collecte.alertes.lecteur import AucuneOffre, MessageAlerte, OffreVue
 from assistant_emploi.collecte.ats.texte import normaliser_contrat
+from assistant_emploi.collecte.url import analyser_url, normaliser_url
 from assistant_emploi.collecte.vocabulaire import ChampsCollectes
 
 
@@ -81,6 +91,30 @@ def _propre(texte: str) -> str:
     return " ".join(texte.split())
 
 
+_URL_CODEE = re.compile(r"https://\S+")
+
+
+def _url_decodee(lien: str) -> str | None:
+    """L'URL de l'Offre codée dans le dernier segment du lien de suivi, sans paramètre de suivi ;
+    `None` si le lien ne la porte pas. Le texte décodé, qui contient l'adresse du destinataire,
+    ne sort jamais d'ici, même dans une exception."""
+    morceaux = urlsplit(lien)
+    if morceaux.hostname != "emails.hellowork.com" or not morceaux.path.startswith("/clic/"):
+        return None
+    charge = morceaux.path.rsplit("/", 1)[-1]
+    try:
+        texte = base64.urlsafe_b64decode(charge + "=" * (-len(charge) % 4)).decode()
+    except (binascii.Error, ValueError):  # UnicodeDecodeError est une ValueError
+        return None
+    trouvee = _URL_CODEE.search(texte)
+    if trouvee is None:
+        return None
+    reference = analyser_url(trouvee[0])
+    if reference is None or reference.source != "hellowork":
+        return None
+    return normaliser_url(trouvee[0])
+
+
 def _offre(carte: _Carte) -> OffreVue:
     """Les étiquettes viennent dans l'ordre lieu, contrat, salaire ; seul le salaire est facultatif.
     Un contrat inconnu (« autre ») reste inconnu."""
@@ -90,13 +124,15 @@ def _offre(carte: _Carte) -> OffreVue:
         (c for e in autres if "€" not in e and (c := normaliser_contrat(e)) not in (None, "autre")),
         None,
     )
+    url = _url_decodee(carte.lien) if carte.lien else None
     return OffreVue(
         titre=_propre(carte.titre),
         entreprise=_propre(carte.entreprise),
         lieu=lieu,
-        lien_de_suivi=carte.lien,
+        url=url,
+        lien_de_suivi=None if url else carte.lien,
         collectes=ChampsCollectes(contrat=contrat),
-        salaire=salaire,
+        salaire_affiche=salaire,
     )
 
 
@@ -104,4 +140,6 @@ def lire_hellowork(message: MessageAlerte) -> list[OffreVue]:
     cartes = _Cartes()
     cartes.feed(message.corps_html or "")
     cartes.close()
+    if not cartes.cartes:
+        raise AucuneOffre("aucune carte d'Offre HelloWork dans l'email (gabarit changé ?)")
     return [_offre(carte) for carte in cartes.cartes]

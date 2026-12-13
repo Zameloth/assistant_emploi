@@ -116,6 +116,17 @@ def analyser_url(url: str) -> ReferenceUrl | None:
     return None
 
 
+_HOTES_D_OFFRES = {"hellowork.com", "www.hellowork.com"}
+"""Les hôtes où une Source publie ses Offres, et où mènent les liens de suivi de ses emails."""
+
+
+def est_hote_d_offres(url: str) -> bool:
+    """L'URL est sur un hôte où une Source publie ses Offres (`hellowork.com`, pas le
+    sous-domaine de ses emails) : si `analyser_url` ne la reconnaît pas, ce n'est pas une Offre
+    (l'accueil où mène un lien expiré), et la résolution d'un lien de suivi s'y arrête."""
+    return (urlparse(url.strip()).hostname or "").lower() in _HOTES_D_OFFRES
+
+
 _PARAMETRES_DE_SUIVI = ("utm_",)
 _PARAMETRES_DE_SUIVI_EXACTS = {"gclid", "fbclid", "trk", "trackingid"}
 

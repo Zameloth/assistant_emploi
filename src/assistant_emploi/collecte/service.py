@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from functools import partial
 
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
@@ -94,6 +95,7 @@ def enregistrer_offre(
     champs_requis: tuple[str, ...] = ("entreprise", "titre"),
     cle_ats: str | None = None,
     mentions: tuple[Mention, ...] = (),
+    salaire_affiche: str | None = None,
 ) -> Result:
     """Rattache une Offre vue à son Offre canonique, qu'elle crée si elle est inconnue.
 
@@ -111,7 +113,7 @@ def enregistrer_offre(
     `cle_ats` (`<ats>:<slug>:<id>`) remplace celle que l'URL révèle : le polling la connaît par
     l'API de l'ATS, quelle que soit la forme de l'URL de candidature.
 
-    `mentions` (lecture des alertes) est gardé sur l'Apparition.
+    `mentions` et `salaire_affiche` (lecture des alertes) sont gardés sur l'Apparition.
     """
     if vue_le.tzinfo is None:
         raise ValueError("vue_le doit porter un fuseau horaire")
@@ -126,14 +128,23 @@ def enregistrer_offre(
         url=normaliser_url(url) if url else None,
     )
     source = source or (reference.source if reference else "manuel")
+    enregistrer = partial(
+        _enregistrer,
+        session,
+        entrante,
+        source,
+        url,
+        texte,
+        collectes,
+        fenetre,
+        champs_requis,
+        mentions,
+        salaire_affiche,
+    )
     try:
-        return _enregistrer(
-            session, entrante, source, url, texte, collectes, fenetre, champs_requis, mentions
-        )
+        return enregistrer()
     except IntegrityError:
-        return _enregistrer(
-            session, entrante, source, url, texte, collectes, fenetre, champs_requis, mentions
-        )
+        return enregistrer()
 
 
 def _enregistrer(
@@ -146,6 +157,7 @@ def _enregistrer(
     fenetre: timedelta,
     champs_requis: tuple[str, ...],
     mentions: tuple[Mention, ...],
+    salaire_affiche: str | None,
 ) -> Result:
     correspondance = dedupliquer(
         entrante, _offres_connues(session, entrante, fenetre), fenetre=fenetre
@@ -192,6 +204,7 @@ def _enregistrer(
             texte=texte,
             vue_le=entrante.vue_le,
             mentions=list(mentions),
+            salaire_affiche=salaire_affiche,
         )
         session.add(apparition)
         session.flush()

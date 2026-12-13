@@ -24,10 +24,16 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.collecte.alertes.hellowork import lire_hellowork
-from assistant_emploi.collecte.alertes.lecteur import LireAlerte, MessageAlerte, OffreVue
+from assistant_emploi.collecte.alertes.lecteur import (
+    AucuneOffre,
+    LireAlerte,
+    MessageAlerte,
+    OffreVue,
+)
 from assistant_emploi.collecte.alertes.liens import (
     LienIndisponible,
     LiensDeSuivi,
+    hote_du_lien,
     liens_de_suivi_en_cache,
 )
 from assistant_emploi.collecte.alertes.linkedin import lire_linkedin
@@ -70,10 +76,6 @@ ensuite, sans partir en Adéquation : la même limite qu'au premier passage du p
 ALERTE_ANCIENNE = "alerte de plus de 7 jours"
 """Le motif d'écart d'une Offre nouvelle vue dans un email plus ancien que `DELAI_ALERTE_RECENTE` ;
 le seul qu'un email récent qui la montre à nouveau efface (« hors France » reste)."""
-
-
-class AucuneOffre(ValueError):
-    """Le lecteur n'a trouvé aucune Offre dans l'email : son gabarit a sans doute changé."""
 
 
 def _en_attente():
@@ -189,6 +191,10 @@ def _lire_un_message(
     )
 
 
+class ResolutionEnEchec(RuntimeError):
+    """Une erreur imprévue en résolvant un lien de suivi, réduite à son type et à l'hôte du lien."""
+
+
 def _resoudre_le_lien(offre: OffreVue, liens: LiensDeSuivi, message_id: int) -> OffreVue:
     """L'Offre vue avec l'URL où mène son lien de suivi ; sans URL si le lien est expiré ou
     indisponible : elle est enregistrée quand même, et la clé floue la déduplique."""
@@ -199,6 +205,12 @@ def _resoudre_le_lien(offre: OffreVue, liens: LiensDeSuivi, message_id: int) -> 
     except LienIndisponible as erreur:
         logger.warning("Alerte %s : lien de suivi indisponible (%s)", message_id, erreur)
         url = None
+    except Exception as erreur:
+        # Le lien porte l'adresse du destinataire : ni `erreur_lecture` ni le journal ne doivent
+        # le recevoir, même par le message ou la cause d'une erreur imprévue.
+        raise ResolutionEnEchec(
+            f"{type(erreur).__name__} en résolvant un lien de {hote_du_lien(offre.lien_de_suivi)}"
+        ) from None
     return replace(offre, url=url)
 
 
@@ -244,7 +256,6 @@ def _enregistrer_les_offres(
                 for offre in offres:
                     resultat = _enregistrer_offre_vue(session, offre, source, vue_le, fenetre)
                     resultat.apparition.message_releve_id = message.id
-                    resultat.apparition.salaire = offre.salaire
                     if resultat.creee:
                         creees.append(resultat.offre.id)
                         resultat.offre.ecartee_du_pre_tri = _motif_d_ecart(offre, ancienne)
@@ -296,6 +307,7 @@ def _enregistrer_offre_vue(
         collectes=offre.collectes,
         fenetre=fenetre,
         mentions=offre.mentions,
+        salaire_affiche=offre.salaire_affiche,
     )
 
 

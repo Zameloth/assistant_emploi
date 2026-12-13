@@ -90,9 +90,10 @@ class Apparition(Base):
     mentions: Mapped[list[Mention]] = mapped_column(JSON, default=list, server_default="[]")
     """Ce que l'email d'alerte disait de l'Offre (`Mention` : « Recrutement actif »,
     « Candidature simplifiée ») ; vide hors des alertes."""
-    salaire: Mapped[str | None] = mapped_column(String)
-    """Le salaire tel que l'email d'alerte l'affichait (« 45 000 - 55 000 € / an », HelloWork) ;
-    vide s'il n'en affichait pas, et hors des alertes."""
+    salaire_affiche: Mapped[str | None] = mapped_column(String)
+    """Le salaire tel que l'email d'alerte l'affichait (« 45 000 - 55 000 € / an », HelloWork),
+    sans interprétation : ce ne sont pas les Prétentions. Vide s'il n'en affichait pas, et hors
+    des alertes."""
 
     lecture_texte_echouee_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     """Quand LinkedIn a refusé la lecture de la page de l'Offre (#105) : l'Offre n'est plus
@@ -154,3 +155,4 @@ class LienDeSuiviResolu(Base):
     url: Mapped[str | None] = mapped_column(Text)
     """L'URL de l'Offre où il mène ; vide si le lien ne mène à aucune Offre reconnue (expiré)."""
     resolu_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    """Quand le lien a été résolu, ou reconnu comme ne menant à aucune Offre."""

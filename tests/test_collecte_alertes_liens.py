@@ -14,7 +14,7 @@ import pytest
 from assistant_emploi.collecte.alertes.liens import (
     LienIndisponible,
     LiensDeSuiviEnCache,
-    LiensDeSuiviFactices,
+    LiensDeSuiviFactice,
     LiensDeSuiviHttp,
 )
 from assistant_emploi.horloge import PARIS, HorlogeReglable
@@ -83,24 +83,44 @@ def test_la_resolution_s_arrete_au_bout_de_5_sauts_sans_url():
 @pytest.mark.parametrize(
     "fin",
     [
+        httpx.Response(400),  # la réponse de HelloWork à un lien invalide
         httpx.Response(404),
         httpx.Response(410),
-        # Un lien expiré qui mène à la page d'accueil : un hôte non reconnu, qui répond 200.
-        _redirection("https://www.hellowork.com/fr-fr/"),
+        # Une page qui n'est pas une Offre, sur un hôte inconnu.
+        _redirection("https://portail.example/accueil"),
     ],
 )
 def test_un_lien_expire_ne_donne_aucune_url(fin):
-    accueil = "https://www.hellowork.com/fr-fr/"
-    chaine = _Chaine({LIEN: fin, accueil: httpx.Response(200, text="<html>Accueil</html>")})
+    chaine = _Chaine(
+        {LIEN: fin, "https://portail.example/accueil": httpx.Response(200, text="<html></html>")}
+    )
 
     assert _liens(chaine).resoudre(LIEN) is None
+
+
+def test_une_redirection_vers_une_page_de_la_source_qui_n_est_pas_une_offre_n_est_pas_demandee():
+    # Un lien expiré qui mène à l'accueil de HelloWork : la page n'est jamais chargée.
+    chaine = _Chaine({LIEN: _redirection("https://www.hellowork.com/fr-fr/")})
+
+    assert _liens(chaine).resoudre(LIEN) is None
+    assert chaine.urls == [LIEN]
+
+
+def test_un_location_relatif_est_suivi_depuis_l_hote_qui_l_a_donne():
+    relais = "https://emails.hellowork.com/r/42"
+    chaine = _Chaine({LIEN: _redirection("/r/42"), relais: _redirection(OFFRE)})
+
+    assert _liens(chaine).resoudre(LIEN) == OFFRE
+    assert chaine.urls == [LIEN, relais]
 
 
 def _panne_reseau(requete: httpx.Request) -> httpx.Response:
     raise httpx.ConnectError("injoignable")
 
 
-@pytest.mark.parametrize("reponse", [httpx.Response(503), httpx.Response(429), _panne_reseau])
+@pytest.mark.parametrize(
+    "reponse", [httpx.Response(503), httpx.Response(429), httpx.Response(403), _panne_reseau]
+)
 def test_une_panne_passagere_leve_lien_indisponible(reponse):
     chaine = _Chaine({LIEN: reponse}) if isinstance(reponse, httpx.Response) else reponse
 
@@ -114,7 +134,7 @@ def test_les_requetes_sont_espacees_et_portent_un_user_agent_generique():
     horloge = iter([100.0, 100.5, 102.0])  # après la 1re requête, avant puis après la 2de
     attentes: list[float] = []
 
-    liens = _liens(chaine, delai=2.0, maintenant=lambda: next(horloge), dormir=attentes.append)
+    liens = _liens(chaine, espacement=2.0, maintenant=lambda: next(horloge), dormir=attentes.append)
     liens.resoudre(LIEN)
 
     assert attentes == [1.5]  # la seconde requête attend que 2 s se soient écoulées
@@ -124,14 +144,16 @@ def test_les_requetes_sont_espacees_et_portent_un_user_agent_generique():
         assert "assistant" not in user_agent.lower() and "@" not in user_agent
 
 
-def test_une_redirection_vers_une_adresse_non_publique_n_est_pas_suivie():
+def test_une_redirection_vers_une_adresse_non_publique_n_est_pas_suivie_ni_tenue_pour_expiree():
+    # Un DNS qui répond un instant une adresse privée ne doit pas condamner le lien pour toujours.
     interne = "http://base.interne/admin"
     chaine = _Chaine({LIEN: _redirection(interne)})
 
     def resoudre(hote: str) -> list[str]:
         return ["10.0.0.5"] if hote == "base.interne" else ["93.184.216.34"]
 
-    assert _liens(chaine, resoudre=resoudre).resoudre(LIEN) is None
+    with pytest.raises(LienIndisponible):
+        _liens(chaine, resoudre=resoudre).resoudre(LIEN)
     assert chaine.urls == [LIEN]
 
 
@@ -141,7 +163,7 @@ def horloge():
 
 
 def test_un_lien_n_est_resolu_qu_une_fois_meme_d_un_passage_a_l_autre(engine, horloge):
-    factice = LiensDeSuiviFactices({LIEN: OFFRE})
+    factice = LiensDeSuiviFactice({LIEN: OFFRE})
 
     premier = LiensDeSuiviEnCache(factice, engine, horloge).resoudre(LIEN)
     second = LiensDeSuiviEnCache(factice, engine, horloge).resoudre(LIEN)  # un autre passage
@@ -151,7 +173,7 @@ def test_un_lien_n_est_resolu_qu_une_fois_meme_d_un_passage_a_l_autre(engine, ho
 
 
 def test_un_lien_expire_est_retenu_et_jamais_redemande(engine, horloge):
-    factice = LiensDeSuiviFactices({LIEN: None})
+    factice = LiensDeSuiviFactice({LIEN: None})
 
     resolutions = [LiensDeSuiviEnCache(factice, engine, horloge).resoudre(LIEN) for _ in range(2)]
 
@@ -160,7 +182,7 @@ def test_un_lien_expire_est_retenu_et_jamais_redemande(engine, horloge):
 
 
 def test_une_panne_passagere_n_est_pas_retenue(engine, horloge):
-    factice = LiensDeSuiviFactices({LIEN: LienIndisponible("503")})
+    factice = LiensDeSuiviFactice({LIEN: LienIndisponible("503")})
     liens = LiensDeSuiviEnCache(factice, engine, horloge)
 
     for _ in range(2):
@@ -168,3 +190,19 @@ def test_une_panne_passagere_n_est_pas_retenue(engine, horloge):
             liens.resoudre(LIEN)
 
     assert factice.appels == [LIEN, LIEN]
+
+
+def test_une_erreur_imprevue_ne_garde_du_lien_que_son_hote():
+    # Le lien de suivi porte l'adresse du destinataire : ni le message ni la cause de l'erreur
+    # (qui finirait dans `erreur_lecture` ou le journal) ne doivent le contenir.
+    lien = "https://emails.hellowork.com/clic/camille.martin-example-com"
+
+    def imprevue(requete: httpx.Request) -> httpx.Response:
+        raise RuntimeError(f"URL illisible : {requete.url}")
+
+    with pytest.raises(LienIndisponible) as erreur:
+        _liens(imprevue).resoudre(lien)
+
+    assert "camille" not in str(erreur.value)
+    assert "emails.hellowork.com" in str(erreur.value)
+    assert erreur.value.__cause__ is None and erreur.value.__suppress_context__

@@ -283,6 +283,9 @@ class Pages(Protocol):
     async def recuperer(self, url: str) -> Page: ...
 
 
+USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"
+"""Le User-Agent des lectures qui se présentent en navigateur (LinkedIn, liens de suivi) :
+générique, ni le nom du projet ni une adresse email."""
 DELAI_PAR_DEFAUT = 10.0
 TAILLE_MAX = 2_000_000
 """Octets lus d'une page ; le reste est ignoré."""
@@ -293,6 +296,12 @@ Resolveur = Callable[[str], Awaitable[list[str]]]
 
 async def resoudre_hote(hote: str) -> list[str]:
     infos = await asyncio.get_running_loop().getaddrinfo(hote, None, type=socket.SOCK_STREAM)
+    return [str(info[4][0]) for info in infos]
+
+
+def resoudre_hote_bloquant(hote: str) -> list[str]:
+    """`resoudre_hote`, pour un appelant synchrone (la lecture des alertes, dans un fil)."""
+    infos = socket.getaddrinfo(hote, None, type=socket.SOCK_STREAM)
     return [str(info[4][0]) for info in infos]
 
 

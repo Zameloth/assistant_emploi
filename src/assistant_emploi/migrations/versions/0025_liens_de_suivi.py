@@ -1,4 +1,4 @@
-"""Lecture des alertes HelloWork : cache des liens de suivi résolus, salaire des Apparitions (#91).
+"""Alertes HelloWork : cache des liens de suivi résolus, salaire affiché des Apparitions (#91).
 
 Revision ID: 0025
 Revises: 0024
@@ -25,10 +25,10 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("empreinte", name="pk_lien_de_suivi_resolu"),
     )
     with op.batch_alter_table("apparition") as lot:
-        lot.add_column(sa.Column("salaire", sa.String(), nullable=True))
+        lot.add_column(sa.Column("salaire_affiche", sa.String(), nullable=True))
 
 
 def downgrade() -> None:
     with op.batch_alter_table("apparition") as lot:
-        lot.drop_column("salaire")
+        lot.drop_column("salaire_affiche")
     op.drop_table("lien_de_suivi_resolu")
