@@ -5,6 +5,7 @@ un bloc « titre (contrat) - référence », l'entité, le lieu et la descriptio
 « Consulter cette description de poste » vers `groupecreditagricole.jobs/fr/<slug>/<référence>/`.
 """
 
+import logging
 from dataclasses import replace
 from pathlib import Path
 
@@ -35,7 +36,7 @@ def test_une_alerte_donne_titre_contrat_entite_lieu_url_et_description_complete(
 
     assert (premiere.titre, premiere.entreprise, premiere.lieu) == (
         "Data Scientist confirmé H/F",
-        "Banque Fictive - Fonctions Centrales",
+        "Banque Fictive",  # l'entité est « société - direction » : la société seule
         "France",
     )
     assert premiere.collectes == ChampsCollectes(contrat="cdi")
@@ -67,6 +68,51 @@ def test_la_description_complete_est_gardee_comme_texte_de_l_offre():
         "Vos principales missions consisteront à :\n"
         "Contrôler la qualité des données"
     )
+
+
+def test_une_entite_sans_direction_est_gardee_entiere():
+    html = (_message("alerte.eml").corps_html or "").replace(
+        "Assurances Fictives<br>", "Assurances Fictives-Groupe<br>"
+    )
+
+    _, seconde = lire_credit_agricole(replace(_message("alerte.eml"), corps_html=html))
+
+    assert seconde.entreprise == "Assurances Fictives-Groupe"
+
+
+def test_un_bloc_sans_lieu_ne_prend_pas_la_description_pour_lieu():
+    html = (_message("alerte.eml").corps_html or "").replace("France</span>", "</span>")
+
+    premiere, seconde = lire_credit_agricole(replace(_message("alerte.eml"), corps_html=html))
+
+    assert (premiere.entreprise, premiere.lieu) == ("Banque Fictive", "")
+    assert premiere.texte is not None
+    assert premiere.texte.startswith("À propos de l'équipe Data")
+    assert seconde.texte is not None
+    assert seconde.texte.startswith("Société du groupe")
+
+
+def test_un_bloc_illisible_est_ignore_et_signale_sans_son_contenu(caplog):
+    # La référence du bloc n'est plus celle de son lien.
+    html = (_message("alerte.eml").corps_html or "").replace("- 2026-900002", "- 2026-999999")
+
+    with caplog.at_level(logging.WARNING):
+        offres = lire_credit_agricole(replace(_message("alerte.eml"), corps_html=html))
+
+    assert [o.titre for o in offres] == ["Data Scientist confirmé H/F"]
+    assert [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING] == [
+        "Alerte Crédit Agricole : 1 bloc ignoré (gabarit changé ?)"
+    ]
+
+
+def test_le_contenu_des_styles_et_des_scripts_n_est_pas_du_texte():
+    html = (_message("alerte.eml").corps_html or "").replace(
+        "Bonne réception,", "Bonne réception,<style>p { color: red }</style><script>x()</script>"
+    )
+
+    premiere, _ = lire_credit_agricole(replace(_message("alerte.eml"), corps_html=html))
+
+    assert premiere.titre == "Data Scientist confirmé H/F"
 
 
 def test_un_email_sans_aucune_offre_leve_aucune_offre():

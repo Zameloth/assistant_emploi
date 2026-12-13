@@ -1,34 +1,52 @@
 """Le lecteur des alertes Crédit Agricole (`groupecreditagricole@profils.org`, Talentsoft).
 
 L'email est une suite de blocs, un par Offre, faits de spans imbriqués : on lit donc ses morceaux
-de texte un à un, dans l'ordre. Dans chaque bloc, le morceau `- AAAA-NNNNN` est la référence ; juste
-avant viennent le contrat `(CDI)` (facultatif) et le titre ; juste après, l'entité (l'employeur : sa
-société du groupe, c'est l'entreprise de l'Offre) et le lieu ; puis la description complète, ligne
-par ligne, jusqu'à « Consulter cette description de poste », suivi du lien
-`groupecreditagricole.jobs/fr/<slug>/<référence>/` (clé de Source `credit_agricole:<référence>`).
-Le lien clôt le bloc ; une référence qui n'est pas celle du lien le rend illisible, et il est
-ignoré. L'email ne donne pas de date de publication. Aucune Offre : `AucuneOffre`.
+de texte un à un, dans l'ordre, en notant lesquels sont dans l'en-tête grisé du bloc (le span de
+style `#595959`, qui porte l'entité puis le lieu). Dans chaque bloc, le morceau `- AAAA-NNNNN` est
+la référence ; juste avant viennent le contrat `(CDI)` (facultatif) et le titre ; l'entité et le
+lieu sont les morceaux de l'en-tête (un bloc sans lieu a un lieu vide : la description n'est jamais
+prise pour lui) ; les autres morceaux, jusqu'à « Consulter cette description de poste », sont la
+description. Le lien `groupecreditagricole.jobs/fr/<slug>/<référence>/` (reconnu par `analyser_url`,
+clé de Source `credit_agricole:<référence>`) clôt le bloc ; un bloc dont la référence n'est pas
+celle du lien, sans titre ou sans entité, est illisible : il est ignoré, et la lecture le signale
+au journal, sans son contenu.
 
-La description est l'annonce entière, pas un extrait : elle est gardée comme `texte` de l'Offre, que
-l'Adéquation lit comme le texte complet (`OffreCanonique.texte_le_plus_long`).
+L'entreprise de l'Offre est la société de l'entité (« société - direction » donne « société »), pour
+que la clé floue puisse joindre l'Offre vue ailleurs (LinkedIn, APEC). Le lieu est « France » dans
+tous les emails : la ville reste donc vide, et seule l'Adéquation, qui lit le texte, situe le poste.
+L'email ne donne pas de date de publication. Aucune Offre lisible : `AucuneOffre`.
+
+La description est celle que l'email porte pour le poste : elle est gardée comme `texte` de l'Offre,
+que l'Adéquation lit comme le texte complet (`OffreCanonique.texte_le_plus_long`).
 """
 
+import logging
 import re
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
 from assistant_emploi.collecte.alertes.lecteur import AucuneOffre, MessageAlerte, OffreVue
 from assistant_emploi.collecte.ats.texte import normaliser_contrat
+from assistant_emploi.collecte.url import analyser_url
 from assistant_emploi.collecte.vocabulaire import ChampsCollectes
 
-_LIEN_D_OFFRE = re.compile(r"^/fr/[^/]+/(?P<reference>\d{4}-\d+)/?$")
+logger = logging.getLogger(__name__)
+
 _REFERENCE = re.compile(r"^-\s*(?P<reference>\d{4}-\d+)$")
 _CONTRAT = re.compile(r"^\((?P<contrat>[^()]+)\)$")
 _INVITATION = "Consulter cette description de poste"
+_EN_TETE = "#595959"
+_IGNORES = {"style", "script"}
 
 
 def _propre(texte: str) -> str:
     return " ".join(texte.split())
+
+
+class _Morceau:
+    def __init__(self, texte: str, en_tete: bool) -> None:
+        self.texte = texte
+        self.en_tete = en_tete
 
 
 class _Blocs(HTMLParser):
@@ -36,53 +54,73 @@ class _Blocs(HTMLParser):
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self.blocs: list[tuple[str, str, list[str]]] = []
+        self.blocs: list[tuple[str, str, list[_Morceau]]] = []
         """(URL sans paramètre, référence du lien, morceaux de texte du bloc)."""
-        self._morceaux: list[str] = []
-        self._lien: tuple[str, str] | None = None
+        self._morceaux: list[_Morceau] = []
         self._dans_lien = False
+        self._ignore = 0
+        self._spans: list[bool] = []
+        """Pour chaque `span` ouvert, s'il est un en-tête."""
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag != "a":
-            return
-        self._dans_lien, self._lien = True, None
-        morceaux = urlsplit(dict(attrs).get("href") or "")
-        if morceaux.hostname in {"groupecreditagricole.jobs", "www.groupecreditagricole.jobs"} and (
-            m := _LIEN_D_OFFRE.match(morceaux.path)
-        ):
-            url = f"https://www.groupecreditagricole.jobs{morceaux.path.rstrip('/')}/"
-            self._lien = (url, m["reference"])
-            self.blocs.append((url, m["reference"], self._morceaux))
-            self._morceaux = []  # le texte du lien (« référence titre ») n'est pas un morceau
+        attributs = dict(attrs)
+        if tag in _IGNORES:
+            self._ignore += 1
+        elif tag == "span":
+            style = (attributs.get("style") or "").replace(" ", "").lower()
+            self._spans.append(f"color:{_EN_TETE}" in style)
+        elif tag == "a":
+            self._dans_lien = True
+            adresse = urlsplit(attributs.get("href") or "")
+            url = (
+                f"https://{adresse.hostname}{adresse.path.rstrip('/')}/" if adresse.hostname else ""
+            )
+            reference = analyser_url(url) if url else None
+            if reference is not None and reference.source == "credit_agricole":
+                self.blocs.append((url, reference.id_source or "", self._morceaux))
+                self._morceaux = []  # le texte du lien (« référence titre ») n'est pas un morceau
 
     def handle_endtag(self, tag: str) -> None:
-        if tag == "a":
+        if tag in _IGNORES:
+            self._ignore = max(0, self._ignore - 1)
+        elif tag == "span" and self._spans:
+            self._spans.pop()
+        elif tag == "a":
             self._dans_lien = False
 
     def handle_data(self, data: str) -> None:
-        if not self._dans_lien and (morceau := _propre(data)):
-            self._morceaux.append(morceau)
+        if not self._dans_lien and not self._ignore and (texte := _propre(data)):
+            self._morceaux.append(_Morceau(texte, any(self._spans)))
 
 
-def _offre(url: str, reference: str, morceaux: list[str]) -> OffreVue | None:
+def _societe(entite: str) -> str:
+    """« société - direction » donne « société »."""
+    return entite.split(" - ")[0].strip()
+
+
+def _offre(url: str, reference: str, morceaux: list[_Morceau]) -> OffreVue | None:
     positions = [
         i
         for i, m in enumerate(morceaux)
-        if (r := _REFERENCE.match(m)) and r["reference"] == reference
+        if not m.en_tete and (r := _REFERENCE.match(m.texte)) and r["reference"] == reference
     ]
-    if not positions or len(morceaux) < positions[0] + 3:
+    if not positions:
         return None
     i = positions[0]
-    entre_parentheses = _CONTRAT.match(morceaux[i - 1]) if i else None
-    debut = i - 1 if entre_parentheses else i
+    avant = [m.texte for m in morceaux[:i] if not m.en_tete]
+    entre_parentheses = _CONTRAT.match(avant[-1]) if avant else None
+    if entre_parentheses:
+        avant.pop()
     contrat = normaliser_contrat(entre_parentheses["contrat"]) if entre_parentheses else None
-    if debut == 0:
+    apres = morceaux[i + 1 :]
+    en_tete = [m.texte for m in apres if m.en_tete]
+    description = [m.texte for m in apres if not m.en_tete and not m.texte.startswith(_INVITATION)]
+    if not avant or not en_tete:
         return None
-    description = [m for m in morceaux[i + 3 :] if not m.startswith(_INVITATION)]
     return OffreVue(
-        titre=morceaux[debut - 1],
-        entreprise=morceaux[i + 1],
-        lieu=morceaux[i + 2],
+        titre=avant[-1],
+        entreprise=_societe(en_tete[0]),
+        lieu=en_tete[1] if len(en_tete) > 1 else "",
         url=url,
         collectes=ChampsCollectes(contrat=None if contrat == "autre" else contrat),
         texte="\n".join(description) or None,
@@ -96,6 +134,14 @@ def lire_credit_agricole(message: MessageAlerte) -> list[OffreVue]:
     offres = [
         o for url, reference, morceaux in blocs.blocs if (o := _offre(url, reference, morceaux))
     ]
+    if ignores := len(blocs.blocs) - len(offres):
+        # Sans le contenu des blocs : seulement leur nombre.
+        logger.warning(
+            "Alerte Crédit Agricole : %s bloc%s ignoré%s (gabarit changé ?)",
+            ignores,
+            "s" if ignores > 1 else "",
+            "s" if ignores > 1 else "",
+        )
     if not offres:
         raise AucuneOffre("aucune Offre Crédit Agricole dans l'email (gabarit changé ?)")
     return offres

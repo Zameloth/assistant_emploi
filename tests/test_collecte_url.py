@@ -101,6 +101,22 @@ def test_url_ats_supportes_donnent_un_id_ats(url, source, cle_ats):
         ("https://hellowork.com/fr-fr/emplois/71234567.html", "hellowork", "hellowork:71234567"),
         ("https://orange.jobs/fr/fr/job/IOS-2026-9001", "orange", "orange:IOS-2026-9001"),
         ("https://orange.jobs/fr/fr/job/IOS-2026-9001/", "orange", "orange:IOS-2026-9001"),
+        # La forme où mène la redirection des emails : la référence, puis le slug du titre.
+        (
+            "https://orange.jobs/fr/fr/job/IOS-2026-9001/data-engineer-senior",
+            "orange",
+            "orange:IOS-2026-9001",
+        ),
+        (
+            "https://www.groupecreditagricole.jobs/fr/nos-offres-emploi/2026-900001/",
+            "credit_agricole",
+            "credit_agricole:2026-900001",
+        ),
+        (
+            "https://emploi.groupecreditagricole.jobs/fr/nos-offres-emploi/2026-900001/",
+            "credit_agricole",
+            "credit_agricole:2026-900001",
+        ),
         (
             "https://www.groupecreditagricole.jobs/fr/nos-offres-emploi/2026-900001/?idOrigine=516",
             "credit_agricole",

@@ -5,15 +5,20 @@ Chaque Offre est une carte : un lien SendGrid dont le texte est le titre, puis d
 référence lue donne l'Offre ; le titre est le texte du dernier lien qui la précède (le lien
 « Postuler maintenant » qui clôt la carte précédente ne compte pas : un titre vient toujours juste
 avant sa référence). L'entreprise est fixée à Orange. L'email ne donne ni contrat ni date de
-publication. Aucune carte : `AucuneOffre`.
+publication. Une carte sans titre ou sans référence valide est ignorée (journal, sans son
+contenu) ; aucune carte lisible : `AucuneOffre`.
 
 L'URL est construite de la référence (`orange.jobs/fr/fr/job/<ref>`, clé de Source `orange:<ref>`) :
 le lien de suivi SendGrid n'est jamais résolu, le lecteur ne fait aucune requête.
 """
 
+import logging
 from html.parser import HTMLParser
 
 from assistant_emploi.collecte.alertes.lecteur import AucuneOffre, MessageAlerte, OffreVue
+from assistant_emploi.collecte.url import analyser_url
+
+logger = logging.getLogger(__name__)
 
 ENTREPRISE = "Orange"
 
@@ -56,18 +61,31 @@ def _propre(texte: str) -> str:
     return " ".join(texte.split())
 
 
+def _offre(carte: dict[str, str]) -> OffreVue | None:
+    """L'Offre d'une carte, ou `None` si son titre manque ou si sa référence n'en est pas une
+    (`analyser_url` en juge, comme pour toute URL d'Offre Orange)."""
+    url = f"https://orange.jobs/fr/fr/job/{_propre(carte['reference'])}"
+    reference = analyser_url(url)
+    if not carte["titre"] or reference is None or reference.source != "orange":
+        return None
+    return OffreVue(
+        titre=carte["titre"], entreprise=ENTREPRISE, lieu=_propre(carte["lieu"]), url=url
+    )
+
+
 def lire_orange(message: MessageAlerte) -> list[OffreVue]:
     cartes = _Cartes()
     cartes.feed(message.corps_html or "")
     cartes.close()
-    if not cartes.offres:
-        raise AucuneOffre("aucune carte d'Offre Orange dans l'email (gabarit changé ?)")
-    return [
-        OffreVue(
-            titre=carte["titre"],
-            entreprise=ENTREPRISE,
-            lieu=_propre(carte["lieu"]),
-            url=f"https://orange.jobs/fr/fr/job/{_propre(carte['reference'])}",
+    offres = [offre for carte in cartes.offres if (offre := _offre(carte))]
+    if ignorees := len(cartes.offres) - len(offres):
+        # Sans le contenu des cartes : seulement leur nombre.
+        logger.warning(
+            "Alerte Orange : %s carte%s ignorée%s (référence ou titre illisible)",
+            ignorees,
+            "s" if ignorees > 1 else "",
+            "s" if ignorees > 1 else "",
         )
-        for carte in cartes.offres
-    ]
+    if not offres:
+        raise AucuneOffre("aucune carte d'Offre Orange dans l'email (gabarit changé ?)")
+    return offres

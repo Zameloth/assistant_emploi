@@ -67,9 +67,14 @@ _LINKEDIN_CHEMIN = re.compile(r"^/(?:comm/)?jobs/view/(?:[^/?]*-)?(\d+)/?$")
 _HELLOWORK_CHEMIN = re.compile(r"^/fr-fr/emplois/(\d+)\.html$")
 # Chemins des Offres des sites carrière de trois grands groupes, où mènent leurs emails d'alerte
 # (aucun n'est un ATS supporté : leur clé est une clé de Source).
-_ORANGE_CHEMIN = re.compile(r"^/fr/fr/job/(IOS-\d{4}-\d+)/?$", re.IGNORECASE)
+# Orange : la référence, éventuellement suivie du slug du titre (où mène la redirection des emails).
+_ORANGE_CHEMIN = re.compile(r"^/fr/fr/job/(IOS-\d{4}-\d+)(?:/[^/]*)?/?$", re.IGNORECASE)
 _CREDIT_AGRICOLE_CHEMIN = re.compile(r"^/fr/[^/]+/(\d{4}-\d+)/?$")
-_LOREAL_CHEMIN = re.compile(r"^/fr/emploi/[^/]+/[^/]+/3456/(\d+)/?$")
+LOREAL_TENANT = "3456"
+"""L'identifiant de L'Oréal dans le moteur de carrières de son site : il précède l'ID de l'Offre
+dans le chemin (`/fr/emploi/<ville>/<slug>/3456/<id>`), et distingue ses Offres de celles d'un
+autre site du même moteur."""
+_LOREAL_CHEMIN = re.compile(rf"^/fr/emploi/[^/]+/[^/]+/{LOREAL_TENANT}/(\d+)/?$")
 
 
 def construire_cle_ats(ats: str, slug: str, identifiant: str) -> str:

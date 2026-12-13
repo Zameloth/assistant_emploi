@@ -66,3 +66,21 @@ def test_une_offre_liee_deux_fois_n_est_lue_qu_une_fois():
     offres = lire_loreal(replace(_message("alerte.eml"), corps_html=html))
 
     assert [o.titre for o in offres] == ["Data Analyst"]
+
+
+def test_un_lien_generique_vers_l_offre_n_est_jamais_son_titre():
+    lien = "https://careers.loreal.com/fr/emploi/ville-fictive/data-analyst/3456/90000000001"
+    html = f'<a href="{lien}">Voir l\'offre</a><a href="{lien}">Data Analyst</a>'
+    html += f'<a href="{lien}">Postuler maintenant</a>'
+
+    offres = lire_loreal(replace(_message("alerte.eml"), corps_html=html))
+
+    assert [o.titre for o in offres] == ["Data Analyst"]
+
+
+def test_un_autre_tenant_du_moteur_de_carrieres_n_est_pas_une_offre():
+    # Un autre moteur de carrières que celui de L'Oréal (autre tenant) n'est pas une Offre.
+    html = '<a href="https://careers.loreal.com/fr/emploi/ville-fictive/data-analyst/9999/1">X</a>'
+
+    with pytest.raises(AucuneOffre):
+        lire_loreal(replace(_message("alerte.eml"), corps_html=html))

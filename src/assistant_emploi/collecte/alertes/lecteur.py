@@ -45,8 +45,8 @@ class OffreVue:
     """Le contrat et le télétravail quand l'email les donne."""
     texte: str | None = None
     """Le texte de l'Offre quand l'email en donne un : un extrait de description, ou, quand
-    l'email porte l'annonce entière (Crédit Agricole), son texte complet, que l'Adéquation lit comme
-    celui d'un ATS (`OffreCanonique.texte_le_plus_long`)."""
+    l'email porte l'annonce entière, son texte complet, que l'Adéquation lit comme celui d'un ATS
+    (`OffreCanonique.texte_le_plus_long`)."""
     mentions: tuple[Mention, ...] = ()
     publiee_le: date | None = None
     """La date de publication que la Source annonce ; elle va sur l'Apparition. Quand l'email ne

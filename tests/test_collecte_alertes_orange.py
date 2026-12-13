@@ -5,6 +5,7 @@ La fixture est un `.eml` synthétique qui reprend la structure HTML des emails r
 Offre, avec son titre (lien SendGrid), sa référence `IOS-AAAA-NNNN` et son lieu (`VILLE,PAYS`).
 """
 
+import logging
 from dataclasses import replace
 from pathlib import Path
 
@@ -59,3 +60,45 @@ def test_un_email_sans_aucune_carte_leve_aucune_offre():
 
     with pytest.raises(AucuneOffre):
         lire_orange(message)
+
+
+def _carte(contenu_reference: str, titre: str = "Data Engineer F/H") -> str:
+    return (
+        f"<a href='https://x.example.com/c'>{titre}</a>"
+        f"<span class='js-job-id'>{contenu_reference}</span> "
+        "<span class='js-job-location'>VILLEFICTIVE,FRANCE</span>"
+    )
+
+
+@pytest.mark.parametrize(
+    "carte_invalide",
+    [
+        # La référence dans un lien : son texte part dans le titre, la référence reste vide.
+        "<a href='https://x.example.com/c'><span class='js-job-id'>IOS-2026-1</span></a>"
+        "<span class='js-job-location'>VILLEFICTIVE,FRANCE</span>",
+        _carte("Réf. <b>IOS-2026-1</b>"),
+        _carte("N/A"),
+        _carte("IOS-2026-1", titre=""),
+    ],
+)
+def test_une_carte_sans_reference_ou_titre_valide_est_ecartee_et_signalee_sans_contenu(
+    carte_invalide, caplog
+):
+    html = _carte("IOS-2026-7001", "Data Analyst F/H") + carte_invalide
+
+    with caplog.at_level(logging.WARNING):
+        offres = lire_orange(replace(_message("alerte.eml"), corps_html=html))
+
+    assert [(o.titre, o.url) for o in offres] == [
+        ("Data Analyst F/H", "https://orange.jobs/fr/fr/job/IOS-2026-7001")
+    ]
+    assert [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING] == [
+        "Alerte Orange : 1 carte ignorée (référence ou titre illisible)"
+    ]
+
+
+def test_un_email_dont_aucune_carte_est_lisible_leve_aucune_offre():
+    html = _carte("Réf. <b>IOS-2026-1</b>")
+
+    with pytest.raises(AucuneOffre):
+        lire_orange(replace(_message("alerte.eml"), corps_html=html))

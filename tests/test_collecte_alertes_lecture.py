@@ -759,3 +759,12 @@ def test_les_alertes_des_grands_groupes_donnent_des_offres_reconnues_par_leur_cl
     texte = {a.cle_source: a.texte for a in _apparitions(engine)}
     assert texte["credit_agricole:2026-900001"].startswith("À propos de l'équipe Data")
     assert texte["orange:IOS-2026-9001"] is None
+    # Les villes : l'arrondissement d'Orange donne Paris ; « France » (Crédit Agricole) aucune.
+    with Session(engine) as session:
+        villes = {
+            a.cle_source: session.get_one(OffreCanonique, a.offre_id).ville
+            for a in _apparitions(engine)
+        }
+    assert villes["orange:IOS-2026-9003"] == "PARIS"
+    assert villes["credit_agricole:2026-900001"] == ""
+    assert villes["loreal:90000000001"] == "Ville-Fictive"
