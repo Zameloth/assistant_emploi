@@ -115,6 +115,22 @@ def test_le_contenu_des_styles_et_des_scripts_n_est_pas_du_texte():
     assert premiere.titre == "Data Scientist confirmé H/F"
 
 
+@pytest.mark.parametrize(
+    "propriete", ["background-color", "border-color", "-webkit-text-fill-color"]
+)
+def test_seule_la_propriete_color_fait_d_un_span_un_en_tete(propriete):
+    html = (_message("alerte.eml").corps_html or "").replace(
+        "Contrôler la qualité des données",
+        f'<span style="{propriete}: #595959">Contrôler la qualité des données</span>',
+    )
+
+    _, seconde = lire_credit_agricole(replace(_message("alerte.eml"), corps_html=html))
+
+    assert (seconde.entreprise, seconde.lieu) == ("Assurances Fictives", "France")
+    assert seconde.texte is not None
+    assert seconde.texte.endswith("Contrôler la qualité des données")
+
+
 def test_un_email_sans_aucune_offre_leve_aucune_offre():
     message = replace(_message("alerte.eml"), corps_html="<p>Découvrez nos conseils.</p>")
 

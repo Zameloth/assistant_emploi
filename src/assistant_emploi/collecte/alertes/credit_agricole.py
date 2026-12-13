@@ -11,13 +11,16 @@ clé de Source `credit_agricole:<référence>`) clôt le bloc ; un bloc dont la 
 celle du lien, sans titre ou sans entité, est illisible : il est ignoré, et la lecture le signale
 au journal, sans son contenu.
 
-L'entreprise de l'Offre est la société de l'entité (« société - direction » donne « société »), pour
-que la clé floue puisse joindre l'Offre vue ailleurs (LinkedIn, APEC). Le lieu est « France » dans
-tous les emails : la ville reste donc vide, et seule l'Adéquation, qui lit le texte, situe le poste.
+L'entreprise de l'Offre est la société de l'entité (« société - direction » donne « société ») :
+un nom d'entreprise propre, pour les lettres et l'historique de candidature. La jonction par clé
+floue avec une Offre vue ailleurs (LinkedIn, APEC) n'a en pratique pas lieu : le lieu est « France »
+dans tous les emails, donc la ville reste vide, et seule l'Adéquation, qui lit le texte, situe le
+poste.
 L'email ne donne pas de date de publication. Aucune Offre lisible : `AucuneOffre`.
 
-La description est celle que l'email porte pour le poste : elle est gardée comme `texte` de l'Offre,
-que l'Adéquation lit comme le texte complet (`OffreCanonique.texte_le_plus_long`).
+La description est celle que l'email porte pour le poste (sa complétude n'est pas vérifiée) : elle
+est gardée comme `texte` de l'Offre, que l'Adéquation lit comme le texte complet
+(`OffreCanonique.texte_le_plus_long`).
 """
 
 import logging
@@ -35,7 +38,8 @@ logger = logging.getLogger(__name__)
 _REFERENCE = re.compile(r"^-\s*(?P<reference>\d{4}-\d+)$")
 _CONTRAT = re.compile(r"^\((?P<contrat>[^()]+)\)$")
 _INVITATION = "Consulter cette description de poste"
-_EN_TETE = "#595959"
+_EN_TETE = re.compile(r"(?:^|;)\s*color\s*:\s*#595959\b", re.IGNORECASE)
+"""La déclaration `color` du style de l'en-tête (pas `background-color` ni `border-color`)."""
 _IGNORES = {"style", "script"}
 
 
@@ -67,8 +71,7 @@ class _Blocs(HTMLParser):
         if tag in _IGNORES:
             self._ignore += 1
         elif tag == "span":
-            style = (attributs.get("style") or "").replace(" ", "").lower()
-            self._spans.append(f"color:{_EN_TETE}" in style)
+            self._spans.append(bool(_EN_TETE.search(attributs.get("style") or "")))
         elif tag == "a":
             self._dans_lien = True
             adresse = urlsplit(attributs.get("href") or "")

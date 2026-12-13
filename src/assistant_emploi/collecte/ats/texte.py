@@ -175,11 +175,13 @@ _REGIONS = {
     "seine-et-marne",
 }
 """La région et les départements d'Île-de-France, que « (75) » ou « - 92 » ne rend pas villes."""
-_ARRONDISSEMENT = re.compile(r"\s+\d{1,2}(?:e|er|ème)(?:\s+arrondissement)?\s*$", re.IGNORECASE)
-"""L'arrondissement qui suit la ville, sans département (« Paris 15e », « PARIS 2E ARRONDISSEMENT »)
-(alertes Orange)."""
+_NUMERO_D_ARRONDISSEMENT = r"\d{1,2}(?:e|er|ème|eme|è)(?:\s+arr(?:ondissement|\.)?)?"
+"""« 15e », « 1er », « 3eme », « 3è », « 16e arr. », « 2E ARRONDISSEMENT »."""
+_ARRONDISSEMENT = re.compile(rf"\s+{_NUMERO_D_ARRONDISSEMENT}\s*$", re.IGNORECASE)
+"""L'arrondissement qui suit la ville, sans département (« Paris 15e », « PARIS 2E ARRONDISSEMENT »,
+alertes Orange)."""
 _VILLE_ET_DEPARTEMENT = re.compile(
-    r"(?P<ville>[^\d,;/|()]+?)(?:\s+\d{1,2}(?:e|er|ème))?"
+    rf"(?P<ville>[^\d,;/|()]+?)(?:\s+{_NUMERO_D_ARRONDISSEMENT})?"
     r"(?:\s+-\s+(?:\d{2,3}|2[AB])|\s*\((?:\d{2,3}|2[AB])\))",
     re.IGNORECASE,
 )

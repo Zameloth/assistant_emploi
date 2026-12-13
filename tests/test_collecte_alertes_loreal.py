@@ -5,6 +5,7 @@ vers `careers.loreal.com/fr/emploi/<ville>/<slug>/3456/<id>`, dont le texte est 
 ne donne rien d'autre.
 """
 
+import logging
 from dataclasses import replace
 from pathlib import Path
 
@@ -84,3 +85,32 @@ def test_un_autre_tenant_du_moteur_de_carrieres_n_est_pas_une_offre():
 
     with pytest.raises(AucuneOffre):
         lire_loreal(replace(_message("alerte.eml"), corps_html=html))
+
+
+@pytest.mark.parametrize(
+    "generique",
+    ["Voir l’offre", "Voir l'offre →", "VOIR L’OFFRE  »", "Postuler maintenant >", "Apply now!"],
+)
+def test_un_lien_generique_ecrit_autrement_n_est_pas_un_titre_non_plus(generique):
+    lien = "https://careers.loreal.com/fr/emploi/ville-fictive/data-analyst/3456/90000000001"
+    html = f'<a href="{lien}">{generique}</a><a href="{lien}">Data Analyst</a>'
+
+    offres = lire_loreal(replace(_message("alerte.eml"), corps_html=html))
+
+    assert [o.titre for o in offres] == ["Data Analyst"]
+
+
+def test_une_offre_dont_le_seul_lien_est_generique_est_perdue_et_signalee_sans_contenu(caplog):
+    generique = "https://careers.loreal.com/fr/emploi/ville-fictive/data-analyst/3456/90000000009"
+    html = (
+        '<a href="https://careers.loreal.com/fr/emploi/ville-fictive/data-analyst/3456/90000000001">'
+        f'Data Analyst</a><a href="{generique}">Voir l’offre →</a>'
+    )
+
+    with caplog.at_level(logging.WARNING):
+        offres = lire_loreal(replace(_message("alerte.eml"), corps_html=html))
+
+    assert [o.titre for o in offres] == ["Data Analyst"]
+    assert [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING] == [
+        "Alerte L'Oréal : 1 Offre sans titre ignorée (lien générique seulement)"
+    ]

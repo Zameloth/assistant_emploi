@@ -63,13 +63,16 @@ def _propre(texte: str) -> str:
 
 def _offre(carte: dict[str, str]) -> OffreVue | None:
     """L'Offre d'une carte, ou `None` si son titre manque ou si sa référence n'en est pas une
-    (`analyser_url` en juge, comme pour toute URL d'Offre Orange)."""
-    url = f"https://orange.jobs/fr/fr/job/{_propre(carte['reference'])}"
-    reference = analyser_url(url)
+    (`analyser_url` en juge, comme pour toute URL d'Offre Orange). L'URL est reconstruite de la
+    référence validée (en majuscules, sans rien d'autre que ce que l'analyseur a reconnu)."""
+    reference = analyser_url(f"https://orange.jobs/fr/fr/job/{_propre(carte['reference'])}")
     if not carte["titre"] or reference is None or reference.source != "orange":
         return None
     return OffreVue(
-        titre=carte["titre"], entreprise=ENTREPRISE, lieu=_propre(carte["lieu"]), url=url
+        titre=carte["titre"],
+        entreprise=ENTREPRISE,
+        lieu=_propre(carte["lieu"]),
+        url=f"https://orange.jobs/fr/fr/job/{reference.id_source}",
     )
 
 

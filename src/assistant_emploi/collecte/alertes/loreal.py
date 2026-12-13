@@ -8,11 +8,14 @@ l'entreprise est fixée à L'Oréal, la ville vient du segment `<ville>` de l'UR
 `loreal:<id>`), et il n'y a ni contrat ni date de publication. Aucune Offre : `AucuneOffre`.
 """
 
+import logging
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
 from assistant_emploi.collecte.alertes.lecteur import AucuneOffre, MessageAlerte, OffreVue
 from assistant_emploi.collecte.url import analyser_url
+
+logger = logging.getLogger(__name__)
 
 ENTREPRISE = "L'Oréal"
 
@@ -32,6 +35,13 @@ _LIENS_GENERIQUES = {
 titre, vers la même URL, ne le remplace pas."""
 
 
+def _generique(titre: str) -> bool:
+    """Le texte est un libellé générique, quelles que soient la casse, l'apostrophe (« ’ » ou
+    « ' ») et la ponctuation ou la flèche qui le suit (« Voir l'offre → »)."""
+    simple = titre.lower().replace("’", "'").replace("‘", "'").replace("ʼ", "'")
+    return simple.strip(" →›»>…:.!").strip() in _LIENS_GENERIQUES
+
+
 class _Liens(HTMLParser):
     """Les liens d'Offre de l'email, dans l'ordre, une fois par URL : (URL sans paramètre, ville,
     titre)."""
@@ -39,6 +49,8 @@ class _Liens(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.offres: list[tuple[str, str, str]] = []
+        self.urls: set[str] = set()
+        """Toutes les URL d'Offre vues, avec ou sans titre."""
         self._courant: tuple[str, str] | None = None
         self._texte = ""
 
@@ -62,12 +74,9 @@ class _Liens(HTMLParser):
         if tag != "a" or self._courant is None:
             return
         url, ville = self._courant
+        self.urls.add(url)
         titre = " ".join(self._texte.split())
-        if (
-            titre
-            and titre.lower() not in _LIENS_GENERIQUES
-            and all(url != deja for deja, _, _ in self.offres)
-        ):
+        if titre and not _generique(titre) and all(url != deja for deja, _, _ in self.offres):
             self.offres.append((url, ville, titre))
         self._courant = None
 
@@ -81,6 +90,14 @@ def lire_loreal(message: MessageAlerte) -> list[OffreVue]:
     liens = _Liens()
     liens.feed(message.corps_html or "")
     liens.close()
+    if perdues := len(liens.urls) - len(liens.offres):
+        # Sans le contenu des liens : seulement leur nombre.
+        logger.warning(
+            "Alerte L'Oréal : %s Offre%s sans titre ignorée%s (lien générique seulement)",
+            perdues,
+            "s" if perdues > 1 else "",
+            "s" if perdues > 1 else "",
+        )
     if not liens.offres:
         raise AucuneOffre("aucune Offre L'Oréal dans l'email (gabarit changé ?)")
     return [

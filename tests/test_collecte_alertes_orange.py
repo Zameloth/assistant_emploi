@@ -102,3 +102,12 @@ def test_un_email_dont_aucune_carte_est_lisible_leve_aucune_offre():
 
     with pytest.raises(AucuneOffre):
         lire_orange(replace(_message("alerte.eml"), corps_html=html))
+
+
+@pytest.mark.parametrize("ecrite", ["ios-2026-7001", "IOS-2026-7001/x", " IOS-2026-7001 "])
+def test_l_url_est_construite_de_la_reference_validee(ecrite):
+    html = _carte(ecrite)
+
+    (offre,) = lire_orange(replace(_message("alerte.eml"), corps_html=html))
+
+    assert offre.url == "https://orange.jobs/fr/fr/job/IOS-2026-7001"

@@ -140,6 +140,13 @@ def test_le_teletravail_se_lit_aussi_dans_un_libelle_ou_des_drapeaux():
         ("Paris 15e", "Paris"),
         ("Lyon 1er, France", "Lyon"),
         ("Marseille 13", None),
+        ("Paris 3eme", "Paris"),
+        ("Paris 3è", "Paris"),
+        ("Paris 16e arr.", "Paris"),
+        ("Paris 16ème arr, France", "Paris"),
+        ("Paris 2e arrondissement - 75", "Paris"),
+        ("PARIS 2E ARRONDISSEMENT (75)", "PARIS"),
+        ("Lyon 3eme arr. - 69", "Lyon"),
         # Le département ne fait pas d'un « remote », d'un pays ou d'une liste une ville.
         ("Télétravail (75)", None),
         ("Remote - 75", None),
