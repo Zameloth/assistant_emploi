@@ -1,3 +1,4 @@
+import base64
 import subprocess
 from pathlib import Path
 
@@ -244,3 +245,17 @@ def test_l_url_du_depot_public_lui_meme_n_est_pas_une_fuite(repo, depot, cache):
 
 def test_sans_remote_le_profil_github_reste_interdit(repo, depot, cache):
     assert _refuse(repo, depot, cache, "https://github.com/jfictive42\n")
+
+
+def test_refuse_un_terme_interdit_code_en_base64url_sans_jamais_l_afficher(
+    repo, depot, cache, capsys
+):
+    # Un lien de suivi copié d'un vrai email : son dernier segment code l'adresse du destinataire.
+    texte = "jeanne.dupont@gmail.com\U0001faa2https://www.hellowork.com/fr-fr/emplois/1.html"
+    charge = base64.urlsafe_b64encode(texte.encode()).decode().rstrip("=")
+    _indexer(repo, f"lien: https://emails.hellowork.com/clic/u/3/s/{charge}\n")
+
+    assert _lancer(repo, depot, cache) == 1
+    erreur = capsys.readouterr().err
+    assert "notes.md:1:" in erreur
+    assert "jeanne" not in erreur.lower() and charge not in erreur
