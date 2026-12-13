@@ -8,7 +8,7 @@ lecteur et l'enregistrement des Offres, que se branchera la résolution des lien
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 
 from assistant_emploi.collecte.vocabulaire import INCONNUS, ChampsCollectes, Mention
 
@@ -42,6 +42,10 @@ class OffreVue:
     texte: str | None = None
     """Le texte partiel de l'Offre (extrait de description) quand l'email en donne un."""
     mentions: tuple[Mention, ...] = ()
+    publiee_vers: date | None = None
+    """La date de publication approximative quand l'email ne donne qu'une ancienneté (« il y a
+    3 jours »), comptée depuis `MessageAlerte.recu_le`. Pas encore enregistrée : le socle n'a
+    aucun champ où la poser."""
 
 
 LireAlerte = Callable[[MessageAlerte], list[OffreVue]]

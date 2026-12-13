@@ -461,3 +461,74 @@ def test_une_erreur_inattendue_sur_un_message_le_met_en_erreur_et_n_arrete_pas_l
     assert en_panne.statut == "en_erreur"
     assert "panne inattendue" in en_panne.erreur_lecture
     assert linkedin.statut == "lu"
+
+
+FIXTURES_INDEED = Path(__file__).parent / "fixtures" / "alertes" / "indeed"
+
+
+def test_un_email_indeed_releve_devient_ses_offres_non_sponsorisees_et_leurs_apparitions(
+    engine, boite, horloge
+):
+    _relever(boite, engine, horloge, (FIXTURES_INDEED / "plusieurs_offres.eml").read_bytes())
+    en_file: list[int] = []
+
+    lire_alertes(engine, horloge, mettre_en_file=en_file.extend)
+
+    offres = _offres(engine)
+    assert [o.titre for o in offres] == [
+        "Ingénieur Machine Learning",
+        "Data Engineer (H/F)",
+        "Statisticien",
+    ]
+    assert [(a.source, a.cle_source) for a in _apparitions(engine)] == [
+        ("indeed", "indeed:a1b2c3d4e5f60101"),
+        ("indeed", "indeed:a1b2c3d4e5f60102"),
+        ("indeed", "indeed:a1b2c3d4e5f60103"),
+    ]
+    assert en_file == [o.id for o in offres]
+    (message,) = _messages(engine)
+    assert (message.statut, message.source_lecture) == ("lu", "indeed")
+    assert (message.offres_vues, message.offres_nouvelles) == (3, 3)
+
+
+def test_le_meme_jk_dans_une_autre_alerte_indeed_est_une_apparition_sans_doublon(
+    engine, boite, horloge
+):
+    une_offre = (FIXTURES_INDEED / "une_offre.eml").read_bytes()
+    _relever(boite, engine, horloge, une_offre)
+    lire_alertes(engine, horloge)
+    _relever(
+        boite,
+        engine,
+        horloge,
+        une_offre.replace(b"Mon, 07 Dec 2026 08:12", b"Tue, 08 Dec 2026 08:12").replace(
+            b"<alerte-indeed-001@", b"<alerte-indeed-002@"
+        ),
+    )
+    en_file: list[int] = []
+
+    lire_alertes(engine, horloge, mettre_en_file=en_file.extend)
+
+    (offre,) = _offres(engine)
+    assert [(a.offre_id, a.cle_source) for a in _apparitions(engine)] == [
+        (offre.id, "indeed:a1b2c3d4e5f60001")
+    ] * 2
+    assert en_file == []
+
+
+def test_les_recommandations_et_le_marketing_indeed_restent_sans_lecteur(engine, boite, horloge):
+    _relever(
+        boite,
+        engine,
+        horloge,
+        _eml("donotreply@match.indeed.com", "<match-1@indeed.example.com>"),
+        _eml("no-reply@indeed.com", "<marketing-1@indeed.example.com>"),
+    )
+
+    lire_alertes(engine, horloge)
+
+    assert [(m.statut, m.source_lecture) for m in _messages(engine)] == [
+        ("sans_lecteur", None),
+        ("sans_lecteur", None),
+    ]
+    assert _offres(engine) == []

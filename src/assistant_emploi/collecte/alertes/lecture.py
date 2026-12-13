@@ -21,6 +21,7 @@ from typing import Final
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from assistant_emploi.collecte.alertes.indeed import lire_indeed
 from assistant_emploi.collecte.alertes.lecteur import LireAlerte, MessageAlerte, OffreVue
 from assistant_emploi.collecte.alertes.linkedin import lire_linkedin
 from assistant_emploi.collecte.ats.texte import extraire_ville, lieu_hors_france
@@ -44,6 +45,7 @@ class Lecteur:
 
 LECTEURS: Final[Mapping[str, Lecteur]] = {
     "jobalerts-noreply@linkedin.com": Lecteur("linkedin", lire_linkedin),
+    "donotreply@jobalert.indeed.com": Lecteur("indeed", lire_indeed),
 }
 """Le lecteur de chaque expéditeur d'alertes, par adresse exacte (en minuscules). Un expéditeur
 absent, inconnu ou connu sans intérêt (les recommandations Indeed de `no-reply@indeed.com` et
