@@ -163,6 +163,18 @@ _PAS_UNE_VILLE = re.compile(
     r"remote|télétravail|hybrid|\d|\b(?:emea|europe|worldwide)\b", re.IGNORECASE
 )
 _PAYS = {"france", "fr", "united states", "usa", "us", "united kingdom", "uk"}
+_REGIONS = {
+    "île-de-france",
+    "ile-de-france",
+    "hauts-de-seine",
+    "seine-saint-denis",
+    "val-de-marne",
+    "val-d'oise",
+    "yvelines",
+    "essonne",
+    "seine-et-marne",
+}
+"""La région et les départements d'Île-de-France, que « (75) » ou « - 92 » ne rend pas villes."""
 _VILLE_ET_DEPARTEMENT = re.compile(
     r"(?P<ville>[^\d,;/|()]+?)(?:\s+\d{1,2}(?:e|er|ème))?"
     r"(?:\s+-\s+(?:\d{2,3}|2[AB])|\s*\((?:\d{2,3}|2[AB])\))",
@@ -181,11 +193,11 @@ def extraire_ville(lieu: str) -> str | None:
     (« Paris 15e - 75 », « Paris 4e (75) ») donne la ville seule.
     """
     if m := _VILLE_ET_DEPARTEMENT.fullmatch(lieu.strip()):
-        return m["ville"]
+        lieu = m["ville"]  # puis les mêmes garde-fous : « Remote - 75 » n'est pas une ville
     if not lieu.strip() or _SEPARATEURS_DE_LIEUX.search(lieu):
         return None
     premier = lieu.split(",")[0].strip()
-    if not premier or _PAS_UNE_VILLE.search(premier) or premier.lower() in _PAYS:
+    if not premier or _PAS_UNE_VILLE.search(premier) or premier.lower() in _PAYS | _REGIONS:
         return None
     return premier
 

@@ -134,3 +134,15 @@ def test_la_date_de_publication_est_comptee_a_paris_pour_un_email_recu_tard_en_u
     (offre,) = lire_indeed(message)
 
     assert offre.publiee_le == date(2026, 12, 5)
+
+
+def test_un_lien_rc_clk_sans_jk_est_signale_au_journal(caplog):
+    html = (
+        '<h2><a href="https://fr.indeed.com/rc/clk/dl?from=ja">Sans identifiant</a></h2>'
+        '<h2><a href="https://fr.indeed.com/pagead/clk/dl?ad=x">Sponsorisée</a></h2>'
+    )
+
+    with caplog.at_level("WARNING"):
+        assert lire_indeed(_message_html(html)) == []  # la sponsorisée suffit à « reconnaître »
+
+    assert "sans jk" in caplog.text

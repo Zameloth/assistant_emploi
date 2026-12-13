@@ -131,6 +131,16 @@ def test_le_teletravail_se_lit_aussi_dans_un_libelle_ou_des_drapeaux():
         ("Lyon 1er - 69", "Lyon"),
         ("Ajaccio - 2A", "Ajaccio"),
         ("Brières-les-Scellés (91)", "Brières-les-Scellés"),
+        # Le département ne fait pas d'un « remote », d'un pays ou d'une liste une ville.
+        ("Télétravail (75)", None),
+        ("Remote - 75", None),
+        ("Hybrid (92)", None),
+        ("France (75)", None),
+        ("US - 100", None),
+        ("Paris ou Lyon (69)", None),
+        ("Paris office (75)", None),
+        ("Hauts-de-Seine (92)", None),
+        ("Île-de-France (75)", None),
         # Un chiffre qui n'est ni un département ni un arrondissement reste refusé.
         ("75008 Paris", None),
         ("2 rue de la Paix", None),

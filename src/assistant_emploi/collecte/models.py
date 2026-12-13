@@ -92,9 +92,10 @@ class Apparition(Base):
     texte: Mapped[str | None] = mapped_column(Text)
     vue_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     publiee_le: Mapped[date | None] = mapped_column(Date)
-    """La date de publication que la Source annonce (ATS : `OffreAts.publiee_le` ; alertes : la
-    date de l'email, ou, d'après l'ancienneté qu'il donne, une approximation pour Indeed) ; vide
-    quand elle n'en donne pas."""
+    """La date de publication que la Source annonce : l'ATS pour le polling (sa première
+    publication, jamais une mise à jour) ; pour une alerte, seulement celle qui donne une
+    ancienneté (Indeed : approximation, le jour de l'email à Paris moins l'ancienneté, LinkedIn la
+    laisse vide). Vide quand la Source n'en donne pas."""
     message_releve_id: Mapped[int | None] = mapped_column(ForeignKey("message_releve.id"))
     """L'email d'alerte qui l'a montrée ; vide hors des alertes."""
     mentions: Mapped[list[Mention]] = mapped_column(JSON, default=list, server_default="[]")

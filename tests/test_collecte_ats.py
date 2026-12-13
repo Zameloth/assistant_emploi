@@ -596,3 +596,28 @@ def test_le_registre_couvre_les_ats_que_l_analyseur_d_url_reconnait():
 )
 def test_chaque_ats_donne_la_date_de_publication_de_ses_offres(lister, attendue):
     assert lister()[0].publiee_le == attendue
+
+
+def test_la_premiere_publication_n_est_jamais_une_mise_a_jour():
+    # Greenhouse date `publiee_le` de sa dernière mise à jour (filtre du premier passage), mais
+    # donne aussi `first_published`, la vraie date de publication.
+    greenhouse = Greenhouse(
+        ClientEnregistre({f"{_GH}?content=true": Reponse(200, _json("greenhouse_board.json"))})
+    ).lister("exemple-robotique")[0]
+    assert greenhouse.publiee_le == datetime(2026, 11, 10, 17, 5, 32, tzinfo=UTC)
+    assert greenhouse.premiere_publication_le == datetime(2026, 9, 16, 9, 59, 52, tzinfo=UTC)
+
+    # Recruitee se rabat sur `updated_at` sans `published_at` : ce n'est pas une publication.
+    board = _json("recruitee_board.json")
+    del board["offers"][0]["published_at"]
+    recruitee = Recruitee(ClientEnregistre({f"{_RC}/": Reponse(200, board)})).lister(
+        "atelier-fictif"
+    )[0]
+    assert recruitee.publiee_le is not None
+    assert recruitee.premiere_publication_le is None
+
+    # Un ATS dont la date est déjà celle de la publication (Lever : `createdAt`) la donne.
+    lever = Lever(
+        ClientEnregistre({f"{_LEVER_US}?mode=json": Reponse(200, _json("lever_us_board.json"))})
+    ).lister("lumen-exemple")[0]
+    assert lever.premiere_publication_le == lever.publiee_le

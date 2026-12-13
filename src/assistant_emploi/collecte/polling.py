@@ -345,9 +345,7 @@ def _adaptateur(acces: AccesAts, client: Client) -> Ats:
 
 def _jour(instant: datetime | None) -> date | None:
     """Le jour de publication annoncé par l'ATS, à Paris."""
-    if instant is None:
-        return None
-    return (instant.astimezone(PARIS) if instant.tzinfo else instant).date()
+    return instant.astimezone(PARIS).date() if instant else None  # toujours avec fuseau (lire_date)
 
 
 def _completer_les_dates_de_publication(
@@ -356,7 +354,9 @@ def _completer_les_dates_de_publication(
     """La date de publication annoncée par l'ATS, posée sur les Apparitions des Offres déjà
     connues qui n'en avaient pas (enregistrées avant la colonne, ou publiées sans date alors)."""
     jours = {
-        o.cle_ats: jour for o in offres if o.cle_ats in connues and (jour := _jour(o.publiee_le))
+        o.cle_ats: jour
+        for o in offres
+        if o.cle_ats in connues and (jour := _jour(o.premiere_publication_le))
     }
     if not jours:
         return
@@ -420,7 +420,7 @@ def _enregistrer_nouvelles(
                 collectes=offre.champs,
                 cle_ats=offre.cle_ats,
                 fenetre=fenetre,
-                publiee_le=_jour(offre.publiee_le),
+                publiee_le=_jour(offre.premiere_publication_le),
             )
             if resultat.creee:
                 motif = _motif_d_ecart(offre, vue_le, premier_passage=premier_passage)

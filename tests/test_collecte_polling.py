@@ -132,9 +132,10 @@ def test_la_date_de_publication_de_l_ats_va_sur_l_apparition_a_sa_creation(
     poller_entreprises_cibles(depot, engine, client, horloge)
 
     assert _publiees(engine) == {
-        "greenhouse:exemple-robotique:2106255280": dt.date(2026, 11, 10),
+        # `first_published`, pas `updated_at` (la mise à jour n'est pas la publication)
+        "greenhouse:exemple-robotique:2106255280": dt.date(2026, 9, 16),
         "greenhouse:exemple-robotique:1083376959": dt.date(2026, 11, 11),
-        "greenhouse:exemple-robotique:7217924665": dt.date(2026, 11, 10),
+        "greenhouse:exemple-robotique:7217924665": dt.date(2026, 6, 26),
     }
 
 
@@ -147,13 +148,28 @@ def test_une_offre_deja_en_base_sans_date_de_publication_la_recoit_au_passage_su
     with Session(engine) as session, session.begin():
         for apparition in session.scalars(select(Apparition)):
             apparition.publiee_le = None  # des Offres enregistrées avant la colonne
+        offre = session.scalar(select(OffreCanonique).order_by(OffreCanonique.id))
+        ailleurs = Apparition(
+            offre_id=offre.id,
+            source="linkedin",
+            vue_le=LE_7_DECEMBRE_A_10H,
+            url="https://exemple.test/1",
+        )
+        session.add(ailleurs)
+        session.flush()
+        ailleurs_id = ailleurs.id
     horloge.avancer(timedelta(hours=2))
 
     poller_entreprises_cibles(depot, engine, client, horloge)
 
-    assert set(_publiees(engine).values()) == {dt.date(2026, 11, 10), dt.date(2026, 11, 11)}
+    assert set(_publiees(engine).values()) == {
+        dt.date(2026, 9, 16),
+        dt.date(2026, 11, 11),
+        dt.date(2026, 6, 26),
+    }
     with Session(engine) as session:
-        assert session.scalar(select(func.count()).select_from(Apparition)) == 3  # aucune de plus
+        assert session.scalar(select(func.count()).select_from(Apparition)) == 4
+        assert session.get_one(Apparition, ailleurs_id).publiee_le is None  # autre Source
 
 
 CADENCE = """\

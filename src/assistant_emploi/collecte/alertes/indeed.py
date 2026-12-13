@@ -8,6 +8,7 @@ Source) porte le titre ; les paragraphes qui suivent donnent l'entreprise, le li
 du message à Paris, moins l'ancienneté.
 """
 
+import logging
 import re
 from datetime import date, timedelta
 from html.parser import HTMLParser
@@ -17,6 +18,8 @@ from urllib.parse import parse_qs, urlparse
 from assistant_emploi.collecte.alertes.lecteur import AucuneOffre, MessageAlerte, OffreVue
 from assistant_emploi.collecte.vocabulaire import Mention
 from assistant_emploi.horloge import PARIS
+
+logger = logging.getLogger(__name__)
 
 MENTIONS: Final[dict[str, Mention]] = {"candidature simplifiée": "candidature_simplifiee"}
 
@@ -40,6 +43,8 @@ class _Cartes(HTMLParser):
         self.cartes: list[_Carte] = []
         self.annonces = 0
         """Les liens d'annonce Indeed vus, sponsorisés compris : zéro, c'est un gabarit changé."""
+        self.sans_jk = 0
+        """Les liens `rc/clk` sans `jk` : si Indeed change son format, plus aucune Offre."""
         self._courante: _Carte | None = None
         self._dans_h2 = False
         self._dans_titre = False
@@ -63,7 +68,11 @@ class _Cartes(HTMLParser):
         if url.path.startswith("/pagead/clk/"):
             # Sponsorisée : pas de `jk`, donc ni ID de Source ni carte ; ses `<p>` sont ignorés.
             self.annonces += 1
-        elif url.path.startswith("/rc/clk/") and (jk := parse_qs(url.query).get("jk", [""])[0]):
+        elif url.path.startswith("/rc/clk/"):
+            jk = parse_qs(url.query).get("jk", [""])[0]
+            if not jk:
+                self.sans_jk += 1
+                return
             self.annonces += 1
             self._courante = _Carte(jk)
             self.cartes.append(self._courante)
@@ -105,6 +114,10 @@ def lire_indeed(message: MessageAlerte) -> list[OffreVue]:
     cartes = _Cartes()
     cartes.feed(message.corps_html or "")
     cartes.close()
+    if cartes.sans_jk:
+        logger.warning(
+            "Alerte Indeed : %d lien(s) rc/clk sans jk (format changé ?)", cartes.sans_jk
+        )
     if not cartes.annonces:
         raise AucuneOffre("aucune Offre ni annonce Indeed reconnue (gabarit changé ?)")
     recu_le = message.recu_le.astimezone(PARIS).date()

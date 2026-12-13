@@ -71,8 +71,12 @@ class _Adaptateur:
         texte: str,
         url_candidature: str,
         publiee_le: object = None,
+        premiere_publication_le: object = ...,
     ) -> OffreAts:
-        """Construit l'`OffreAts` : clé, contrat, langue et repli du télétravail sont communs."""
+        """Construit l'`OffreAts` : clé, contrat, langue et repli du télétravail sont communs.
+
+        `publiee_le` peut être une date de mise à jour ; `premiere_publication_le` est la vraie
+        date de publication. Omise, elle vaut `publiee_le` : l'ATS ne date qu'une publication."""
         return OffreAts(
             cle_ats=construire_cle_ats(self.nom, slug, identifiant),
             intitule=intitule,
@@ -87,6 +91,9 @@ class _Adaptateur:
             langue=detecter_langue(texte),
             url_candidature=url_candidature,
             publiee_le=lire_date(publiee_le),
+            premiere_publication_le=lire_date(
+                publiee_le if premiere_publication_le is ... else premiere_publication_le
+            ),
         )
 
     def _recuperer_dans_le_board(
@@ -174,6 +181,7 @@ class Greenhouse(_Adaptateur):
             texte=html_echappe_en_texte(offre_brute.get("content") or ""),
             url_candidature=offre_brute["absolute_url"],
             publiee_le=offre_brute.get("updated_at") or offre_brute.get("first_published"),
+            premiere_publication_le=offre_brute.get("first_published"),
         )
 
 
@@ -512,6 +520,7 @@ class Recruitee(_Adaptateur):
             texte=texte,
             url_candidature=offre_brute.get("careers_apply_url") or offre_brute["careers_url"],
             publiee_le=offre_brute.get("published_at") or offre_brute.get("updated_at"),
+            premiere_publication_le=offre_brute.get("published_at"),
         )
 
 

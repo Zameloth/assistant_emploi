@@ -34,7 +34,11 @@ class OffreAts:
     langue: Langue | None
     url_candidature: str
     publiee_le: datetime | None = None
-    """Publication (ou dernière mise à jour publiée) d'après l'ATS ; `None` s'il ne la donne pas."""
+    """Publication (ou dernière mise à jour publiée) d'après l'ATS ; `None` s'il ne la donne pas.
+    C'est la date du filtre du premier passage du polling."""
+    premiere_publication_le: datetime | None = None
+    """La vraie date de publication, jamais celle d'une mise à jour ; `None` si l'ATS ne la donne
+    pas. C'est celle que le polling garde sur l'Apparition."""
 
     @property
     def champs(self) -> ChampsCollectes:
