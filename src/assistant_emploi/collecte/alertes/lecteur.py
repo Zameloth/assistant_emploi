@@ -3,8 +3,9 @@
 (LinkedIn, Indeed, France Travail…) a le sien, choisi par l'expéditeur exact du message.
 
 La lecture l'appelle hors de toute transaction (`lecture._lire_un_message`). C'est là, entre le
-lecteur et l'enregistrement des Offres, que se branchera la résolution des liens de suivi
-(HelloWork, WTTJ : réseau, requêtes espacées), jamais dans le lecteur lui-même."""
+lecteur et l'enregistrement des Offres, que la lecture résout les liens de suivi (`lien_de_suivi`
+d'une Offre vue, HelloWork, WTTJ : réseau, requêtes espacées, voir `liens.LiensDeSuivi`), jamais
+dans le lecteur lui-même."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -37,6 +38,9 @@ class OffreVue:
     url: str | None = None
     """L'URL de l'Offre, sans paramètre de suivi : elle porte l'ID de la Source (clé de
     déduplication, voir `analyser_url`)."""
+    lien_de_suivi: str | None = None
+    """Le lien de suivi de l'email (HelloWork, WTTJ), quand l'email ne donne pas l'URL de l'Offre :
+    la lecture le résout en `url` par `LiensDeSuivi`, hors du lecteur."""
     collectes: ChampsCollectes = INCONNUS
     """Le contrat et le télétravail quand l'email les donne."""
     texte: str | None = None
@@ -46,6 +50,9 @@ class OffreVue:
     """La date de publication que la Source annonce ; elle va sur l'Apparition. Quand l'email ne
     donne qu'une ancienneté (Indeed : « il y a 3 jours »), c'est une approximation : le jour du
     message (à Paris) moins l'ancienneté."""
+
+    salaire_affiche: str | None = None
+    """Le salaire tel que l'email l'affiche (« 45 000 - 55 000 € / an »), gardé sur l'Apparition."""
 
 
 class AucuneOffre(ValueError):

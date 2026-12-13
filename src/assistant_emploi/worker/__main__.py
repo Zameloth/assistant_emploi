@@ -1,7 +1,7 @@
 import asyncio
-import logging
 
+from assistant_emploi.journal import configurer_journal
 from assistant_emploi.worker.app import lancer
 
-logging.basicConfig(level=logging.INFO)
+configurer_journal()
 asyncio.run(lancer())

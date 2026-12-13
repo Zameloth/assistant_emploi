@@ -18,6 +18,11 @@ from assistant_emploi.collecte.alertes.lecture import (
     lire_alertes,
     remettre_en_lecture,
 )
+from assistant_emploi.collecte.alertes.liens import (
+    LienIndisponible,
+    LiensDeSuiviEnCache,
+    LiensDeSuiviFactice,
+)
 from assistant_emploi.collecte.models import Apparition, OffreCanonique
 from assistant_emploi.collecte.service import enregistrer_offre
 from assistant_emploi.evaluation.models import OffreGolden
@@ -30,6 +35,7 @@ from assistant_emploi.messagerie.releve import relever
 
 FIXTURES = Path(__file__).parent / "fixtures" / "alertes" / "linkedin"
 FIXTURES_INDEED = Path(__file__).parent / "fixtures" / "alertes" / "indeed"
+FIXTURES_HELLOWORK = FIXTURES.parent / "hellowork"
 INSTANT = datetime(2026, 12, 8, 9, 0, tzinfo=PARIS)
 
 
@@ -563,3 +569,162 @@ def test_un_email_indeed_sans_aucune_carte_est_en_erreur(engine, boite, horloge)
     (message,) = _messages(engine)
     assert message.statut == "en_erreur"
     assert "aucune Offre" in message.erreur_lecture
+
+
+def _hellowork(nom: str, jour: int = 7, lot: str = "fixture") -> bytes:
+    """Un email HelloWork synthétique, reçu le `jour` de décembre 2026 ; chaque email a ses propres
+    liens de suivi (`lot`), même pour une Offre déjà vue. Dans `alerte.eml`, le lien de la première
+    Offre se décode, ceux des deux autres non : ils passent par `LiensDeSuivi`."""
+    eml = (FIXTURES_HELLOWORK / nom).read_bytes()
+    return (
+        eml.replace(b"Mon, 07 Dec 2026", f"{jour:02d} Dec 2026".encode())
+        .replace(b"-hellowork-001@", f"-hellowork-{jour:03d}@".encode())
+        .replace(b"/fixture", f"/{lot}".encode())
+    )
+
+
+def _lien(n: int, lot: str = "fixture") -> str:
+    """Le lien de suivi, non décodable, de l'Offre `n` d'un email HelloWork synthétique."""
+    return f"https://emails.hellowork.com/clic/{lot}{n:02d}a/{3 * n}/{lot}{n:02d}b/{lot}{n:02d}c"
+
+
+def _offre_hellowork(identifiant: int) -> str:
+    return f"https://www.hellowork.com/fr-fr/emplois/{identifiant}.html"
+
+
+def test_une_alerte_hellowork_donne_des_offres_reconnues_par_l_id_hellowork(engine, boite, horloge):
+    _relever(boite, engine, horloge, _hellowork("alerte.eml"))
+    liens = LiensDeSuiviFactice({_lien(n): _offre_hellowork(7100000 + n) for n in (2, 3)})
+    en_file: list[int] = []
+
+    lire_alertes(engine, horloge, mettre_en_file=en_file.extend, liens=liens)
+
+    offres = _offres(engine)
+    assert [(o.entreprise, o.titre, o.ville, o.contrat) for o in offres] == [
+        ("Lumen Analytics", "Data Scientist H/F", "Paris", "cdi"),
+        ("Vectorielle Santé", "Ingénieur Machine Learning H/F", "Neuilly-sur-Seine", "cdd"),
+        ("Atelier Fictif", "Data Analyst Junior H/F", "Lyon", "cdi"),
+    ]
+    assert [(a.source, a.cle_source, a.url) for a in _apparitions(engine)] == [
+        ("hellowork", f"hellowork:{7100000 + n}", _offre_hellowork(7100000 + n)) for n in (1, 2, 3)
+    ]
+    assert liens.appels == [_lien(2), _lien(3)]  # le lien décodé ne coûte aucune requête
+    assert en_file == [o.id for o in offres]
+    (message,) = _messages(engine)
+    assert (message.statut, message.source_lecture, message.offres_vues) == ("lu", "hellowork", 3)
+
+
+def test_la_meme_offre_hellowork_deux_jours_de_suite_ne_donne_qu_une_offre_canonique(
+    engine, boite, horloge
+):
+    # Chaque email a ses propres liens de suivi : seul l'ID HelloWork les relie.
+    liens = LiensDeSuiviFactice(
+        {_lien(n, lot): _offre_hellowork(7100000 + n) for n in (2, 3) for lot in ("lun", "mar")}
+    )
+    _relever(boite, engine, horloge, _hellowork("alerte.eml", jour=7, lot="lun"))
+    lire_alertes(engine, horloge, liens=liens)
+    _relever(boite, engine, horloge, _hellowork("alerte.eml", jour=8, lot="mar"))
+    en_file: list[int] = []
+
+    lire_alertes(engine, horloge, mettre_en_file=en_file.extend, liens=liens)
+
+    assert len(_offres(engine)) == 3
+    assert len(_apparitions(engine)) == 6
+    assert en_file == []
+    assert [m.offres_nouvelles for m in _messages(engine)] == [3, 0]
+
+
+def test_un_lien_expire_ou_indisponible_n_empeche_rien_et_la_cle_floue_deduplique(
+    engine, boite, horloge
+):
+    liens = LiensDeSuiviFactice(
+        {_lien(n, "lun"): _offre_hellowork(7100000 + n) for n in (2, 3)}
+        | {_lien(2, "mar"): None, _lien(3, "mar"): LienIndisponible("503")}  # expiré, en panne
+    )
+    _relever(boite, engine, horloge, _hellowork("alerte.eml", jour=7, lot="lun"))
+    lire_alertes(engine, horloge, liens=liens)
+    _relever(boite, engine, horloge, _hellowork("alerte.eml", jour=8, lot="mar"))
+
+    lire_alertes(engine, horloge, liens=liens)
+
+    assert len(_offres(engine)) == 3  # rattachées par l'entreprise, le titre et la ville
+    mardi = _apparitions(engine)[3:]
+    assert [a.url for a in mardi] == [_offre_hellowork(7100001), None, None]
+    assert [m.statut for m in _messages(engine)] == ["lu", "lu"]
+
+
+class _PlanteUneFois:
+    """Des liens de suivi dont la résolution plante une fois sur un lien : le worker tué, une
+    erreur imprévue au milieu d'un message."""
+
+    def __init__(self, liens, lien_qui_plante: str) -> None:
+        self._liens = liens
+        self._lien_qui_plante: str | None = lien_qui_plante
+
+    def resoudre(self, lien: str) -> str | None:
+        if lien == self._lien_qui_plante:
+            self._lien_qui_plante = None
+            raise RuntimeError("worker interrompu")
+        return self._liens.resoudre(lien)
+
+
+def test_une_resolution_interrompue_ne_perd_rien_et_ne_redemande_que_les_liens_non_resolus(
+    engine, boite, horloge
+):
+    factice = LiensDeSuiviFactice({_lien(n): _offre_hellowork(7100000 + n) for n in (2, 3)})
+    liens = LiensDeSuiviEnCache(_PlanteUneFois(factice, _lien(3)), engine, horloge)
+    _relever(boite, engine, horloge, _hellowork("alerte.eml"))
+
+    lire_alertes(engine, horloge, liens=liens)
+
+    (message,) = _messages(engine)
+    assert message.statut == "en_erreur"
+    assert _apparitions(engine) == []  # rien d'enregistré à moitié
+    assert remettre_en_lecture(engine) == 1
+    lire_alertes(engine, horloge, liens=liens)
+
+    assert [a.cle_source for a in _apparitions(engine)] == [
+        f"hellowork:{7100000 + n}" for n in (1, 2, 3)
+    ]
+    assert factice.appels == [_lien(2), _lien(3)]  # le lien 2, résolu, n'est pas redemandé
+
+
+def test_le_salaire_affiche_par_l_email_est_garde_sur_l_apparition(engine, boite, horloge):
+    _relever(boite, engine, horloge, _hellowork("recommandation.eml"))
+
+    lire_alertes(engine, horloge, liens=LiensDeSuiviFactice({}))
+
+    assert [a.salaire_affiche for a in _apparitions(engine)] == ["48 000 € / an", None]
+
+
+class _LienCite:
+    """Des liens de suivi dont la résolution échoue d'une erreur imprévue qui cite le lien."""
+
+    def resoudre(self, lien: str) -> str | None:
+        raise ValueError(f"lien illisible : {lien}")
+
+
+def test_le_lien_de_suivi_n_est_jamais_ecrit_dans_l_erreur_ni_dans_le_journal(
+    engine, boite, horloge, caplog
+):
+    _relever(boite, engine, horloge, _hellowork("alerte.eml"))
+
+    lire_alertes(engine, horloge, liens=_LienCite())
+
+    (message,) = _messages(engine)
+    assert message.statut == "en_erreur"
+    assert "emails.hellowork.com" in message.erreur_lecture  # l'hôte seul
+    assert "/clic/" not in message.erreur_lecture
+    assert "/clic/" not in caplog.text
+
+
+def test_sans_liens_donnes_aucun_lien_de_suivi_ne_part_au_reseau_dans_les_tests(
+    engine, boite, horloge, liens_de_suivi_sans_reseau
+):
+    _relever(boite, engine, horloge, _hellowork("alerte.eml"))
+
+    lire_alertes(engine, horloge)
+
+    assert liens_de_suivi_sans_reseau.appels == [_lien(2)]  # refusé par la table vide
+    (message,) = _messages(engine)
+    assert message.statut == "en_erreur"

@@ -93,6 +93,12 @@ def test_url_ats_supportes_donnent_un_id_ats(url, source, cle_ats):
             "indeed",
             "indeed:a1b2c3d4e5f60718",
         ),
+        (
+            "https://www.hellowork.com/fr-fr/emplois/71234567.html?utm_source=alerte",
+            "hellowork",
+            "hellowork:71234567",
+        ),
+        ("https://hellowork.com/fr-fr/emplois/71234567.html", "hellowork", "hellowork:71234567"),
     ],
 )
 def test_url_de_source_donne_un_id_source(url, source, cle_source):
@@ -105,6 +111,9 @@ def test_url_de_source_donne_un_id_source(url, source, cle_source):
         "https://www.example.com/careers/data-engineer",
         "https://www.linkedin.com/company/acme/",
         "https://boards.greenhouse.io/acme",
+        "https://www.hellowork.com/fr-fr/",
+        "https://www.hellowork.com/fr-fr/emploi/recherche.html?k=data",
+        "https://emails.hellowork.com/clic/abc/3/def/ghi",
         "pas une url",
         "",
     ],

@@ -1,4 +1,6 @@
-"""Hook pre-commit : refuse tout diff indexé contenant une entrée de la liste interdite."""
+"""Hook pre-commit : refuse tout diff indexé contenant une entrée de la liste interdite, en clair ou
+codée dans un segment base64 ou base64url de la ligne (un lien de suivi code souvent l'adresse
+de son destinataire). Le message ne cite que le fichier et la ligne, jamais l'entrée."""
 
 import os
 import subprocess
@@ -7,6 +9,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from assistant_emploi.anti_fuite import liste_interdite
+from assistant_emploi.anti_fuite.fixtures import textes_decodes
 
 DEPOT_PAR_DEFAUT = "~/Documents/emploi"
 
@@ -77,7 +80,7 @@ def main(env: Mapping[str, str] | None = None, cwd: Path | None = None) -> int:
     chemin_liste.chmod(0o600)
     bloque = False
     for fichier, numero, ligne in _lignes_ajoutees(cwd):
-        if interdites.contient(ligne):
+        if interdites.contient(ligne) or any(map(interdites.contient, textes_decodes(ligne))):
             print(f"{fichier}:{numero}: contient une entrée de la liste interdite", file=sys.stderr)
             bloque = True
     return 1 if bloque else 0

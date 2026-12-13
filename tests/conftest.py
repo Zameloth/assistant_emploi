@@ -1,6 +1,7 @@
 import os
 import threading
 import time
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.adequation.factice import evaluer_offre_fictive
+from assistant_emploi.collecte.alertes.liens import LiensDeSuiviFactice
 from assistant_emploi.config import Settings
 from assistant_emploi.depot.api import create_app as create_app_depot
 from assistant_emploi.depot.client import ClientDepot
@@ -35,6 +37,23 @@ def engine(tmp_path, monkeypatch):
     engine = create_engine(url)
     yield engine
     engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def liens_de_suivi_sans_reseau(monkeypatch):
+    """La lecture des alertes ne résout jamais un lien de suivi par le réseau dans les tests :
+    sans `liens=`, elle reçoit un factice à table vide, et un lien qui irait au réseau met son
+    message en erreur au lieu de partir. Le factice est rendu pour les tests qui le veulent."""
+    factice = LiensDeSuiviFactice({})
+
+    @contextmanager
+    def sans_reseau(engine, horloge):
+        yield factice
+
+    monkeypatch.setattr(
+        "assistant_emploi.collecte.alertes.lecture.liens_de_suivi_en_cache", sans_reseau
+    )
+    return factice
 
 
 @pytest.fixture

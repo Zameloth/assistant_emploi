@@ -1,9 +1,15 @@
 """Test générique des fixtures : email hors allowlist, téléphone, paramètre d'URL de type jeton.
 
+Les segments qui ressemblent à du base64 ou du base64url (remplissage facultatif) sont décodés et
+passent la même vérification : un lien de suivi peut coder l'adresse de son destinataire (le
+dernier segment des liens `emails.hellowork.com/clic/…`).
+
 `tests/fixtures/allowlist.txt` (facultatif) ajoute des domaines d'email autorisés, un par ligne :
 domaine du persona, expéditeurs des Sources.
 """
 
+import base64
+import binascii
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,6 +28,10 @@ JETON = re.compile(
     r"|signature|sid|session|sessionid|jwt|secret|password|pwd|code|otp)=([^&\s<>\"')]+)",
     re.IGNORECASE,
 )
+
+
+SEGMENT_BASE64 = re.compile(r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{16,}={0,2}")
+"""Un segment candidat : 16 caractères au moins (12 octets décodés, assez pour une adresse)."""
 
 
 @dataclass(frozen=True)
@@ -55,6 +65,28 @@ def _motifs(ligne: str, autorises: frozenset[str]) -> list[str]:
     return motifs
 
 
+def decoder_base64(segment: str) -> str | None:
+    """Le texte codé en base64 ou base64url par `segment`, s'il en est un : du texte UTF-8
+    imprimable ; `None` sinon (un identifiant, un mot, du binaire)."""
+    corps = segment.rstrip("=").replace("+", "-").replace("/", "_")
+    try:
+        texte = base64.urlsafe_b64decode(corps + "=" * (-len(corps) % 4)).decode("utf-8")
+    except (binascii.Error, ValueError):  # UnicodeDecodeError est une ValueError
+        return None
+    return texte if texte.isprintable() else None
+
+
+def textes_decodes(ligne: str) -> list[str]:
+    """Les textes que les segments base64 de `ligne` codent. `/` est un caractère du base64 mais
+    aussi le séparateur d'un chemin d'URL : chaque morceau entre `/` est essayé lui aussi."""
+    candidats: list[str] = []
+    for segment in SEGMENT_BASE64.findall(ligne):
+        candidats.append(segment)
+        if "/" in segment:
+            candidats += [m for m in segment.split("/") if len(m) >= 16]
+    return [t for c in dict.fromkeys(candidats) if (t := decoder_base64(c)) is not None]
+
+
 def scan_fixtures(dossier: Path) -> list[Trouvaille]:
     """Trouvailles dans les fichiers texte de `dossier` (récursif) ; liste vide si tout est sain."""
     if not dossier.is_dir():
@@ -70,5 +102,8 @@ def scan_fixtures(dossier: Path) -> list[Trouvaille]:
             continue
         relatif = chemin.relative_to(dossier).as_posix()
         for numero, ligne in enumerate(texte.splitlines(), start=1):
-            trouvailles += [Trouvaille(relatif, numero, m) for m in _motifs(ligne, autorises)]
+            motifs = _motifs(ligne, autorises)
+            for decode in textes_decodes(ligne):
+                motifs += [m for m in _motifs(decode, autorises) if m not in motifs]
+            trouvailles += [Trouvaille(relatif, numero, m) for m in motifs]
     return trouvailles

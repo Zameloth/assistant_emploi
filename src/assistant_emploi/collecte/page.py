@@ -283,6 +283,9 @@ class Pages(Protocol):
     async def recuperer(self, url: str) -> Page: ...
 
 
+USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"
+"""Le User-Agent des lectures qui se présentent en navigateur (LinkedIn, liens de suivi) :
+générique, ni le nom du projet ni une adresse email."""
 DELAI_PAR_DEFAUT = 10.0
 TAILLE_MAX = 2_000_000
 """Octets lus d'une page ; le reste est ignoré."""
@@ -296,7 +299,14 @@ async def resoudre_hote(hote: str) -> list[str]:
     return [str(info[4][0]) for info in infos]
 
 
-def _est_publique(adresse: str) -> bool:
+def resoudre_hote_bloquant(hote: str) -> list[str]:
+    """`resoudre_hote`, pour un appelant synchrone (la lecture des alertes, dans un fil)."""
+    infos = socket.getaddrinfo(hote, None, type=socket.SOCK_STREAM)
+    return [str(info[4][0]) for info in infos]
+
+
+def est_publique(adresse: str) -> bool:
+    """Vrai pour une adresse IP joignable d'Internet : ni loopback, ni lien local, ni privée."""
     ip = ipaddress.ip_address(adresse.split("%")[0])
     return ip.is_global and not ip.is_multicast
 
@@ -354,7 +364,7 @@ class PagesHttpx:
             adresses = await self._resoudre(hote)
         except OSError as erreur:
             raise PageInaccessible(f"L'hôte {hote} est introuvable.") from erreur
-        if not adresses or not all(_est_publique(a) for a in adresses):
+        if not adresses or not all(est_publique(a) for a in adresses):
             raise PageInaccessible(f"{hote} pointe vers un réseau privé : adresse refusée.")
         return hote
 
