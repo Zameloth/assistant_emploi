@@ -99,6 +99,16 @@ def test_url_ats_supportes_donnent_un_id_ats(url, source, cle_ats):
             "hellowork:71234567",
         ),
         ("https://hellowork.com/fr-fr/emplois/71234567.html", "hellowork", "hellowork:71234567"),
+        (
+            "https://candidat.francetravail.fr/offres/recherche/detail/9460647?at_medium=CMP",
+            "francetravail",
+            "francetravail:9460647",
+        ),
+        (
+            "https://candidat.francetravail.fr/offres/recherche/detail/190ABCD",
+            "francetravail",
+            "francetravail:190ABCD",
+        ),
     ],
 )
 def test_url_de_source_donne_un_id_source(url, source, cle_source):
@@ -114,6 +124,8 @@ def test_url_de_source_donne_un_id_source(url, source, cle_source):
         "https://www.hellowork.com/fr-fr/",
         "https://www.hellowork.com/fr-fr/emploi/recherche.html?k=data",
         "https://emails.hellowork.com/clic/abc/3/def/ghi",
+        "https://candidat.francetravail.fr/offres/recherche?motsCles=data",
+        "https://candidat.francetravail.fr/rechercheoffre/alertesemploi",
         "pas une url",
         "",
     ],

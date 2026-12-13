@@ -23,6 +23,7 @@ from typing import Final
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from assistant_emploi.collecte.alertes.francetravail import lire_francetravail
 from assistant_emploi.collecte.alertes.hellowork import lire_hellowork
 from assistant_emploi.collecte.alertes.indeed import lire_indeed
 from assistant_emploi.collecte.alertes.lecteur import (
@@ -54,6 +55,10 @@ class Lecteur:
     source: str
     """La Source des Apparitions que crée le lecteur (`linkedin`, `indeed`…)."""
     lire: LireAlerte
+    entreprise_facultative: bool = False
+    """Vrai si l'email ne donne pas toujours l'entreprise (France Travail relaie l'Offre d'un
+    partenaire, et ne la nomme pas toujours) : une Offre nouvelle est alors créée sans entreprise,
+    que seul le titre requiert. Elle n'a pas de clé floue : seul son ID la rapproche d'une autre."""
 
 
 LECTEURS: Final[Mapping[str, Lecteur]] = {
@@ -62,6 +67,9 @@ LECTEURS: Final[Mapping[str, Lecteur]] = {
     # Les alertes et les recommandations sur le profil, au même gabarit.
     "alerte@emails.hellowork.com": Lecteur("hellowork", lire_hellowork),
     "notification@emails.hellowork.com": Lecteur("hellowork", lire_hellowork),
+    "nepasrepondre@offre.francetravail.fr": Lecteur(
+        "francetravail", lire_francetravail, entreprise_facultative=True
+    ),
 }
 """Le lecteur de chaque expéditeur d'alertes, par adresse exacte (en minuscules). Un expéditeur
 absent, inconnu ou connu sans intérêt (les recommandations Indeed de `no-reply@indeed.com` et
@@ -187,7 +195,7 @@ def _lire_un_message(
         _noter_fin(engine, horloge, message_id, "en_erreur", lecteur.source, erreur)
         return []
     return _enregistrer_les_offres(
-        engine, horloge, message_id, lecteur.source, alerte.recu_le, offres, fenetre
+        engine, horloge, message_id, lecteur, alerte.recu_le, offres, fenetre
     )
 
 
@@ -235,13 +243,15 @@ def _enregistrer_les_offres(
     engine: Engine,
     horloge: Horloge,
     message_id: int,
-    source: str,
+    lecteur: Lecteur,
     vue_le: datetime,
     offres: list[OffreVue],
     fenetre: timedelta,
 ) -> list[int]:
     """Enregistre les Offres vues du message et le marque `lu`, en une transaction ; renvoie les
     Offres créées à mettre en file. Une erreur d'enregistrement met le message `en_erreur`."""
+    source = lecteur.source
+    champs_requis = ("titre",) if lecteur.entreprise_facultative else ("entreprise", "titre")
     ancienne = horloge.maintenant() - vue_le > DELAI_ALERTE_RECENTE
     with Session(engine) as session, session.begin():
         message = session.get_one(MessageReleve, message_id)
@@ -254,7 +264,9 @@ def _enregistrer_les_offres(
         try:
             with session.begin_nested():  # une erreur n'annule que les Offres de ce message
                 for offre in offres:
-                    resultat = _enregistrer_offre_vue(session, offre, source, vue_le, fenetre)
+                    resultat = _enregistrer_offre_vue(
+                        session, offre, source, vue_le, fenetre, champs_requis
+                    )
                     resultat.apparition.message_releve_id = message.id
                     if resultat.creee:
                         creees.append(resultat.offre.id)
@@ -293,7 +305,12 @@ def _motif_d_ecart(offre: OffreVue, ancienne: bool) -> str | None:
 
 
 def _enregistrer_offre_vue(
-    session: Session, offre: OffreVue, source: str, vue_le: datetime, fenetre: timedelta
+    session: Session,
+    offre: OffreVue,
+    source: str,
+    vue_le: datetime,
+    fenetre: timedelta,
+    champs_requis: tuple[str, ...],
 ) -> Result:
     return enregistrer_offre(
         session,
@@ -306,6 +323,7 @@ def _enregistrer_offre_vue(
         texte=offre.texte,
         collectes=offre.collectes,
         fenetre=fenetre,
+        champs_requis=champs_requis,
         mentions=offre.mentions,
         publiee_le=offre.publiee_le,
         salaire_affiche=offre.salaire_affiche,

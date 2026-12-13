@@ -36,6 +36,7 @@ from assistant_emploi.messagerie.releve import relever
 FIXTURES = Path(__file__).parent / "fixtures" / "alertes" / "linkedin"
 FIXTURES_INDEED = Path(__file__).parent / "fixtures" / "alertes" / "indeed"
 FIXTURES_HELLOWORK = FIXTURES.parent / "hellowork"
+FIXTURES_FRANCETRAVAIL = FIXTURES.parent / "francetravail"
 INSTANT = datetime(2026, 12, 8, 9, 0, tzinfo=PARIS)
 
 
@@ -728,3 +729,80 @@ def test_sans_liens_donnes_aucun_lien_de_suivi_ne_part_au_reseau_dans_les_tests(
     assert liens_de_suivi_sans_reseau.appels == [_lien(2)]  # refusé par la table vide
     (message,) = _messages(engine)
     assert message.statut == "en_erreur"
+
+
+def _francetravail(nom: str, jour: int = 7) -> bytes:
+    """Un email France Travail synthétique, reçu le `jour` de décembre 2026 (autre Message-ID)."""
+    eml = (FIXTURES_FRANCETRAVAIL / nom).read_bytes()
+    return eml.replace(b"Mon, 07 Dec 2026", f"{jour:02d} Dec 2026".encode()).replace(
+        b"-francetravail-001@", f"-francetravail-{jour:03d}@".encode()
+    )
+
+
+def test_une_alerte_france_travail_donne_des_offres_reconnues_par_l_id_france_travail(
+    engine, boite, horloge
+):
+    _relever(boite, engine, horloge, _francetravail("trois_offres.eml"))
+    en_file: list[int] = []
+
+    lire_alertes(engine, horloge, mettre_en_file=en_file.extend)
+
+    offres = _offres(engine)
+    assert [(o.entreprise, o.titre, o.ville, o.contrat) for o in offres] == [
+        ("Lumen Analytics", "Data Scientist H/F", "Paris", "cdi"),
+        ("", "Ingénieur(e) Machine Learning (H/F)", "Neuilly-sur-Seine", "cdd"),  # sans entreprise
+        ("Atelier Fictif & Associés", "Consultant Data - Mission freelance", "Paris", None),
+    ]
+    apparitions = _apparitions(engine)
+    assert [(a.source, a.cle_source) for a in apparitions] == [
+        ("francetravail", f"francetravail:{8100000 + n}") for n in (1, 2, 3)
+    ]
+    assert [a.salaire_affiche for a in apparitions] == [
+        None,
+        "Mensuel de 3500 Euros à 4200 Euros sur 12 mois",
+        None,
+    ]
+    assert [a.publiee_le for a in apparitions] == [None, None, None]
+    assert all(a.texte and a.texte.endswith("...") for a in apparitions)  # l'extrait, partiel
+    assert en_file == [o.id for o in offres]
+    (message,) = _messages(engine)
+    assert (message.statut, message.source_lecture, message.offres_vues) == (
+        "lu",
+        "francetravail",
+        3,
+    )
+
+
+def test_la_meme_offre_france_travail_deux_jours_de_suite_ne_donne_qu_une_offre_canonique(
+    engine, boite, horloge
+):
+    _relever(boite, engine, horloge, _francetravail("trois_offres.eml", jour=7))
+    lire_alertes(engine, horloge)
+    _relever(boite, engine, horloge, _francetravail("trois_offres.eml", jour=8))
+    en_file: list[int] = []
+
+    lire_alertes(engine, horloge, mettre_en_file=en_file.extend)
+
+    assert len(_offres(engine)) == 3
+    assert len(_apparitions(engine)) == 6
+    assert en_file == []
+    assert [m.offres_nouvelles for m in _messages(engine)] == [3, 0]
+
+
+def test_une_offre_france_travail_rejoint_la_meme_offre_vue_chez_hellowork_par_la_cle_floue(
+    engine, boite, horloge
+):
+    liens = LiensDeSuiviFactice({_lien(n): _offre_hellowork(7100000 + n) for n in (2, 3)})
+    _relever(boite, engine, horloge, _hellowork("alerte.eml"))
+    lire_alertes(engine, horloge, liens=liens)
+    _relever(boite, engine, horloge, _francetravail("trois_offres.eml"))
+    en_file: list[int] = []
+
+    lire_alertes(engine, horloge, mettre_en_file=en_file.extend, liens=liens)
+
+    # « Lumen Analytics / Data Scientist H/F / Paris » : une Offre, deux Apparitions. Les deux
+    # autres Offres France Travail sont nouvelles (l'une sans entreprise, que rien ne rapproche).
+    assert len(_offres(engine)) == 5
+    hellowork, france_travail, *_ = (a for a in _apparitions(engine) if a.offre_id == 1)
+    assert (hellowork.source, france_travail.source) == ("hellowork", "francetravail")
+    assert len(en_file) == 2

@@ -65,6 +65,8 @@ _ID_EN_MINUSCULES = {"lever", "ashby"}
 _LINKEDIN_CHEMIN = re.compile(r"^/(?:comm/)?jobs/view/(?:[^/?]*-)?(\d+)/?$")
 # Chemin d'une Offre HelloWork, où mène le lien de suivi de ses emails d'alerte.
 _HELLOWORK_CHEMIN = re.compile(r"^/fr-fr/emplois/(\d+)\.html$")
+# Chemin d'une Offre France Travail (`candidat.francetravail.fr/offres/recherche/detail/<id>`).
+_FRANCE_TRAVAIL_CHEMIN = re.compile(r"^/offres/recherche/detail/([0-9A-Za-z]+)/?$")
 
 
 def construire_cle_ats(ats: str, slug: str, identifiant: str) -> str:
@@ -113,6 +115,8 @@ def analyser_url(url: str) -> ReferenceUrl | None:
             return ReferenceUrl(source="indeed", cle_source=f"indeed:{identifiant}")
     if host in {"hellowork.com", "www.hellowork.com"} and (m := _HELLOWORK_CHEMIN.match(path)):
         return ReferenceUrl(source="hellowork", cle_source=f"hellowork:{m[1]}")
+    if host == "candidat.francetravail.fr" and (m := _FRANCE_TRAVAIL_CHEMIN.match(path)):
+        return ReferenceUrl(source="francetravail", cle_source=f"francetravail:{m[1]}")
     return None
 
 
