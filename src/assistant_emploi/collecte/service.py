@@ -63,6 +63,7 @@ def _offres_connues(
     offres = session.scalars(
         select(OffreCanonique)
         .where(or_(*conditions))
+        .order_by(OffreCanonique.id)  # la plus ancienne candidate l'emporte, quel que soit le plan
         .options(selectinload(OffreCanonique.apparitions))
     )
     return [

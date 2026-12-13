@@ -14,7 +14,11 @@ from assistant_emploi.adequation.citations import citations_introuvables
 from assistant_emploi.depot.brouillons import MACROS_CV, MACROS_LETTRE, MACROS_LETTRE_JUSTIFIEES
 from assistant_emploi.depot.compilation import ResultatCompilation
 from assistant_emploi.depot.fichiers import TemplateLettre
-from assistant_emploi.redaction.coherence import entreprise_coherente, similarite
+from assistant_emploi.redaction.coherence import (
+    entreprise_coherente,
+    entreprise_de_remplacement,
+    similarite,
+)
 from assistant_emploi.redaction.config import ConfigVerification
 from assistant_emploi.redaction.latex import SourceAnalysee, analyser_source, texte_brut
 from assistant_emploi.redaction.modeles import EntreeVerification, OffreVisee, TexteLibre
@@ -416,8 +420,10 @@ def _entreprise_poste(
         if ecrit is None:
             continue
         if macro == "entreprise" and not attendu.strip():
-            continue  # l'Offre n'a pas d'entreprise connue (France Travail) : rien à contredire
-        if macro == "entreprise":
+            # L'Offre n'a pas d'entreprise connue (France Travail) : un nom n'a rien à contredire
+            # (Théo le relit), mais une valeur de remplacement n'est pas un nom.
+            coherent = not entreprise_de_remplacement(ecrit)
+        elif macro == "entreprise":
             coherent = entreprise_coherente(attendu, ecrit)
         else:
             coherent = similarite(attendu, ecrit) >= config.similarite_poste

@@ -80,7 +80,7 @@ def nom_entreprise(entreprise: str) -> str:
     """`Lumen Analytics` devient `lumen_analytics` (ASCII, minuscules, mots reliés par `_`) :
     l'identité d'une entreprise dans les noms de fichiers du Dépôt."""
     ascii_ = unicodedata.normalize("NFKD", entreprise).encode("ascii", "ignore").decode().lower()
-    return _HORS_NOM.sub("_", ascii_).strip("_") or "entreprise"
+    return _HORS_NOM.sub("_", ascii_).strip("_") or "entreprise_inconnue"
 
 
 def prefixe_contenu(langue: Langue) -> str:

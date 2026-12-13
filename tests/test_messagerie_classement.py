@@ -72,3 +72,13 @@ def test_le_jeu_synthetique_donne_la_suggestion_attendue_pour_chaque_classe(
         datetime(2026, 12, 14, 11, 0, tzinfo=PARIS),
         "rh",
     )
+
+
+def test_la_ligne_d_une_candidature_sans_entreprise_connue_n_a_pas_de_separateur_vide():
+    from assistant_emploi.messagerie.classement import CandidatureVisee, _ligne
+
+    sans = CandidatureVisee("Entreprise-inconnue_2026-12-03", "", "Data Scientist")
+    avec = CandidatureVisee("Lumen_2026-12-03", "Lumen", "Data Scientist")
+
+    assert _ligne(sans) == "Entreprise-inconnue_2026-12-03 | Data Scientist"
+    assert _ligne(avec) == "Lumen_2026-12-03 | Lumen | Data Scientist"

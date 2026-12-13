@@ -309,3 +309,28 @@ def test_une_offre_sans_aucune_date_de_publication_n_en_a_pas(session):
     )
 
     assert resultat.offre.publiee_le is None
+
+
+def test_la_premiere_candidate_refusee_par_le_garde_meme_source_la_seconde_est_retenue(session):
+    def voir(source, url):
+        resultat = enregistrer_offre(
+            session,
+            source=source,
+            entreprise="Acme",
+            titre="Data Engineer",
+            ville="Paris",
+            url=url,
+            vue_le=T0,
+        )
+        session.commit()
+        return resultat.offre.id
+
+    hellowork = "https://www.hellowork.com/fr-fr/emplois/{}.html"
+    france_travail = "https://candidat.francetravail.fr/offres/recherche/detail/{}"
+    premiere = voir("hellowork", hellowork.format(1))
+    assert voir("francetravail", france_travail.format(2)) == premiere  # Sources différentes
+    seconde = voir("francetravail", france_travail.format(3))  # 2e ID France Travail : à part
+    assert seconde != premiere
+
+    # Un autre ID HelloWork : la 1re candidate (déjà un ID HelloWork) est refusée, la 2e retenue.
+    assert voir("hellowork", hellowork.format(4)) == seconde

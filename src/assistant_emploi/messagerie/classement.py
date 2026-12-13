@@ -83,7 +83,8 @@ class ClasseurEmail:
 
 
 def _ligne(candidature: CandidatureVisee) -> str:
-    return f"{candidature.dossier} | {candidature.entreprise} | {candidature.intitule}"
+    morceaux = (candidature.dossier, candidature.entreprise, candidature.intitule)
+    return " | ".join(m for m in morceaux if m)
 
 
 def _message(

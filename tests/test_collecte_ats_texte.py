@@ -199,9 +199,15 @@ def test_les_contrats_normalises_par_les_ats_sont_ceux_des_criteres_eliminatoire
         ("Austin, TX", True),
         ("New York ; San Francisco", True),
         ("Barcelona, Spain", True),
-        ("Bruxelles, Belgique", True),
-        ("Luxembourg", True),
-        ("Mons, étranger", True),  # le département 99 de France Travail
+        ("étranger, Belgique", True),  # le département 99 de France Travail
+        # Belgique, Luxembourg et « étranger » au milieu d'un lieu ne le sortent pas de France.
+        ("Avenue de Luxembourg, Paris", False),
+        ("Jardin du Luxembourg", False),
+        ("Rue de Belgique, Lille", False),
+        ("Quai de Belgique - 75", False),
+        ("Paris - Luxembourg", False),
+        ("Télétravail depuis l'étranger", False),
+        ("Remote (étranger possible)", False),
     ],
 )
 def test_un_lieu_n_est_hors_de_france_que_sans_ambiguite(lieu, hors_france):

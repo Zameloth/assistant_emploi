@@ -215,7 +215,7 @@ _ETRANGER = re.compile(
     r"danemark|finland|finlande|estonia|czech republic|czechia|romania|roumanie|greece|"
     r"grece|turkey|turquie|israel|india|inde|china|chine|japan|japon|singapore|"
     r"singapour|australia|australie|new zealand|south africa|nigeria|kenya|egypt|"
-    r"belgium|belgique|luxembourg|etranger|united arab emirates|uae|dubai|morocco|tunisia|"
+    r"united arab emirates|uae|dubai|morocco|tunisia|"
     r"vietnam|philippines|indonesia|"
     r"korea|taiwan|hong kong|"
     # grandes villes, souvent données seules
@@ -247,6 +247,8 @@ def _partie_hors_france(partie: str) -> bool:
     cle = " ".join(re.sub(r"[^a-z0-9]+", " ", sans_accents_minuscules(partie)).split())
     if _FRANCE.search(cle):
         return False
+    if cle.startswith("etranger "):
+        return True  # « étranger, Belgique » : le département 99 de France Travail
     code = _CODE_PAYS_OU_ETAT.search(partie.strip())
     if code and code.group(1) not in _CODES_NEUTRES:
         return True

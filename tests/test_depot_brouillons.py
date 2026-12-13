@@ -307,3 +307,10 @@ def test_une_lettre_commitee_garde_le_template_qu_elle_charge_meme_si_un_autre_e
 
     assert lettre is not None and "\\def\\motivation{M.}" in lettre.tex
     assert lettre.template_tex == (lettres / "template.tex").read_text(encoding="utf-8")
+
+
+def test_une_entreprise_inconnue_a_un_nom_de_fichier_coherent_avec_son_dossier():
+    from assistant_emploi.depot.brouillons import nom_entreprise
+
+    assert nom_entreprise("Lumen Analytics") == "lumen_analytics"
+    assert nom_entreprise("") == "entreprise_inconnue"

@@ -7,6 +7,7 @@ puis le contrat, le salaire, l'extrait de description et « Offre n°<id> »). L
 date de publication.
 """
 
+import re
 from dataclasses import replace
 from pathlib import Path
 
@@ -130,3 +131,31 @@ def test_le_suffixe_pays_de_l_entreprise_est_retire():
     offres = lire_francetravail(_message("dix_offres.eml"))
 
     assert [o.entreprise for o in offres if o.entreprise] == ["Société Imaginaire"]
+
+
+def test_une_ligne_sans_icone_ne_reprend_pas_l_icone_de_la_ligne_precedente():
+    html = _message("trois_offres.eml").corps_html or ""
+    # La 2e carte perd l'icône de son salaire : sa ligne ne doit pas écraser son contrat (« edit »).
+    sans_icone = re.sub(r'<img src="[^"]*icon-sm-clock\.png"[^>]*>', "", html)
+    message = replace(_message("trois_offres.eml"), corps_html=sans_icone)
+
+    offres = lire_francetravail(message)
+
+    assert [o.collectes.contrat for o in offres] == ["cdi", "cdd", "freelance"]
+    assert [o.salaire_affiche for o in offres] == [None, None, None]
+
+
+def test_le_numero_d_offre_du_pied_de_page_n_est_pas_celui_de_la_derniere_carte():
+    html = _message("trois_offres.eml").corps_html or ""
+    message = replace(
+        _message("trois_offres.eml"),
+        corps_html=(
+            html.replace("/detail/8100003?", "/detail/?").replace(
+                "</body>", "Offre n°9999999</body>"
+            )
+        ),
+    )
+
+    offres = lire_francetravail(message)
+
+    assert offres[2].url == _offre(8100003)

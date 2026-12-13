@@ -420,6 +420,19 @@ def test_une_offre_sans_entreprise_connue_saute_la_verification_de_l_entreprise_
     assert [d.code for d in echec.details] == ["poste_incoherent"]  # le poste reste vérifié
 
 
+@pytest.mark.parametrize(
+    "remplacement", ["inconnue", "Inconnue", "Entreprise INCONNUE", "inconnué", ""]
+)
+def test_une_offre_sans_entreprise_connue_refuse_une_valeur_de_remplacement(remplacement):
+    sans_entreprise = OFFRE.model_copy(update={"entreprise": ""})
+    lettre = _avec_entreprise_et_poste(remplacement, "Data Scientist junior")
+
+    c = check(verifier(lettre=lettre, offre=sans_entreprise), CheckId.ENTREPRISE_POSTE)
+
+    assert c.status == CheckStatus.ECHEC
+    assert (c.details[0].code, c.details[0].macro) == ("entreprise_incoherente", "entreprise")
+
+
 def test_un_poste_different_de_l_offre_echoue():
     lettre = _avec_entreprise_et_poste("Lumen Analytics", "Responsable marketing")
 

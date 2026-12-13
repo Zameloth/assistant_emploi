@@ -39,6 +39,12 @@ def entreprise_coherente(attendue: str, ecrite: str) -> bool:
     return set(a) <= set(b) or (set(b) <= set(a) and a[0] in b)
 
 
+def entreprise_de_remplacement(ecrite: str) -> bool:
+    """`\\entreprise` ne nomme personne : vide, « inconnue » ou « entreprise inconnue » (ce que
+    l'agent écrit quand l'Offre n'a pas d'entreprise connue)."""
+    return " ".join(_mots(ecrite)) in {"", "inconnue", "inconnu", "entreprise inconnue"}
+
+
 def _mots(texte: str) -> list[str]:
     nettoye = sans_accents_minuscules(_PARENTHESES.sub(" ", texte_brut(texte)))
     return [m for m in re.findall(r"[a-z0-9]+", nettoye) if m not in _FORMES_JURIDIQUES]

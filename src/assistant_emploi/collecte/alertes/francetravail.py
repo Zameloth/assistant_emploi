@@ -47,6 +47,7 @@ class _Cartes(HTMLParser):
         self._apres_br = False
         self._champ: str | None = None
         self._icone = ""
+        self._icone_de_la_ligne = ""
         self._dans_segment = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -67,6 +68,8 @@ class _Cartes(HTMLParser):
         elif self.cartes and tag == "span" and "line-height: 1.35" in style:
             self.cartes[-1].lignes[self._icone] = ""
             self._champ = "ligne"
+            self._icone_de_la_ligne = self._icone
+            self._icone = ""  # l'icône ne vaut que pour la ligne qui la suit
         elif self.cartes and tag == "p" and "margin-top:8px" in style:
             self._champ = "extrait"
 
@@ -78,10 +81,10 @@ class _Cartes(HTMLParser):
             self._dans_segment = False
 
     def handle_data(self, data: str) -> None:
-        if self.cartes and (m := _NUMERO.search(data)):
+        if self.cartes and self.cartes[-1].numero is None and (m := _NUMERO.search(data)):
             self.cartes[-1].numero = m[1]
         if self._champ == "ligne":
-            self.cartes[-1].lignes[self._icone] += data
+            self.cartes[-1].lignes[self._icone_de_la_ligne] += data
         elif self._champ == "extrait":
             self.cartes[-1].extrait += data
         if not self._dans_lien:
