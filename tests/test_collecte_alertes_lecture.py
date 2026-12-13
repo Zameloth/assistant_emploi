@@ -874,3 +874,43 @@ def test_une_carte_hellowork_sans_entreprise_met_toujours_le_message_en_erreur(
     assert message.statut == "en_erreur"
     assert "entreprise" in message.erreur_lecture
     assert _offres(engine) == []
+
+
+FIXTURES_GRANDS_GROUPES = {
+    "orange": FIXTURES.parent / "orange" / "alerte.eml",
+    "credit_agricole": FIXTURES.parent / "credit_agricole" / "alerte.eml",
+    "loreal": FIXTURES.parent / "loreal" / "alerte.eml",
+}
+
+
+def test_les_alertes_des_grands_groupes_donnent_des_offres_reconnues_par_leur_cle_de_source(
+    engine, boite, horloge
+):
+    for chemin in FIXTURES_GRANDS_GROUPES.values():
+        boite.deposer(ALERTES, chemin.read_bytes())
+    relever(boite, engine, horloge)
+
+    lire_alertes(engine, horloge, liens=LiensDeSuiviFactice({}))
+
+    assert sorted((a.source, a.cle_source) for a in _apparitions(engine)) == [
+        ("credit_agricole", "credit_agricole:2026-900001"),
+        ("credit_agricole", "credit_agricole:2026-900002"),
+        ("loreal", "loreal:90000000001"),
+        ("loreal", "loreal:90000000002"),
+        ("orange", "orange:IOS-2026-9001"),
+        ("orange", "orange:IOS-2026-9002"),
+        ("orange", "orange:IOS-2026-9003"),
+    ]
+    assert {m.statut for m in _messages(engine)} == {"lu"}
+    texte = {a.cle_source: a.texte for a in _apparitions(engine)}
+    assert texte["credit_agricole:2026-900001"].startswith("À propos de l'équipe Data")
+    assert texte["orange:IOS-2026-9001"] is None
+    # Les villes : l'arrondissement d'Orange donne Paris ; « France » (Crédit Agricole) aucune.
+    with Session(engine) as session:
+        villes = {
+            a.cle_source: session.get_one(OffreCanonique, a.offre_id).ville
+            for a in _apparitions(engine)
+        }
+    assert villes["orange:IOS-2026-9003"] == "PARIS"
+    assert villes["credit_agricole:2026-900001"] == ""
+    assert villes["loreal:90000000001"] == "Ville-Fictive"

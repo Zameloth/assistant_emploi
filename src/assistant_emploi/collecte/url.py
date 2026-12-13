@@ -67,6 +67,16 @@ _LINKEDIN_CHEMIN = re.compile(r"^/(?:comm/)?jobs/view/(?:[^/?]*-)?(\d+)/?$")
 _HELLOWORK_CHEMIN = re.compile(r"^/fr-fr/emplois/(\d+)\.html$")
 # Chemin d'une Offre France Travail (`candidat.francetravail.fr/offres/recherche/detail/<id>`).
 _FRANCE_TRAVAIL_CHEMIN = re.compile(r"^/offres/recherche/detail/([0-9A-Za-z]+)/?$")
+# Chemins des Offres des sites carrière de trois grands groupes, où mènent leurs emails d'alerte
+# (aucun n'est un ATS supporté : leur clé est une clé de Source).
+# Orange : la référence, éventuellement suivie du slug du titre (où mène la redirection des emails).
+_ORANGE_CHEMIN = re.compile(r"^/fr/fr/job/(IOS-\d{4}-\d+)(?:/[^/]*)?/?$", re.IGNORECASE)
+_CREDIT_AGRICOLE_CHEMIN = re.compile(r"^/fr/[^/]+/(\d{4}-\d+)/?$")
+LOREAL_TENANT = "3456"
+"""L'identifiant de L'Oréal dans le moteur de carrières de son site : il précède l'ID de l'Offre
+dans le chemin (`/fr/emploi/<ville>/<slug>/3456/<id>`), et distingue ses Offres de celles d'un
+autre site du même moteur."""
+_LOREAL_CHEMIN = re.compile(rf"^/fr/emploi/[^/]+/[^/]+/{LOREAL_TENANT}/(\d+)/?$")
 
 
 def construire_cle_ats(ats: str, slug: str, identifiant: str) -> str:
@@ -117,6 +127,14 @@ def analyser_url(url: str) -> ReferenceUrl | None:
         return ReferenceUrl(source="hellowork", cle_source=f"hellowork:{m[1]}")
     if host == "candidat.francetravail.fr" and (m := _FRANCE_TRAVAIL_CHEMIN.match(path)):
         return ReferenceUrl(source="francetravail", cle_source=f"francetravail:{m[1]}")
+    if host in {"orange.jobs", "www.orange.jobs"} and (m := _ORANGE_CHEMIN.match(path)):
+        return ReferenceUrl(source="orange", cle_source=f"orange:{m[1].upper()}")
+    if _est_domaine(host, "groupecreditagricole.jobs") and (
+        m := _CREDIT_AGRICOLE_CHEMIN.match(path)
+    ):
+        return ReferenceUrl(source="credit_agricole", cle_source=f"credit_agricole:{m[1]}")
+    if host == "careers.loreal.com" and (m := _LOREAL_CHEMIN.match(path)):
+        return ReferenceUrl(source="loreal", cle_source=f"loreal:{m[1]}")
     return None
 
 

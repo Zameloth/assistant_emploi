@@ -109,6 +109,35 @@ def test_url_ats_supportes_donnent_un_id_ats(url, source, cle_ats):
             "francetravail",
             "francetravail:190ABCD",
         ),
+        ("https://orange.jobs/fr/fr/job/IOS-2026-9001", "orange", "orange:IOS-2026-9001"),
+        ("https://orange.jobs/fr/fr/job/IOS-2026-9001/", "orange", "orange:IOS-2026-9001"),
+        # La forme où mène la redirection des emails : la référence, puis le slug du titre.
+        (
+            "https://orange.jobs/fr/fr/job/IOS-2026-9001/data-engineer-senior",
+            "orange",
+            "orange:IOS-2026-9001",
+        ),
+        (
+            "https://www.groupecreditagricole.jobs/fr/nos-offres-emploi/2026-900001/",
+            "credit_agricole",
+            "credit_agricole:2026-900001",
+        ),
+        (
+            "https://emploi.groupecreditagricole.jobs/fr/nos-offres-emploi/2026-900001/",
+            "credit_agricole",
+            "credit_agricole:2026-900001",
+        ),
+        (
+            "https://www.groupecreditagricole.jobs/fr/nos-offres-emploi/2026-900001/?idOrigine=516",
+            "credit_agricole",
+            "credit_agricole:2026-900001",
+        ),
+        (
+            "https://careers.loreal.com/fr/emploi/ville-fictive/data-analyst/3456/90000000001"
+            "?utm_source=jobalert&utm_medium=email",
+            "loreal",
+            "loreal:90000000001",
+        ),
     ],
 )
 def test_url_de_source_donne_un_id_source(url, source, cle_source):
@@ -126,6 +155,9 @@ def test_url_de_source_donne_un_id_source(url, source, cle_source):
         "https://emails.hellowork.com/clic/abc/3/def/ghi",
         "https://candidat.francetravail.fr/offres/recherche?motsCles=data",
         "https://candidat.francetravail.fr/rechercheoffre/alertesemploi",
+        "https://orange.jobs/fr/fr/search",
+        "https://www.groupecreditagricole.jobs/?LCID=1036",
+        "https://careers.loreal.com/fr/search-jobs",
         "pas une url",
         "",
     ],

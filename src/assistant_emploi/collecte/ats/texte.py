@@ -176,8 +176,13 @@ _REGIONS = {
     "seine-et-marne",
 }
 """La région et les départements d'Île-de-France, que « (75) » ou « - 92 » ne rend pas villes."""
+_NUMERO_D_ARRONDISSEMENT = r"\d{1,2}(?:e|er|ème|eme|è)(?:\s+arr(?:ondissement|\.)?)?"
+"""« 15e », « 1er », « 3eme », « 3è », « 16e arr. », « 2E ARRONDISSEMENT »."""
+_ARRONDISSEMENT = re.compile(rf"\s+{_NUMERO_D_ARRONDISSEMENT}\s*$", re.IGNORECASE)
+"""L'arrondissement qui suit la ville, sans département (« Paris 15e », « PARIS 2E ARRONDISSEMENT »,
+alertes Orange)."""
 _VILLE_ET_DEPARTEMENT = re.compile(
-    r"(?P<ville>[^\d,;/|()]+?)(?:\s+\d{1,2}(?:e|er|ème))?"
+    rf"(?P<ville>[^\d,;/|()]+?)(?:\s+{_NUMERO_D_ARRONDISSEMENT})?"
     r"(?:\s+-\s+(?:\d{2,3}|2[AB])|\s*\((?:\d{2,3}|2[AB])\))",
     re.IGNORECASE,
 )
@@ -197,7 +202,7 @@ def extraire_ville(lieu: str) -> str | None:
         lieu = m["ville"]  # puis les mêmes garde-fous : « Remote - 75 » n'est pas une ville
     if not lieu.strip() or _SEPARATEURS_DE_LIEUX.search(lieu):
         return None
-    premier = lieu.split(",")[0].strip()
+    premier = _ARRONDISSEMENT.sub("", lieu.split(",")[0]).strip()
     if not premier or _PAS_UNE_VILLE.search(premier) or premier.lower() in _PAYS | _REGIONS:
         return None
     return premier

@@ -23,6 +23,7 @@ from typing import Final
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from assistant_emploi.collecte.alertes.credit_agricole import lire_credit_agricole
 from assistant_emploi.collecte.alertes.francetravail import lire_francetravail
 from assistant_emploi.collecte.alertes.hellowork import lire_hellowork
 from assistant_emploi.collecte.alertes.indeed import lire_indeed
@@ -38,6 +39,8 @@ from assistant_emploi.collecte.alertes.liens import (
     liens_de_suivi_en_cache,
 )
 from assistant_emploi.collecte.alertes.linkedin import lire_linkedin
+from assistant_emploi.collecte.alertes.loreal import lire_loreal
+from assistant_emploi.collecte.alertes.orange import lire_orange
 from assistant_emploi.collecte.ats.texte import extraire_ville, lieu_hors_france
 from assistant_emploi.collecte.dedup import FENETRE_PAR_DEFAUT
 from assistant_emploi.collecte.polling import DELAI_PREMIER_PASSAGE
@@ -70,6 +73,10 @@ LECTEURS: Final[Mapping[str, Lecteur]] = {
     "nepasrepondre@offre.francetravail.fr": Lecteur(
         "francetravail", lire_francetravail, champs_requis=("titre",)
     ),
+    # Les alertes des sites carrière de trois grands groupes.
+    "jobs@careeralert.orange.com": Lecteur("orange", lire_orange),
+    "groupecreditagricole@profils.org": Lecteur("credit_agricole", lire_credit_agricole),
+    "no-reply@tbjobalerts.com": Lecteur("loreal", lire_loreal),
 }
 """Le lecteur de chaque expéditeur d'alertes, par adresse exacte (en minuscules). Un expéditeur
 absent, inconnu ou connu sans intérêt (les recommandations Indeed de `no-reply@indeed.com` et
