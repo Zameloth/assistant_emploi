@@ -7,21 +7,29 @@ stocké des emails d'alerte) :
     # `en_file` reçoit, message par message, les Offres créées à évaluer, sitôt commitées
 
 Seuls les messages de `Folders/Alertes` en attente de lecture sont lus. Le lecteur est choisi par
-l'expéditeur exact (`LECTEURS`) et appelé hors de toute transaction ; puis une transaction courte
-par message enregistre ses Offres et son statut de fin de lecture ensemble : un message en erreur
-n'a laissé aucune Apparition, et le lire à nouveau n'en double aucune.
+l'expéditeur exact (`LECTEURS`) et appelé hors de toute transaction, comme la résolution des liens
+de suivi de ses Offres (`LiensDeSuivi`, HelloWork) ; puis une transaction courte par message
+enregistre ses Offres et son statut de fin de lecture ensemble : un message en erreur n'a laissé
+aucune Apparition, et le lire à nouveau n'en double aucune.
 """
 
 import logging
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from contextlib import nullcontext
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Final
 
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from assistant_emploi.collecte.alertes.hellowork import lire_hellowork
 from assistant_emploi.collecte.alertes.lecteur import LireAlerte, MessageAlerte, OffreVue
+from assistant_emploi.collecte.alertes.liens import (
+    LienIndisponible,
+    LiensDeSuivi,
+    liens_de_suivi_en_cache,
+)
 from assistant_emploi.collecte.alertes.linkedin import lire_linkedin
 from assistant_emploi.collecte.ats.texte import extraire_ville, lieu_hors_france
 from assistant_emploi.collecte.dedup import FENETRE_PAR_DEFAUT
@@ -44,6 +52,9 @@ class Lecteur:
 
 LECTEURS: Final[Mapping[str, Lecteur]] = {
     "jobalerts-noreply@linkedin.com": Lecteur("linkedin", lire_linkedin),
+    # Les alertes et les recommandations sur le profil, au même gabarit.
+    "alerte@emails.hellowork.com": Lecteur("hellowork", lire_hellowork),
+    "notification@emails.hellowork.com": Lecteur("hellowork", lire_hellowork),
 }
 """Le lecteur de chaque expéditeur d'alertes, par adresse exacte (en minuscules). Un expéditeur
 absent, inconnu ou connu sans intérêt (les recommandations Indeed de `no-reply@indeed.com` et
@@ -84,6 +95,7 @@ def lire_alertes(
     mettre_en_file: Callable[[list[int]], None] = lambda _: None,
     lecteurs: Mapping[str, Lecteur] = LECTEURS,
     fenetre: timedelta = FENETRE_PAR_DEFAUT,
+    liens: LiensDeSuivi | None = None,
 ) -> list[int]:
     """Lit chaque email d'alerte en attente de lecture et renvoie les Offres mises en file.
 
@@ -96,13 +108,35 @@ def lire_alertes(
     Fin de lecture du message : `lu` (avec ses Offres vues et nouvelles), `sans_lecteur`, ou
     `en_erreur` si le lecteur lève ou ne trouve aucune Offre ; l'erreur d'un message n'arrête pas
     la lecture des suivants.
+
+    Le lien de suivi d'une Offre vue (HelloWork) est résolu par `liens` avant l'enregistrement,
+    hors de toute transaction ; sans `liens`, par le réseau, avec le cache persistant. Un lien
+    expiré ou indisponible laisse l'Offre sans URL : la clé floue la déduplique.
     """
     with Session(engine) as session:
         a_lire = list(session.scalars(_en_attente().order_by(MessageReleve.id)))
+    if not a_lire:
+        return []
+    reels = liens_de_suivi_en_cache(engine, horloge) if liens is None else nullcontext(liens)
+    with reels as resolution:
+        return _lire_les_messages(
+            engine, horloge, a_lire, mettre_en_file, lecteurs, fenetre, resolution
+        )
+
+
+def _lire_les_messages(
+    engine: Engine,
+    horloge: Horloge,
+    a_lire: list[int],
+    mettre_en_file: Callable[[list[int]], None],
+    lecteurs: Mapping[str, Lecteur],
+    fenetre: timedelta,
+    liens: LiensDeSuivi,
+) -> list[int]:
     en_file: list[int] = []
     for message_id in a_lire:
         try:
-            a_evaluer = _lire_un_message(engine, horloge, message_id, lecteurs, fenetre)
+            a_evaluer = _lire_un_message(engine, horloge, message_id, lecteurs, fenetre, liens)
         except Exception as erreur:  # imprévue : ce message seul est en erreur, pas les suivants
             logger.exception("Lecture de l'alerte %s en échec", message_id)
             try:
@@ -122,10 +156,12 @@ def _lire_un_message(
     message_id: int,
     lecteurs: Mapping[str, Lecteur],
     fenetre: timedelta,
+    liens: LiensDeSuivi,
 ) -> list[int]:
-    """Lit un message : le lecteur tourne hors de toute transaction (la résolution des liens de
-    suivi, qui appellera le réseau, s'y ajoutera), puis une transaction courte enregistre ses
-    Offres et son statut ensemble."""
+    """Lit un message : le lecteur puis la résolution des liens de suivi (réseau, chaque
+    résolution gardée en cache aussitôt) tournent hors de toute transaction, puis une transaction
+    courte enregistre ses Offres et son statut ensemble. Un plantage pendant la résolution ne
+    laisse donc aucune Apparition, et la lecture suivante ne redemande que les liens non résolus."""
     with Session(engine) as session:
         message = session.get_one(MessageReleve, message_id)
         alerte = MessageAlerte(
@@ -143,6 +179,7 @@ def _lire_un_message(
         offres = lecteur.lire(alerte)
         if not offres:
             raise AucuneOffre("le lecteur n'a trouvé aucune Offre (gabarit changé ?)")
+        offres = [_resoudre_le_lien(offre, liens, message_id) for offre in offres]
     except Exception as erreur:
         logger.exception("Lecture de l'alerte %s (%s) en échec", message_id, lecteur.source)
         _noter_fin(engine, horloge, message_id, "en_erreur", lecteur.source, erreur)
@@ -150,6 +187,19 @@ def _lire_un_message(
     return _enregistrer_les_offres(
         engine, horloge, message_id, lecteur.source, alerte.recu_le, offres, fenetre
     )
+
+
+def _resoudre_le_lien(offre: OffreVue, liens: LiensDeSuivi, message_id: int) -> OffreVue:
+    """L'Offre vue avec l'URL où mène son lien de suivi ; sans URL si le lien est expiré ou
+    indisponible : elle est enregistrée quand même, et la clé floue la déduplique."""
+    if offre.lien_de_suivi is None or offre.url is not None:
+        return offre
+    try:
+        url = liens.resoudre(offre.lien_de_suivi)
+    except LienIndisponible as erreur:
+        logger.warning("Alerte %s : lien de suivi indisponible (%s)", message_id, erreur)
+        url = None
+    return replace(offre, url=url)
 
 
 def _noter_fin(
@@ -194,6 +244,7 @@ def _enregistrer_les_offres(
                 for offre in offres:
                     resultat = _enregistrer_offre_vue(session, offre, source, vue_le, fenetre)
                     resultat.apparition.message_releve_id = message.id
+                    resultat.apparition.salaire = offre.salaire
                     if resultat.creee:
                         creees.append(resultat.offre.id)
                         resultat.offre.ecartee_du_pre_tri = _motif_d_ecart(offre, ancienne)

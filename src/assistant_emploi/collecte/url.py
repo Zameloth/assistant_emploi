@@ -12,7 +12,7 @@ class ReferenceUrl:
     `source` nomme la Source de l'Apparition (`greenhouse`, `linkedin`…).
     `cle_ats` vaut `<ats>:<slug>:<id>` pour un ATS supporté (le nom de l'ATS évite les
     collisions entre deux ATS au même slug et au même ID), `cle_source` vaut `<source>:<id>`
-    pour une Source (LinkedIn, Indeed).
+    pour une Source (LinkedIn, Indeed, HelloWork).
     """
 
     source: str
@@ -63,6 +63,8 @@ _ID_EN_MINUSCULES = {"lever", "ashby"}
 
 # Chemin des URL LinkedIn ; sinon l'ID vient du paramètre `currentJobId`.
 _LINKEDIN_CHEMIN = re.compile(r"^/(?:comm/)?jobs/view/(?:[^/?]*-)?(\d+)/?$")
+# Chemin d'une Offre HelloWork, où mène le lien de suivi de ses emails d'alerte.
+_HELLOWORK_CHEMIN = re.compile(r"^/fr-fr/emplois/(\d+)\.html$")
 
 
 def construire_cle_ats(ats: str, slug: str, identifiant: str) -> str:
@@ -109,6 +111,8 @@ def analyser_url(url: str) -> ReferenceUrl | None:
         identifiant = next(iter(query.get("jk", []) or query.get("vjk", [])), None)
         if identifiant:
             return ReferenceUrl(source="indeed", cle_source=f"indeed:{identifiant}")
+    if host in {"hellowork.com", "www.hellowork.com"} and (m := _HELLOWORK_CHEMIN.match(path)):
+        return ReferenceUrl(source="hellowork", cle_source=f"hellowork:{m[1]}")
     return None
 
 

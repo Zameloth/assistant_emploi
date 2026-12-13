@@ -296,7 +296,8 @@ async def resoudre_hote(hote: str) -> list[str]:
     return [str(info[4][0]) for info in infos]
 
 
-def _est_publique(adresse: str) -> bool:
+def est_publique(adresse: str) -> bool:
+    """Vrai pour une adresse IP joignable d'Internet : ni loopback, ni lien local, ni privée."""
     ip = ipaddress.ip_address(adresse.split("%")[0])
     return ip.is_global and not ip.is_multicast
 
@@ -354,7 +355,7 @@ class PagesHttpx:
             adresses = await self._resoudre(hote)
         except OSError as erreur:
             raise PageInaccessible(f"L'hôte {hote} est introuvable.") from erreur
-        if not adresses or not all(_est_publique(a) for a in adresses):
+        if not adresses or not all(est_publique(a) for a in adresses):
             raise PageInaccessible(f"{hote} pointe vers un réseau privé : adresse refusée.")
         return hote
 

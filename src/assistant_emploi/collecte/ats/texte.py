@@ -163,14 +163,21 @@ _PAS_UNE_VILLE = re.compile(
     r"remote|télétravail|hybrid|\d|\b(?:emea|europe|worldwide)\b", re.IGNORECASE
 )
 _PAYS = {"france", "fr", "united states", "usa", "us", "united kingdom", "uk"}
+_VILLE_ET_DEPARTEMENT = re.compile(
+    r"(?P<ville>[^\d,;/|]+?)(?:\s+\d{1,2}(?:e|er|ème))?\s+-\s+(?:\d{2,3}|2[AB])", re.IGNORECASE
+)
+"""« Ville [arrondissement] - département », la forme des emails HelloWork (« Paris 15e - 75 »)."""
 
 
 def extraire_ville(lieu: str) -> str | None:
     """La ville d'un lieu sans ambiguïté (« Paris, Île-de-France, France » → « Paris »).
 
     `None` pour un lieu à plusieurs valeurs, un « remote » ou un pays seul : mieux vaut
-    ne rien mettre qu'une valeur qui fausserait la clé floue de déduplication.
+    ne rien mettre qu'une valeur qui fausserait la clé floue de déduplication. Un lieu
+    « Ville [arrondissement] - département » (« Paris 15e - 75 ») donne la ville seule.
     """
+    if m := _VILLE_ET_DEPARTEMENT.fullmatch(lieu.strip()):
+        return m["ville"]
     if not lieu.strip() or _SEPARATEURS_DE_LIEUX.search(lieu):
         return None
     premier = lieu.split(",")[0].strip()
