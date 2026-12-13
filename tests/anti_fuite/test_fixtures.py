@@ -1,4 +1,7 @@
+import base64
 from pathlib import Path
+
+import pytest
 
 from assistant_emploi.anti_fuite.fixtures import scan_fixtures
 
@@ -71,3 +74,29 @@ def test_parcourt_les_sous_dossiers_et_ignore_les_binaires(tmp_path):
     (tmp_path / "logo.png").write_bytes(b"\x89PNG\x00\xff\xfe a@gmail.com")
 
     assert [t.fichier for t in scan_fixtures(tmp_path)] == ["emails/a.txt"]
+
+
+def _base64url(texte: str) -> str:
+    return base64.urlsafe_b64encode(texte.encode()).decode().rstrip("=")
+
+
+def _base64(texte: str) -> str:
+    return base64.b64encode(texte.encode()).decode()
+
+
+@pytest.mark.parametrize("encoder", [_base64url, _base64])
+def test_refuse_un_email_code_en_base64_dans_un_lien(tmp_path, encoder):
+    # Le dernier segment d'un lien de suivi HelloWork code l'adresse du destinataire.
+    charge = encoder(
+        "jeanne.dupont@gmail.com\U0001faa2https://www.hellowork.com/fr-fr/emplois/1.html"
+    )
+    _ecrire(tmp_path, f'<a href="https://emails.hellowork.com/clic/u/3/s/{charge}">Voir</a>\n')
+
+    assert [(t.numero_ligne, t.type_fuite) for t in scan_fixtures(tmp_path)] == [(1, "email")]
+
+
+def test_accepte_un_lien_qui_code_une_adresse_du_persona(tmp_path):
+    charge = _base64url("camille.martin@example.com\U0001faa2https://www.hellowork.com/fr-fr/")
+    _ecrire(tmp_path, f"https://emails.hellowork.com/clic/u/3/s/{charge}\n")
+
+    assert scan_fixtures(tmp_path) == []
