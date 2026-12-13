@@ -99,6 +99,19 @@ def test_url_ats_supportes_donnent_un_id_ats(url, source, cle_ats):
             "hellowork:71234567",
         ),
         ("https://hellowork.com/fr-fr/emplois/71234567.html", "hellowork", "hellowork:71234567"),
+        ("https://orange.jobs/fr/fr/job/IOS-2026-9001", "orange", "orange:IOS-2026-9001"),
+        ("https://orange.jobs/fr/fr/job/IOS-2026-9001/", "orange", "orange:IOS-2026-9001"),
+        (
+            "https://www.groupecreditagricole.jobs/fr/nos-offres-emploi/2026-900001/?idOrigine=516",
+            "credit_agricole",
+            "credit_agricole:2026-900001",
+        ),
+        (
+            "https://careers.loreal.com/fr/emploi/ville-fictive/data-analyst/3456/90000000001"
+            "?utm_source=jobalert&utm_medium=email",
+            "loreal",
+            "loreal:90000000001",
+        ),
     ],
 )
 def test_url_de_source_donne_un_id_source(url, source, cle_source):
@@ -114,6 +127,9 @@ def test_url_de_source_donne_un_id_source(url, source, cle_source):
         "https://www.hellowork.com/fr-fr/",
         "https://www.hellowork.com/fr-fr/emploi/recherche.html?k=data",
         "https://emails.hellowork.com/clic/abc/3/def/ghi",
+        "https://orange.jobs/fr/fr/search",
+        "https://www.groupecreditagricole.jobs/?LCID=1036",
+        "https://careers.loreal.com/fr/search-jobs",
         "pas une url",
         "",
     ],

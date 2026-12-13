@@ -728,3 +728,34 @@ def test_sans_liens_donnes_aucun_lien_de_suivi_ne_part_au_reseau_dans_les_tests(
     assert liens_de_suivi_sans_reseau.appels == [_lien(2)]  # refusé par la table vide
     (message,) = _messages(engine)
     assert message.statut == "en_erreur"
+
+
+FIXTURES_GRANDS_GROUPES = {
+    "orange": FIXTURES.parent / "orange" / "alerte.eml",
+    "credit_agricole": FIXTURES.parent / "credit_agricole" / "alerte.eml",
+    "loreal": FIXTURES.parent / "loreal" / "alerte.eml",
+}
+
+
+def test_les_alertes_des_grands_groupes_donnent_des_offres_reconnues_par_leur_cle_de_source(
+    engine, boite, horloge
+):
+    for chemin in FIXTURES_GRANDS_GROUPES.values():
+        boite.deposer(ALERTES, chemin.read_bytes())
+    relever(boite, engine, horloge)
+
+    lire_alertes(engine, horloge, liens=LiensDeSuiviFactice({}))
+
+    assert sorted((a.source, a.cle_source) for a in _apparitions(engine)) == [
+        ("credit_agricole", "credit_agricole:2026-900001"),
+        ("credit_agricole", "credit_agricole:2026-900002"),
+        ("loreal", "loreal:90000000001"),
+        ("loreal", "loreal:90000000002"),
+        ("orange", "orange:IOS-2026-9001"),
+        ("orange", "orange:IOS-2026-9002"),
+        ("orange", "orange:IOS-2026-9003"),
+    ]
+    assert {m.statut for m in _messages(engine)} == {"lu"}
+    texte = {a.cle_source: a.texte for a in _apparitions(engine)}
+    assert texte["credit_agricole:2026-900001"].startswith("À propos de l'équipe Data")
+    assert texte["orange:IOS-2026-9001"] is None

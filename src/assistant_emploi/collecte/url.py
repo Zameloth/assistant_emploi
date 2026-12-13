@@ -65,6 +65,11 @@ _ID_EN_MINUSCULES = {"lever", "ashby"}
 _LINKEDIN_CHEMIN = re.compile(r"^/(?:comm/)?jobs/view/(?:[^/?]*-)?(\d+)/?$")
 # Chemin d'une Offre HelloWork, où mène le lien de suivi de ses emails d'alerte.
 _HELLOWORK_CHEMIN = re.compile(r"^/fr-fr/emplois/(\d+)\.html$")
+# Chemins des Offres des sites carrière de trois grands groupes, où mènent leurs emails d'alerte
+# (aucun n'est un ATS supporté : leur clé est une clé de Source).
+_ORANGE_CHEMIN = re.compile(r"^/fr/fr/job/(IOS-\d{4}-\d+)/?$", re.IGNORECASE)
+_CREDIT_AGRICOLE_CHEMIN = re.compile(r"^/fr/[^/]+/(\d{4}-\d+)/?$")
+_LOREAL_CHEMIN = re.compile(r"^/fr/emploi/[^/]+/[^/]+/3456/(\d+)/?$")
 
 
 def construire_cle_ats(ats: str, slug: str, identifiant: str) -> str:
@@ -113,6 +118,14 @@ def analyser_url(url: str) -> ReferenceUrl | None:
             return ReferenceUrl(source="indeed", cle_source=f"indeed:{identifiant}")
     if host in {"hellowork.com", "www.hellowork.com"} and (m := _HELLOWORK_CHEMIN.match(path)):
         return ReferenceUrl(source="hellowork", cle_source=f"hellowork:{m[1]}")
+    if host in {"orange.jobs", "www.orange.jobs"} and (m := _ORANGE_CHEMIN.match(path)):
+        return ReferenceUrl(source="orange", cle_source=f"orange:{m[1].upper()}")
+    if _est_domaine(host, "groupecreditagricole.jobs") and (
+        m := _CREDIT_AGRICOLE_CHEMIN.match(path)
+    ):
+        return ReferenceUrl(source="credit_agricole", cle_source=f"credit_agricole:{m[1]}")
+    if host == "careers.loreal.com" and (m := _LOREAL_CHEMIN.match(path)):
+        return ReferenceUrl(source="loreal", cle_source=f"loreal:{m[1]}")
     return None
 
 
