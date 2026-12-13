@@ -6,6 +6,7 @@ Les fixtures sont des `.eml` synthétiques qui reprennent la structure HTML des 
 `alerte@` (alertes) et `notification@` (recommandations sur le profil) ont le même gabarit.
 """
 
+import base64
 from dataclasses import replace
 from pathlib import Path
 
@@ -97,3 +98,58 @@ def test_un_email_sans_aucune_carte_leve_aucune_offre():
 
     with pytest.raises(AucuneOffre):
         lire_hellowork(message)
+
+
+def _carte_unique(lien: str) -> MessageAlerte:
+    """Un email HelloWork d'une seule carte, dont le titre mène à `lien`."""
+    html = (
+        '<table><tr><td class="bg-dark-cards"><table>'
+        f'<tr><td><a class="dark-style-color font-mob-16" href="{lien}">Data Engineer H/F</a>'
+        "</td></tr>"
+        '<tr><td><table><tr><td class="dark-style-color">Lumen Analytics</td></tr></table>'
+        "</td></tr>"
+        '<tr><td><a class="bg-dark-tags" href="#">Paris - 75</a>'
+        '<a class="bg-dark-tags" href="#">CDI</a></td></tr>'
+        "</table></td></tr></table>"
+    )
+    return replace(_message("alerte.eml"), corps_html=html)
+
+
+def _lien_code(texte: str) -> str:
+    charge = base64.urlsafe_b64encode(texte.encode()).decode().rstrip("=")
+    return f"https://emails.hellowork.com/clic/u/1/s/{charge}"
+
+
+ADRESSE = "camille.martin@example.com"
+SEPARATEUR = "\U0001faa2"
+
+
+@pytest.mark.parametrize(
+    "lien",
+    [
+        "https://[emails.hellowork.com/clic/u/1/s/abc",  # crochet mal fermé dans le lien
+        _lien_code(f"{ADRESSE}{SEPARATEUR}https://[www.hellowork.com/fr-fr/emplois/123.html"),
+        # Un netloc qui, normalisé NFKC, contiendrait un `#` : l'erreur citerait le netloc.
+        _lien_code(f"{ADRESSE}{SEPARATEUR}https://www.hellowork.com＃{ADRESSE}/x"),
+    ],
+)
+def test_un_lien_forge_qui_ne_se_decode_pas_passe_par_le_repli_sans_lever(lien):
+    (offre,) = lire_hellowork(_carte_unique(lien))
+
+    assert (offre.url, offre.lien_de_suivi) == (None, lien)
+
+
+@pytest.mark.parametrize(
+    "texte",
+    [
+        f"{ADRESSE}{SEPARATEUR}https://www.hellowork.com/fr-fr/emplois/123.html?email={ADRESSE}",
+        f"{ADRESSE}{SEPARATEUR}https://camille.martin@www.hellowork.com/fr-fr/emplois/123.html",
+        # L'ordre inverse, avec un paramètre qui n'est pas de suivi : l'adresse le prolonge.
+        f"https://www.hellowork.com/fr-fr/emplois/123.html?ref=x{SEPARATEUR}{ADRESSE}",
+    ],
+)
+def test_l_url_decodee_est_reconstruite_de_l_id_seul(texte):
+    (offre,) = lire_hellowork(_carte_unique(_lien_code(texte)))
+
+    assert offre.url == "https://www.hellowork.com/fr-fr/emplois/123.html"
+    assert "camille" not in repr(offre.url)

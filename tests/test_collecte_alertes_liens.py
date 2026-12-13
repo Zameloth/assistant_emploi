@@ -6,6 +6,7 @@ reconnue par `analyser_url`, sans la demander. Le cache persistant est testé su
 de test, autour de l'adaptateur factice à table.
 """
 
+import logging
 from datetime import datetime
 
 import httpx
@@ -18,6 +19,7 @@ from assistant_emploi.collecte.alertes.liens import (
     LiensDeSuiviHttp,
 )
 from assistant_emploi.horloge import PARIS, HorlogeReglable
+from assistant_emploi.journal import configurer_journal
 
 LIEN = "https://emails.hellowork.com/clic/fixture01a/3/fixture01b/fixture01c"
 OFFRE = "https://www.hellowork.com/fr-fr/emplois/71234567.html"
@@ -206,3 +208,23 @@ def test_une_erreur_imprevue_ne_garde_du_lien_que_son_hote():
     assert "camille" not in str(erreur.value)
     assert "emails.hellowork.com" in str(erreur.value)
     assert erreur.value.__cause__ is None and erreur.value.__suppress_context__
+
+
+@pytest.fixture
+def journal_du_worker():
+    """Le journal tel que le worker le configure, remis en l'état après le test."""
+    niveaux = {nom: logging.getLogger(nom).level for nom in ("httpx", "httpcore")}
+    configurer_journal()
+    yield
+    for nom, niveau in niveaux.items():
+        logging.getLogger(nom).setLevel(niveau)
+
+
+def test_le_journal_du_worker_n_ecrit_jamais_le_lien_suivi(journal_du_worker, caplog):
+    caplog.set_level(logging.INFO)
+    lien = "https://emails.hellowork.com/clic/u/1/s/Y2FtaWxsZS5tYXJ0aW4"
+    relais = "https://suivi.hellowork.example/r/camille"
+    chaine = _Chaine({lien: _redirection(relais), relais: _redirection(OFFRE)})
+
+    assert _liens(chaine).resoudre(lien) == OFFRE
+    assert "/clic/" not in caplog.text and "camille" not in caplog.text.lower()

@@ -18,14 +18,13 @@ ne le fait jamais.
 """
 
 import base64
-import binascii
 import re
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
 from assistant_emploi.collecte.alertes.lecteur import AucuneOffre, MessageAlerte, OffreVue
 from assistant_emploi.collecte.ats.texte import normaliser_contrat
-from assistant_emploi.collecte.url import analyser_url, normaliser_url
+from assistant_emploi.collecte.url import analyser_url
 from assistant_emploi.collecte.vocabulaire import ChampsCollectes
 
 
@@ -91,28 +90,30 @@ def _propre(texte: str) -> str:
     return " ".join(texte.split())
 
 
-_URL_CODEE = re.compile(r"https://\S+")
+_URL_CODEE = re.compile(r"https://[^\s\U0001faa2]+")
+"""L'URL codée, arrêtée au séparateur 🪢 quel que soit l'ordre de l'adresse et de l'URL."""
 
 
 def _url_decodee(lien: str) -> str | None:
-    """L'URL de l'Offre codée dans le dernier segment du lien de suivi, sans paramètre de suivi ;
-    `None` si le lien ne la porte pas. Le texte décodé, qui contient l'adresse du destinataire,
-    ne sort jamais d'ici, même dans une exception."""
-    morceaux = urlsplit(lien)
-    if morceaux.hostname != "emails.hellowork.com" or not morceaux.path.startswith("/clic/"):
-        return None
-    charge = morceaux.path.rsplit("/", 1)[-1]
+    """L'URL de l'Offre codée dans le dernier segment du lien de suivi, reconstruite à partir de
+    son seul ID (`https://www.hellowork.com/fr-fr/emplois/<id>.html`) : ni paramètre, ni
+    identifiant d'utilisateur, ni morceau de l'adresse du destinataire ne peuvent la suivre.
+    `None` si le lien ne la porte pas, ou sur toute `ValueError` (crochet mal fermé, netloc
+    invalide…) : le lien passe alors par le repli réseau. Le texte décodé ne sort jamais d'ici,
+    même dans une exception."""
     try:
+        morceaux = urlsplit(lien)
+        if morceaux.hostname != "emails.hellowork.com" or not morceaux.path.startswith("/clic/"):
+            return None
+        charge = morceaux.path.rsplit("/", 1)[-1]
         texte = base64.urlsafe_b64decode(charge + "=" * (-len(charge) % 4)).decode()
-    except (binascii.Error, ValueError):  # UnicodeDecodeError est une ValueError
+        trouvee = _URL_CODEE.search(texte)
+        reference = analyser_url(trouvee[0]) if trouvee else None
+    except ValueError:  # binascii.Error et UnicodeDecodeError en sont aussi
         return None
-    trouvee = _URL_CODEE.search(texte)
-    if trouvee is None:
+    if reference is None or reference.source != "hellowork" or not reference.id_source:
         return None
-    reference = analyser_url(trouvee[0])
-    if reference is None or reference.source != "hellowork":
-        return None
-    return normaliser_url(trouvee[0])
+    return f"https://www.hellowork.com/fr-fr/emplois/{reference.id_source}.html"
 
 
 def _offre(carte: _Carte) -> OffreVue:
