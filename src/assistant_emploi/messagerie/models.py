@@ -14,7 +14,7 @@ StatutMessage = Literal[
 """`a_traiter` : reçu en boîte de réception, pour la détection des transitions ;
 `en_attente_de_lecture` : email d'alerte, que la lecture des alertes n'a pas encore lu ; à la
 fin de sa lecture, `lu` (ses Offres sont enregistrées), `sans_lecteur` (expéditeur sans lecteur)
-ou `en_erreur` (le lecteur a échoué, ou n'a trouvé aucune Offre) ;
+ou `en_erreur` (le lecteur a échoué, ou n'a reconnu aucune carte d'Offre) ;
 `envoye` : dossier Envoyés ; `ecarte` : écarté par le filtre, sans corps conservé."""
 
 RattachePar = Literal["regle", "llm"]

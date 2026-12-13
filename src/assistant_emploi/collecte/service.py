@@ -1,7 +1,7 @@
 """Enregistrement d'une Offre vue : déduplication, puis Offre canonique ou Apparition."""
 
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
@@ -94,6 +94,7 @@ def enregistrer_offre(
     champs_requis: tuple[str, ...] = ("entreprise", "titre"),
     cle_ats: str | None = None,
     mentions: tuple[Mention, ...] = (),
+    publiee_le: date | None = None,
 ) -> Result:
     """Rattache une Offre vue à son Offre canonique, qu'elle crée si elle est inconnue.
 
@@ -111,7 +112,8 @@ def enregistrer_offre(
     `cle_ats` (`<ats>:<slug>:<id>`) remplace celle que l'URL révèle : le polling la connaît par
     l'API de l'ATS, quelle que soit la forme de l'URL de candidature.
 
-    `mentions` (lecture des alertes) est gardé sur l'Apparition.
+    `mentions` (lecture des alertes) et `publiee_le` (la date de publication que la Source
+    annonce, approximative pour Indeed) sont gardés sur l'Apparition.
     """
     if vue_le.tzinfo is None:
         raise ValueError("vue_le doit porter un fuseau horaire")
@@ -128,11 +130,29 @@ def enregistrer_offre(
     source = source or (reference.source if reference else "manuel")
     try:
         return _enregistrer(
-            session, entrante, source, url, texte, collectes, fenetre, champs_requis, mentions
+            session,
+            entrante,
+            source,
+            url,
+            texte,
+            collectes,
+            fenetre,
+            champs_requis,
+            mentions,
+            publiee_le,
         )
     except IntegrityError:
         return _enregistrer(
-            session, entrante, source, url, texte, collectes, fenetre, champs_requis, mentions
+            session,
+            entrante,
+            source,
+            url,
+            texte,
+            collectes,
+            fenetre,
+            champs_requis,
+            mentions,
+            publiee_le,
         )
 
 
@@ -146,6 +166,7 @@ def _enregistrer(
     fenetre: timedelta,
     champs_requis: tuple[str, ...],
     mentions: tuple[Mention, ...],
+    publiee_le: date | None,
 ) -> Result:
     correspondance = dedupliquer(
         entrante, _offres_connues(session, entrante, fenetre), fenetre=fenetre
@@ -192,6 +213,7 @@ def _enregistrer(
             texte=texte,
             vue_le=entrante.vue_le,
             mentions=list(mentions),
+            publiee_le=publiee_le,
         )
         session.add(apparition)
         session.flush()

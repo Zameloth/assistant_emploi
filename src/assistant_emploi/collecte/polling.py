@@ -16,7 +16,7 @@ transaction n'est ouverte pendant un appel à l'ATS.
 import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import Engine, or_, select, update
 from sqlalchemy.orm import Session
@@ -26,11 +26,11 @@ from assistant_emploi.collecte.ats.client import Client, Reponse
 from assistant_emploi.collecte.ats.port import Ats, BoardInconnu, ErreurAts, OffreAts
 from assistant_emploi.collecte.ats.texte import extraire_ville, lieu_hors_france
 from assistant_emploi.collecte.dedup import FENETRE_PAR_DEFAUT
-from assistant_emploi.collecte.models import EtatEntrepriseCible, OffreCanonique
+from assistant_emploi.collecte.models import Apparition, EtatEntrepriseCible, OffreCanonique
 from assistant_emploi.collecte.service import en_utc, enregistrer_offre
 from assistant_emploi.depot.fichiers import AccesAts, EntrepriseCible
 from assistant_emploi.depot.port import Depot
-from assistant_emploi.horloge import Horloge
+from assistant_emploi.horloge import PARIS, Horloge
 from assistant_emploi.suivi.suggestions import rendre_caduques_abandons, suggerer_abandons
 
 logger = logging.getLogger(__name__)
@@ -343,6 +343,36 @@ def _adaptateur(acces: AccesAts, client: Client) -> Ats:
     return registre_ats(client)[acces.ats]
 
 
+def _jour(instant: datetime | None) -> date | None:
+    """Le jour de publication annoncé par l'ATS, à Paris."""
+    if instant is None:
+        return None
+    return (instant.astimezone(PARIS) if instant.tzinfo else instant).date()
+
+
+def _completer_les_dates_de_publication(
+    session: Session, ats: str, offres: Sequence[OffreAts], connues: set[str | None]
+) -> None:
+    """La date de publication annoncée par l'ATS, posée sur les Apparitions des Offres déjà
+    connues qui n'en avaient pas (enregistrées avant la colonne, ou publiées sans date alors)."""
+    jours = {
+        o.cle_ats: jour for o in offres if o.cle_ats in connues and (jour := _jour(o.publiee_le))
+    }
+    if not jours:
+        return
+    sans_date = session.execute(
+        select(Apparition, OffreCanonique.cle_ats)
+        .join(OffreCanonique, Apparition.offre_id == OffreCanonique.id)
+        .where(
+            OffreCanonique.cle_ats.in_(jours),
+            Apparition.source == ats,
+            Apparition.publiee_le.is_(None),
+        )
+    )
+    for apparition, cle_ats in sans_date:
+        apparition.publiee_le = jours[cle_ats]
+
+
 def _enregistrer_nouvelles(
     engine: Engine,
     ats: str,
@@ -374,6 +404,7 @@ def _enregistrer_nouvelles(
                 )
                 .values(derniere_vue_le=vue_le)
             )
+            _completer_les_dates_de_publication(session, ats, offres, connues)
         for offre in offres:
             if offre.cle_ats in connues:
                 continue
@@ -389,6 +420,7 @@ def _enregistrer_nouvelles(
                 collectes=offre.champs,
                 cle_ats=offre.cle_ats,
                 fenetre=fenetre,
+                publiee_le=_jour(offre.publiee_le),
             )
             if resultat.creee:
                 motif = _motif_d_ecart(offre, vue_le, premier_passage=premier_passage)

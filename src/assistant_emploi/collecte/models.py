@@ -1,6 +1,6 @@
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Contrat, Mention, Teletravail
@@ -50,6 +50,12 @@ class OffreCanonique(Base):
         self.contrat, self.teletravail = complets.contrat, complets.teletravail
 
     @property
+    def publiee_le(self) -> date | None:
+        """La date de publication de l'Offre : la plus ancienne que ses Apparitions annoncent ;
+        `None` si aucune Source n'en donne."""
+        return min((a.publiee_le for a in self.apparitions if a.publiee_le), default=None)
+
+    @property
     def urls(self) -> list[str]:
         """Les URL de ses Apparitions, de la plus ancienne à la plus récente."""
         return [a.url for a in self.apparitions if a.url]
@@ -85,6 +91,10 @@ class Apparition(Base):
     url_normalisee: Mapped[str | None] = mapped_column(String)
     texte: Mapped[str | None] = mapped_column(Text)
     vue_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    publiee_le: Mapped[date | None] = mapped_column(Date)
+    """La date de publication que la Source annonce (ATS : `OffreAts.publiee_le` ; alertes : la
+    date de l'email, ou, d'après l'ancienneté qu'il donne, une approximation pour Indeed) ; vide
+    quand elle n'en donne pas."""
     message_releve_id: Mapped[int | None] = mapped_column(ForeignKey("message_releve.id"))
     """L'email d'alerte qui l'a montrée ; vide hors des alertes."""
     mentions: Mapped[list[Mention]] = mapped_column(JSON, default=list, server_default="[]")

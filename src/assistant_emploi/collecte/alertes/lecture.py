@@ -63,10 +63,6 @@ ALERTE_ANCIENNE = "alerte de plus de 7 jours"
 le seul qu'un email récent qui la montre à nouveau efface (« hors France » reste)."""
 
 
-class AucuneOffre(ValueError):
-    """Le lecteur n'a trouvé aucune Offre dans l'email : son gabarit a sans doute changé."""
-
-
 def _en_attente():
     return select(MessageReleve.id).where(
         MessageReleve.dossier == ALERTES, MessageReleve.statut == "en_attente_de_lecture"
@@ -96,8 +92,9 @@ def lire_alertes(
     `mettre_en_file`, après le commit de leur message.
 
     Fin de lecture du message : `lu` (avec ses Offres vues et nouvelles), `sans_lecteur`, ou
-    `en_erreur` si le lecteur lève ou ne trouve aucune Offre ; l'erreur d'un message n'arrête pas
-    la lecture des suivants.
+    `en_erreur` si le lecteur lève (`AucuneOffre` : aucune carte reconnue, gabarit changé ?) ;
+    l'erreur d'un message n'arrête pas la lecture des suivants. Un email reconnu sans Offre à
+    lire (que des annonces sponsorisées) est `lu`, avec zéro Offre.
     """
     with Session(engine) as session:
         a_lire = list(session.scalars(_en_attente().order_by(MessageReleve.id)))
@@ -143,8 +140,6 @@ def _lire_un_message(
         return []
     try:
         offres = lecteur.lire(alerte)
-        if not offres:
-            raise AucuneOffre("le lecteur n'a trouvé aucune Offre (gabarit changé ?)")
     except Exception as erreur:
         logger.exception("Lecture de l'alerte %s (%s) en échec", message_id, lecteur.source)
         _noter_fin(engine, horloge, message_id, "en_erreur", lecteur.source, erreur)
@@ -247,6 +242,7 @@ def _enregistrer_offre_vue(
         collectes=offre.collectes,
         fenetre=fenetre,
         mentions=offre.mentions,
+        publiee_le=offre.publiee_le,
     )
 
 

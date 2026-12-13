@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from conftest import en_utc
@@ -261,3 +261,51 @@ def test_une_apparition_sans_contrat_ni_teletravail_ne_les_efface_pas(session):
     session.commit()
 
     assert (seconde.offre.contrat, seconde.offre.teletravail) == ("cdi", "sur_site")
+
+
+def test_la_date_de_publication_va_sur_l_apparition_et_l_offre_garde_la_plus_ancienne(session):
+    premiere = enregistrer_offre(
+        session,
+        source="indeed",
+        entreprise="Acme",
+        titre="Data Engineer",
+        ville="Paris",
+        url="https://fr.indeed.com/viewjob?jk=a1b2c3d4e5f60001",
+        vue_le=T0,
+        publiee_le=date(2026, 12, 1),
+    )
+    sans_date = enregistrer_offre(
+        session,
+        source="linkedin",
+        entreprise="Acme",
+        titre="Data Engineer",
+        ville="Paris",
+        url="https://www.linkedin.com/jobs/view/4000000001/",
+        vue_le=T0 + timedelta(hours=1),
+    )
+    plus_ancienne = enregistrer_offre(
+        session,
+        source="indeed",
+        entreprise="Acme",
+        titre="Data Engineer",
+        ville="Paris",
+        url="https://fr.indeed.com/viewjob?jk=a1b2c3d4e5f60001",
+        vue_le=T0 + timedelta(days=1),
+        publiee_le=date(2026, 11, 28),
+    )
+    session.commit()
+
+    assert premiere.apparition.publiee_le == date(2026, 12, 1)
+    assert sans_date.apparition.publiee_le is None
+    assert plus_ancienne.offre.id == premiere.offre.id
+    assert plus_ancienne.offre.publiee_le == date(
+        2026, 11, 28
+    )  # la plus ancienne de ses Apparitions
+
+
+def test_une_offre_sans_aucune_date_de_publication_n_en_a_pas(session):
+    resultat = enregistrer_offre(
+        session, source="manuel", entreprise="Acme", titre="Data Engineer", vue_le=T0
+    )
+
+    assert resultat.offre.publiee_le is None

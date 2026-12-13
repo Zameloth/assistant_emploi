@@ -9,7 +9,7 @@ import re
 from html.parser import HTMLParser
 from typing import Final
 
-from assistant_emploi.collecte.alertes.lecteur import MessageAlerte, OffreVue
+from assistant_emploi.collecte.alertes.lecteur import AucuneOffre, MessageAlerte, OffreVue
 from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Mention, Teletravail
 
 _LIEN_OFFRE = re.compile(r"^https?://(?:[\w-]+\.)*linkedin\.com/comm/jobs/view/(\d+)")
@@ -95,6 +95,8 @@ def lire_linkedin(message: MessageAlerte) -> list[OffreVue]:
     cartes = _Cartes()
     cartes.feed(message.corps_html or "")
     cartes.close()
+    if not cartes.cartes:
+        raise AucuneOffre("aucune Offre LinkedIn reconnue (gabarit changé ?)")
     offres = []
     for carte in cartes.cartes:
         entreprise, _, lieu = _propre(carte.sous_titre).partition(" · ")

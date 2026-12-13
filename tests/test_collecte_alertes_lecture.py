@@ -5,7 +5,7 @@ Le lecteur est choisi par l'expéditeur exact (`LECTEURS`) ; les tests qui simul
 panne ou un gabarit changé passent leur propre table.
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -29,6 +29,7 @@ from assistant_emploi.messagerie.port import ALERTES
 from assistant_emploi.messagerie.releve import relever
 
 FIXTURES = Path(__file__).parent / "fixtures" / "alertes" / "linkedin"
+FIXTURES_INDEED = Path(__file__).parent / "fixtures" / "alertes" / "indeed"
 INSTANT = datetime(2026, 12, 8, 9, 0, tzinfo=PARIS)
 
 
@@ -99,9 +100,9 @@ def test_un_email_linkedin_releve_devient_une_offre_et_son_apparition_mise_en_fi
 
 
 def _le_lendemain(eml: bytes) -> bytes:
-    """Le même email d'alerte, reçu le lendemain (autre Message-ID)."""
+    """Le même email d'alerte (LinkedIn ou Indeed), reçu le lendemain (autre Message-ID)."""
     return eml.replace(b"Mon, 07 Dec 2026 08:12", b"Tue, 08 Dec 2026 08:12").replace(
-        b"<alerte-linkedin-001@", b"<alerte-linkedin-002@"
+        b"-001@", b"-002@"
     )
 
 
@@ -463,9 +464,6 @@ def test_une_erreur_inattendue_sur_un_message_le_met_en_erreur_et_n_arrete_pas_l
     assert linkedin.statut == "lu"
 
 
-FIXTURES_INDEED = Path(__file__).parent / "fixtures" / "alertes" / "indeed"
-
-
 def test_un_email_indeed_releve_devient_ses_offres_non_sponsorisees_et_leurs_apparitions(
     engine, boite, horloge
 ):
@@ -480,10 +478,17 @@ def test_un_email_indeed_releve_devient_ses_offres_non_sponsorisees_et_leurs_app
         "Data Engineer (H/F)",
         "Statisticien",
     ]
+    assert [o.ville for o in offres] == ["Lyon", "Nantes", "Lille"]
     assert [(a.source, a.cle_source) for a in _apparitions(engine)] == [
         ("indeed", "indeed:a1b2c3d4e5f60101"),
         ("indeed", "indeed:a1b2c3d4e5f60102"),
         ("indeed", "indeed:a1b2c3d4e5f60103"),
+    ]
+    # L'ancienneté de l'email donne la date de publication (approximative) de l'Apparition.
+    assert [a.publiee_le for a in _apparitions(engine)] == [
+        date(2026, 12, 8),
+        date(2026, 12, 7),
+        date(2026, 11, 8),
     ]
     assert en_file == [o.id for o in offres]
     (message,) = _messages(engine)
@@ -497,13 +502,14 @@ def test_le_meme_jk_dans_une_autre_alerte_indeed_est_une_apparition_sans_doublon
     une_offre = (FIXTURES_INDEED / "une_offre.eml").read_bytes()
     _relever(boite, engine, horloge, une_offre)
     lire_alertes(engine, horloge)
+    # Même `jk`, mais titre et lieu changés : c'est le `jk` qui rapproche, pas la clé floue.
     _relever(
         boite,
         engine,
         horloge,
-        une_offre.replace(b"Mon, 07 Dec 2026 08:12", b"Tue, 08 Dec 2026 08:12").replace(
-            b"<alerte-indeed-001@", b"<alerte-indeed-002@"
-        ),
+        _le_lendemain(une_offre)
+        .replace(b"Data Scientist junior (H/F)", b"Scientifique des donn\xc3\xa9es")
+        .replace(b"Paris (75)", b"Rennes (35)"),
     )
     en_file: list[int] = []
 
@@ -514,6 +520,10 @@ def test_le_meme_jk_dans_une_autre_alerte_indeed_est_une_apparition_sans_doublon
         (offre.id, "indeed:a1b2c3d4e5f60001")
     ] * 2
     assert en_file == []
+    # « il y a 3 jours » le 7, puis le 8 : l'Offre garde la plus ancienne date annoncée.
+    assert [a.publiee_le for a in _apparitions(engine)] == [date(2026, 12, 4), date(2026, 12, 5)]
+    with Session(engine) as session:
+        assert session.get_one(OffreCanonique, offre.id).publiee_le == date(2026, 12, 4)
 
 
 def test_les_recommandations_et_le_marketing_indeed_restent_sans_lecteur(engine, boite, horloge):
@@ -532,3 +542,24 @@ def test_les_recommandations_et_le_marketing_indeed_restent_sans_lecteur(engine,
         ("sans_lecteur", None),
     ]
     assert _offres(engine) == []
+
+
+def test_un_email_indeed_de_seules_sponsorisees_est_lu_sans_offre(engine, boite, horloge):
+    _relever(boite, engine, horloge, (FIXTURES_INDEED / "que_des_sponsorisees.eml").read_bytes())
+
+    assert lire_alertes(engine, horloge) == []
+
+    (message,) = _messages(engine)
+    assert (message.statut, message.source_lecture) == ("lu", "indeed")
+    assert (message.offres_vues, message.offres_nouvelles) == (0, 0)
+    assert _offres(engine) == []
+
+
+def test_un_email_indeed_sans_aucune_carte_est_en_erreur(engine, boite, horloge):
+    _relever(boite, engine, horloge, _eml("donotreply@jobalert.indeed.com", "<vide-1@indeed.x>"))
+
+    lire_alertes(engine, horloge)
+
+    (message,) = _messages(engine)
+    assert message.statut == "en_erreur"
+    assert "aucune Offre" in message.erreur_lecture

@@ -42,11 +42,18 @@ class OffreVue:
     texte: str | None = None
     """Le texte partiel de l'Offre (extrait de description) quand l'email en donne un."""
     mentions: tuple[Mention, ...] = ()
-    publiee_vers: date | None = None
-    """La date de publication approximative quand l'email ne donne qu'une ancienneté (« il y a
-    3 jours »), comptée depuis `MessageAlerte.recu_le`. Pas encore enregistrée : le socle n'a
-    aucun champ où la poser."""
+    publiee_le: date | None = None
+    """La date de publication que la Source annonce ; elle va sur l'Apparition. Quand l'email ne
+    donne qu'une ancienneté (Indeed : « il y a 3 jours »), c'est une approximation : le jour du
+    message (à Paris) moins l'ancienneté."""
+
+
+class AucuneOffre(ValueError):
+    """Le lecteur ne reconnaît aucune carte d'Offre dans l'email : son gabarit a sans doute
+    changé. Un email reconnu qui ne montre aucune Offre à lire (que des annonces sponsorisées)
+    n'est pas cette erreur : le lecteur rend alors une liste vide."""
 
 
 LireAlerte = Callable[[MessageAlerte], list[OffreVue]]
-"""Un lecteur : il lève une exception sur un email qu'il ne comprend pas."""
+"""Un lecteur : il lève une exception (`AucuneOffre` si aucune carte) sur un email qu'il ne
+comprend pas, et rend une liste vide pour un email qu'il comprend mais qui n'a rien à lire."""

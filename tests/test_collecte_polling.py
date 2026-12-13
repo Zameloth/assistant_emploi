@@ -14,12 +14,12 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.adequation.models import Adequation
 from assistant_emploi.collecte.ats import ClientEnregistre, Reponse
-from assistant_emploi.collecte.models import OffreCanonique
+from assistant_emploi.collecte.models import Apparition, OffreCanonique
 from assistant_emploi.collecte.polling import poller_entreprises_cibles
 from assistant_emploi.collecte.service import en_utc, enregistrer_offre
 from assistant_emploi.depot.factice import depot_factice
@@ -113,6 +113,47 @@ def test_seules_les_nouvelles_offres_du_board_sont_enregistrees_pour_l_adequatio
         )
         assert offre.texte_le_plus_long  # le texte complet de l'ATS est déjà là
         assert offre.apparitions[0].source == "greenhouse"
+
+
+def _publiees(engine) -> dict[str, dt.date | None]:
+    with Session(engine) as session:
+        return {
+            o.cle_ats: o.publiee_le
+            for o in session.scalars(select(OffreCanonique).order_by(OffreCanonique.id))
+        }
+
+
+def test_la_date_de_publication_de_l_ats_va_sur_l_apparition_a_sa_creation(
+    engine, entreprises, horloge
+):
+    depot = entreprises(ROBOTIQUE)
+    client = ClientEnregistre({GH: Reponse(200, _json("greenhouse_board.json"))})
+
+    poller_entreprises_cibles(depot, engine, client, horloge)
+
+    assert _publiees(engine) == {
+        "greenhouse:exemple-robotique:2106255280": dt.date(2026, 11, 10),
+        "greenhouse:exemple-robotique:1083376959": dt.date(2026, 11, 11),
+        "greenhouse:exemple-robotique:7217924665": dt.date(2026, 11, 10),
+    }
+
+
+def test_une_offre_deja_en_base_sans_date_de_publication_la_recoit_au_passage_suivant(
+    engine, entreprises, horloge
+):
+    depot = entreprises(ROBOTIQUE)
+    client = ClientEnregistre({GH: Reponse(200, _json("greenhouse_board.json"))})
+    poller_entreprises_cibles(depot, engine, client, horloge)
+    with Session(engine) as session, session.begin():
+        for apparition in session.scalars(select(Apparition)):
+            apparition.publiee_le = None  # des Offres enregistrées avant la colonne
+    horloge.avancer(timedelta(hours=2))
+
+    poller_entreprises_cibles(depot, engine, client, horloge)
+
+    assert set(_publiees(engine).values()) == {dt.date(2026, 11, 10), dt.date(2026, 11, 11)}
+    with Session(engine) as session:
+        assert session.scalar(select(func.count()).select_from(Apparition)) == 3  # aucune de plus
 
 
 CADENCE = """\

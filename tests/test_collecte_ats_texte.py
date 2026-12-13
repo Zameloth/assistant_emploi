@@ -123,6 +123,20 @@ def test_le_teletravail_se_lit_aussi_dans_un_libelle_ou_des_drapeaux():
         ("Remote - France", None),
         ("United States Remote", None),
         ("", None),
+        # Les lieux d'Indeed : le département et l'arrondissement ne sont pas la ville.
+        ("Paris (75)", "Paris"),
+        ("Paris 4e (75)", "Paris"),
+        ("Lyon 3e - 69", "Lyon"),
+        ("Paris 15e - 75", "Paris"),
+        ("Lyon 1er - 69", "Lyon"),
+        ("Ajaccio - 2A", "Ajaccio"),
+        ("Brières-les-Scellés (91)", "Brières-les-Scellés"),
+        # Un chiffre qui n'est ni un département ni un arrondissement reste refusé.
+        ("75008 Paris", None),
+        ("2 rue de la Paix", None),
+        ("Paris 75008", None),
+        ("(75)", None),
+        ("75", None),
     ],
 )
 def test_la_ville_n_est_extraite_que_d_un_lieu_non_ambigu(lieu, ville):
