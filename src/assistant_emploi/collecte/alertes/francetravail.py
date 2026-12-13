@@ -3,14 +3,15 @@
 Chaque Offre est une carte repérée par son lien `candidat.francetravail.fr/offres/recherche/
 detail/<id>` : ce lien porte le titre, puis (après un `<br>`) le lieu « <département> - <ville> »
 (« 75 - Paris 13e Arrondissement »), précédé de « <entreprise> - » quand France Travail la connaît
-(deux `<span>` au lieu d'un). Viennent ensuite deux lignes (`line-height: 1.35`) : le contrat
-et le salaire (« Non renseigné » : inconnu), l'extrait de description (un `<p>` tronqué par « ... »,
-gardé comme texte partiel) et « Offre n°<id> ».
+(deux `<span>` au lieu d'un). Viennent ensuite deux lignes (`line-height: 1.35`), repérées par
+leur icône : `icon-sm-edit` pour le contrat (« Profession libérale » : freelance), `icon-sm-clock`
+pour le salaire (« Non renseigné » : inconnu) ; puis l'extrait de description (un `<p>` tronqué par
+« ... », gardé comme texte partiel) et « Offre n°<id> ».
 
 L'URL de l'Offre est reconstruite de l'ID seul (`analyser_url` : clé de Source
 `francetravail:<id>`), sans les paramètres de suivi du lien. L'entreprise est celle du partenaire
 que France Travail relaie : quand l'email ne la donne pas, elle reste vide (l'Offre n'a alors pas de
-clé floue : voir `Lecteur.entreprise_facultative`). L'email ne donne pas de date de publication.
+clé floue : voir `Lecteur.champs_requis`). L'email ne donne pas de date de publication.
 Aucune carte : `AucuneOffre`.
 """
 
@@ -31,7 +32,7 @@ class _Carte:
         self.lien = lien
         self.titre = ""
         self.segments: list[str] = []
-        self.lignes: list[str] = []
+        self.lignes: dict[str, str] = {}
         self.extrait = ""
         self.numero: str | None = None
 
@@ -45,6 +46,7 @@ class _Cartes(HTMLParser):
         self._dans_lien = False
         self._apres_br = False
         self._champ: str | None = None
+        self._icone = ""
         self._dans_segment = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -55,13 +57,15 @@ class _Cartes(HTMLParser):
             if _est_un_lien_d_offre(lien):
                 self.cartes.append(_Carte(lien))
                 self._dans_lien, self._apres_br = True, False
+        elif tag == "img" and (m := _ICONE.search(attributs.get("src") or "")):
+            self._icone = m[1]
         elif tag == "br" and self._dans_lien:
             self._apres_br = True
         elif tag == "span" and self._dans_lien and self._apres_br:
             self.cartes[-1].segments.append("")
             self._dans_segment = True
         elif self.cartes and tag == "span" and "line-height: 1.35" in style:
-            self.cartes[-1].lignes.append("")
+            self.cartes[-1].lignes[self._icone] = ""
             self._champ = "ligne"
         elif self.cartes and tag == "p" and "margin-top:8px" in style:
             self._champ = "extrait"
@@ -77,7 +81,7 @@ class _Cartes(HTMLParser):
         if self.cartes and (m := _NUMERO.search(data)):
             self.cartes[-1].numero = m[1]
         if self._champ == "ligne":
-            self.cartes[-1].lignes[-1] += data
+            self.cartes[-1].lignes[self._icone] += data
         elif self._champ == "extrait":
             self.cartes[-1].extrait += data
         if not self._dans_lien:
@@ -89,6 +93,7 @@ class _Cartes(HTMLParser):
             self.cartes[-1].titre += data
 
 
+_ICONE = re.compile(r"/icon-sm-(\w+)\.png")
 _NUMERO = re.compile(r"Offre n°\s*([0-9A-Za-z]+)")
 
 
@@ -109,16 +114,16 @@ def _extrait(texte: str) -> str | None:
 
 
 def _offre(carte: _Carte) -> OffreVue:
-    """Les deux lignes viennent dans l'ordre contrat, salaire. Un contrat inconnu (« Profession
-    libérale ») reste inconnu."""
+    """Le contrat et le salaire se reconnaissent à leur icône (`edit`, `clock`). Un contrat hors
+    vocabulaire (« autre ») reste inconnu."""
     reference = analyser_url(carte.lien)
     identifiant = (reference.id_source if reference else None) or carte.numero
-    contrat, salaire, *_ = [*(_propre(ligne) for ligne in carte.lignes), "", ""]
-    contrat = normaliser_contrat(contrat)
+    contrat = normaliser_contrat(_propre(carte.lignes.get("edit", "")))
+    salaire = _propre(carte.lignes.get("clock", ""))
     *avant, lieu = [_propre(segment) for segment in carte.segments] or [""]
     return OffreVue(
         titre=_propre(carte.titre),
-        entreprise=avant[0].removesuffix(" -").strip() if avant else "",
+        entreprise=_entreprise(avant[0]) if avant else "",
         lieu=_lieu(lieu),
         url=_URL.format(identifiant) if identifiant else None,
         collectes=ChampsCollectes(contrat=None if contrat == "autre" else contrat),
@@ -127,13 +132,22 @@ def _offre(carte: _Carte) -> OffreVue:
     )
 
 
+def _entreprise(segment: str) -> str:
+    """« Entreprise - » (le tiret sépare du lieu), sans le suffixe pays « - FRANCE »."""
+    nom = segment.removesuffix(" -").strip()
+    return re.sub(r"\s+-\s+france$", "", nom, flags=re.IGNORECASE)
+
+
 _LIEU = re.compile(r"(?P<departement>\d{2,3}|2[AB]) - (?P<ville>.+?)(?: Arrondissement)?")
 
 
 def _lieu(lieu: str) -> str:
     """« 75 - Paris 13e Arrondissement » devient « Paris 13e - 75 », la forme des autres Sources
-    dont `extraire_ville` tire la ville."""
+    dont `extraire_ville` tire la ville. Le département 99 (l'étranger, « 99 - Belgique ») donne
+    « étranger, Belgique » : hors France, et le pays n'est pas une ville."""
     if m := _LIEU.fullmatch(lieu):
+        if m["departement"] == "99":  # le département de l'étranger : « ville » est le pays
+            return f"étranger, {m['ville']}"
         return f"{m['ville']} - {m['departement']}"
     return lieu
 

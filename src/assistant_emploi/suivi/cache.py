@@ -119,10 +119,14 @@ def inscrire(
 def historique_entreprise(session: Session, entreprise: str) -> list[CandidatureResumee]:
     """Les Candidatures chez cette entreprise, des plus anciennes aux plus récentes, pour
     l'Adéquation et le Digest (« déjà candidaté chez X, sans réponse, le … »). Le nom est
-    comparé normalisé (casse, accents, forme juridique)."""
+    comparé normalisé (casse, accents, forme juridique). Une entreprise inconnue (Offre France
+    Travail sans entreprise) n'a pas d'historique : son nom vide ne la rapproche de rien."""
+    nom = normaliser_entreprise(entreprise)
+    if not nom:
+        return []
     lignes = session.scalars(
         select(CandidatureEnCache)
-        .where(CandidatureEnCache.entreprise_normalisee == normaliser_entreprise(entreprise))
+        .where(CandidatureEnCache.entreprise_normalisee == nom)
         .order_by(CandidatureEnCache.creee_le, CandidatureEnCache.dossier)
     )
     return [_candidature(ligne) for ligne in lignes]

@@ -55,10 +55,10 @@ class Lecteur:
     source: str
     """La Source des Apparitions que crée le lecteur (`linkedin`, `indeed`…)."""
     lire: LireAlerte
-    entreprise_facultative: bool = False
-    """Vrai si l'email ne donne pas toujours l'entreprise (France Travail relaie l'Offre d'un
-    partenaire, et ne la nomme pas toujours) : une Offre nouvelle est alors créée sans entreprise,
-    que seul le titre requiert. Elle n'a pas de clé floue : seul son ID la rapproche d'une autre."""
+    champs_requis: tuple[str, ...] = ("entreprise", "titre")
+    """Ce qu'une Offre vue doit porter pour être créée (voir `enregistrer_offre`). France Travail
+    relaie l'Offre d'un partenaire et ne le nomme pas toujours : il n'exige que le titre. Une Offre
+    sans entreprise n'a pas de clé floue : seul son ID la rapproche d'une autre."""
 
 
 LECTEURS: Final[Mapping[str, Lecteur]] = {
@@ -68,7 +68,7 @@ LECTEURS: Final[Mapping[str, Lecteur]] = {
     "alerte@emails.hellowork.com": Lecteur("hellowork", lire_hellowork),
     "notification@emails.hellowork.com": Lecteur("hellowork", lire_hellowork),
     "nepasrepondre@offre.francetravail.fr": Lecteur(
-        "francetravail", lire_francetravail, entreprise_facultative=True
+        "francetravail", lire_francetravail, champs_requis=("titre",)
     ),
 }
 """Le lecteur de chaque expéditeur d'alertes, par adresse exacte (en minuscules). Un expéditeur
@@ -251,7 +251,6 @@ def _enregistrer_les_offres(
     """Enregistre les Offres vues du message et le marque `lu`, en une transaction ; renvoie les
     Offres créées à mettre en file. Une erreur d'enregistrement met le message `en_erreur`."""
     source = lecteur.source
-    champs_requis = ("titre",) if lecteur.entreprise_facultative else ("entreprise", "titre")
     ancienne = horloge.maintenant() - vue_le > DELAI_ALERTE_RECENTE
     with Session(engine) as session, session.begin():
         message = session.get_one(MessageReleve, message_id)
@@ -265,7 +264,7 @@ def _enregistrer_les_offres(
             with session.begin_nested():  # une erreur n'annule que les Offres de ce message
                 for offre in offres:
                     resultat = _enregistrer_offre_vue(
-                        session, offre, source, vue_le, fenetre, champs_requis
+                        session, offre, source, vue_le, fenetre, lecteur.champs_requis
                     )
                     resultat.apparition.message_releve_id = message.id
                     if resultat.creee:

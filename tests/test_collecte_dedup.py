@@ -121,6 +121,34 @@ def test_deux_offres_de_meme_intitule_dans_un_meme_ats_restent_distinctes():
     assert dedupliquer(entrante(cle_ats="greenhouse:acme:2"), [existante]) is None
 
 
+def test_deux_id_de_la_meme_source_ne_fusionnent_jamais_par_la_cle_floue():
+    for source in ("francetravail", "hellowork", "linkedin"):
+        existante = connue(cles_source=frozenset({f"{source}:1"}))
+
+        assert dedupliquer(entrante(cle_source=f"{source}:2"), [existante]) is None, source
+
+
+def test_deux_id_de_sources_differentes_fusionnent_par_la_cle_floue():
+    existante = connue(cles_source=frozenset({"hellowork:1"}))
+
+    correspondance = dedupliquer(entrante(cle_source="francetravail:2"), [existante])
+
+    assert correspondance is not None
+    assert correspondance.niveau == Niveau.FLOUE
+
+
+def test_l_offre_deja_fusionnee_de_deux_sources_refuse_un_troisieme_id_de_l_une_d_elles():
+    existante = connue(cles_source=frozenset({"hellowork:1", "francetravail:2"}))
+
+    assert dedupliquer(entrante(cle_source="francetravail:3"), [existante]) is None
+
+
+def test_une_offre_sans_id_de_source_fusionne_par_la_cle_floue_avec_une_offre_a_id():
+    existante = connue(cles_source=frozenset({"hellowork:1"}))
+
+    assert dedupliquer(entrante(), [existante]) is not None
+
+
 def test_la_cle_floue_rattache_une_offre_sans_id_ats_a_une_offre_avec_id_ats():
     existante = connue(cle_ats="greenhouse:acme:1")
 

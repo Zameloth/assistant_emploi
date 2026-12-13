@@ -408,6 +408,18 @@ def test_une_entreprise_differente_de_l_offre_echoue():
     assert (c.details[0].code, c.details[0].macro) == ("entreprise_incoherente", "entreprise")
 
 
+def test_une_offre_sans_entreprise_connue_saute_la_verification_de_l_entreprise_seule():
+    sans_entreprise = OFFRE.model_copy(update={"entreprise": ""})
+    lettre = _avec_entreprise_et_poste("Atelier Quantique", "Data Scientist junior")
+    mauvais_poste = _avec_entreprise_et_poste("Atelier Quantique", "Responsable marketing")
+
+    ok = check(verifier(lettre=lettre, offre=sans_entreprise), CheckId.ENTREPRISE_POSTE)
+    echec = check(verifier(lettre=mauvais_poste, offre=sans_entreprise), CheckId.ENTREPRISE_POSTE)
+
+    assert ok.status == CheckStatus.OK  # l'entreprise écrite par l'agent n'a rien à contredire
+    assert [d.code for d in echec.details] == ["poste_incoherent"]  # le poste reste vérifié
+
+
 def test_un_poste_different_de_l_offre_echoue():
     lettre = _avec_entreprise_et_poste("Lumen Analytics", "Responsable marketing")
 

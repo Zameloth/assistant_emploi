@@ -415,6 +415,8 @@ def _entreprise_poste(
         ecrit = next((t.valeur for t in textes if (t.document, t.macro) == ("lettre", macro)), None)
         if ecrit is None:
             continue
+        if macro == "entreprise" and not attendu.strip():
+            continue  # l'Offre n'a pas d'entreprise connue (France Travail) : rien à contredire
         if macro == "entreprise":
             coherent = entreprise_coherente(attendu, ecrit)
         else:

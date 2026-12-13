@@ -371,7 +371,7 @@ def _message(
         "## Offre",
         "",
         f"Intitulé : {offre.intitule}",
-        f"Entreprise : {offre.entreprise}",
+        f"Entreprise : {offre.entreprise or 'inconnue'}",
         f"Lieu : {offre.ville or 'inconnu'}",
         "",
         offre.texte or "(Texte complet indisponible.)",

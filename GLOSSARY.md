@@ -21,7 +21,7 @@ Une Offre que le board de sa Source listait et ne liste plus, lu avec succès pl
 _Avoid_: expirée, retirée (réservé au retrait d'une Entreprise cible)
 
 **Offre canonique**:
-L'enregistrement unique qui représente une Offre dans l'assistant, quelle que soit la Source : la déduplication y rattache chaque Apparition. C'est elle qu'on évalue, qu'on trie et à laquelle on candidate. Elle porte le contrat et le télétravail trouvés à la collecte (inconnus tant qu'aucune Apparition ne les apporte) ; une valeur connue n'est jamais écrasée.
+L'enregistrement unique qui représente une Offre dans l'assistant, quelle que soit la Source : la déduplication y rattache chaque Apparition. C'est elle qu'on évalue, qu'on trie et à laquelle on candidate. Elle porte le contrat et le télétravail trouvés à la collecte (inconnus tant qu'aucune Apparition ne les apporte) ; une valeur connue n'est jamais écrasée. Son entreprise peut être inconnue (vide) : les emails France Travail relaient l'Offre d'un partenaire sans toujours le nommer. Une telle Offre n'a pas de clé floue, ne s'unit à une autre que par son ID de Source, et n'a ni historique de Candidatures chez l'entreprise, ni vérification de l'entreprise de la lettre.
 _Avoid_: offre maître, offre dédupliquée
 
 **Entreprise cible**:

@@ -102,7 +102,8 @@ def enregistrer_offre(
 
     `vue_le` est fourni par l'appelant et doit porter un fuseau. Lève `InformationsManquantes`
     si l'Offre est inconnue et que l'un des `champs_requis` (parmi `entreprise`, `titre`, `ville`)
-    est vide ; seuls l'entreprise et le titre sont nécessaires pour créer une Offre.
+    est vide ; par défaut l'entreprise et le titre sont nécessaires pour créer une Offre (le lecteur
+    France Travail, dont l'email ne nomme pas toujours l'entreprise, n'exige que le titre).
 
     Les champs `collectes` (contrat, télétravail), quand la collecte les connaît, sont posés sur
     l'Offre créée ; sur une Offre existante ils ne comblent que ce qui était inconnu (jamais

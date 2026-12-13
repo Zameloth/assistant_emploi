@@ -56,7 +56,7 @@ def test_le_contrat_le_salaire_et_l_extrait_sont_lus_sans_date():
     assert [(o.collectes.contrat, o.salaire_affiche) for o in offres] == [
         ("cdi", None),  # « Non renseigné » : inconnu
         ("cdd", "Mensuel de 3500 Euros à 4200 Euros sur 12 mois"),
-        (None, None),  # « Profession libérale » n'est pas un contrat du vocabulaire
+        ("freelance", None),  # « Profession libérale »
     ]
     assert offres[0].texte is not None
     assert offres[0].texte.startswith("Contexte\nNous recherchons un(e) Data Scientist")
@@ -81,7 +81,6 @@ def test_une_alerte_de_dix_offres_les_donne_toutes_et_seulement_elles():
         "Île-de-France",  # une région seule : pas de ville
         "Lyon 3e - 69",
     ]
-    assert [o.entreprise for o in offres if o.entreprise] == ["Société Imaginaire - FRANCE"]
 
 
 def test_un_email_sans_aucune_carte_leve_aucune_offre():
@@ -101,3 +100,33 @@ def test_un_lien_sans_id_se_replie_sur_le_numero_d_offre_du_texte():
     offres = lire_francetravail(message)
 
     assert [o.url for o in offres] == [_offre(8100001), _offre(8100002), _offre(8100003)]
+
+
+def test_le_contrat_et_le_salaire_se_reperent_a_leur_icone_pas_a_leur_ordre():
+    html = _message("trois_offres.eml").corps_html or ""
+    # Plus d'icône de contrat sur la 2e carte : sa ligne de salaire ne devient pas son contrat.
+    sans_icone = html.replace("icon-sm-edit.png", "icon-sm-autre.png", 2)
+    message = replace(_message("trois_offres.eml"), corps_html=sans_icone)
+
+    offres = lire_francetravail(message)
+
+    assert [o.collectes.contrat for o in offres] == [None, None, "freelance"]
+    assert offres[1].salaire_affiche == "Mensuel de 3500 Euros à 4200 Euros sur 12 mois"
+
+
+def test_le_departement_99_est_un_lieu_a_l_etranger():
+    html = _message("dix_offres.eml").corps_html or ""
+    message = replace(
+        _message("dix_offres.eml"),
+        corps_html=html.replace("69 - Lyon 3e Arrondissement", "99 - Belgique"),
+    )
+
+    *_, derniere = lire_francetravail(message)
+
+    assert derniere.lieu == "étranger, Belgique"  # hors France, et le pays n'est pas une ville
+
+
+def test_le_suffixe_pays_de_l_entreprise_est_retire():
+    offres = lire_francetravail(_message("dix_offres.eml"))
+
+    assert [o.entreprise for o in offres if o.entreprise] == ["Société Imaginaire"]

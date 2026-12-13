@@ -751,7 +751,7 @@ def test_une_alerte_france_travail_donne_des_offres_reconnues_par_l_id_france_tr
     assert [(o.entreprise, o.titre, o.ville, o.contrat) for o in offres] == [
         ("Lumen Analytics", "Data Scientist H/F", "Paris", "cdi"),
         ("", "Ingénieur(e) Machine Learning (H/F)", "Neuilly-sur-Seine", "cdd"),  # sans entreprise
-        ("Atelier Fictif & Associés", "Consultant Data - Mission freelance", "Paris", None),
+        ("Atelier Fictif & Associés", "Consultant Data - Mission freelance", "Paris", "freelance"),
     ]
     apparitions = _apparitions(engine)
     assert [(a.source, a.cle_source) for a in apparitions] == [
@@ -806,3 +806,71 @@ def test_une_offre_france_travail_rejoint_la_meme_offre_vue_chez_hellowork_par_l
     hellowork, france_travail, *_ = (a for a in _apparitions(engine) if a.offre_id == 1)
     assert (hellowork.source, france_travail.source) == ("hellowork", "francetravail")
     assert len(en_file) == 2
+
+
+def test_une_offre_france_travail_a_l_etranger_est_ecartee_hors_france(engine, boite, horloge):
+    eml = _francetravail("trois_offres.eml").replace(
+        b"75 - Paris 15e Arrondissement", b"99 - Belgique"
+    )
+    _relever(boite, engine, horloge, eml)
+    en_file: list[int] = []
+
+    lire_alertes(engine, horloge, mettre_en_file=en_file.extend)
+
+    belge, *autres = _offres(engine)
+    assert (belge.ville, belge.ecartee_du_pre_tri) == ("", "hors France")
+    assert [o.ecartee_du_pre_tri for o in autres] == [None, None]
+    assert en_file == [o.id for o in autres]
+
+
+def test_deux_offres_france_travail_de_meme_entreprise_titre_et_ville_restent_deux_offres(
+    engine, boite, horloge
+):
+    # La 3e carte reprend l'entreprise, le titre et la ville de la 1re : une autre annonce (autre
+    # ID) au titre générique, que la clé floue ne doit pas absorber.
+    eml = (
+        _francetravail("trois_offres.eml")
+        .replace(b"Consultant Data - Mission freelance", b"Data Scientist H/F")
+        .replace("Atelier Fictif &amp; Associés".encode(), b"Lumen Analytics")
+    )
+    _relever(boite, engine, horloge, eml)
+
+    lire_alertes(engine, horloge)
+
+    assert [o.titre for o in _offres(engine)].count("Data Scientist H/F") == 2
+    assert len(_offres(engine)) == 3
+
+
+def test_deux_offres_hellowork_de_meme_entreprise_titre_et_ville_restent_deux_offres(
+    engine, boite, horloge
+):
+    eml = (
+        _hellowork("alerte.eml")
+        .replace(b"Data Analyst Junior H/F", b"Data Scientist H/F")
+        .replace(b"Atelier Fictif", b"Lumen Analytics")
+        .replace(b"Lyon 3e - 69", b"Paris 15e - 75")
+    )
+    liens = LiensDeSuiviFactice({_lien(n): _offre_hellowork(7100000 + n) for n in (2, 3)})
+    _relever(boite, engine, horloge, eml)
+
+    lire_alertes(engine, horloge, liens=liens)
+
+    assert [(o.entreprise, o.titre, o.ville) for o in _offres(engine)].count(
+        ("Lumen Analytics", "Data Scientist H/F", "Paris")
+    ) == 2
+    assert len(_offres(engine)) == 3
+
+
+def test_une_carte_hellowork_sans_entreprise_met_toujours_le_message_en_erreur(
+    engine, boite, horloge
+):
+    eml = _hellowork("alerte.eml").replace(b"Atelier Fictif", b"")
+    liens = LiensDeSuiviFactice({_lien(n): _offre_hellowork(7100000 + n) for n in (2, 3)})
+    _relever(boite, engine, horloge, eml)
+
+    lire_alertes(engine, horloge, liens=liens)
+
+    (message,) = _messages(engine)
+    assert message.statut == "en_erreur"
+    assert "entreprise" in message.erreur_lecture
+    assert _offres(engine) == []

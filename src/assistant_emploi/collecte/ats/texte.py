@@ -137,7 +137,8 @@ _CONTRATS: list[tuple[Contrat, set[str]]] = [
                     "apprentice", "apprenticeship"}),
     ("stage", {"intern", "interns", "internship", "stage", "stagiaire"}),
     ("interim", {"interim", "intérim", "temp", "staffing"}),
-    ("freelance", {"freelance", "contractor", "indépendant", "independant", "independent"}),
+    ("freelance", {"freelance", "contractor", "indépendant", "independant", "independent",
+                  "libérale", "liberale"}),
     ("cdd", {"cdd", "temporary", "fixed", "short"}),
     ("cdi", {"cdi", "permanent", "permanente"}),
 ]  # fmt: skip
@@ -160,7 +161,7 @@ def normaliser_contrat(libelle: str | None) -> Contrat | None:
 
 _SEPARATEURS_DE_LIEUX = re.compile(r";|/|\||&|\+|\b(?:or|ou|and|et)\b|\boffice\b", re.IGNORECASE)
 _PAS_UNE_VILLE = re.compile(
-    r"remote|télétravail|hybrid|\d|\b(?:emea|europe|worldwide)\b", re.IGNORECASE
+    r"remote|télétravail|hybrid|[ée]tranger|\d|\b(?:emea|europe|worldwide)\b", re.IGNORECASE
 )
 _PAYS = {"france", "fr", "united states", "usa", "us", "united kingdom", "uk"}
 _REGIONS = {
@@ -214,7 +215,8 @@ _ETRANGER = re.compile(
     r"danemark|finland|finlande|estonia|czech republic|czechia|romania|roumanie|greece|"
     r"grece|turkey|turquie|israel|india|inde|china|chine|japan|japon|singapore|"
     r"singapour|australia|australie|new zealand|south africa|nigeria|kenya|egypt|"
-    r"united arab emirates|uae|dubai|morocco|tunisia|vietnam|philippines|indonesia|"
+    r"belgium|belgique|luxembourg|etranger|united arab emirates|uae|dubai|morocco|tunisia|"
+    r"vietnam|philippines|indonesia|"
     r"korea|taiwan|hong kong|"
     # grandes villes, souvent données seules
     r"london|londres|manchester|edinburgh|dublin|berlin|munich|munchen|hamburg|frankfurt|"

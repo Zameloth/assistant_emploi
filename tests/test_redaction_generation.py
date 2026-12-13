@@ -878,3 +878,14 @@ def test_de_bout_en_bout_une_offre_en_anglais_utilise_le_contenu_anglais(
     assert [a.code for a in lu.rapport.avertissements] == ["template_d_une_autre_langue"]
     assert lu.erreur_passe is None
     assert lu.passe.affirmations, "la Passe de vérification a suivi la génération"
+
+
+def test_une_offre_sans_entreprise_connue_est_decrite_comme_inconnue_a_la_redaction():
+    from datetime import date
+
+    from assistant_emploi.redaction.generation import _message
+    from assistant_emploi.redaction.modeles import OffreVisee
+
+    offre = OffreVisee(entreprise="", intitule="Data Scientist H/F", langue="fr")
+
+    assert "Entreprise : inconnue" in _message(offre, date(2026, 12, 8))

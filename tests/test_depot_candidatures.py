@@ -104,6 +104,15 @@ def test_creer_une_candidature_ecrit_son_suivi_en_preparation_et_le_pousse(depot
     assert fichiers == ["Candidatures/Pixelia_2026-12-03/suivi.yaml"]
 
 
+def test_une_candidature_sans_entreprise_connue_a_un_dossier_et_un_commit_lisibles(depot, distant):
+    dossier = depot.creer_candidature(_nouvelle(entreprise=""))
+
+    assert dossier == "Entreprise-inconnue_2026-12-03"
+    assert depot.suivi(dossier).offre.entreprise == ""
+    message, _ = _dernier_commit(distant)
+    assert message == "Candidature : création (entreprise inconnue)"
+
+
 def test_deux_candidatures_chez_la_meme_entreprise_le_meme_jour_ont_des_dossiers_distincts(depot):
     premiere = depot.creer_candidature(_nouvelle())
     seconde = depot.creer_candidature(_nouvelle(note="Seconde Offre, même jour."))

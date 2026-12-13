@@ -2,7 +2,9 @@
 
 Cascade : ID ATS (`<ats>:<slug>:<id>`), puis ID Source (`linkedin:<id>`, `indeed:<jk>`), puis
 URL d'Apparition normalisée, puis clé floue (entreprise + titre + ville normalisés) dans une
-fenêtre de temps configurable.
+fenêtre de temps configurable. La clé floue ne rapproche jamais deux ID différents de la même
+Source (deux annonces d'un même ESN au même titre générique, dans la même ville) : elle ne
+rapproche que des Sources différentes, ou une Offre sans ID de Source.
 
 La fenêtre est glissante : elle se mesure depuis la dernière vue de l'Offre canonique, pas
 depuis sa création. Une Offre revue en continu reste donc la même Offre.
@@ -100,6 +102,16 @@ def cle_floue(entreprise: str, titre: str, ville: str) -> tuple[str, str, str] |
     return e, t, normaliser_ville(ville)
 
 
+def _source(cle_source: str) -> str:
+    return cle_source.split(":", 1)[0]
+
+
+def _meme_source_autre_id(cle_source: str, cles_source: Iterable[str]) -> bool:
+    """L'Offre connue porte déjà un autre ID de la même Source que `cle_source` (l'égalité exacte
+    est réglée avant, au niveau Source)."""
+    return any(c != cle_source and _source(c) == _source(cle_source) for c in cles_source)
+
+
 def dedupliquer(
     entrante: OffreEntrante,
     offres: Iterable[OffreConnue],
@@ -133,6 +145,8 @@ def dedupliquer(
             continue
         if entrante.cle_ats and offre.cle_ats and entrante.cle_ats != offre.cle_ats:
             continue  # deux postes distincts d'un même ATS
+        if entrante.cle_source and _meme_source_autre_id(entrante.cle_source, offre.cles_source):
+            continue  # deux annonces distinctes d'une même Source (un titre générique partagé)
         if abs(entrante.vue_le - offre.derniere_vue_le) > fenetre:
             continue
         if confirmer is not None and not confirmer(entrante, offre):

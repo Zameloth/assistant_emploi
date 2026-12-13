@@ -31,6 +31,7 @@ from assistant_emploi.texte import detecter_langue
         ("Contrat de professionnalisation", "contrat_pro"),
         ("CONTRACTOR", "freelance"),
         ("Freelance", "freelance"),
+        ("Profession libérale", "freelance"),
         ("Intérim", "interim"),
         ("Volunteer", "autre"),
         ("International", "autre"),
@@ -151,6 +152,7 @@ def test_le_teletravail_se_lit_aussi_dans_un_libelle_ou_des_drapeaux():
         ("Paris 75008", None),
         ("(75)", None),
         ("75", None),
+        ("étranger, Belgique", None),  # le département 99 de France Travail
     ],
 )
 def test_la_ville_n_est_extraite_que_d_un_lieu_non_ambigu(lieu, ville):
@@ -197,6 +199,9 @@ def test_les_contrats_normalises_par_les_ats_sont_ceux_des_criteres_eliminatoire
         ("Austin, TX", True),
         ("New York ; San Francisco", True),
         ("Barcelona, Spain", True),
+        ("Bruxelles, Belgique", True),
+        ("Luxembourg", True),
+        ("Mons, étranger", True),  # le département 99 de France Travail
     ],
 )
 def test_un_lieu_n_est_hors_de_france_que_sans_ambiguite(lieu, hors_france):

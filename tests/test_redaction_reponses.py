@@ -434,3 +434,16 @@ def test_une_question_sur_un_sujet_de_la_liste_recoit_un_aveu_honnete_signale_sa
     assert [s.statut for s in question.signalements if s.code == "terme_en_negation"] == [
         "negation"
     ]
+
+
+def test_une_offre_sans_entreprise_connue_est_decrite_comme_inconnue_a_la_reponse():
+    from assistant_emploi.redaction.formulaire import QuestionLue
+    from assistant_emploi.redaction.modeles import OffreVisee
+    from assistant_emploi.redaction.reponses import _message
+
+    offre = OffreVisee(entreprise="", intitule="Data Scientist H/F", langue="fr")
+    question = QuestionLue.model_construct(
+        nature="question", question="Pourquoi nous ?", limite=None, retour=None
+    )
+
+    assert "Entreprise : inconnue" in _message(question, offre, None, [])

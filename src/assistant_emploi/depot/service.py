@@ -512,7 +512,12 @@ class ServiceDepot:
             cree.append(dossier)
             return [chemin.relative_to(racine).as_posix()]
 
-        self.ecrire(f"Candidature : création chez {nouvelle.offre.entreprise}", creer)
+        chez = (
+            f"chez {nouvelle.offre.entreprise}"
+            if nouvelle.offre.entreprise
+            else "(entreprise inconnue)"
+        )
+        self.ecrire(f"Candidature : création {chez}", creer)
         return cree[0]
 
     def importer_candidatures(self, importees: list[CandidatureImportee]) -> bool:
@@ -1143,7 +1148,7 @@ def _verifier_import(candidatures: Path, importees: list[CandidatureImportee]) -
 def _nom_de_dossier(entreprise: str, jour: date) -> str:
     """`<Entreprise>_<AAAA-MM-JJ>` : l'entreprise en ASCII, mots reliés par des tirets."""
     ascii_ = unicodedata.normalize("NFKD", entreprise).encode("ascii", "ignore").decode()
-    nom = _HORS_NOM_DE_DOSSIER.sub("-", ascii_).strip("-") or "Entreprise"
+    nom = _HORS_NOM_DE_DOSSIER.sub("-", ascii_).strip("-") or "Entreprise-inconnue"
     return f"{nom}_{jour.isoformat()}"
 
 

@@ -27,7 +27,7 @@ from assistant_emploi.collecte.vocabulaire import libelle_contrat
 from assistant_emploi.evaluation.alerte_aveugle import est_a_l_aveugle, est_une_offre_d_alerte
 from assistant_emploi.evaluation.tirage import est_un_tirage
 from assistant_emploi.horloge import Horloge
-from assistant_emploi.notifications.libelles import intitule_offre
+from assistant_emploi.notifications.libelles import corps_alerte_aveugle, intitule_offre
 from assistant_emploi.notifications.port import Notification, Push
 from assistant_emploi.notifications.presentation import presenter
 from assistant_emploi.notifications.service import ResultatEnvoi, envoyer_a_tous
@@ -64,7 +64,7 @@ def envoyer_alerte_immediate(
     notification = (
         Notification(
             titre="Une Offre à labelliser",
-            corps=f"{offre.titre} · {offre.entreprise}",
+            corps=corps_alerte_aveugle(offre.titre, offre.entreprise),
             url="/tri",
             urgence="high",
         )

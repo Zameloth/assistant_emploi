@@ -177,7 +177,7 @@ class _Offre:
     def resume(self) -> str:
         lignes = [
             f"Intitulé : {self.titre}",
-            f"Entreprise : {self.entreprise}",
+            f"Entreprise : {self.entreprise or 'inconnue'}",
             f"Lieu : {self.ville or 'inconnu'}",
         ]
         if self.collectes.contrat:

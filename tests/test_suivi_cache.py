@@ -27,6 +27,7 @@ from assistant_emploi.suivi.cache import (
     lire_candidature,
     mettre_a_jour_cache,
 )
+from assistant_emploi.suivi.models import CandidatureEnCache
 from assistant_emploi.worker import processus
 from assistant_emploi.worker.planification import TACHES_PLANIFIEES
 
@@ -146,6 +147,25 @@ def test_l_historique_chez_une_entreprise_reconnait_son_nom_sous_une_autre_forme
         ("Lumen-Analytics_2026-10-14", "envoyee", dt.date(2026, 10, 14)),
         ("Lumen-Analytics_2026-12-03", "en_preparation", None),
     ]
+
+
+def test_une_offre_sans_entreprise_n_a_pas_d_historique(engine):
+    """Une Candidature à une Offre sans entreprise connue (France Travail) a un nom normalisé
+    vide : il ne la rapproche pas de toutes les autres Offres sans entreprise."""
+    with Session(engine) as session, session.begin():
+        session.add(
+            CandidatureEnCache(
+                dossier="Inconnue_2026-12-03",
+                etat="envoyee",
+                entreprise="",
+                entreprise_normalisee="",
+                intitule="Data Scientist",
+            )
+        )
+
+    with Session(engine) as session:
+        assert historique_entreprise(session, "") == []
+        assert historique_entreprise(session, "  SAS ") == []
 
 
 def test_un_suivi_invalide_est_ignore_sans_bloquer_les_autres_candidatures(

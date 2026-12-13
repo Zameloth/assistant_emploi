@@ -1303,3 +1303,23 @@ def test_une_panne_reseau_non_attrapee_pendant_la_lecture_est_reprise_sans_rien_
     adequation = asyncio.run(evaluateur.evaluer(offre_id))
 
     assert adequation.complete.texte_complet is True
+
+
+def test_une_offre_sans_entreprise_connue_est_decrite_comme_inconnue_au_modele(engine, evaluer):
+    with Session(engine) as session:
+        resultat = enregistrer_offre(
+            session,
+            source="francetravail",
+            vue_le=datetime(2026, 12, 2, tzinfo=UTC),
+            titre="Data Scientist H/F",
+            champs_requis=("titre",),
+        )
+        session.commit()
+        offre_id = resultat.offre.id
+
+    _, modeles = evaluer(
+        offre_id, {"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER}
+    )
+
+    assert "Entreprise : inconnue" in modeles.contenus["pre_tri"]
+    assert "Entreprise : inconnue" in modeles.contenus["adequation_complete"]

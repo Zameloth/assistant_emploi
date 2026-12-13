@@ -51,6 +51,7 @@ from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.llm import Etage, Prompt, SocleLLM
 from assistant_emploi.llm.traces import identifiant_de_trace, span_de_tache
+from assistant_emploi.notifications.libelles import corps_dossier_pret
 from assistant_emploi.notifications.port import Notification, Push
 from assistant_emploi.notifications.service import envoyer_a_tous
 from assistant_emploi.redaction.dossier import (
@@ -368,7 +369,7 @@ class GenerateurDossier:
                 self._push,
                 Notification(
                     titre="Dossier prêt à relire",
-                    corps=f"{offre.intitule} chez {offre.entreprise}",
+                    corps=corps_dossier_pret(offre.intitule, offre.entreprise),
                     url=f"/candidatures?{urlencode({'dossier': lu.dossier, 'vue': 'relecture'})}",
                 ),
                 maintenant=self._horloge.maintenant().astimezone(UTC),
@@ -521,7 +522,7 @@ def _message(offre: OffreVisee, jour: date) -> str:
     date_envoi = f"{jour.day} {_MOIS[offre.langue][jour.month - 1]} {jour.year}"
     lignes = [
         f"Intitulé : {offre.intitule}",
-        f"Entreprise : {offre.entreprise}",
+        f"Entreprise : {offre.entreprise or 'inconnue'}",
         f"Lieu : {offre.ville or 'inconnu'}",
         f"Langue de l'Offre : {NOMS_DE_LANGUE[offre.langue]}",
         f"Contrat : {offre.contrat or 'inconnu'}",
