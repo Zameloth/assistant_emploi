@@ -66,7 +66,7 @@ from assistant_emploi.collecte.models import Apparition, OffreCanonique
 from assistant_emploi.collecte.service import en_utc
 from assistant_emploi.collecte.url import analyser_url
 from assistant_emploi.collecte.vocabulaire import INCONNUS, ChampsCollectes, libelle
-from assistant_emploi.config import Settings
+from assistant_emploi.config import Effort, Settings
 from assistant_emploi.depot.fichiers import FicheProjet
 from assistant_emploi.horloge import Horloge, HorlogeReelle
 from assistant_emploi.llm import Etage, SocleLLM
@@ -242,6 +242,7 @@ class PipelineAdequation:
         registre_ats: Mapping[str, Ats],
         horloge: Horloge,
         etage_complete: Etage = Etage.REDACTION,
+        effort_complete: Effort | None = None,
         prompts: PromptsAdequation | None = None,
         pages_linkedin: PagesLinkedIn | None = None,
     ):
@@ -251,6 +252,7 @@ class PipelineAdequation:
         self._registre_ats = dict(registre_ats)
         self._horloge = horloge
         self._etage_complete = etage_complete
+        self._effort_complete = effort_complete
         self._prompts = prompts or PromptsAdequation.par_defaut()
         self._pages_linkedin = pages_linkedin
 
@@ -278,6 +280,7 @@ class PipelineAdequation:
             registre_ats=registre_ats(client_ats or ClientRegule(TransportHttpx())),
             horloge=HorlogeReelle(),
             etage_complete=Etage(reglages.llm_etage_adequation),
+            effort_complete=reglages.llm_effort_adequation,
             pages_linkedin=pages_linkedin,
         )
 
@@ -354,6 +357,13 @@ class PipelineAdequation:
         )
         return await asyncio.to_thread(self._inserer, ligne)
 
+    def _reglages_complete(self) -> ModelSettings:
+        """Les réglages de l'Adéquation complète : avec un effort propre (`LLM_EFFORT_ADEQUATION`),
+        il l'emporte sur celui de son étage, et le journal note celui qui part au fournisseur."""
+        if self._effort_complete is None:
+            return REGLAGES_DES_PASSES
+        return ModelSettings(**REGLAGES_DES_PASSES, thinking=self._effort_complete)
+
     async def _adequation_complete(
         self, offre: _Offre, contexte: Contexte, texte: str | None, champs_pre_tri: ChampsOffre
     ) -> _Jugement:
@@ -367,7 +377,7 @@ class PipelineAdequation:
             output_type=SortieAdequation,
             variables=variables_complete(contexte, langue),
             cache_prefixe=True,
-            model_settings=REGLAGES_DES_PASSES,
+            model_settings=self._reglages_complete(),
             offre_id=offre.id,
         )
         sortie = (await agent.run(offre.pour_adequation_complete(texte))).output

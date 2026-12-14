@@ -4,6 +4,7 @@ vérification dans une vraie instance est manuelle (voir la PR)."""
 
 import json
 from base64 import b64encode
+from decimal import Decimal
 
 import httpx
 import pytest
@@ -238,6 +239,22 @@ def test_les_metriques_de_la_passe_sont_des_scores_du_run_de_l_experience():
     assert scores == scores_langfuse(resultats, experience_id="exp-1")
     ids = [s["id"] for s in scores]
     assert len(ids) == len(set(ids))
+
+
+def test_les_metriques_du_pre_tri_sont_des_scores_du_run():
+    resultats = [
+        resultat("o1", "no-go", elimination="pre_tri", cout_pre_tri=Decimal("0.002")),
+        resultat("o2", "no-go", verdict="passer", score=20.0, cout_pre_tri=Decimal("0.004")),
+    ]
+
+    du_run = {
+        s["name"]: s
+        for s in scores_langfuse(resultats, experience_id="exp-1")
+        if "datasetRunId" in s
+    }
+
+    assert du_run["taux_no_go_elimines_pre_tri"]["value"] == 0.5
+    assert du_run["cout_pre_tri_moyen"]["value"] == 0.003
 
 
 def test_noter_envoie_les_scores_en_un_lot_et_refuse_un_rejet_partiel():

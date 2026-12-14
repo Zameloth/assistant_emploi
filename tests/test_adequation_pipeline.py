@@ -507,6 +507,49 @@ def test_l_etage_de_l_adequation_complete_se_configure(engine, evaluer):
     assert [t.etage for t in JournalCouts(engine).totaux_par_etage_et_jour()] == [Etage.TRIAGE]
 
 
+def _efforts_journalises(engine, modeles, offre_id, **options):
+    """Le pipeline sur le socle réglé `low` à l'étage triage ; les efforts du journal de l'Offre."""
+    pipeline = PipelineAdequation(
+        engine=engine,
+        socle=SocleLLM(modeles, JournalCouts(engine), efforts={Etage.TRIAGE: "low"}),
+        contexte=ContexteMcp(options.pop("facade")),
+        registre_ats={},
+        horloge=HorlogeReglable(INSTANT),
+        **options,
+    )
+    asyncio.run(pipeline.evaluer(offre_id))
+    return [(a.tache, a.effort) for a in JournalCouts(engine).appels_de_l_offre(offre_id)]
+
+
+def test_l_adequation_complete_a_son_propre_effort_meme_a_l_etage_triage(engine, facade):
+    offre_id = _offre(engine, titre="ML Engineer junior")
+    modeles = FauxModeles({"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER})
+
+    efforts = _efforts_journalises(
+        engine,
+        modeles,
+        offre_id,
+        facade=facade,
+        etage_complete=Etage.TRIAGE,
+        effort_complete="high",
+    )
+
+    # Le Pré-tri garde l'effort de l'étage triage ; l'Adéquation complète prend le sien, et le
+    # journal note celui qui part au fournisseur.
+    assert efforts == [("pre_tri", "low"), ("adequation_complete", "high")]
+
+
+def test_sans_effort_propre_l_adequation_complete_prend_l_effort_de_son_etage(engine, facade):
+    offre_id = _offre(engine, titre="ML Engineer junior")
+    modeles = FauxModeles({"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER})
+
+    efforts = _efforts_journalises(
+        engine, modeles, offre_id, facade=facade, etage_complete=Etage.TRIAGE
+    )
+
+    assert efforts == [("pre_tri", "low"), ("adequation_complete", "low")]
+
+
 def test_l_historique_chez_l_entreprise_accompagne_l_offre_apres_le_prefixe_de_contexte(
     engine, evaluer, persona, tmp_path
 ):

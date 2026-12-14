@@ -16,6 +16,7 @@ from assistant_emploi.evaluation.metriques import (
     rappel_go,
     seuil_alerte_immediate,
     taux_fausse_elimination,
+    taux_no_go_elimines_pre_tri,
 )
 
 
@@ -38,6 +39,23 @@ def test_la_fausse_elimination_est_la_part_des_go_eliminees_au_pre_tri():
 
 def test_sans_aucune_go_la_fausse_elimination_est_indefinie():
     assert taux_fausse_elimination([offre("a", "no-go", elimination="pre_tri")]) is None
+
+
+def test_les_no_go_elimines_au_pre_tri_sont_la_part_des_no_go_ecartees_par_le_pre_tri():
+    resultats = [
+        offre("a", "no-go", elimination="pre_tri"),
+        offre("b", "no-go", verdict="passer", score=10),
+        offre("c", "no-go", elimination="texte_complet", verdict="passer", score=5),
+        offre("d", "no-go", verdict="postuler", score=70),
+        offre("e", "go", elimination="pre_tri"),
+    ]
+
+    # 1 no-go sur 4 éliminée au Pré-tri : les go n'entrent pas dans le dénominateur.
+    assert taux_no_go_elimines_pre_tri(resultats) == 0.25
+
+
+def test_sans_aucune_no_go_les_no_go_elimines_au_pre_tri_sont_indefinis():
+    assert taux_no_go_elimines_pre_tri([offre("a", "go", elimination="pre_tri")]) is None
 
 
 RESULTATS = [
@@ -201,6 +219,29 @@ def test_l_hygiene_compte_les_drapeaux_les_citations_introuvables_le_cout_et_la_
     assert m.taux_citations_introuvables == 0.2  # 2 sur 10 citations
     assert m.cout_moyen == Decimal("0.02")  # (0,02 + 0,04 + 0) / 3 Offres au coût connu
     assert m.latence_moyenne_ms == 2200  # (2000 + 4000 + 600) / 3
+
+
+def test_le_cout_du_pre_tri_est_la_moyenne_sur_toutes_les_offres_passees_au_pre_tri():
+    resultats = [
+        offre("a", "go", verdict="postuler", score=90, cout_pre_tri=Decimal("0.001")),
+        offre("b", "no-go", elimination="pre_tri", cout_pre_tri=Decimal("0.003")),
+        # Sans texte complet : hors des autres métriques, mais son Pré-tri a été payé.
+        offre(
+            "c", "go", elimination="pre_tri", sans_texte_complet=True, cout_pre_tri=Decimal("0.005")
+        ),
+        offre("d", "go", verdict="passer", score=10),  # coût inconnu (rejeu) : sauté
+    ]
+
+    m = calculer_metriques(resultats)
+
+    assert m.cout_pre_tri_moyen == Decimal("0.003")  # (0,001 + 0,003 + 0,005) / 3
+    assert m.taux_no_go_elimines_pre_tri == 1.0  # la seule no-go mesurée est éliminée
+
+
+def test_sans_cout_de_pre_tri_connu_le_cout_du_pre_tri_est_indefini():
+    assert (
+        calculer_metriques([offre("a", "go", verdict="passer", score=1)]).cout_pre_tri_moyen is None
+    )
 
 
 def test_une_campagne_sans_citation_ni_cout_donne_des_taux_indefinis():

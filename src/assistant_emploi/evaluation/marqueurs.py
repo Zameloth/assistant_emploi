@@ -42,6 +42,8 @@ class Marqueurs:
                 reglages.llm_modele_redaction, reglages.llm_fournisseurs_redaction
             )
             effort_adequation = reglages.llm_effort_redaction
+        # L'effort propre de l'Adéquation complète l'emporte sur celui de son étage.
+        effort_adequation = reglages.llm_effort_adequation or effort_adequation
         return cls(
             version_prompt_pre_tri=prompts.pre_tri.version,
             modele_pre_tri=modele_triage,

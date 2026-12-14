@@ -41,6 +41,7 @@ VARIABLES_DU_SOCLE = {
     "LLM_ETAGE_ADEQUATION",
     "LLM_EFFORT_TRIAGE",
     "LLM_EFFORT_REDACTION",
+    "LLM_EFFORT_ADEQUATION",
     "LLM_FOURNISSEURS_TRIAGE",
     "LLM_FOURNISSEURS_REDACTION",
     "LLM_FOURNISSEURS_REPLI",
@@ -72,6 +73,11 @@ def test_le_worker_recoit_de_l_environnement_ce_qu_il_faut_pour_construire_le_so
     assert reglages.openrouter_api_key.get_secret_value() == "cle-factice"
     assert reglages.llm_etage_adequation == "redaction"
     SocleLLM.depuis_reglages(reglages, engine)  # ne lève pas
+
+
+def test_un_effort_d_adequation_vide_laisse_l_adequation_a_l_effort_de_son_etage():
+    assert Settings(_env_file=None, llm_effort_adequation="").llm_effort_adequation is None
+    assert Settings(_env_file=None, llm_effort_adequation="high").llm_effort_adequation == "high"
 
 
 def test_le_worker_recoit_les_cles_vapid_pour_annoncer_les_dossiers_prets():

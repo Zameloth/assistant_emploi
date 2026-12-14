@@ -4,7 +4,11 @@
     python -m assistant_emploi.evaluation.campagne_matching --bake-off \\
         --modeles-pre-tri anthropic/claude-haiku-5.5 \\
         --modeles-adequation openai/gpt-6-luna,deepseek/deepseek-v4.1-flash-1017@deepinfra \\
-        --efforts low,medium,high
+        --efforts-pre-tri low,medium,high --efforts-adequation high
+
+Bake-off du Pré-tri ci-dessus : l'Adéquation complète reste à `high` (l'effort recommandé par le
+bake-off de l'Adéquation) pendant que l'effort du Pré-tri varie. `--efforts` seul vaut pour les
+deux passes ; une option propre à une passe l'emporte pour cette passe.
 
 Lit le golden set du Dépôt emploi (`DEPOT_API_URL`) et passe ses Offres dans le pipeline
 d'Adéquation, dans une base jetable : ni la base du Projet ni le Dépôt ne sont écrits. Imprime les
@@ -24,6 +28,7 @@ import asyncio
 import secrets
 import sys
 from collections.abc import Sequence
+from itertools import product
 from typing import Protocol, get_args
 
 import httpx
@@ -113,8 +118,17 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     analyseur.add_argument(
         "--efforts",
         default="low,medium,high",
-        help="bake-off : efforts de raisonnement (Pré-tri et Adéquation complète), séparés par"
-        " des virgules",
+        help="bake-off : efforts de raisonnement, séparés par des virgules, pour les deux passes"
+        " (Pré-tri et Adéquation complète) qui n'ont pas leur option propre",
+    )
+    analyseur.add_argument(
+        "--efforts-pre-tri",
+        help="bake-off : efforts du Pré-tri seul, séparés par des virgules (défaut : --efforts)",
+    )
+    analyseur.add_argument(
+        "--efforts-adequation",
+        help="bake-off : efforts de l'Adéquation complète seule, séparés par des virgules"
+        " (défaut : --efforts)",
     )
     analyseur.add_argument(
         "--repetitions",
@@ -132,15 +146,28 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     arguments = analyseur.parse_args(argv)
     arguments.efforts = _liste(arguments.efforts, "")
+    arguments.efforts_pre_tri_donnes = arguments.efforts_pre_tri is not None
+    arguments.efforts_adequation_donnes = arguments.efforts_adequation is not None
+    arguments.efforts_pre_tri = _liste(arguments.efforts_pre_tri, ",".join(arguments.efforts))
+    arguments.efforts_adequation = _liste(arguments.efforts_adequation, ",".join(arguments.efforts))
     for modele in _liste(arguments.modeles_pre_tri, "") + _liste(arguments.modeles_adequation, ""):
         try:
             separer_hebergeur(modele)
         except ValueError as erreur:
             analyseur.error(f"{erreur} (écrire modele@hebergeur)")
-    for effort in arguments.efforts:
+    for effort in (*arguments.efforts, *arguments.efforts_pre_tri, *arguments.efforts_adequation):
         if effort not in get_args(Effort):
             analyseur.error(f"effort {effort!r} refusé : low, medium ou high")
     return arguments
+
+
+def _couples_d_efforts(arguments: argparse.Namespace) -> list[tuple[str, str]]:
+    """Les couples (effort du Pré-tri, effort de l'Adéquation) du bake-off. Avec `--efforts` seul,
+    un effort commun aux deux passes (comme avant : trois efforts font trois couples) ; dès qu'une
+    option propre à une passe est donnée, le produit des deux listes."""
+    if arguments.efforts_pre_tri_donnes or arguments.efforts_adequation_donnes:
+        return list(product(arguments.efforts_pre_tri, arguments.efforts_adequation))
+    return [(effort, effort) for effort in arguments.efforts]
 
 
 def _lancer(
@@ -166,10 +193,10 @@ def _lancer(
         )
         return [passe], rapport_passe(passe)
     configurations = [
-        Configuration(pre_tri, adequation, effort)
+        Configuration(pre_tri, adequation, effort_pre_tri, effort_adequation)
         for pre_tri in _liste(arguments.modeles_pre_tri, reglages.llm_modele_triage)
         for adequation in _liste(arguments.modeles_adequation, reglages.llm_modele_redaction)
-        for effort in arguments.efforts
+        for effort_pre_tri, effort_adequation in _couples_d_efforts(arguments)
     ]
     resultats = asyncio.run(
         bake_off(

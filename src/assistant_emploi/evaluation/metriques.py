@@ -38,6 +38,8 @@ class ResultatOffre:
     citations_introuvables: int = 0
     cout: Decimal | None = None
     """Le coût de tous les appels de l'Offre ; vide si le fournisseur n'en donne pas (rejeu)."""
+    cout_pre_tri: Decimal | None = None
+    """Le coût des seuls appels du Pré-tri de l'Offre ; vide si le fournisseur n'en donne pas."""
     latence_ms: int | None = None
     trace_id: str | None = None
     """La trace Langfuse de l'Offre (32 chiffres hexadécimaux) ; vide sans traces exportées."""
@@ -52,6 +54,15 @@ def taux_fausse_elimination(resultats: Sequence[ResultatOffre]) -> float | None:
     if not go:
         return None
     return sum(r.elimination == "pre_tri" for r in go) / len(go)
+
+
+def taux_no_go_elimines_pre_tri(resultats: Sequence[ResultatOffre]) -> float | None:
+    """La part des Offres labellisées no-go que le Pré-tri a éliminées : ce que le Pré-tri épargne
+    à l'Adéquation complète (le pendant de `taux_fausse_elimination`, cible haute)."""
+    no_go = [r for r in resultats if r.label == "no-go"]
+    if not no_go:
+        return None
+    return sum(r.elimination == "pre_tri" for r in no_go) / len(no_go)
 
 
 ColonneVerdict = Literal["postuler", "postuler_sous_condition", "passer", "eliminee"]
@@ -157,6 +168,7 @@ class Metriques:
     go: int
     no_go: int
     taux_fausse_elimination: float | None
+    taux_no_go_elimines_pre_tri: float | None
     matrice: dict[tuple[LabelGolden, ColonneVerdict], int]
     rappel_go: float | None
     precision_alerte: float | None
@@ -165,6 +177,9 @@ class Metriques:
     taux_drapeau: float | None
     taux_citations_introuvables: float | None
     cout_moyen: Decimal | None
+    cout_pre_tri_moyen: Decimal | None
+    """Le coût moyen du Pré-tri par Offre, sur toutes les Offres passées au Pré-tri (y compris
+    celles sans texte complet et les échecs de sortie : leur Pré-tri a été payé)."""
     latence_moyenne_ms: float | None
 
 
@@ -177,6 +192,7 @@ def calculer_metriques(resultats: Sequence[ResultatOffre]) -> Metriques:
     citations = sum(r.citations for r in completes)
     # Le coût et la latence comptent les échecs : leurs appels ont été faits et payés.
     couts = [r.cout for r in avec_texte if r.cout is not None]
+    couts_pre_tri = [r.cout_pre_tri for r in resultats if r.cout_pre_tri is not None]
     latences = [r.latence_ms for r in avec_texte if r.latence_ms is not None]
     return Metriques(
         offres=len(mesurees),
@@ -188,6 +204,7 @@ def calculer_metriques(resultats: Sequence[ResultatOffre]) -> Metriques:
         go=sum(r.label == "go" for r in mesurees),
         no_go=sum(r.label == "no-go" for r in mesurees),
         taux_fausse_elimination=taux_fausse_elimination(mesurees),
+        taux_no_go_elimines_pre_tri=taux_no_go_elimines_pre_tri(mesurees),
         matrice=matrice_de_confusion(mesurees),
         rappel_go=rappel_go(mesurees),
         precision_alerte=precision_alerte(mesurees),
@@ -200,6 +217,9 @@ def calculer_metriques(resultats: Sequence[ResultatOffre]) -> Metriques:
             sum(r.citations_introuvables for r in completes) / citations if citations else None
         ),
         cout_moyen=sum(couts, Decimal(0)) / len(couts) if couts else None,
+        cout_pre_tri_moyen=(
+            sum(couts_pre_tri, Decimal(0)) / len(couts_pre_tri) if couts_pre_tri else None
+        ),
         latence_moyenne_ms=sum(latences) / len(latences) if latences else None,
     )
 
@@ -233,6 +253,12 @@ METRIQUES = (
         "pourcentage",
         lambda m: m.taux_fausse_elimination,
     ),
+    DefinitionMetrique(
+        "taux_no_go_elimines_pre_tri",
+        "no-go éliminés au Pré-tri",
+        "pourcentage",
+        lambda m: m.taux_no_go_elimines_pre_tri,
+    ),
     DefinitionMetrique("rappel_go", "Rappel sur go", "pourcentage", lambda m: m.rappel_go),
     DefinitionMetrique(
         "precision_alerte",
@@ -251,6 +277,9 @@ METRIQUES = (
         lambda m: m.taux_citations_introuvables,
     ),
     DefinitionMetrique("cout_moyen", "Coût par Offre", "cout", lambda m: m.cout_moyen),
+    DefinitionMetrique(
+        "cout_pre_tri_moyen", "Coût du Pré-tri par Offre", "cout", lambda m: m.cout_pre_tri_moyen
+    ),
     DefinitionMetrique(
         "latence_moyenne_ms", "Latence par Offre", "latence", lambda m: m.latence_moyenne_ms
     ),

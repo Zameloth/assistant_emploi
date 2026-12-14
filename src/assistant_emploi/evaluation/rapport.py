@@ -87,8 +87,9 @@ def rapport_configuration(resultat: ResultatConfiguration) -> str:
     c = resultat.configuration
     dispersion = resultat.dispersion
     lignes = [
-        f"Configuration Pré-tri {c.modele_pre_tri}, Adéquation complète {c.modele_adequation},"
-        f" effort {c.effort} : {len(resultat.passes)} répétitions"
+        f"Configuration Pré-tri {c.modele_pre_tri} (effort {c.effort_pre_tri}),"
+        f" Adéquation complète {c.modele_adequation} (effort {c.effort_adequation}) :"
+        f" {len(resultat.passes)} répétitions"
     ]
     for d in (*METRIQUES, SEUIL_ALERTE):
         if d.nom in dispersion:

@@ -17,6 +17,7 @@ from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session
 
 from assistant_emploi import models  # noqa: F401  (toutes les tables : base jetable)
+from assistant_emploi.adequation.agents import PromptsAdequation
 from assistant_emploi.adequation.contexte import contexte_mcp
 from assistant_emploi.adequation.pipeline import PipelineAdequation
 from assistant_emploi.collecte.service import enregistrer_offre
@@ -100,6 +101,7 @@ async def passer_golden_set(
                 registre_ats={},
                 horloge=horloge,
                 etage_complete=Etage(reglages.llm_etage_adequation),
+                effort_complete=reglages.llm_effort_adequation,
             )
             resultats = [
                 await _mesurer(offre, pipeline, engine, horloge, marqueurs, nom_du_run, dataset)
@@ -151,10 +153,13 @@ async def _mesurer(
             span.set_attributes(attributs_racine(offre, adequation))
     trace_id = identifiant_de_trace(span)
     span_racine_id = format(span.get_span_context().span_id, "016x") if trace_id else None
+    tache_pre_tri = PromptsAdequation.par_defaut().pre_tri.nom  # la tâche du journal = le prompt
     appels = await asyncio.to_thread(JournalCouts(engine).appels_de_l_offre, offre_id)
     couts = [a.cout for a in appels if a.cout is not None]
     latences = [a.latence_ms for a in appels if a.latence_ms is not None]
     cout = sum(couts, Decimal(0)) if couts else None
+    couts_pre_tri = [a.cout for a in appels if a.tache == tache_pre_tri and a.cout is not None]
+    cout_pre_tri = sum(couts_pre_tri, Decimal(0)) if couts_pre_tri else None
     latence_ms = sum(latences) if latences else None
     if adequation is None:
         return ResultatOffre(
@@ -163,6 +168,7 @@ async def _mesurer(
             sans_texte_complet=not offre.texte.strip(),
             echec_sortie=True,
             cout=cout,
+            cout_pre_tri=cout_pre_tri,
             latence_ms=latence_ms,
             trace_id=trace_id,
             span_racine_id=span_racine_id,
@@ -182,6 +188,7 @@ async def _mesurer(
         citations=sum(len(c.citations_offre) + len(c.citations_fiches_projet) for c in criteres),
         citations_introuvables=len(complete.citations_introuvables) if complete else 0,
         cout=cout,
+        cout_pre_tri=cout_pre_tri,
         latence_ms=latence_ms,
         trace_id=trace_id,
         span_racine_id=span_racine_id,
@@ -216,8 +223,9 @@ def separer_hebergeur(modele: str) -> tuple[str, str | None]:
 
 @dataclass(frozen=True)
 class Configuration:
-    """Une configuration du bake-off : le modèle du Pré-tri et celui de l'Adéquation complète,
-    avec un effort de raisonnement commun aux deux passes.
+    """Une configuration du bake-off : le modèle et l'effort de raisonnement du Pré-tri, le
+    modèle et l'effort de l'Adéquation complète (deux efforts indépendants : le Pré-tri peut
+    tourner à `low` quand l'Adéquation complète demande `high`).
 
     Un modèle peut imposer son hébergeur OpenRouter (`modele@hebergeur`), pour un modèle ouvert
     que des dizaines d'hébergeurs servent (DeepSeek) : sans cela, ses appels se répartiraient
@@ -230,11 +238,21 @@ class Configuration:
 
     modele_pre_tri: str
     modele_adequation: str
-    effort: Effort
+    effort_pre_tri: Effort
+    effort_adequation: Effort
+
+    @property
+    def dossier_de_cassettes(self) -> str:
+        """Le sous-dossier de `LLM_CASSETTES` de la configuration : une cassette ne garde qu'un
+        effort. `<effort>` quand les deux passes ont le même (les cassettes enregistrées avec un
+        effort commun restent valables), sinon `<effort pré-tri>-<effort adéquation>`."""
+        if self.effort_pre_tri == self.effort_adequation:
+            return self.effort_pre_tri
+        return f"{self.effort_pre_tri}-{self.effort_adequation}"
 
     def reglages(self, base: Settings) -> Settings:
-        """Les réglages de la configuration. Une cassette ne garde qu'un effort : hors du mode
-        `reel`, chaque effort a son dossier sous `LLM_CASSETTES`."""
+        """Les réglages de la configuration. Hors du mode `reel`, chaque couple d'efforts a son
+        dossier sous `LLM_CASSETTES` (`dossier_de_cassettes`)."""
         modele_pre_tri, hebergeur_pre_tri = separer_hebergeur(self.modele_pre_tri)
         modele_adequation, hebergeur_adequation = separer_hebergeur(self.modele_adequation)
         changements: dict[str, object] = {
@@ -244,14 +262,16 @@ class Configuration:
             # modèles, pas pour ceux du bake-off.
             "llm_fournisseurs_triage": [hebergeur_pre_tri] if hebergeur_pre_tri else None,
             "llm_fournisseurs_redaction": [hebergeur_adequation] if hebergeur_adequation else None,
-            "llm_effort_triage": self.effort,
-            "llm_effort_redaction": self.effort,
+            "llm_effort_triage": self.effort_pre_tri,
+            "llm_effort_redaction": self.effort_adequation,
             "llm_etage_adequation": "redaction",
+            # Les deux efforts de la configuration seuls : pas celui du worker.
+            "llm_effort_adequation": None,
         }
         if hebergeur_pre_tri or hebergeur_adequation:
             changements["llm_fournisseurs_repli"] = False
         if base.llm_cassettes is not None:
-            changements["llm_cassettes"] = base.llm_cassettes / self.effort
+            changements["llm_cassettes"] = base.llm_cassettes / self.dossier_de_cassettes
         return base.model_copy(update=changements)
 
 

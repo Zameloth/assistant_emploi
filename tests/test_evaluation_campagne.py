@@ -109,6 +109,10 @@ def test_la_campagne_d_enregistrement_mesure_le_cout_et_la_latence_par_offre(gol
     assert scripte.appels == 26
     total = 16 * Decimal(str(COUT_PRE_TRI)) + 10 * Decimal(str(COUT_COMPLETE))
     assert m.cout_moyen == total / 16
+    # Le coût du Pré-tri ne compte que ses appels : un par Offre, éliminée ou non.
+    assert [r.cout_pre_tri for r in passe.resultats] == [Decimal(str(COUT_PRE_TRI))] * 16
+    assert m.cout_pre_tri_moyen == Decimal(str(COUT_PRE_TRI))
+    assert m.taux_no_go_elimines_pre_tri == 0.5  # 5 des 10 no-go (comptées sur le scénario)
     assert m.latence_moyenne_ms is not None
 
 
@@ -149,8 +153,8 @@ def test_le_bake_off_repete_chaque_configuration_avec_ses_modeles_son_effort_et_
         return _scripte(engine)
 
     configurations = [
-        Configuration("modele/a", "modele/c", "low"),
-        Configuration("modele/b", "modele/c", "high"),
+        Configuration("modele/a", "modele/c", "low", "low"),
+        Configuration("modele/b", "modele/c", "low", "high"),
     ]
 
     resultats = asyncio.run(
@@ -167,9 +171,9 @@ def test_le_bake_off_repete_chaque_configuration_avec_ses_modeles_son_effort_et_
     assert [r.configuration for r in resultats] == configurations
     assert [len(r.passes) for r in resultats] == [3, 3]
     assert [p.nom_du_run for p in resultats[1].passes] == [
-        "essai-pretri-modele/b-high-adeq-modele/c-high-r1",
-        "essai-pretri-modele/b-high-adeq-modele/c-high-r2",
-        "essai-pretri-modele/b-high-adeq-modele/c-high-r3",
+        "essai-pretri-modele/b-low-adeq-modele/c-high-r1",
+        "essai-pretri-modele/b-low-adeq-modele/c-high-r2",
+        "essai-pretri-modele/b-low-adeq-modele/c-high-r3",
     ]
     # Le Pré-tri tourne à l'étage triage, l'Adéquation complète à l'étage « rédaction » de la
     # passe : la campagne n'écrit aucune lettre, cet étage ne sert qu'à elle.
@@ -184,14 +188,16 @@ def test_le_bake_off_repete_chaque_configuration_avec_ses_modeles_son_effort_et_
         for v in vus
     ] == (
         [("modele/a", "modele/c", "low", "low", "redaction")] * 3
-        + [("modele/b", "modele/c", "high", "high", "redaction")] * 3
+        + [("modele/b", "modele/c", "low", "high", "redaction")] * 3
     )
-    # Une cassette ne garde qu'un effort : un dossier par effort sous `LLM_CASSETTES`.
+    # Une cassette ne garde qu'un effort : un dossier par couple d'efforts sous `LLM_CASSETTES`,
+    # nommé par l'effort commun quand les deux passes ont le même (les cassettes déjà
+    # enregistrées restent valables), sinon `<effort pré-tri>-<effort adéquation>`.
     assert [v.llm_cassettes for v in vus] == (
-        [reglages.llm_cassettes / "low"] * 3 + [reglages.llm_cassettes / "high"] * 3
+        [reglages.llm_cassettes / "low"] * 3 + [reglages.llm_cassettes / "low-high"] * 3
     )
     marqueurs = resultats[1].passes[0].marqueurs
-    assert (marqueurs.modele_pre_tri, marqueurs.effort_pre_tri) == ("modele/b", "high")
+    assert (marqueurs.modele_pre_tri, marqueurs.effort_pre_tri) == ("modele/b", "low")
     assert (marqueurs.modele_adequation, marqueurs.effort_adequation) == ("modele/c", "high")
     assert resultats[0].dispersion["rappel_go"].ecart_type == 0.0  # un rejeu scripté ne varie pas
 
@@ -289,7 +295,7 @@ def test_un_modele_du_bake_off_peut_imposer_son_hebergeur_sans_repli(reglages):
         update={"llm_fournisseurs_triage": ["anthropic"], "llm_fournisseurs_redaction": ["openai"]}
     )
 
-    passe = Configuration("deepseek/flash@deepinfra", "openai/luna", "low").reglages(base)
+    passe = Configuration("deepseek/flash@deepinfra", "openai/luna", "low", "low").reglages(base)
 
     # Le modèle part sans son hébergeur ; l'hébergeur est le seul fournisseur de son étage, sans
     # repli : une panne de DeepInfra ne doit pas envoyer le Profil à un autre hébergeur.
@@ -303,14 +309,16 @@ def test_un_modele_du_bake_off_peut_imposer_son_hebergeur_sans_repli(reglages):
 
 
 def test_sans_hebergeur_impose_le_bake_off_garde_le_repli_du_worker(reglages):
-    passe = Configuration("anthropic/haiku", "openai/luna", "low").reglages(reglages)
+    passe = Configuration("anthropic/haiku", "openai/luna", "low", "low").reglages(reglages)
 
     assert passe.llm_fournisseurs_triage is None
     assert passe.llm_fournisseurs_repli is reglages.llm_fournisseurs_repli
 
 
 def test_les_marqueurs_nomment_l_hebergeur_impose(reglages):
-    passe = Configuration("deepseek/flash@deepinfra", "openai/luna", "high").reglages(reglages)
+    passe = Configuration("deepseek/flash@deepinfra", "openai/luna", "high", "high").reglages(
+        reglages
+    )
 
     marqueurs = Marqueurs.depuis_reglages(passe)
 
@@ -319,6 +327,32 @@ def test_les_marqueurs_nomment_l_hebergeur_impose(reglages):
     assert marqueurs.nom_du_run("essai", 1) == (
         "essai-pretri-deepseek/flash@deepinfra-high-adeq-openai/luna-high-r1"
     )
+
+
+def test_l_effort_propre_de_l_adequation_est_celui_que_les_marqueurs_nomment(reglages):
+    # Adéquation complète à l'étage triage (Haiku) : `LLM_EFFORT_ADEQUATION` ne vaut que pour elle.
+    base = reglages.model_copy(
+        update={
+            "llm_etage_adequation": "triage",
+            "llm_effort_triage": "low",
+            "llm_effort_adequation": "high",
+        }
+    )
+
+    marqueurs = Marqueurs.depuis_reglages(base)
+
+    assert (marqueurs.effort_pre_tri, marqueurs.effort_adequation) == ("low", "high")
+    sans = Marqueurs.depuis_reglages(base.model_copy(update={"llm_effort_adequation": None}))
+    assert (sans.effort_pre_tri, sans.effort_adequation) == ("low", "low")
+
+
+def test_le_bake_off_ignore_l_effort_propre_de_l_adequation_du_worker(reglages):
+    worker = reglages.model_copy(update={"llm_effort_adequation": "medium"})
+
+    passe = Configuration("modele/a", "modele/c", "low", "high").reglages(worker)
+
+    assert passe.llm_effort_adequation is None  # l'effort de la configuration seul compte
+    assert Marqueurs.depuis_reglages(passe).effort_adequation == "high"
 
 
 class _SortieInvalide(ModelesScriptes):
@@ -387,7 +421,7 @@ def test_le_bake_off_appelle_noter_apres_chaque_passe(golden_set, reglages):
     resultats = asyncio.run(
         bake_off(
             golden_set[:2],
-            [Configuration("modele/a", "modele/c", "low")],
+            [Configuration("modele/a", "modele/c", "low", "low")],
             reglages=reglages,
             repetitions=2,
             fabrique_socle=_scripte,

@@ -78,6 +78,10 @@ class Settings(BaseSettings):
     # quand même.
     llm_effort_triage: Effort = "low"
     llm_effort_redaction: Effort = "low"
+    # Effort propre à l'Adéquation complète, quel que soit son étage : à l'étage `triage`, le
+    # Pré-tri (Haiku) garde `LLM_EFFORT_TRIAGE` et l'Adéquation complète prend celui-ci. Vide :
+    # l'effort de l'étage de l'Adéquation complète.
+    llm_effort_adequation: Effort | None = None
     openrouter_api_key: SecretStr | None = None
     # Étage de l'Adéquation complète ; le Pré-tri est toujours à l'étage `triage`.
     llm_etage_adequation: Literal["triage", "redaction"] = "redaction"
@@ -167,6 +171,11 @@ class Settings(BaseSettings):
     )
     @classmethod
     def _vide_donne_none(cls, valeur: object) -> object:
+        return None if valeur == "" else valeur
+
+    @field_validator("llm_effort_adequation", mode="before")
+    @classmethod
+    def _effort_adequation_vide(cls, valeur: object) -> object:
         return None if valeur == "" else valeur
 
     @field_validator("llm_fournisseurs_triage", "llm_fournisseurs_redaction", mode="before")

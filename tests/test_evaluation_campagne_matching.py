@@ -77,6 +77,8 @@ def test_la_commande_imprime_les_metriques_et_le_seuil_a_reporter_a_la_main(regl
     )
     assert "Seuil d'Alerte immédiate actuel (attentes.yaml) : 80,0" in sortie
     assert "Fausse élimination du Pré-tri : 16,7 %" in sortie
+    assert "no-go éliminés au Pré-tri : 50,0 %" in sortie
+    assert "Coût du Pré-tri par Offre : 0,00100 $" in sortie
     assert "Rappel sur go : 66,7 %" in sortie
     assert "Précision de l'Alerte immédiate : 75,0 %" in sortie
     assert "AUC du score : 0,84" in sortie
@@ -114,10 +116,83 @@ def test_le_bake_off_repete_les_configurations_et_rapporte_la_variance(reglages,
     assert code == 0
     # 1 modèle de Pré-tri x 2 modèles d'Adéquation x 2 efforts = 4 configurations.
     assert sortie.count(" : 2 répétitions") == 4
-    assert "Configuration Pré-tri modele/a, Adéquation complète modele/c, effort low :" in sortie
-    assert "Configuration Pré-tri modele/a, Adéquation complète modele/d, effort high :" in sortie
+    # `--efforts` vaut pour les deux passes.
+    assert (
+        "Configuration Pré-tri modele/a (effort low), Adéquation complète modele/c (effort low) :"
+        in sortie
+    )
+    assert (
+        "Configuration Pré-tri modele/a (effort high), Adéquation complète modele/d (effort high) :"
+        in sortie
+    )
     assert "Rappel sur go : 66,7 % ± 0,0 (de 66,7 % à 66,7 %)" in sortie
+    assert "no-go éliminés au Pré-tri : 50,0 % ± 0,0 (de 50,0 % à 50,0 %)" in sortie
+    assert "Coût du Pré-tri par Offre : 0,00100 $ ± 0,00000 (de 0,00100 $ à 0,00100 $)" in sortie
     assert "Seuil de l'Alerte immédiate : 92,7 ± 0,0" in sortie
+
+
+def test_le_bake_off_croise_les_efforts_de_chaque_passe(reglages, capsys):
+    code = main(
+        [
+            "--bake-off",
+            "--modeles-pre-tri",
+            "modele/a",
+            "--modeles-adequation",
+            "modele/c",
+            "--efforts-pre-tri",
+            "low,medium",
+            "--efforts-adequation",
+            "high",
+            "--repetitions",
+            "1",
+        ],
+        reglages=reglages,
+        fabrique_socle=scripte,
+    )
+
+    sortie = capsys.readouterr().out
+    assert code == 0
+    assert sortie.count(" : 1 répétitions") == 2  # 2 efforts de Pré-tri x 1 effort d'Adéquation
+    assert (
+        "Configuration Pré-tri modele/a (effort low), Adéquation complète modele/c (effort high) :"
+        in sortie
+    )
+    assert (
+        "Configuration Pré-tri modele/a (effort medium), Adéquation complète modele/c"
+        " (effort high) :" in sortie
+    )
+
+
+def test_l_option_d_une_passe_l_emporte_sur_efforts_pour_cette_passe_seulement(reglages, capsys):
+    code = main(
+        [
+            "--bake-off",
+            "--efforts",
+            "low,medium",
+            "--efforts-adequation",
+            "high",
+            "--repetitions",
+            "1",
+        ],
+        reglages=reglages,
+        fabrique_socle=scripte,
+    )
+
+    sortie = capsys.readouterr().out
+    assert code == 0
+    assert sortie.count(" : 1 répétitions") == 2
+    assert "(effort low), Adéquation complète anthropic/claude-sonnet-5.5 (effort high)" in sortie
+    assert (
+        "(effort medium), Adéquation complète anthropic/claude-sonnet-5.5 (effort high)" in sortie
+    )
+
+
+@pytest.mark.parametrize("option", ["--efforts", "--efforts-pre-tri", "--efforts-adequation"])
+def test_un_effort_inconnu_est_refuse_avant_tout_appel(reglages, option, capsys):
+    with pytest.raises(SystemExit):
+        main(["--bake-off", option, "extreme"], reglages=reglages, fabrique_socle=scripte)
+
+    assert "low, medium ou high" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("modele", ["deepseek/flash@", "@deepinfra", "a/b@c@d"])

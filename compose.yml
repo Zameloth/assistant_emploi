@@ -135,6 +135,8 @@ services:
       # Effort de raisonnement par étage (low, medium, high), transmis à OpenRouter.
       LLM_EFFORT_TRIAGE: ${LLM_EFFORT_TRIAGE:-low}
       LLM_EFFORT_REDACTION: ${LLM_EFFORT_REDACTION:-low}
+      # Effort propre à l'Adéquation complète, quel que soit son étage ; vide : celui de son étage.
+      LLM_EFFORT_ADEQUATION: ${LLM_EFFORT_ADEQUATION:-}
       # Routage OpenRouter par étage ; vide : le fournisseur d'origine du modèle.
       LLM_FOURNISSEURS_TRIAGE: ${LLM_FOURNISSEURS_TRIAGE:-}
       LLM_FOURNISSEURS_REDACTION: ${LLM_FOURNISSEURS_REDACTION:-}

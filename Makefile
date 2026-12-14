@@ -9,6 +9,8 @@
 #   make eval ARGS="--sans-langfuse"
 #   make eval-bake-off                                modèles x effort, 3 répétitions
 #   make eval-bake-off ARGS="--modeles-adequation openai/gpt-6-luna,deepseek/deepseek-v4.1-flash-1017@deepinfra --efforts low,high --repetitions 5"
+#   make eval-bake-off ARGS="--modeles-pre-tri anthropic/claude-haiku-5.5,deepseek/deepseek-v4.1-flash-1017@deepinfra --efforts-pre-tri low,medium,high --efforts-adequation high"
+#   (--efforts seul : un effort commun aux deux passes ; --efforts-pre-tri et --efforts-adequation se croisent)
 #   (modele@hebergeur impose un hébergeur OpenRouter, sans repli)
 
 COMPOSE ?= docker compose
