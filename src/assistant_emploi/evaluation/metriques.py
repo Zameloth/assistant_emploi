@@ -28,6 +28,9 @@ class ResultatOffre:
     echec_sortie: bool = False
     """Le modèle a rendu une sortie que le schéma refuse, même relancé : l'Offre n'a pas
     d'Adéquation. Comptée à part, hors des métriques de qualité ; son coût compte."""
+    motif_eliminatoire: bool = False
+    """Le Label no-go a pour motif un Critère éliminatoire (`Label.eliminee`) : l'Offre que le
+    Pré-tri devrait éliminer."""
     elimination: EtapeElimination | None = None
     verdict: Verdict | None = None
     """Vide pour une Offre éliminée au Pré-tri (pas d'Adéquation complète)."""
@@ -63,6 +66,15 @@ def taux_no_go_elimines_pre_tri(resultats: Sequence[ResultatOffre]) -> float | N
     if not no_go:
         return None
     return sum(r.elimination == "pre_tri" for r in no_go) / len(no_go)
+
+
+def taux_no_go_eliminatoires_elimines_pre_tri(resultats: Sequence[ResultatOffre]) -> float | None:
+    """Parmi les Offres labellisées no-go pour un Critère éliminatoire, la part que le Pré-tri a
+    éliminée : ce qu'il devrait éliminer (les no-go d'autre motif ne le doivent pas)."""
+    attendues = [r for r in resultats if r.label == "no-go" and r.motif_eliminatoire]
+    if not attendues:
+        return None
+    return sum(r.elimination == "pre_tri" for r in attendues) / len(attendues)
 
 
 ColonneVerdict = Literal["postuler", "postuler_sous_condition", "passer", "eliminee"]
@@ -169,6 +181,7 @@ class Metriques:
     no_go: int
     taux_fausse_elimination: float | None
     taux_no_go_elimines_pre_tri: float | None
+    taux_no_go_eliminatoires_elimines_pre_tri: float | None
     matrice: dict[tuple[LabelGolden, ColonneVerdict], int]
     rappel_go: float | None
     precision_alerte: float | None
@@ -188,7 +201,9 @@ def calculer_metriques(resultats: Sequence[ResultatOffre]) -> Metriques:
     texte complet sont comptées à part, hors des métriques de qualité.
 
     Les bases diffèrent selon la métrique : la qualité (taux, rappel, AUC…) porte sur les Offres
-    mesurées (texte complet, sans échec de sortie) ; le coût et la latence par Offre sur les
+    mesurées (texte complet, sans échec de sortie) ; les « no-go éliminées au Pré-tri » sur tous
+    les no-go mesurés, et leur variante « à motif éliminatoire » sur les seuls no-go dont le Label
+    a pour motif un Critère éliminatoire ; le coût et la latence par Offre sur les
     Offres à texte complet, échecs compris (leurs appels ont été payés) ; le coût du Pré-tri sur
     toutes les Offres passées au Pré-tri, y compris sans texte complet : un Pré-tri se juge sur
     tout ce qu'il a lu, et le Pré-tri est le même avec ou sans texte complet."""
@@ -211,6 +226,9 @@ def calculer_metriques(resultats: Sequence[ResultatOffre]) -> Metriques:
         no_go=sum(r.label == "no-go" for r in mesurees),
         taux_fausse_elimination=taux_fausse_elimination(mesurees),
         taux_no_go_elimines_pre_tri=taux_no_go_elimines_pre_tri(mesurees),
+        taux_no_go_eliminatoires_elimines_pre_tri=taux_no_go_eliminatoires_elimines_pre_tri(
+            mesurees
+        ),
         matrice=matrice_de_confusion(mesurees),
         rappel_go=rappel_go(mesurees),
         precision_alerte=precision_alerte(mesurees),
@@ -264,6 +282,12 @@ METRIQUES = (
         "No-go éliminées au Pré-tri",
         "pourcentage",
         lambda m: m.taux_no_go_elimines_pre_tri,
+    ),
+    DefinitionMetrique(
+        "taux_no_go_eliminatoires_elimines_pre_tri",
+        "No-go à motif éliminatoire éliminées au Pré-tri",
+        "pourcentage",
+        lambda m: m.taux_no_go_eliminatoires_elimines_pre_tri,
     ),
     DefinitionMetrique("rappel_go", "Rappel sur go", "pourcentage", lambda m: m.rappel_go),
     DefinitionMetrique(

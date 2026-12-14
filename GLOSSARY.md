@@ -75,7 +75,7 @@ Une Offre déjà évaluée, tirée au sort une fois, par une commande ponctuelle
 _Avoid_: Offre cachée, Offre test
 
 **Campagne d'évaluation**:
-Une passe du golden set dans le pipeline d'Adéquation (`make eval`), qui mesure le matching : fausse élimination du Pré-tri (go éliminées), no-go éliminées au Pré-tri, rappel sur go, précision de l'Alerte immédiate, AUC du score, hygiène, coût par Offre et coût du Pré-tri par Offre (toutes les Offres passées au Pré-tri). Les Offres du golden set sans texte complet sont comptées à part. Elle calcule le seuil de l'Alerte immédiate (le plus petit score dont la précision atteint 90 %), que Théo reporte à la main dans `attentes.yaml`. Lancée à la main, jamais par la CI.
+Une passe du golden set dans le pipeline d'Adéquation (`make eval`), qui mesure le matching : fausse élimination du Pré-tri (go éliminées), no-go éliminées au Pré-tri (et, parmi elles, les no-go dont le motif est un Critère éliminatoire, que le Pré-tri doit éliminer), rappel sur go, précision de l'Alerte immédiate, AUC du score, hygiène, coût par Offre et coût du Pré-tri par Offre (toutes les Offres passées au Pré-tri). Les Offres du golden set sans texte complet sont comptées à part. Elle calcule le seuil de l'Alerte immédiate (le plus petit score dont la précision atteint 90 %), que Théo reporte à la main dans `attentes.yaml`. Lancée à la main, jamais par la CI.
 _Avoid_: benchmark, eval (seulement dans `make eval` et le marqueur pytest `eval`)
 
 **Bake-off**:

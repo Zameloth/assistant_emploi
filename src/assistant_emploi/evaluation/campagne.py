@@ -181,6 +181,7 @@ async def _mesurer(
         return ResultatOffre(
             id=offre.id,
             label=offre.label.valeur,
+            motif_eliminatoire=offre.label.eliminee,
             sans_texte_complet=not offre.texte.strip(),
             echec_sortie=True,
             cout=cout,
@@ -194,6 +195,7 @@ async def _mesurer(
     return ResultatOffre(
         id=offre.id,
         label=offre.label.valeur,
+        motif_eliminatoire=offre.label.eliminee,
         sans_texte_complet=not offre.texte.strip()
         or (complete is not None and not complete.texte_complet),
         elimination=adequation.etape_elimination,

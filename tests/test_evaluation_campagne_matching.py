@@ -78,6 +78,7 @@ def test_la_commande_imprime_les_metriques_et_le_seuil_a_reporter_a_la_main(regl
     assert "Seuil d'Alerte immédiate actuel (attentes.yaml) : 80,0" in sortie
     assert "Fausse élimination du Pré-tri : 16,7 %" in sortie
     assert "No-go éliminées au Pré-tri : 50,0 %" in sortie
+    assert "No-go à motif éliminatoire éliminées au Pré-tri : 100,0 %" in sortie
     assert "Coût du Pré-tri par Offre (toutes) : 0,00100 $" in sortie
     assert "Rappel sur go : 66,7 %" in sortie
     assert "Précision de l'Alerte immédiate : 75,0 %" in sortie
@@ -127,6 +128,10 @@ def test_le_bake_off_repete_les_configurations_et_rapporte_la_variance(reglages,
     )
     assert "Rappel sur go : 66,7 % ± 0,0 (de 66,7 % à 66,7 %)" in sortie
     assert "No-go éliminées au Pré-tri : 50,0 % ± 0,0 (de 50,0 % à 50,0 %)" in sortie
+    assert (
+        "No-go à motif éliminatoire éliminées au Pré-tri : 100,0 % ± 0,0 (de 100,0 % à 100,0 %)"
+        in sortie
+    )
     assert (
         "Coût du Pré-tri par Offre (toutes) : 0,00100 $ ± 0,00000 (de 0,00100 $ à 0,00100 $)"
         in sortie

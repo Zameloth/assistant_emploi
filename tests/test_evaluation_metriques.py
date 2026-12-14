@@ -16,6 +16,7 @@ from assistant_emploi.evaluation.metriques import (
     rappel_go,
     seuil_alerte_immediate,
     taux_fausse_elimination,
+    taux_no_go_eliminatoires_elimines_pre_tri,
     taux_no_go_elimines_pre_tri,
 )
 
@@ -56,6 +57,27 @@ def test_les_no_go_elimines_au_pre_tri_sont_la_part_des_no_go_ecartees_par_le_pr
 
 def test_sans_aucune_no_go_les_no_go_elimines_au_pre_tri_sont_indefinis():
     assert taux_no_go_elimines_pre_tri([offre("a", "go", elimination="pre_tri")]) is None
+
+
+def test_les_no_go_a_motif_eliminatoire_eliminees_au_pre_tri_ne_comptent_que_ces_no_go():
+    resultats = [
+        offre("a", "no-go", motif_eliminatoire=True, elimination="pre_tri"),
+        offre("b", "no-go", motif_eliminatoire=True, elimination="texte_complet", verdict="passer"),
+        offre("c", "no-go", motif_eliminatoire=True, verdict="postuler", score=70),
+        offre("d", "no-go", elimination="pre_tri"),  # motif « autre » : hors du dénominateur
+        offre("e", "no-go", verdict="passer", score=10),
+        offre("f", "go", elimination="pre_tri"),
+    ]
+
+    # 1 no-go à motif éliminatoire sur 3 éliminée au Pré-tri ; sur tous les no-go : 2 sur 5.
+    assert taux_no_go_eliminatoires_elimines_pre_tri(resultats) == 1 / 3
+    assert taux_no_go_elimines_pre_tri(resultats) == 2 / 5
+
+
+def test_sans_no_go_a_motif_eliminatoire_cette_part_est_indefinie():
+    resultats = [offre("a", "no-go", elimination="pre_tri"), offre("b", "go", verdict="passer")]
+
+    assert taux_no_go_eliminatoires_elimines_pre_tri(resultats) is None
 
 
 RESULTATS = [
@@ -236,6 +258,7 @@ def test_le_cout_du_pre_tri_est_la_moyenne_sur_toutes_les_offres_passees_au_pre_
 
     assert m.cout_pre_tri_moyen == Decimal("0.003")  # (0,001 + 0,003 + 0,005) / 3
     assert m.taux_no_go_elimines_pre_tri == 1.0  # la seule no-go mesurée est éliminée
+    assert m.taux_no_go_eliminatoires_elimines_pre_tri is None  # aucun motif éliminatoire
 
 
 def test_sans_cout_de_pre_tri_connu_le_cout_du_pre_tri_est_indefini():

@@ -115,6 +115,10 @@ def test_la_campagne_d_enregistrement_mesure_le_cout_et_la_latence_par_offre(gol
     assert [r.cout_pre_tri for r in passe.resultats] == [Decimal(str(COUT_PRE_TRI))] * 16
     assert m.cout_pre_tri_moyen == Decimal(str(COUT_PRE_TRI))
     assert m.taux_no_go_elimines_pre_tri == 0.5  # 5 des 10 no-go (comptées sur le scénario)
+    # Les 5 no-go de motif éliminatoire (12 à 16 : contrat, contrat, lieu, titre, expérience) sont
+    # toutes éliminées au Pré-tri ; les 5 de motif « autre » (07 à 10) n'y sont pas.
+    assert [r.motif_eliminatoire for r in passe.resultats if r.label == "no-go"].count(True) == 5
+    assert m.taux_no_go_eliminatoires_elimines_pre_tri == 1.0
     assert m.latence_moyenne_ms is not None
 
 

@@ -243,7 +243,13 @@ def test_les_metriques_de_la_passe_sont_des_scores_du_run_de_l_experience():
 
 def test_les_metriques_du_pre_tri_sont_des_scores_du_run():
     resultats = [
-        resultat("o1", "no-go", elimination="pre_tri", cout_pre_tri=Decimal("0.002")),
+        resultat(
+            "o1",
+            "no-go",
+            motif_eliminatoire=True,
+            elimination="pre_tri",
+            cout_pre_tri=Decimal("0.002"),
+        ),
         resultat("o2", "no-go", verdict="passer", score=20.0, cout_pre_tri=Decimal("0.004")),
     ]
 
@@ -254,6 +260,7 @@ def test_les_metriques_du_pre_tri_sont_des_scores_du_run():
     }
 
     assert du_run["taux_no_go_elimines_pre_tri"]["value"] == 0.5
+    assert du_run["taux_no_go_eliminatoires_elimines_pre_tri"]["value"] == 1.0
     assert du_run["cout_pre_tri_moyen"]["value"] == 0.003
 
 
