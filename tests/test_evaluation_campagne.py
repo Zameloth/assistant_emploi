@@ -8,6 +8,7 @@ rendrait périmée, et aucun vrai appel n'est fait.
 
 import asyncio
 import json
+from dataclasses import replace
 from decimal import Decimal
 
 import pytest
@@ -16,6 +17,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
+from assistant_emploi.adequation.agents import PromptsAdequation
 from assistant_emploi.config import Settings
 from assistant_emploi.depot.fichiers import load_golden_set
 from assistant_emploi.evaluation.campagne import Configuration, bake_off, passer_golden_set
@@ -327,6 +329,74 @@ def test_les_marqueurs_nomment_l_hebergeur_impose(reglages):
     assert marqueurs.nom_du_run("essai", 1) == (
         "essai-pretri-deepseek/flash@deepinfra-high-adeq-openai/luna-high-r1"
     )
+
+
+class _JournalEspion(JournalCouts):
+    """Le journal des coûts, qui garde aussi (tâche, effort) de chaque appel : la base jetable de la
+    campagne est effacée à la fin de la passe."""
+
+    def __init__(self, engine, vus):
+        super().__init__(engine)
+        self._vus = vus
+
+    def enregistrer(self, appel, cout, **options):
+        self._vus.append((appel.tache, appel.effort))
+        super().enregistrer(appel, cout, **options)
+
+
+def test_la_campagne_envoie_l_effort_propre_de_l_adequation_et_le_nomme_dans_ses_marqueurs(
+    golden_set, reglages
+):
+    vus = []
+
+    def fabrique(engine, r):
+        return SocleLLM(
+            ModelesScriptes(),
+            _JournalEspion(engine, vus),
+            efforts={Etage.TRIAGE: r.llm_effort_triage, Etage.REDACTION: r.llm_effort_redaction},
+        )
+
+    base = reglages.model_copy(
+        update={
+            "llm_etage_adequation": "triage",
+            "llm_effort_triage": "low",
+            "llm_effort_adequation": "high",
+        }
+    )
+
+    passe = asyncio.run(passer_golden_set(golden_set[:1], reglages=base, fabrique_socle=fabrique))
+
+    assert vus == [("pre_tri", "low"), ("adequation_complete", "high")]
+    assert (passe.marqueurs.effort_pre_tri, passe.marqueurs.effort_adequation) == ("low", "high")
+
+
+class _PreTriRenomme(ModelesScriptes):
+    """Un Pré-tri dont le prompt porte un autre nom : le scénario le joue comme `pre_tri`."""
+
+    def modele(self, etage, prompt):
+        return super().modele(
+            etage, replace(prompt, nom="pre_tri") if prompt.nom == "pre_tri_court" else prompt
+        )
+
+
+def test_le_cout_du_pre_tri_suit_le_prompt_de_pre_tri_du_pipeline_de_la_passe(golden_set, reglages):
+    defaut = PromptsAdequation.par_defaut()
+    prompts = PromptsAdequation(
+        pre_tri=replace(defaut.pre_tri, nom="pre_tri_court"), complete=defaut.complete
+    )
+
+    passe = asyncio.run(
+        passer_golden_set(
+            golden_set[:2],
+            reglages=reglages,
+            prompts=prompts,
+            fabrique_socle=lambda engine, _r: SocleLLM(
+                _PreTriRenomme(), JournalCouts(engine), efforts={Etage.TRIAGE: "low"}
+            ),
+        )
+    )
+
+    assert [r.cout_pre_tri for r in passe.resultats] == [Decimal(str(COUT_PRE_TRI))] * 2
 
 
 def test_l_effort_propre_de_l_adequation_est_celui_que_les_marqueurs_nomment(reglages):

@@ -36,21 +36,17 @@ class Marqueurs:
         )
         if Etage(reglages.llm_etage_adequation) == Etage.TRIAGE:
             modele_adequation = modele_triage
-            effort_adequation = reglages.llm_effort_triage
         else:
             modele_adequation = _avec_hebergeur(
                 reglages.llm_modele_redaction, reglages.llm_fournisseurs_redaction
             )
-            effort_adequation = reglages.llm_effort_redaction
-        # L'effort propre de l'Adéquation complète l'emporte sur celui de son étage.
-        effort_adequation = reglages.llm_effort_adequation or effort_adequation
         return cls(
             version_prompt_pre_tri=prompts.pre_tri.version,
             modele_pre_tri=modele_triage,
             effort_pre_tri=reglages.llm_effort_triage,
             version_prompt_adequation=prompts.complete.version,
             modele_adequation=modele_adequation,
-            effort_adequation=effort_adequation,
+            effort_adequation=reglages.effort_adequation,
         )
 
     def metadonnees(self) -> dict[str, str]:

@@ -16,6 +16,7 @@ import logging
 from collections.abc import Collection, Mapping
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 from pydantic_ai.settings import ModelSettings
@@ -226,6 +227,15 @@ def _texte_de_l_ats(apparition: Apparition) -> bool:
     )
 
 
+def reglages_de_l_adequation_complete(reglages: Settings) -> dict[str, Any]:
+    """L'étage et l'effort de l'Adéquation complète, tels que `PipelineAdequation` les reçoit :
+    le pipeline de production et la campagne d'évaluation les prennent ici."""
+    return {
+        "etage_complete": Etage(reglages.llm_etage_adequation),
+        "effort_complete": reglages.effort_adequation,
+    }
+
+
 class PipelineAdequation:
     """Évalue une Offre canonique en deux passes et enregistre son Adéquation.
 
@@ -279,8 +289,7 @@ class PipelineAdequation:
             contexte=contexte_mcp(reglages),
             registre_ats=registre_ats(client_ats or ClientRegule(TransportHttpx())),
             horloge=HorlogeReelle(),
-            etage_complete=Etage(reglages.llm_etage_adequation),
-            effort_complete=reglages.llm_effort_adequation,
+            **reglages_de_l_adequation_complete(reglages),
             pages_linkedin=pages_linkedin,
         )
 

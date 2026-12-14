@@ -2,13 +2,17 @@
 
     python -m assistant_emploi.evaluation.campagne_matching
     python -m assistant_emploi.evaluation.campagne_matching --bake-off \\
-        --modeles-pre-tri anthropic/claude-haiku-5.5 \\
         --modeles-adequation openai/gpt-6-luna,deepseek/deepseek-v4.1-flash-1017@deepinfra \\
-        --efforts-pre-tri low,medium,high --efforts-adequation high
+        --efforts low,medium,high
+    python -m assistant_emploi.evaluation.campagne_matching --bake-off \\
+        --modeles-pre-tri anthropic/claude-haiku-5.5,openai/gpt-6-luna \\
+        --modeles-adequation anthropic/claude-haiku-5.5 \\
+        --efforts-pre-tri low,medium --efforts-adequation high
 
-Bake-off du Pré-tri ci-dessus : l'Adéquation complète reste à `high` (l'effort recommandé par le
-bake-off de l'Adéquation) pendant que l'effort du Pré-tri varie. `--efforts` seul vaut pour les
-deux passes ; une option propre à une passe l'emporte pour cette passe.
+Le second bake-off est celui du Pré-tri : ses modèles et son effort varient, l'Adéquation complète
+reste fixe. `--efforts` seul vaut pour le Pré-tri et l'Adéquation complète, un couple par valeur ;
+une option propre à l'une des deux se croise avec la liste de l'autre (`--efforts` explicite, ou
+son option propre). La commande annonce ses configurations avant de les lancer.
 
 Lit le golden set du Dépôt emploi (`DEPOT_API_URL`) et passe ses Offres dans le pipeline
 d'Adéquation, dans une base jetable : ni la base du Projet ni le Dépôt ne sont écrits. Imprime les
@@ -29,7 +33,7 @@ import secrets
 import sys
 from collections.abc import Sequence
 from itertools import product
-from typing import Protocol, get_args
+from typing import Protocol, cast, get_args
 
 import httpx
 
@@ -57,6 +61,7 @@ from assistant_emploi.horloge import HorlogeReelle
 from assistant_emploi.llm import traces_du_processus
 
 REPETITIONS_DU_BAKE_OFF = 3
+EFFORTS_PAR_DEFAUT = "low,medium,high"
 
 
 class Dataset(Protocol):
@@ -117,9 +122,9 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     analyseur.add_argument(
         "--efforts",
-        default="low,medium,high",
-        help="bake-off : efforts de raisonnement, séparés par des virgules, pour les deux passes"
-        " (Pré-tri et Adéquation complète) qui n'ont pas leur option propre",
+        help="bake-off : efforts de raisonnement, séparés par des virgules, communs au Pré-tri et à"
+        f" l'Adéquation complète (un couple par valeur ; défaut : {EFFORTS_PAR_DEFAUT})."
+        " Avec une option propre à une étape, il tient lieu de liste à l'autre étape",
     )
     analyseur.add_argument(
         "--efforts-pre-tri",
@@ -145,29 +150,62 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
         "--sans-langfuse", action="store_true", help="n'exporte ni dataset ni expérience Langfuse"
     )
     arguments = analyseur.parse_args(argv)
-    arguments.efforts = _liste(arguments.efforts, "")
-    arguments.efforts_pre_tri_donnes = arguments.efforts_pre_tri is not None
-    arguments.efforts_adequation_donnes = arguments.efforts_adequation is not None
-    arguments.efforts_pre_tri = _liste(arguments.efforts_pre_tri, ",".join(arguments.efforts))
-    arguments.efforts_adequation = _liste(arguments.efforts_adequation, ",".join(arguments.efforts))
     for modele in _liste(arguments.modeles_pre_tri, "") + _liste(arguments.modeles_adequation, ""):
         try:
             separer_hebergeur(modele)
         except ValueError as erreur:
             analyseur.error(f"{erreur} (écrire modele@hebergeur)")
-    for effort in (*arguments.efforts, *arguments.efforts_pre_tri, *arguments.efforts_adequation):
-        if effort not in get_args(Effort):
-            analyseur.error(f"effort {effort!r} refusé : low, medium ou high")
+    options_du_bake_off = {
+        "--modeles-pre-tri": arguments.modeles_pre_tri,
+        "--modeles-adequation": arguments.modeles_adequation,
+        "--efforts": arguments.efforts,
+        "--efforts-pre-tri": arguments.efforts_pre_tri,
+        "--efforts-adequation": arguments.efforts_adequation,
+    }
+    if not arguments.bake_off:
+        donnees = [nom for nom, valeur in options_du_bake_off.items() if valeur is not None]
+        if donnees:
+            analyseur.error(f"{', '.join(donnees)} : options du bake-off, ajouter --bake-off")
+    else:
+        arguments.couples_d_efforts = _couples_d_efforts(analyseur, arguments)
     return arguments
 
 
-def _couples_d_efforts(arguments: argparse.Namespace) -> list[tuple[str, str]]:
-    """Les couples (effort du Pré-tri, effort de l'Adéquation) du bake-off. Avec `--efforts` seul,
-    un effort commun aux deux passes (comme avant : trois efforts font trois couples) ; dès qu'une
-    option propre à une passe est donnée, le produit des deux listes."""
-    if arguments.efforts_pre_tri_donnes or arguments.efforts_adequation_donnes:
-        return list(product(arguments.efforts_pre_tri, arguments.efforts_adequation))
-    return [(effort, effort) for effort in arguments.efforts]
+def _liste_d_efforts(
+    analyseur: argparse.ArgumentParser, option: str, texte: str | None
+) -> list[Effort] | None:
+    """Les efforts d'une option : `None` si elle est absente ; une liste vide, un effort inconnu
+    ou en double est refusé (un doublon paierait deux fois la même configuration)."""
+    if texte is None:
+        return None
+    efforts = _liste(texte, "")
+    if not efforts:
+        analyseur.error(f"{option} : liste vide")
+    for effort in efforts:
+        if effort not in get_args(Effort):
+            analyseur.error(f"{option} : effort {effort!r} refusé : low, medium ou high")
+    if len(set(efforts)) != len(efforts):
+        analyseur.error(f"{option} : efforts en double dans {texte!r}")
+    return cast(list[Effort], efforts)
+
+
+def _couples_d_efforts(
+    analyseur: argparse.ArgumentParser, arguments: argparse.Namespace
+) -> list[tuple[Effort, Effort]]:
+    """Les couples (effort du Pré-tri, effort de l'Adéquation complète) du bake-off. `--efforts`
+    seul : un effort commun aux deux étapes, un couple par valeur. Avec une option propre à une
+    étape, le produit des deux listes ; l'autre liste est celle de `--efforts`, qu'il faut alors
+    avoir écrit (sinon un oubli multiplierait les passes payantes par trois)."""
+    communs = _liste_d_efforts(analyseur, "--efforts", arguments.efforts)
+    pre_tri = _liste_d_efforts(analyseur, "--efforts-pre-tri", arguments.efforts_pre_tri)
+    adequation = _liste_d_efforts(analyseur, "--efforts-adequation", arguments.efforts_adequation)
+    if pre_tri is None and adequation is None:
+        efforts = communs or cast(list[Effort], EFFORTS_PAR_DEFAUT.split(","))
+        return [(effort, effort) for effort in efforts]
+    if communs is None and (pre_tri is None or adequation is None):
+        manquante = "--efforts-adequation" if adequation is None else "--efforts-pre-tri"
+        analyseur.error(f"une seule option d'effort propre à une étape : donner aussi {manquante}")
+    return list(product(pre_tri or communs or [], adequation or communs or []))
 
 
 def _lancer(
@@ -196,8 +234,17 @@ def _lancer(
         Configuration(pre_tri, adequation, effort_pre_tri, effort_adequation)
         for pre_tri in _liste(arguments.modeles_pre_tri, reglages.llm_modele_triage)
         for adequation in _liste(arguments.modeles_adequation, reglages.llm_modele_redaction)
-        for effort_pre_tri, effort_adequation in _couples_d_efforts(arguments)
+        for effort_pre_tri, effort_adequation in arguments.couples_d_efforts
     ]
+    print(
+        f"Bake-off : {len(configurations)} configurations x {arguments.repetitions} répétitions"
+        f" = {len(configurations) * arguments.repetitions} passes"
+    )
+    for c in configurations:
+        print(
+            f"  Pré-tri {c.modele_pre_tri} (effort {c.effort_pre_tri}),"
+            f" Adéquation complète {c.modele_adequation} (effort {c.effort_adequation})"
+        )
     resultats = asyncio.run(
         bake_off(
             offres,

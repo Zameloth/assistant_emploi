@@ -75,9 +75,14 @@ def test_le_worker_recoit_de_l_environnement_ce_qu_il_faut_pour_construire_le_so
     SocleLLM.depuis_reglages(reglages, engine)  # ne lève pas
 
 
-def test_un_effort_d_adequation_vide_laisse_l_adequation_a_l_effort_de_son_etage():
-    assert Settings(_env_file=None, llm_effort_adequation="").llm_effort_adequation is None
-    assert Settings(_env_file=None, llm_effort_adequation="high").llm_effort_adequation == "high"
+def test_un_effort_d_adequation_vide_dans_l_environnement_vaut_none(monkeypatch):
+    # Le conteneur écrit `LLM_EFFORT_ADEQUATION=` (compose `${...:-}`) : une chaîne vide.
+    monkeypatch.setenv("LLM_EFFORT_ADEQUATION", "")
+
+    assert Settings(_env_file=None).llm_effort_adequation is None
+
+    monkeypatch.setenv("LLM_EFFORT_ADEQUATION", "high")
+    assert Settings(_env_file=None).llm_effort_adequation == "high"
 
 
 def test_le_worker_recoit_les_cles_vapid_pour_annoncer_les_dossiers_prets():

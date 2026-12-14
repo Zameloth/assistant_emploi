@@ -185,7 +185,13 @@ class Metriques:
 
 def calculer_metriques(resultats: Sequence[ResultatOffre]) -> Metriques:
     """Toutes les métriques du Protocole sur les Offres mesurables ; celles qui n'ont pas leur
-    texte complet sont comptées à part."""
+    texte complet sont comptées à part, hors des métriques de qualité.
+
+    Les bases diffèrent selon la métrique : la qualité (taux, rappel, AUC…) porte sur les Offres
+    mesurées (texte complet, sans échec de sortie) ; le coût et la latence par Offre sur les
+    Offres à texte complet, échecs compris (leurs appels ont été payés) ; le coût du Pré-tri sur
+    toutes les Offres passées au Pré-tri, y compris sans texte complet : un Pré-tri se juge sur
+    tout ce qu'il a lu, et le Pré-tri est le même avec ou sans texte complet."""
     avec_texte = [r for r in resultats if not r.sans_texte_complet]
     mesurees = [r for r in avec_texte if not r.echec_sortie]
     completes = [r for r in mesurees if r.verdict is not None]
@@ -255,7 +261,7 @@ METRIQUES = (
     ),
     DefinitionMetrique(
         "taux_no_go_elimines_pre_tri",
-        "no-go éliminés au Pré-tri",
+        "No-go éliminées au Pré-tri",
         "pourcentage",
         lambda m: m.taux_no_go_elimines_pre_tri,
     ),
@@ -278,7 +284,10 @@ METRIQUES = (
     ),
     DefinitionMetrique("cout_moyen", "Coût par Offre", "cout", lambda m: m.cout_moyen),
     DefinitionMetrique(
-        "cout_pre_tri_moyen", "Coût du Pré-tri par Offre", "cout", lambda m: m.cout_pre_tri_moyen
+        "cout_pre_tri_moyen",
+        "Coût du Pré-tri par Offre (toutes)",
+        "cout",
+        lambda m: m.cout_pre_tri_moyen,
     ),
     DefinitionMetrique(
         "latence_moyenne_ms", "Latence par Offre", "latence", lambda m: m.latence_moyenne_ms

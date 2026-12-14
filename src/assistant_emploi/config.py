@@ -155,6 +155,16 @@ class Settings(BaseSettings):
         "fcm.googleapis.com,*.push.apple.com,updates.push.services.mozilla.com,*.notify.windows.com"
     )
 
+    @property
+    def effort_adequation(self) -> Effort:
+        """L'effort de l'Adéquation complète : le sien (`LLM_EFFORT_ADEQUATION`) l'emporte, sinon
+        celui de son étage. Une seule règle, pour le pipeline, la campagne et ses marqueurs."""
+        if self.llm_effort_adequation is not None:
+            return self.llm_effort_adequation
+        if self.llm_etage_adequation == "triage":
+            return self.llm_effort_triage
+        return self.llm_effort_redaction
+
     @field_validator("auth_mode", mode="before")
     @classmethod
     def _auth_mode_errone_donne_strict(cls, valeur: object) -> object:
@@ -167,15 +177,15 @@ class Settings(BaseSettings):
         return "tailscale"
 
     @field_validator(
-        "public_origin", "vapid_public_key", "vapid_private_key", "vapid_sujet", mode="before"
+        "public_origin",
+        "vapid_public_key",
+        "vapid_private_key",
+        "vapid_sujet",
+        "llm_effort_adequation",
+        mode="before",
     )
     @classmethod
     def _vide_donne_none(cls, valeur: object) -> object:
-        return None if valeur == "" else valeur
-
-    @field_validator("llm_effort_adequation", mode="before")
-    @classmethod
-    def _effort_adequation_vide(cls, valeur: object) -> object:
         return None if valeur == "" else valeur
 
     @field_validator("llm_fournisseurs_triage", "llm_fournisseurs_redaction", mode="before")

@@ -19,7 +19,10 @@ from sqlalchemy.orm import Session
 from assistant_emploi import models  # noqa: F401  (toutes les tables : base jetable)
 from assistant_emploi.adequation.agents import PromptsAdequation
 from assistant_emploi.adequation.contexte import contexte_mcp
-from assistant_emploi.adequation.pipeline import PipelineAdequation
+from assistant_emploi.adequation.pipeline import (
+    PipelineAdequation,
+    reglages_de_l_adequation_complete,
+)
 from assistant_emploi.collecte.service import enregistrer_offre
 from assistant_emploi.config import Effort, Settings
 from assistant_emploi.db import Base
@@ -41,7 +44,7 @@ from assistant_emploi.evaluation.metriques import (
     dispersion_des_repetitions,
 )
 from assistant_emploi.horloge import Horloge, HorlogeReelle
-from assistant_emploi.llm import Etage, JournalCouts, SocleLLM
+from assistant_emploi.llm import JournalCouts, SocleLLM
 from assistant_emploi.llm.traces import identifiant_de_trace, propager_attributs, span_de_tache
 
 FabriqueSocle = Callable[[Engine, Settings], SocleLLM]
@@ -79,15 +82,18 @@ async def passer_golden_set(
     nom_du_run: str | None = None,
     dataset: DatasetCree | None = None,
     noter: Noter | None = None,
+    prompts: PromptsAdequation | None = None,
 ) -> Passe:
     """Passe chaque Offre du golden set dans le pipeline de production (Pré-tri, texte, Adéquation
     complète), un après l'autre. Le socle LLM suit `reglages` (`LLM_MODE`, modèles, efforts) ;
     `fabrique_socle` le remplace (tests). Aucun ATS ni page LinkedIn n'est lu : l'Offre est jugée
     sur le texte du golden set, celui que Théo a labellisé. Avec `nom_du_run`, la trace de chaque
     Offre porte les attributs de l'expérience Langfuse de ce nom (liée à ce `dataset`). `noter`
-    reçoit la passe finie."""
+    reçoit la passe finie. `prompts` remplace les prompts du pipeline (par défaut ceux du dépôt) :
+    le coût du Pré-tri se compte sur le prompt de Pré-tri que le pipeline utilise."""
     horloge = horloge or HorlogeReelle()
-    marqueurs = Marqueurs.depuis_reglages(reglages)
+    prompts = prompts or PromptsAdequation.par_defaut()
+    marqueurs = Marqueurs.depuis_reglages(reglages, prompts)
     contexte = contexte_mcp(reglages)
     seuil = (await contexte.lire()).attentes.seuil_alerte_immediate
     with tempfile.TemporaryDirectory() as dossier:
@@ -100,11 +106,20 @@ async def passer_golden_set(
                 contexte=contexte,
                 registre_ats={},
                 horloge=horloge,
-                etage_complete=Etage(reglages.llm_etage_adequation),
-                effort_complete=reglages.llm_effort_adequation,
+                prompts=prompts,
+                **reglages_de_l_adequation_complete(reglages),
             )
             resultats = [
-                await _mesurer(offre, pipeline, engine, horloge, marqueurs, nom_du_run, dataset)
+                await _mesurer(
+                    offre,
+                    pipeline,
+                    engine,
+                    horloge,
+                    marqueurs,
+                    nom_du_run,
+                    dataset,
+                    prompts.pre_tri.nom,
+                )
                 for offre in offres
             ]
         finally:
@@ -129,7 +144,9 @@ async def _mesurer(
     marqueurs: Marqueurs,
     nom_du_run: str | None,
     dataset: DatasetCree | None,
+    tache_pre_tri: str,
 ) -> ResultatOffre:
+    """`tache_pre_tri` : le nom du prompt de Pré-tri, la tâche de ses appels dans le journal."""
     offre_id = await asyncio.to_thread(_enregistrer, offre, engine, horloge)
     with span_de_tache("evaluation_matching") as span:
         attributs = attributs_de_trace(offre, marqueurs, nom_du_run)
@@ -153,7 +170,6 @@ async def _mesurer(
             span.set_attributes(attributs_racine(offre, adequation))
     trace_id = identifiant_de_trace(span)
     span_racine_id = format(span.get_span_context().span_id, "016x") if trace_id else None
-    tache_pre_tri = PromptsAdequation.par_defaut().pre_tri.nom  # la tâche du journal = le prompt
     appels = await asyncio.to_thread(JournalCouts(engine).appels_de_l_offre, offre_id)
     couts = [a.cout for a in appels if a.cout is not None]
     latences = [a.latence_ms for a in appels if a.latence_ms is not None]

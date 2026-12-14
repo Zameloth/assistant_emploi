@@ -25,6 +25,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from assistant_emploi.adequation import pipeline as pipeline_module
 from assistant_emploi.adequation.agents import PromptsAdequation, SortiePreTri, variables_pre_tri
 from assistant_emploi.adequation.contexte import (
     Contexte,
@@ -507,12 +508,12 @@ def test_l_etage_de_l_adequation_complete_se_configure(engine, evaluer):
     assert [t.etage for t in JournalCouts(engine).totaux_par_etage_et_jour()] == [Etage.TRIAGE]
 
 
-def _efforts_journalises(engine, modeles, offre_id, **options):
+def _efforts_journalises(engine, facade, modeles, offre_id, **options):
     """Le pipeline sur le socle réglé `low` à l'étage triage ; les efforts du journal de l'Offre."""
     pipeline = PipelineAdequation(
         engine=engine,
         socle=SocleLLM(modeles, JournalCouts(engine), efforts={Etage.TRIAGE: "low"}),
-        contexte=ContexteMcp(options.pop("facade")),
+        contexte=ContexteMcp(facade),
         registre_ats={},
         horloge=HorlogeReglable(INSTANT),
         **options,
@@ -527,9 +528,9 @@ def test_l_adequation_complete_a_son_propre_effort_meme_a_l_etage_triage(engine,
 
     efforts = _efforts_journalises(
         engine,
+        facade,
         modeles,
         offre_id,
-        facade=facade,
         etage_complete=Etage.TRIAGE,
         effort_complete="high",
     )
@@ -543,11 +544,42 @@ def test_sans_effort_propre_l_adequation_complete_prend_l_effort_de_son_etage(en
     offre_id = _offre(engine, titre="ML Engineer junior")
     modeles = FauxModeles({"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER})
 
-    efforts = _efforts_journalises(
-        engine, modeles, offre_id, facade=facade, etage_complete=Etage.TRIAGE
-    )
+    efforts = _efforts_journalises(engine, facade, modeles, offre_id, etage_complete=Etage.TRIAGE)
 
     assert efforts == [("pre_tri", "low"), ("adequation_complete", "low")]
+
+
+def test_le_pipeline_de_production_envoie_l_effort_propre_de_l_adequation_a_l_etage_triage(
+    engine, facade, monkeypatch
+):
+    reglages = Settings(
+        _env_file=None,
+        llm_etage_adequation="triage",
+        llm_effort_triage="low",
+        llm_effort_adequation="high",
+        linkedin_lecture=False,
+    )
+    modeles = FauxModeles({"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER})
+    monkeypatch.setattr(
+        SocleLLM,
+        "depuis_reglages",
+        classmethod(
+            lambda cls, r, e: SocleLLM(
+                modeles, JournalCouts(e), efforts={Etage.TRIAGE: r.llm_effort_triage}
+            )
+        ),
+    )
+    monkeypatch.setattr(pipeline_module, "contexte_mcp", lambda _r: ContexteMcp(facade))
+    offre_id = _offre(engine, titre="ML Engineer junior")
+
+    pipeline = PipelineAdequation.depuis_reglages(reglages, engine)
+    asyncio.run(pipeline.evaluer(offre_id))
+
+    appels = JournalCouts(engine).appels_de_l_offre(offre_id)
+    assert [(a.tache, a.effort) for a in appels] == [
+        ("pre_tri", "low"),
+        ("adequation_complete", "high"),
+    ]
 
 
 def test_l_historique_chez_l_entreprise_accompagne_l_offre_apres_le_prefixe_de_contexte(
