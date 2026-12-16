@@ -296,15 +296,15 @@ def test_le_texte_complet_d_une_offre_a_l_aveugle_est_redemande_a_la_reprise_apr
         registre_ats=greenhouse(TEXTE_LUMEN),
         horloge=HorlogeReglable(INSTANT),
     )
-    texte_complet = pipeline._texte_complet
+    texte_complet = pipeline._texte_lu
 
     def en_panne(_offre_id: int, *_):
         raise OSError("réseau")
 
-    monkeypatch.setattr(pipeline, "_texte_complet", en_panne)
+    monkeypatch.setattr(pipeline, "_texte_lu", en_panne)
     with pytest.raises(OSError):
         asyncio.run(pipeline.evaluer(offre_id))
-    monkeypatch.setattr(pipeline, "_texte_complet", texte_complet)
+    monkeypatch.setattr(pipeline, "_texte_lu", texte_complet)
 
     asyncio.run(pipeline.evaluer(offre_id))  # la reprise du travail
 
@@ -1341,15 +1341,15 @@ def test_la_reprise_apres_une_panne_d_une_offre_linkedin_a_l_aveugle_ne_relit_pa
         horloge=HorlogeReglable(INSTANT),
         pages_linkedin=pages,
     )
-    texte_complet = pipeline._texte_complet
+    texte_complet = pipeline._texte_lu
 
     def en_panne(_offre_id: int, *_):
         raise OSError("réseau")
 
-    monkeypatch.setattr(pipeline, "_texte_complet", en_panne)
+    monkeypatch.setattr(pipeline, "_texte_lu", en_panne)
     with pytest.raises(OSError):
         asyncio.run(pipeline.evaluer(offre_id))  # le Pré-tri est enregistré, le texte déjà lu
-    monkeypatch.setattr(pipeline, "_texte_complet", texte_complet)
+    monkeypatch.setattr(pipeline, "_texte_lu", texte_complet)
 
     asyncio.run(pipeline.evaluer(offre_id))  # la reprise du travail
 
@@ -1418,6 +1418,7 @@ def test_un_texte_partiel_est_evalue_comme_tel_et_le_prompt_le_dit(engine, evalu
     contenu = modeles.contenus["adequation_complete"]
     assert extrait in contenu
     assert "Texte partiel" in contenu
+    assert "coupé" in contenu and "incomplet" in contenu  # l'extrait peut s'arrêter avant le profil
 
 
 def test_le_prompt_d_un_texte_complet_ne_change_pas(engine, evaluer):
@@ -1455,3 +1456,31 @@ def test_un_texte_complet_de_l_ats_remplace_l_extrait_de_l_alerte_dans_l_evaluat
     assert adequation.complete.texte_complet is True
     assert "Texte ATS" in modeles.contenus["adequation_complete"]
     assert "extrait d'alerte" not in modeles.contenus["adequation_complete"]
+
+
+def test_un_extrait_d_alerte_n_empeche_pas_de_lire_la_page_linkedin_de_l_offre(engine, evaluer):
+    offre_id = _offre_linkedin(engine)
+    with Session(engine) as session:
+        enregistrer_offre(
+            session,
+            source="francetravail",
+            entreprise="Lumen Analytics",
+            titre="Data Scientist junior (H/F)",
+            texte="Un extrait d'alerte coupé...",
+            texte_partiel=True,
+            vue_le=datetime(2026, 12, 3, tzinfo=UTC),
+        )
+        session.commit()
+        assert len(session.get_one(OffreCanonique, offre_id).apparitions) == 2  # fusionnées
+    pages = PagesLinkedInFactice(TexteLinkedIn(TEXTE_LINKEDIN))
+
+    adequation, modeles = evaluer(
+        offre_id,
+        {"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER},
+        pages_linkedin=pages,
+    )
+
+    assert pages.urls == [URL_LINKEDIN]
+    assert adequation.complete.texte_complet is True
+    assert TEXTE_LINKEDIN in modeles.contenus["adequation_complete"]
+    assert "Texte partiel" not in modeles.contenus["adequation_complete"]

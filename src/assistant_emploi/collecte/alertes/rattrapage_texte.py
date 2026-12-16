@@ -137,7 +137,10 @@ def offres_a_rattraper(engine: Engine) -> Lot:
             .order_by(Adequation.evaluee_le, Adequation.id)
         )
         derniere = {offre_id: (debut, complet) for offre_id, debut, complet in terminees}
-        avec_texte = {a.offre_id for a in apparitions if (a.texte or "").strip()}
+        # Un extrait d'alerte (texte partiel) n'est pas un texte : seule la page le remplace.
+        avec_texte = {
+            a.offre_id for a in apparitions if (a.texte or "").strip() and not a.texte_partiel
+        }
         essayees = {a.offre_id for a in apparitions if a.lecture_texte_echouee_le is not None}
         sans_texte = {a.offre_id for a in apparitions} & derniere.keys() - avec_texte
         lues_apres = {

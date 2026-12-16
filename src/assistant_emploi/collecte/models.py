@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import date, datetime
 
 from sqlalchemy import (
@@ -16,6 +17,15 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Contrat, Mention, Teletravail
 from assistant_emploi.db import Base
+
+
+@dataclass(frozen=True)
+class TexteOffre:
+    """Le texte retenu d'une Offre, et s'il n'est qu'un extrait d'alerte : on ne lit jamais l'un
+    sans l'autre."""
+
+    contenu: str
+    partiel: bool = False
 
 
 class OffreCanonique(Base):
@@ -75,28 +85,30 @@ class OffreCanonique(Base):
     def premiere_url(self) -> str | None:
         return next(iter(self.urls), None)
 
-    def _apparition_du_texte(self) -> "Apparition | None":
+    @property
+    def texte_de_l_offre(self) -> "TexteOffre | None":
+        """Le texte que lisent l'Adéquation, le Tri et les Labels, et s'il est partiel : le plus
+        long des textes complets des Apparitions ; à défaut seulement, le plus long des textes
+        partiels (un texte complet l'emporte sur tout extrait, même plus court ; un texte blanc ne
+        compte pas). `None` sans texte."""
         avec_texte = [a for a in self.apparitions if a.texte and a.texte.strip()]
-        # Un texte complet l'emporte sur tout texte partiel, même plus long ; à égalité de
-        # complétude, le plus long.
-        return max(
+        retenue = max(
             avec_texte, key=lambda a: (not a.texte_partiel, len(a.texte or "")), default=None
         )
+        return TexteOffre(retenue.texte or "", retenue.texte_partiel) if retenue else None
 
     @property
     def texte_retenu(self) -> str | None:
-        """Le texte de l'Offre que lisent l'Adéquation, le Tri et les Labels : le plus long des
-        textes complets de ses Apparitions ; à défaut, le plus long des textes partiels (un texte
-        blanc ne compte pas)."""
-        retenue = self._apparition_du_texte()
-        return retenue.texte if retenue else None
+        """Le texte de `texte_de_l_offre`, sans son caractère partiel."""
+        texte = self.texte_de_l_offre
+        return texte.contenu if texte else None
 
     @property
     def texte_retenu_partiel(self) -> bool:
         """Vrai si le texte retenu n'est qu'un extrait d'alerte (aucune Apparition n'a de texte
         complet) ; faux sans texte."""
-        retenue = self._apparition_du_texte()
-        return retenue.texte_partiel if retenue else False
+        texte = self.texte_de_l_offre
+        return texte.partiel if texte else False
 
 
 class Apparition(Base):

@@ -149,6 +149,37 @@ def test_une_offre_sans_texte_complet_est_comptee_a_part(golden_set, reglages):
     assert [r.sans_texte_complet for r in passe.resultats] == [False, True]
 
 
+def test_une_offre_a_texte_partiel_est_evaluee_comme_en_production_et_comptee_a_part(
+    golden_set, reglages
+):
+    atelier = next(o for o in golden_set if o.id.startswith("06_"))
+    extrait = atelier.model_copy(
+        update={
+            "id": "17_extrait",
+            "intitule": "Ingénieur MLOps (extrait)",
+            "url": None,
+            "texte": "Un extrait coupé de l'annonce...",
+            "texte_partiel": True,
+        }
+    )
+    modeles = ModelesScriptes()
+
+    def fabrique(engine, _reglages):
+        return SocleLLM(
+            modeles,
+            JournalCouts(engine),
+            efforts={Etage.TRIAGE: "low", Etage.REDACTION: "low"},
+        )
+
+    passe = asyncio.run(
+        passer_golden_set([atelier, extrait], reglages=reglages, fabrique_socle=fabrique)
+    )
+
+    assert [r.sans_texte_complet for r in passe.resultats] == [False, True]
+    avertis = [c for c in modeles.contenus if "Texte partiel" in c]
+    assert len(avertis) == 1 and "Un extrait coupé de l'annonce..." in avertis[0]
+
+
 def test_le_bake_off_repete_chaque_configuration_avec_ses_modeles_son_effort_et_ses_cassettes(
     golden_set, reglages
 ):

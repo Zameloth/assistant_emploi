@@ -117,7 +117,8 @@ def enregistrer_offre(
     `cle_ats` (`<ats>:<slug>:<id>`) remplace celle que l'URL révèle : le polling la connaît par
     l'API de l'ATS, quelle que soit la forme de l'URL de candidature.
 
-    `texte_partiel` dit que `texte` n'est qu'un extrait d'alerte, que tout texte complet supplante.
+    `texte_partiel` dit que `texte` n'est qu'un extrait d'alerte, ou une description dont la
+    complétude n'est pas démontrée, que tout texte complet supplante.
 
     `mentions`, `salaire_affiche` (lecture des alertes) et `publiee_le` (la date de publication
     que la Source annonce, approximative pour Indeed) sont gardés sur l'Apparition.

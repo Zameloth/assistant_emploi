@@ -21,6 +21,13 @@ def upgrade() -> None:
         lot.add_column(
             sa.Column("texte_partiel", sa.Boolean(), server_default=sa.false(), nullable=False)
         )
+    # Les Apparitions d'alerte France Travail et Crédit Agricole déjà lues (vague 16) portent un
+    # extrait ou une description à complétude non démontrée : partielles, sans réévaluation. Ces
+    # deux Sources ne viennent que des lecteurs d'alerte (le polling écrit le nom de l'ATS).
+    op.execute(
+        "UPDATE apparition SET texte_partiel = true"
+        " WHERE source IN ('francetravail', 'credit_agricole') AND texte IS NOT NULL"
+    )
 
 
 def downgrade() -> None:

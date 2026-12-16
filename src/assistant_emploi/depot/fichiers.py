@@ -536,6 +536,10 @@ class OffreLabellisee(_Schema):
     url: HttpUrl | None = None
     label: Label
     pieges: list[Piege] = []
+    texte_partiel: bool = False
+    """Vrai si `texte` n'est qu'un extrait d'alerte (ou une description à complétude non
+    démontrée) : la campagne l'évalue comme la production, avec l'avertissement « texte partiel »
+    (#109)."""
     texte: str
 
 
@@ -778,6 +782,8 @@ def dump_offre_labellisee(offre: OffreLabellisee) -> str:
     )
     if not offre.pieges:
         del metadonnees["pieges"]
+    if not offre.texte_partiel:
+        del metadonnees["texte_partiel"]
     return f"---\n{_texte_yaml(metadonnees)}---\n{offre.texte}"
 
 

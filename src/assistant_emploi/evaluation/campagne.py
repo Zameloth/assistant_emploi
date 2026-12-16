@@ -182,7 +182,7 @@ async def _mesurer(
             id=offre.id,
             label=offre.label.valeur,
             motif_eliminatoire=offre.label.eliminee,
-            sans_texte_complet=not offre.texte.strip(),
+            sans_texte_complet=not offre.texte.strip() or offre.texte_partiel,
             echec_sortie=True,
             cout=cout,
             cout_pre_tri=cout_pre_tri,
@@ -197,6 +197,7 @@ async def _mesurer(
         label=offre.label.valeur,
         motif_eliminatoire=offre.label.eliminee,
         sans_texte_complet=not offre.texte.strip()
+        or offre.texte_partiel
         or (complete is not None and not complete.texte_complet),
         elimination=adequation.etape_elimination,
         verdict=adequation.verdict,
@@ -224,6 +225,7 @@ def _enregistrer(offre: OffreLabellisee, engine: Engine, horloge: Horloge) -> in
             ville=offre.lieu,
             url=str(offre.url) if offre.url else None,
             texte=offre.texte,
+            texte_partiel=offre.texte_partiel,
         ).offre.id
 
 

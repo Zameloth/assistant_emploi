@@ -28,3 +28,45 @@ def test_les_modeles_correspondent_aux_migrations(tmp_path, monkeypatch):
 
     # Lève CommandError si `alembic revision --autogenerate` produirait des changements.
     command.check(config)
+
+
+def test_la_migration_du_texte_partiel_marque_les_apparitions_d_alerte_deja_en_base(
+    tmp_path, monkeypatch
+):
+    url = f"sqlite:///{tmp_path / 'partiel.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    config = Config(str(RACINE / "alembic.ini"))
+    command.upgrade(config, "0026")
+    moteur = create_engine(url)
+    with moteur.begin() as connexion:
+        offre = connexion.exec_driver_sql(
+            "INSERT INTO offre_canonique (entreprise, titre, ville, creee_le, derniere_vue_le)"
+            " VALUES ('Acme', 'Data', 'Paris', '2026-12-01', '2026-12-01')"
+        ).lastrowid
+        for source, texte in (
+            ("francetravail", "Un extrait..."),
+            ("francetravail", None),
+            ("credit_agricole", "Une description."),
+            ("greenhouse", "Un texte complet."),
+            ("linkedin", "Un texte de page."),
+        ):
+            connexion.exec_driver_sql(
+                "INSERT INTO apparition (offre_id, source, texte, vue_le, mentions)"
+                " VALUES (?, ?, ?, '2026-12-01', '[]')",
+                (offre, source, texte),
+            )
+
+    command.upgrade(config, "head")
+
+    with moteur.connect() as connexion:
+        lignes = connexion.exec_driver_sql(
+            "SELECT source, texte IS NOT NULL, texte_partiel FROM apparition ORDER BY id"
+        ).all()
+    assert [tuple(ligne) for ligne in lignes] == [
+        ("francetravail", 1, 1),
+        ("francetravail", 0, 0),  # sans texte : rien de partiel
+        ("credit_agricole", 1, 1),
+        ("greenhouse", 1, 0),
+        ("linkedin", 1, 0),
+    ]
+    command.downgrade(config, "0026")

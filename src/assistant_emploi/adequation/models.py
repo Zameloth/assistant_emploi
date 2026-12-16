@@ -49,7 +49,8 @@ class Adequation(Base):
     version_prompt: Mapped[str | None] = mapped_column(String(32))
     modele: Mapped[str | None] = mapped_column(String(256))
     texte_complet: Mapped[bool | None] = mapped_column(Boolean)
-    """Faux si l'Offre a été évaluée sur son seul résumé, faute de texte complet."""
+    """Faux si l'Offre a été évaluée sur son seul résumé, faute de texte, ou sur un extrait
+    d'alerte (texte partiel)."""
     langue: Mapped[Langue | None] = mapped_column(String(8))
     """La langue détectée par le code dans le texte de l'Offre."""
     criteres: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)

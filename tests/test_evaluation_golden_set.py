@@ -11,10 +11,12 @@ import pytest
 from sqlalchemy.orm import Session
 
 from assistant_emploi.collecte.models import OffreCanonique
+from assistant_emploi.collecte.service import enregistrer_offre
 from assistant_emploi.depot.factice import depot_factice
 from assistant_emploi.depot.fichiers import Label, OffreLabellisee, load_golden_set
 from assistant_emploi.evaluation.golden_set import (
     LabelDejaDonne,
+    ajouter_a_labelliser,
     importer_annonces,
     labelliser,
     offres_a_labelliser,
@@ -237,3 +239,40 @@ def test_un_no_go_a_critere_eliminatoire_compte_dans_les_eliminees_et_le_total_p
 
     assert (rapport.go, rapport.no_go, rapport.eliminees) == (1, 1, 1)
     assert rapport.no_go_total == 2
+
+
+def test_un_label_garde_le_caractere_partiel_du_texte_dans_le_golden_set(engine, depot, tmp_path):
+    with Session(engine) as session, session.begin():
+        partielle = enregistrer_offre(
+            session,
+            source="francetravail",
+            entreprise="Atelier Fictif",
+            titre="Data Scientist H/F",
+            ville="Paris",
+            texte="Un extrait coupé...",
+            texte_partiel=True,
+            vue_le=dt.datetime(2026, 12, 4, tzinfo=dt.UTC),
+        ).offre
+        complete = enregistrer_offre(
+            session,
+            source="linkedin",
+            entreprise="Société Fictive",
+            titre="Analyste",
+            ville="Lyon",
+            texte="Texte entier.",
+            vue_le=dt.datetime(2026, 12, 4, tzinfo=dt.UTC),
+        ).offre
+        for offre in (partielle, complete):
+            ajouter_a_labelliser(session, offre.id, f"tirage_{offre.id}", HORLOGE, origine="tirage")
+        ids = (partielle.id, complete.id)
+
+    for offre_id in ids:
+        _labelliser(engine, depot, offre_id, "go")
+
+    ecrites = {o.id: o for o in depot.golden_set().offres}
+    assert ecrites[f"tirage_{ids[0]}"].texte_partiel is True
+    assert ecrites[f"tirage_{ids[1]}"].texte_partiel is False
+    relues = {
+        o.id: o for o in load_golden_set(tmp_path / "depot" / "clone" / "evaluation" / "golden_set")
+    }
+    assert relues[f"tirage_{ids[0]}"].texte_partiel is True

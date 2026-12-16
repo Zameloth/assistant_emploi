@@ -17,6 +17,7 @@ from assistant_emploi.adequation.models import Adequation
 from assistant_emploi.collecte.alertes import rattrapage_texte
 from assistant_emploi.collecte.linkedin_texte import LectureLinkedInRefusee
 from assistant_emploi.collecte.models import Apparition
+from assistant_emploi.collecte.service import enregistrer_offre
 from assistant_emploi.config import Settings
 from assistant_emploi.evaluation.models import OffreGolden
 from assistant_emploi.horloge import HorlogeReglable
@@ -76,6 +77,27 @@ def test_seules_les_offres_d_alerte_linkedin_evaluees_sans_aucun_texte_sont_lues
 
     assert [u[-11:] for u in pages.urls] == ["4000000002/", "4000000001/"]
     assert _travaux(file) == [(eliminee, True), (sans_texte, True)]
+
+
+def test_un_extrait_d_alerte_france_travail_ne_dispense_pas_de_lire_la_page_linkedin(engine, file):
+    fusionnee = offre_d_alerte(engine, 1)
+    offre_d_alerte(engine, 2)  # un texte complet à côté
+    with Session(engine) as session, session.begin():
+        for numero, partiel in ((1, True), (2, False)):
+            enregistrer_offre(
+                session,
+                source="francetravail",
+                vue_le=datetime(2026, 12, 3, tzinfo=UTC),
+                entreprise=f"Entreprise {numero}",
+                titre="Data Scientist junior (H/F)",
+                texte="Un extrait d'alerte..." if partiel else "Un texte complet.",
+                texte_partiel=partiel,
+            )
+
+    pages = _lancer(engine, file)
+
+    assert [u[-11:] for u in pages.urls] == ["4000000001/"]  # l'Offre 2 a un texte complet
+    assert _travaux(file) == [(fusionnee, True)]
 
 
 def test_le_texte_lu_est_pose_sur_l_apparition_puis_la_reevaluation_est_mise_en_file(engine, file):

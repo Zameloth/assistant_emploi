@@ -91,6 +91,18 @@ def test_une_offre_dont_l_url_revele_un_ats_recoit_son_texte_complet_et_sa_ville
     assert (enrichie.contrat, enrichie.teletravail, enrichie.langue) == (None, None, "fr")
 
 
+def test_le_texte_complet_de_l_ats_remet_le_caractere_partiel_de_l_apparition_a_faux(session):
+    offre = _offre_par_url(session, URL_GREENHOUSE, texte="Un extrait...", texte_partiel=True)
+    registre, _ = _greenhouse()
+
+    enrichir_par_lien(session, offre, registre, vue_le=T0)
+    session.commit()
+
+    (apparition,) = offre.apparitions
+    assert apparition.texte_partiel is False
+    assert offre.texte_retenu_partiel is False
+
+
 def test_l_enrichissement_complete_le_contrat_et_le_teletravail_sans_ecraser(session):
     offre = _offre_par_url(session, URL_GREENHOUSE, collectes=ChampsCollectes(contrat="cdd"))
     ats = _AtsFactice()  # l'ATS dit cdi et hybride
