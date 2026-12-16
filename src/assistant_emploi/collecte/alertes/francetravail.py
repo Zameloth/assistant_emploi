@@ -124,14 +124,15 @@ def _offre(carte: _Carte) -> OffreVue:
     contrat = normaliser_contrat(_propre(carte.lignes.get("edit", "")))
     salaire = _propre(carte.lignes.get("clock", ""))
     *avant, lieu = [_propre(segment) for segment in carte.segments] or [""]
+    texte = _extrait(carte.extrait)
     return OffreVue(
         titre=_propre(carte.titre),
         entreprise=_entreprise(avant[0]) if avant else "",
         lieu=_lieu(lieu),
         url=_URL.format(identifiant) if identifiant else None,
         collectes=ChampsCollectes(contrat=None if contrat == "autre" else contrat),
-        texte=_extrait(carte.extrait),
-        texte_partiel=True,  # un extrait d'environ 300 caractères, coupé par « ... »
+        texte=texte,
+        texte_partiel=texte is not None,  # un extrait d'environ 300 caractères, coupé par « ... »
         salaire_affiche=None if salaire.lower() in ("", "non renseigné") else salaire,
     )
 

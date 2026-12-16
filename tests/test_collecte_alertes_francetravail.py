@@ -165,3 +165,16 @@ def test_l_extrait_d_une_alerte_est_un_texte_partiel():
     offres = lire_francetravail(_message("trois_offres.eml"))
 
     assert all(o.texte_partiel for o in offres)
+
+
+def test_une_carte_sans_extrait_n_a_ni_texte_ni_texte_partiel():
+    html = re.sub(
+        r"Contexte\nNous recherchons un\(e\) Data Scientist[^<]*",
+        "",
+        _message("trois_offres.eml").corps_html or "",
+    )
+
+    premiere, *autres = lire_francetravail(replace(_message("trois_offres.eml"), corps_html=html))
+
+    assert (premiere.texte, premiere.texte_partiel) == (None, False)
+    assert all(o.texte_partiel for o in autres)

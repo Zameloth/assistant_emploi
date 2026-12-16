@@ -351,3 +351,27 @@ def test_sans_echec_le_taux_d_echec_de_sortie_est_nul():
     m = calculer_metriques([offre("a", "go", verdict="postuler", score=80)])
 
     assert (m.echecs_sortie, m.taux_echec_sortie) == (0, 0.0)
+
+
+def test_les_offres_a_extrait_sont_mesurees_avec_les_autres_et_resumees_a_part():
+    resultats = [
+        offre("a", "go", verdict="postuler", score=80, alerte_immediate=True),
+        offre("b", "go", verdict="postuler", score=70, partiel=True, alerte_immediate=True),
+        offre("c", "go", verdict="passer", score=30, partiel=True),
+        offre("d", "no-go", verdict="postuler", score=75, partiel=True, alerte_immediate=True),
+        offre("e", "go", verdict="passer", score=20, sans_texte_complet=True),
+    ]
+
+    m = calculer_metriques(resultats)
+
+    # Les extraits comptent dans les métriques comme les textes complets ; seule « e » est écartée.
+    assert (m.offres, m.sans_texte_complet, m.go, m.no_go) == (4, 1, 3, 1)
+    assert m.rappel_go == 2 / 3
+    # Les trois extraits (b, c, d) : 1 go retenue sur 2 go ; 1 alerte sur 2 tombe sur un go.
+    assert (m.partielles, m.rappel_go_partielles, m.precision_alerte_partielles) == (3, 0.5, 0.5)
+
+
+def test_sans_offre_a_extrait_les_sous_metriques_sont_indefinies():
+    m = calculer_metriques([offre("a", "go", verdict="postuler", score=80)])
+
+    assert (m.partielles, m.rappel_go_partielles, m.precision_alerte_partielles) == (0, None, None)

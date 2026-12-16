@@ -120,14 +120,15 @@ def _offre(url: str, reference: str, morceaux: list[_Morceau]) -> OffreVue | Non
     description = [m.texte for m in apres if not m.en_tete and not m.texte.startswith(_INVITATION)]
     if not avant or not en_tete:
         return None
+    texte = "\n".join(description) or None
     return OffreVue(
         titre=avant[-1],
         entreprise=_societe(en_tete[0]),
         lieu=en_tete[1] if len(en_tete) > 1 else "",
         url=url,
         collectes=ChampsCollectes(contrat=None if contrat == "autre" else contrat),
-        texte="\n".join(description) or None,
-        texte_partiel=True,  # complète pour 2 emails sur 7 seulement : partielle jusqu'à preuve
+        texte=texte,
+        texte_partiel=texte is not None,  # complète pour 2 emails sur 7 : partielle jusqu'à preuve
     )
 
 

@@ -25,6 +25,9 @@ class ResultatOffre:
     label: LabelGolden
     sans_texte_complet: bool = False
     """L'Offre n'a que son résumé (#105) : comptée à part, hors de toutes les métriques."""
+    partiel: bool = False
+    """Le texte du golden set n'est qu'un extrait d'alerte (#109) : l'Offre est mesurée comme les
+    autres (la production l'évalue ainsi), et résumée à part (`Metriques.partielles`)."""
     echec_sortie: bool = False
     """Le modèle a rendu une sortie que le schéma refuse, même relancé : l'Offre n'a pas
     d'Adéquation. Comptée à part, hors des métriques de qualité ; son coût compte."""
@@ -169,9 +172,16 @@ class Metriques:
     """Les métriques d'une campagne (une passe du golden set dans le pipeline)."""
 
     offres: int
-    """Les Offres mesurées (avec texte complet)."""
+    """Les Offres mesurées (avec un texte, complet ou partiel)."""
     sans_texte_complet: int
-    """Les Offres du golden set évaluées sur leur seul résumé (#105), hors de toutes les mesures."""
+    """Les Offres du golden set sans aucun texte, évaluées sur leur seul résumé (#105), hors de
+    toutes les mesures. Un extrait d'alerte est un texte : l'Offre est mesurée."""
+    partielles: int
+    """Les Offres mesurées dont le texte n'est qu'un extrait (#109), comprises dans `offres`."""
+    rappel_go_partielles: float | None
+    """Le rappel sur go des seules Offres à extrait."""
+    precision_alerte_partielles: float | None
+    """La précision de l'Alerte immédiate sur les seules Offres à extrait."""
     echecs_sortie: int
     """Les Offres sans Adéquation : sortie refusée par le schéma, même relancée."""
     taux_echec_sortie: float | None
@@ -210,6 +220,7 @@ def calculer_metriques(resultats: Sequence[ResultatOffre]) -> Metriques:
     avec_texte = [r for r in resultats if not r.sans_texte_complet]
     mesurees = [r for r in avec_texte if not r.echec_sortie]
     completes = [r for r in mesurees if r.verdict is not None]
+    partielles = [r for r in mesurees if r.partiel]
     citations = sum(r.citations for r in completes)
     # Le coût et la latence comptent les échecs : leurs appels ont été faits et payés.
     couts = [r.cout for r in avec_texte if r.cout is not None]
@@ -218,6 +229,9 @@ def calculer_metriques(resultats: Sequence[ResultatOffre]) -> Metriques:
     return Metriques(
         offres=len(mesurees),
         sans_texte_complet=len(resultats) - len(avec_texte),
+        partielles=len(partielles),
+        rappel_go_partielles=rappel_go(partielles),
+        precision_alerte_partielles=precision_alerte(partielles),
         echecs_sortie=len(avec_texte) - len(mesurees),
         taux_echec_sortie=(
             (len(avec_texte) - len(mesurees)) / len(avec_texte) if avec_texte else None

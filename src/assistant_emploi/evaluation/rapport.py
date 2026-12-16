@@ -44,6 +44,10 @@ def _valeur(definition: DefinitionMetrique, m: Metriques) -> str:
     return "indéfini" if valeur is None else _formater(definition.genre, valeur)
 
 
+def _pourcentage(valeur: float | None) -> str:
+    return "indéfini" if valeur is None else _formater("pourcentage", valeur)
+
+
 def rapport_passe(passe: Passe) -> str:
     """Les métriques d'une passe, dans l'ordre du Protocole (#9)."""
     m, marqueurs = calculer_metriques(passe.resultats), passe.marqueurs
@@ -52,8 +56,11 @@ def rapport_passe(passe: Passe) -> str:
         f" effort {marqueurs.effort_pre_tri}",
         f"Adéquation complète : prompt {marqueurs.version_prompt_adequation},"
         f" modèle {marqueurs.modele_adequation}, effort {marqueurs.effort_adequation}",
-        f"{m.offres} Offres mesurées, {m.sans_texte_complet} sans texte complet,"
+        f"{m.offres} Offres mesurées, {m.sans_texte_complet} sans texte,"
         f" {m.echecs_sortie} échecs de sortie (comptés à part)",
+        f"Dont {m.partielles} Offres à texte partiel (extrait d'alerte, mesurées comme les"
+        f" autres) : rappel sur go {_pourcentage(m.rappel_go_partielles)}, précision de"
+        f" l'Alerte immédiate {_pourcentage(m.precision_alerte_partielles)}",
         f"Labels : {m.go} go, {m.no_go} no-go",
         f"Seuil d'Alerte immédiate actuel (attentes.yaml) : "
         f"{_nombre(passe.seuil_alerte_immediate_actuel, 1)}",

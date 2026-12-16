@@ -889,3 +889,30 @@ def test_une_offre_sans_entreprise_connue_est_decrite_comme_inconnue_a_la_redact
     offre = OffreVisee(entreprise="", intitule="Data Scientist H/F", langue="fr")
 
     assert "Entreprise : inconnue" in _message(offre, date(2026, 12, 8))
+
+
+def test_la_redaction_lit_le_texte_complet_meme_plus_court_qu_une_description_partielle(
+    engine, service, generateur
+):
+    court = "Texte complet court de la page : Python, évaluation de modèles."
+    with Session(engine) as session:
+        offre_id = _offre(session, texte=court)
+        enregistrer_offre(
+            session,
+            source="credit_agricole",
+            entreprise="Pixelia",
+            titre="Ingénieur ML junior",
+            ville="Paris",
+            texte="Description partielle bien plus longue que la page. " * 10,
+            texte_partiel=True,
+            vue_le=datetime(2026, 12, 2, tzinfo=UTC),
+        )
+        dossier = creer_candidature(session, service, offre_id, JE_POSTULE.date()).dossier
+        inscrire_je_postule(session, dossier, offre_id=offre_id, moment=JE_POSTULE)
+        session.commit()
+    agent = AgentJoue(_ecritures(dossier), SORTIE)
+
+    asyncio.run(generateur(agent).generer(dossier))
+
+    assert court in agent.message
+    assert "Description partielle" not in agent.message
