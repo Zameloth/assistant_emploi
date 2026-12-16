@@ -229,6 +229,18 @@ def test_normaliser_url_ignore_fragment_tracking_et_casse_de_lhote():
     assert normaliser_url(brute) == normaliser_url("https://example.com/careers/1?id=7")
 
 
+def test_normaliser_url_d_une_offre_wttj_ignore_toute_la_requete():
+    # L'URL collée depuis le navigateur retrouve celle de l'alerte (`url_normalisee`).
+    collee = (
+        "https://www.welcometothejungle.com/fr/companies/acme-fictif/jobs/data-engineer_paris"
+        "?q=abc&o=def"
+    )
+    alerte = "https://welcometothejungle.com/fr/companies/acme-fictif/jobs/data-engineer_paris"
+
+    assert normaliser_url(collee) == normaliser_url(alerte + "?sp_ref=x&utm_source=y")
+    assert "?" not in normaliser_url(collee)
+
+
 def test_l_id_de_la_source_d_une_url_linkedin_est_donne_par_la_reference():
     reference = analyser_url("https://www.linkedin.com/comm/jobs/view/4000000001/?trackingId=x")
 

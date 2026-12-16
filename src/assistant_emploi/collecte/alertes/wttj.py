@@ -17,7 +17,7 @@ from html.parser import HTMLParser
 
 from assistant_emploi.collecte.alertes.lecteur import AucuneOffre, MessageAlerte, OffreVue
 from assistant_emploi.collecte.ats.texte import normaliser_contrat
-from assistant_emploi.collecte.vocabulaire import ChampsCollectes
+from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Contrat
 
 _SEPARATEUR = " - "
 
@@ -74,14 +74,17 @@ def _propre(texte: str) -> str:
     return " ".join(texte.split())
 
 
-def _contrat_et_lieu(detail: str) -> tuple[str | None, str]:
-    """« CDI - Paris » : le contrat puis le lieu. Un libellé sans contrat reconnu en tête est un
-    lieu tout entier ; un contrat inconnu (« autre ») reste inconnu."""
+def _contrat_et_lieu(detail: str) -> tuple[Contrat | None, str]:
+    """« CDI - Paris » : le contrat puis le lieu. Avec le séparateur, le lieu est toujours ce qui le
+    suit, même si le contrat n'est pas reconnu (« Temps partiel - Paris » : contrat inconnu). Sans
+    séparateur, un contrat reconnu n'a pas de lieu, et tout autre libellé est un lieu. Un contrat
+    inconnu (« autre ») reste inconnu."""
     tete, separateur, queue = detail.partition(_SEPARATEUR)
     contrat = normaliser_contrat(tete)
-    if contrat in (None, "autre"):
-        return None, detail
-    return contrat, queue if separateur else ""
+    contrat = None if contrat == "autre" else contrat
+    if separateur:
+        return contrat, queue
+    return (contrat, "") if contrat else (None, detail)
 
 
 def _offre(carte: _Carte) -> OffreVue | None:

@@ -6,6 +6,7 @@ La fixture est un `.eml` synthétique qui reprend la structure HTML des emails r
 `job-item` par Offre ; dans `job-item-inner`, l'entreprise, le titre, puis « Contrat - Ville »).
 """
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -80,3 +81,27 @@ def test_un_email_sans_aucune_carte_leve_aucune_offre():
         lire_wttj(
             MessageAlerte("alerts@welcometothejungle.com", "x", _message().recu_le, "x", "<p>x</p>")
         )
+
+
+@pytest.mark.parametrize(
+    ("detail", "contrat", "lieu"),
+    [
+        ("CDI - Paris", "cdi", "Paris"),
+        ("Temps partiel - Paris", None, "Paris"),  # contrat non reconnu : la ville reste la ville
+        ("Autres - Paris", None, "Paris"),
+        ("CDI - Saint-Denis", "cdi", "Saint-Denis"),  # tiret sans espaces : pas un séparateur
+        ("Saint-Denis", None, "Saint-Denis"),
+        ("Freelance", "freelance", ""),
+    ],
+)
+def test_le_detail_contrat_ville_est_coupe_au_separateur(detail, contrat, lieu):
+    html = (
+        '<table class="job-item-inner"><tr><td><a href="https://t.example/a">Acme</a></td></tr>'
+        '<tr><td><a href="https://t.example/b">Poste</a></td></tr>'
+        f"<tr><td>{detail}</td></tr></table>"
+    )
+    message = replace(_message(), corps_html=html)
+
+    (offre,) = lire_wttj(message)
+
+    assert (offre.collectes.contrat, offre.lieu) == (contrat, lieu)

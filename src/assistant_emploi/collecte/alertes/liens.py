@@ -148,10 +148,10 @@ class LiensDeSuiviHttp:
         self._derniere: float | None = None
 
     def resoudre(self, lien: str) -> str | None:
-        url = lien
+        url = _en_https(lien)
         for _ in range(SAUTS_MAX):
             if analyser_url(url) is not None:
-                return _url_de_l_offre(url)
+                return normaliser_url(url)
             if est_hote_d_offres(url):
                 return None  # une page de la Source qui n'est pas une Offre : jamais demandée
             try:
@@ -163,7 +163,7 @@ class LiensDeSuiviHttp:
             if suite is None:
                 return None
             url = suite
-        return _url_de_l_offre(url) if analyser_url(url) is not None else None
+        return normaliser_url(url) if analyser_url(url) is not None else None
 
     def _sauter(self, url: str) -> str | None:
         """L'URL où redirige `url`, sans la suivre ; `None` si elle ne redirige pas (expirée,
@@ -215,13 +215,19 @@ def liens_de_suivi_en_cache(engine: Engine, horloge: Horloge) -> Iterator[LiensD
         yield LiensDeSuiviEnCache(LiensDeSuiviHttp(client), engine, horloge)
 
 
-def _url_de_l_offre(url: str) -> str:
-    """L'URL normalisée de l'Offre ; WTTJ en perd toute la requête (son ID est dans le chemin, et
-    le `Location` d'un email porte des identifiants de suivi)."""
-    reference = analyser_url(url)
-    if reference is not None and reference.source == "wttj":
-        return normaliser_url(urlunsplit(urlsplit(url)._replace(query="")))
-    return normaliser_url(url)
+_HOTES_DE_SUIVI_EN_HTTPS = {"t.welcometothejungle.com"}
+"""Les hôtes de suivi dont le lien d'email est en http alors que le serveur redirige tout vers
+https : la requête http serait un saut de plus par Offre."""
+
+
+def _en_https(lien: str) -> str:
+    try:
+        morceaux = urlsplit(lien)
+    except ValueError:
+        return lien
+    if morceaux.scheme == "http" and morceaux.hostname in _HOTES_DE_SUIVI_EN_HTTPS:
+        return urlunsplit(morceaux._replace(scheme="https"))
+    return lien
 
 
 def hote_du_lien(url: str) -> str:

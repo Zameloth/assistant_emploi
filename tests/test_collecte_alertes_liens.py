@@ -18,6 +18,7 @@ from assistant_emploi.collecte.alertes.liens import (
     LiensDeSuiviFactice,
     LiensDeSuiviHttp,
 )
+from assistant_emploi.collecte.url import analyser_url
 from assistant_emploi.horloge import PARIS, HorlogeReglable
 from assistant_emploi.journal import configurer_journal
 
@@ -130,6 +131,28 @@ def test_un_lien_wttj_donne_l_url_de_l_offre_sans_jamais_demander_la_page_welcom
 
     assert _liens(chaine).resoudre(LIEN_WTTJ) == OFFRE_WTTJ
     assert chaine.urls == [LIEN_WTTJ]
+
+
+def test_la_chaine_reelle_d_un_lien_wttj_se_resout_en_une_requete_https_sans_toucher_wttj():
+    # Le lien de l'email est en http ; le serveur de suivi redirigerait vers https (301), puis vers
+    # l'Offre, sur l'hôte nu. Le lien est passé en https d'emblée : une seule requête, au suivi.
+    http = "http://t.welcometothejungle.com/ls/click?upn=u001.fixture"
+    https = "https://t.welcometothejungle.com/ls/click?upn=u001.fixture"
+    location = (
+        "https://welcometothejungle.com/fr/companies/acme-fictif/jobs/data-engineer_paris"
+        "?sp_ref=fixture&sp_src=fixture&utm_source=sendgrid&utm_medium=email"
+    )
+    chaine = _Chaine({https: _redirection(location), http: _redirection(https, 301)})
+
+    url = _liens(chaine).resoudre(http)
+
+    assert url == OFFRE_WTTJ
+    assert chaine.urls == [https]
+    assert analyser_url(url).cle_source == "wttj:acme-fictif/data-engineer_paris"
+    assert all(
+        "welcometothejungle.com" not in r.url.host or r.url.host.startswith("t.")
+        for r in chaine.requetes
+    )
 
 
 def test_un_lien_wttj_qui_mene_a_une_page_qui_n_est_pas_une_offre_n_est_pas_demande():

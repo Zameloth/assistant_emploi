@@ -82,6 +82,9 @@ autre site du même moteur."""
 _LOREAL_CHEMIN = re.compile(rf"^/fr/emploi/[^/]+/[^/]+/{LOREAL_TENANT}/(\d+)/?$")
 
 
+_HOTES_WTTJ = {"welcometothejungle.com", "www.welcometothejungle.com"}
+
+
 def construire_cle_ats(ats: str, slug: str, identifiant: str) -> str:
     """La clé `<ats>:<slug>:<id>`, seule façon de la construire (URL ou réponse d'une API)."""
     if ats in _ID_EN_MINUSCULES:
@@ -143,7 +146,6 @@ def analyser_url(url: str) -> ReferenceUrl | None:
     return None
 
 
-_HOTES_WTTJ = {"welcometothejungle.com", "www.welcometothejungle.com"}
 _HOTES_D_OFFRES = {"hellowork.com", "www.hellowork.com"} | _HOTES_WTTJ
 """Les hôtes où une Source publie ses Offres, et où mènent les liens de suivi de ses emails."""
 
@@ -160,8 +162,13 @@ _PARAMETRES_DE_SUIVI_EXACTS = {"gclid", "fbclid", "trk", "trackingid"}
 
 
 def normaliser_url(url: str) -> str:
-    """URL comparable : sans fragment ni paramètres de suivi, hôte en minuscules."""
+    """URL comparable : sans fragment ni paramètres de suivi, hôte en minuscules. Une Offre WTTJ
+    perd toute sa requête (son ID est dans le chemin ; `sp_ref`, `q`, `o`… varient entre l'URL d'un
+    email et celle collée depuis le navigateur) et son hôte est toujours `www`."""
     parsed = urlparse(url.strip())
+    reference = analyser_url(url)
+    if reference is not None and reference.source == "wttj":
+        parsed = parsed._replace(netloc="www.welcometothejungle.com", query="")
     parametres = [
         (cle, valeur)
         for cle, valeur in parse_qsl(parsed.query, keep_blank_values=True)
