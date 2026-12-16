@@ -8,7 +8,7 @@ stocké des emails d'alerte) :
 
 Seuls les messages de `Folders/Alertes` en attente de lecture sont lus. Le lecteur est choisi par
 l'expéditeur exact (`LECTEURS`) et appelé hors de toute transaction, comme la résolution des liens
-de suivi de ses Offres (`LiensDeSuivi`, HelloWork) ; puis une transaction courte par message
+de suivi de ses Offres (`LiensDeSuivi`, HelloWork, WTTJ) ; puis une transaction courte par message
 enregistre ses Offres et son statut de fin de lecture ensemble : un message en erreur n'a laissé
 aucune Apparition, et le lire à nouveau n'en double aucune.
 """
@@ -41,6 +41,7 @@ from assistant_emploi.collecte.alertes.liens import (
 from assistant_emploi.collecte.alertes.linkedin import lire_linkedin
 from assistant_emploi.collecte.alertes.loreal import lire_loreal
 from assistant_emploi.collecte.alertes.orange import lire_orange
+from assistant_emploi.collecte.alertes.wttj import lire_wttj
 from assistant_emploi.collecte.ats.texte import extraire_ville, lieu_hors_france
 from assistant_emploi.collecte.dedup import FENETRE_PAR_DEFAUT
 from assistant_emploi.collecte.polling import DELAI_PREMIER_PASSAGE
@@ -73,6 +74,8 @@ LECTEURS: Final[Mapping[str, Lecteur]] = {
     "nepasrepondre@offre.francetravail.fr": Lecteur(
         "francetravail", lire_francetravail, champs_requis=("titre",)
     ),
+    # Les entreprises suivies ; le lien de suivi SendGrid de chaque Offre passe par `LiensDeSuivi`.
+    "alerts@welcometothejungle.com": Lecteur("wttj", lire_wttj),
     # Les alertes des sites carrière de trois grands groupes.
     "jobs@careeralert.orange.com": Lecteur("orange", lire_orange),
     "groupecreditagricole@profils.org": Lecteur("credit_agricole", lire_credit_agricole),
@@ -128,9 +131,9 @@ def lire_alertes(
     l'erreur d'un message n'arrête pas la lecture des suivants. Un email reconnu sans Offre à
     lire (que des annonces sponsorisées) est `lu`, avec zéro Offre.
 
-    Le lien de suivi d'une Offre vue (HelloWork) est résolu par `liens` avant l'enregistrement,
-    hors de toute transaction ; sans `liens`, par le réseau, avec le cache persistant. Un lien
-    expiré ou indisponible laisse l'Offre sans URL : la clé floue la déduplique.
+    Le lien de suivi d'une Offre vue (HelloWork, WTTJ) est résolu par `liens` avant
+    l'enregistrement, hors de toute transaction ; sans `liens`, par le réseau, avec le cache
+    persistant. Un lien expiré ou indisponible laisse l'Offre sans URL : la clé floue la déduplique.
     """
     with Session(engine) as session:
         a_lire = list(session.scalars(_en_attente().order_by(MessageReleve.id)))

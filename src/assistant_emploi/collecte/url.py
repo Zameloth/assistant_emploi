@@ -67,6 +67,9 @@ _LINKEDIN_CHEMIN = re.compile(r"^/(?:comm/)?jobs/view/(?:[^/?]*-)?(\d+)/?$")
 _HELLOWORK_CHEMIN = re.compile(r"^/fr-fr/emplois/(\d+)\.html$")
 # Chemin d'une Offre France Travail (`candidat.francetravail.fr/offres/recherche/detail/<id>`).
 _FRANCE_TRAVAIL_CHEMIN = re.compile(r"^/offres/recherche/detail/([0-9A-Za-z]+)/?$")
+# Chemin d'une Offre Welcome to the Jungle (WTTJ) : `/<langue>/companies/<entreprise>/jobs/<slug>`,
+# où mène le lien de suivi de ses emails (la page elle-même n'est jamais chargée).
+_WTTJ_CHEMIN = re.compile(r"^/[a-z]{2}/companies/([^/]+)/jobs/([^/]+)/?$", re.IGNORECASE)
 # Chemins des Offres des sites carrière de trois grands groupes, où mènent leurs emails d'alerte
 # (aucun n'est un ATS supporté : leur clé est une clé de Source).
 # Orange : la référence, éventuellement suivie du slug du titre (où mène la redirection des emails).
@@ -135,10 +138,13 @@ def analyser_url(url: str) -> ReferenceUrl | None:
         return ReferenceUrl(source="credit_agricole", cle_source=f"credit_agricole:{m[1]}")
     if host == "careers.loreal.com" and (m := _LOREAL_CHEMIN.match(path)):
         return ReferenceUrl(source="loreal", cle_source=f"loreal:{m[1]}")
+    if host in _HOTES_WTTJ and (m := _WTTJ_CHEMIN.match(path)):
+        return ReferenceUrl(source="wttj", cle_source=f"wttj:{m[1].lower()}/{m[2].lower()}")
     return None
 
 
-_HOTES_D_OFFRES = {"hellowork.com", "www.hellowork.com"}
+_HOTES_WTTJ = {"welcometothejungle.com", "www.welcometothejungle.com"}
+_HOTES_D_OFFRES = {"hellowork.com", "www.hellowork.com"} | _HOTES_WTTJ
 """Les hôtes où une Source publie ses Offres, et où mènent les liens de suivi de ses emails."""
 
 

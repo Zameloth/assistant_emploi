@@ -37,6 +37,7 @@ FIXTURES = Path(__file__).parent / "fixtures" / "alertes" / "linkedin"
 FIXTURES_INDEED = Path(__file__).parent / "fixtures" / "alertes" / "indeed"
 FIXTURES_HELLOWORK = FIXTURES.parent / "hellowork"
 FIXTURES_FRANCETRAVAIL = FIXTURES.parent / "francetravail"
+FIXTURES_WTTJ = FIXTURES.parent / "wttj"
 INSTANT = datetime(2026, 12, 8, 9, 0, tzinfo=PARIS)
 
 
@@ -914,3 +915,90 @@ def test_les_alertes_des_grands_groupes_donnent_des_offres_reconnues_par_leur_cl
     assert villes["orange:IOS-2026-9003"] == "PARIS"
     assert villes["credit_agricole:2026-900001"] == ""
     assert villes["loreal:90000000001"] == "Ville-Fictive"
+
+
+def _wttj(jour: int = 7) -> bytes:
+    """Un email WTTJ synthétique à 4 Offres, reçu le `jour` de décembre 2026 (autre Message-ID)."""
+    eml = (FIXTURES_WTTJ / "alerte.eml").read_bytes()
+    return eml.replace(b"Mon, 07 Dec 2026", f"{jour:02d} Dec 2026".encode()).replace(
+        b"-wttj-001@", f"-wttj-{jour:03d}@".encode()
+    )
+
+
+def _lien_wttj(n: int) -> str:
+    return f"https://t.welcometothejungle.com/ls/click?upn=u001.fixture{n:02d}c"
+
+
+def _offre_wttj(entreprise: str, slug: str) -> str:
+    return f"https://www.welcometothejungle.com/fr/companies/{entreprise}/jobs/{slug}"
+
+
+_RESOLUTIONS_WTTJ = {
+    _lien_wttj(1): _offre_wttj("lumen-analytics", "data-scientist_paris"),
+    _lien_wttj(2): _offre_wttj("atelier-fictif", "ingenieur-ml_lyon"),
+    _lien_wttj(3): _offre_wttj("vectorielle-sante", "stage-data-analyst_neuilly"),
+    _lien_wttj(4): _offre_wttj("nuage-imaginaire", "product-designer"),
+}
+
+
+def test_une_alerte_wttj_donne_des_offres_reconnues_par_la_cle_wttj(engine, boite, horloge):
+    _relever(boite, engine, horloge, _wttj())
+    liens = LiensDeSuiviFactice(_RESOLUTIONS_WTTJ)
+
+    lire_alertes(engine, horloge, liens=liens)
+
+    assert [(o.entreprise, o.titre, o.ville, o.contrat) for o in _offres(engine)] == [
+        ("Lumen Analytics", "Data Scientist H/F", "Paris", "cdi"),
+        ("Atelier Fictif & Associés", "Ingénieur Machine Learning", "Lyon", "cdd"),
+        ("Vectorielle Santé", "Stage Data Analyst", "Neuilly-sur-Seine", "stage"),
+        ("Nuage Imaginaire", "Product Designer", "", "freelance"),
+    ]
+    assert [(a.source, a.cle_source, a.publiee_le) for a in _apparitions(engine)] == [
+        ("wttj", "wttj:lumen-analytics/data-scientist_paris", None),
+        ("wttj", "wttj:atelier-fictif/ingenieur-ml_lyon", None),
+        ("wttj", "wttj:vectorielle-sante/stage-data-analyst_neuilly", None),
+        ("wttj", "wttj:nuage-imaginaire/product-designer", None),
+    ]
+    assert liens.appels == [_lien_wttj(n) for n in (1, 2, 3, 4)]
+    (message,) = _messages(engine)
+    assert (message.statut, message.source_lecture, message.offres_vues) == ("lu", "wttj", 4)
+
+
+def test_une_offre_wttj_rejoint_l_offre_canonique_du_polling_par_la_cle_floue(
+    engine, boite, horloge
+):
+    with Session(engine) as session, session.begin():
+        enregistrer_offre(
+            session,
+            vue_le=INSTANT,
+            source="greenhouse",
+            entreprise="Lumen Analytics",
+            titre="Data Scientist H/F",
+            ville="Paris",
+            url="https://boards.greenhouse.io/lumen/jobs/4012345006",
+        )
+    _relever(boite, engine, horloge, _wttj())
+    en_file: list[int] = []
+
+    lire_alertes(
+        engine, horloge, mettre_en_file=en_file.extend, liens=LiensDeSuiviFactice(_RESOLUTIONS_WTTJ)
+    )
+
+    assert len(_offres(engine)) == 4  # celle du polling, plus les trois autres de l'email
+    polling, wttj, *_ = (a for a in _apparitions(engine) if a.offre_id == 1)
+    assert (polling.source, wttj.source) == ("greenhouse", "wttj")
+    assert len(en_file) == 3  # l'Offre déjà connue n'est pas réévaluée
+
+
+def test_le_lien_de_suivi_wttj_n_est_jamais_ecrit_dans_l_erreur_ni_dans_le_journal(
+    engine, boite, horloge, caplog
+):
+    _relever(boite, engine, horloge, _wttj())
+
+    lire_alertes(engine, horloge, liens=_LienCite())
+
+    (message,) = _messages(engine)
+    assert message.statut == "en_erreur"
+    assert "t.welcometothejungle.com" in message.erreur_lecture  # l'hôte seul
+    assert "upn" not in message.erreur_lecture
+    assert "upn" not in caplog.text

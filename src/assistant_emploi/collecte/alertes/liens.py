@@ -2,8 +2,10 @@
 
 La lecture des alertes l'appelle entre le lecteur et l'enregistrement des Offres, hors de toute
 transaction (`lecture._lire_un_message`), pour une Offre vue qui n'a qu'un `lien_de_suivi` ; un
-lecteur ne la fait jamais. Pour HelloWork, c'est un repli : son lecteur décode l'URL de l'Offre du
-lien lui-même, et ne laisse au réseau que les liens au format inconnu.
+lecteur ne la fait jamais. Pour WTTJ, rien ne se décode du lien SendGrid : le réseau est la seule
+voie (le `Location` seul : la page WTTJ n'est jamais demandée). Pour HelloWork, c'est un repli : son
+lecteur décode l'URL de l'Offre du lien lui-même, et ne laisse au réseau que les liens au format
+inconnu.
 
 Un lien de suivi porte des identifiants, et souvent l'adresse du destinataire : il n'est jamais
 écrit dans un journal, une erreur ou la base (seuls son hôte et son empreinte le sont).
@@ -24,7 +26,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC
 from typing import Protocol
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
 from sqlalchemy import Engine
@@ -149,7 +151,7 @@ class LiensDeSuiviHttp:
         url = lien
         for _ in range(SAUTS_MAX):
             if analyser_url(url) is not None:
-                return normaliser_url(url)
+                return _url_de_l_offre(url)
             if est_hote_d_offres(url):
                 return None  # une page de la Source qui n'est pas une Offre : jamais demandée
             try:
@@ -161,7 +163,7 @@ class LiensDeSuiviHttp:
             if suite is None:
                 return None
             url = suite
-        return normaliser_url(url) if analyser_url(url) is not None else None
+        return _url_de_l_offre(url) if analyser_url(url) is not None else None
 
     def _sauter(self, url: str) -> str | None:
         """L'URL où redirige `url`, sans la suivre ; `None` si elle ne redirige pas (expirée,
@@ -211,6 +213,15 @@ def liens_de_suivi_en_cache(engine: Engine, horloge: Horloge) -> Iterator[LiensD
     """L'adaptateur réel derrière le cache persistant, le temps d'une lecture des alertes."""
     with httpx.Client(timeout=DELAI_PAR_DEFAUT) as client:
         yield LiensDeSuiviEnCache(LiensDeSuiviHttp(client), engine, horloge)
+
+
+def _url_de_l_offre(url: str) -> str:
+    """L'URL normalisée de l'Offre ; WTTJ en perd toute la requête (son ID est dans le chemin, et
+    le `Location` d'un email porte des identifiants de suivi)."""
+    reference = analyser_url(url)
+    if reference is not None and reference.source == "wttj":
+        return normaliser_url(urlunsplit(urlsplit(url)._replace(query="")))
+    return normaliser_url(url)
 
 
 def hote_du_lien(url: str) -> str:

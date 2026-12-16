@@ -116,6 +116,29 @@ def test_un_location_relatif_est_suivi_depuis_l_hote_qui_l_a_donne():
     assert chaine.urls == [LIEN, relais]
 
 
+LIEN_WTTJ = "https://t.welcometothejungle.com/ls/click?upn=u001.fixture"
+OFFRE_WTTJ = "https://www.welcometothejungle.com/fr/companies/acme-fictif/jobs/data-engineer_paris"
+
+
+def test_un_lien_wttj_donne_l_url_de_l_offre_sans_jamais_demander_la_page_welcometothejungle():
+    # La page répond 403 aux clients qui ne sont pas des navigateurs, et ses CGU interdisent
+    # l'extraction : seul le `Location` du lien de suivi sert. Le transport simulé fait échouer
+    # le test à toute autre requête ; le suivi (utm, identifiants) ne survit pas non plus.
+    chaine = _Chaine(
+        {LIEN_WTTJ: _redirection(OFFRE_WTTJ + "?o=fixture-id&q=fixture&utm_source=sendgrid")}
+    )
+
+    assert _liens(chaine).resoudre(LIEN_WTTJ) == OFFRE_WTTJ
+    assert chaine.urls == [LIEN_WTTJ]
+
+
+def test_un_lien_wttj_qui_mene_a_une_page_qui_n_est_pas_une_offre_n_est_pas_demande():
+    chaine = _Chaine({LIEN_WTTJ: _redirection("https://www.welcometothejungle.com/fr/jobs")})
+
+    assert _liens(chaine).resoudre(LIEN_WTTJ) is None
+    assert chaine.urls == [LIEN_WTTJ]
+
+
 def _panne_reseau(requete: httpx.Request) -> httpx.Response:
     raise httpx.ConnectError("injoignable")
 

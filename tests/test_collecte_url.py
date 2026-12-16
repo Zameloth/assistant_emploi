@@ -138,6 +138,17 @@ def test_url_ats_supportes_donnent_un_id_ats(url, source, cle_ats):
             "loreal",
             "loreal:90000000001",
         ),
+        (
+            "https://www.welcometothejungle.com/fr/companies/acme-fictif/jobs/data-engineer_paris",
+            "wttj",
+            "wttj:acme-fictif/data-engineer_paris",
+        ),
+        (
+            "https://welcometothejungle.com/en/companies/acme-fictif/jobs/data-engineer_paris"
+            "?q=abc&o=def",
+            "wttj",
+            "wttj:acme-fictif/data-engineer_paris",
+        ),
     ],
 )
 def test_url_de_source_donne_un_id_source(url, source, cle_source):
@@ -158,6 +169,9 @@ def test_url_de_source_donne_un_id_source(url, source, cle_source):
         "https://orange.jobs/fr/fr/search",
         "https://www.groupecreditagricole.jobs/?LCID=1036",
         "https://careers.loreal.com/fr/search-jobs",
+        "https://www.welcometothejungle.com/fr/companies/acme-fictif",
+        "https://www.welcometothejungle.com/fr/jobs",
+        "https://t.welcometothejungle.com/ls/click?upn=abc",
         "pas une url",
         "",
     ],
