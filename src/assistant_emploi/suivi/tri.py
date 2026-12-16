@@ -226,7 +226,7 @@ def _resumee(offre: OffreCanonique) -> OffreResumee:
         titre=offre.titre,
         ville=offre.ville,
         url=offre.premiere_url,
-        texte=offre.texte_le_plus_long,
+        texte=offre.texte_retenu,
     )
 
 

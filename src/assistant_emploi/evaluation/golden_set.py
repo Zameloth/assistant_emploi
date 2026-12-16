@@ -187,7 +187,7 @@ def offres_du_golden_set(session: Session) -> list[OffreALabelliser]:
             titre=offre.titre,
             ville=offre.ville,
             url=offre.premiere_url,
-            texte=offre.texte_le_plus_long,
+            texte=offre.texte_retenu,
         )
         for golden, offre in lignes
     ]
@@ -276,7 +276,7 @@ def labelliser(
             source=offre.apparitions[0].source,
             url=url,
             label=label,
-            texte=offre.texte_le_plus_long or "",
+            texte=offre.texte_retenu or "",
         )
     )
     devoiler(session, offre_id, horloge)

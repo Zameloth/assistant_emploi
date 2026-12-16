@@ -327,6 +327,7 @@ def _enregistrer_offre_vue(
         ville=extraire_ville(offre.lieu) or "",
         url=offre.url,
         texte=offre.texte,
+        texte_partiel=offre.texte_partiel,
         collectes=offre.collectes,
         fenetre=fenetre,
         champs_requis=champs_requis,

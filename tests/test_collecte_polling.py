@@ -111,7 +111,7 @@ def test_seules_les_nouvelles_offres_du_board_sont_enregistrees_pour_l_adequatio
             "Responsable Partenariats (H/F)",
             "Paris",
         )
-        assert offre.texte_le_plus_long  # le texte complet de l'ATS est déjà là
+        assert offre.texte_retenu  # le texte complet de l'ATS est déjà là
         assert offre.apparitions[0].source == "greenhouse"
 
 

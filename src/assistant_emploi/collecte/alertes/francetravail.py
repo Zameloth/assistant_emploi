@@ -131,6 +131,7 @@ def _offre(carte: _Carte) -> OffreVue:
         url=_URL.format(identifiant) if identifiant else None,
         collectes=ChampsCollectes(contrat=None if contrat == "autre" else contrat),
         texte=_extrait(carte.extrait),
+        texte_partiel=True,  # un extrait d'environ 300 caractères, coupé par « ... »
         salaire_affiche=None if salaire.lower() in ("", "non renseigné") else salaire,
     )
 

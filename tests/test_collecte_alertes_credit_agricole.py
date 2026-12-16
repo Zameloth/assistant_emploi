@@ -146,3 +146,9 @@ def test_un_contrat_inconnu_ou_absent_reste_inconnu():
 
     assert premiere.collectes == ChampsCollectes()
     assert (seconde.titre, seconde.collectes) == ("Analyste Données H/F", ChampsCollectes())
+
+
+def test_la_description_est_un_texte_partiel_tant_que_sa_completude_n_est_pas_demontree():
+    offres = lire_credit_agricole(_message("alerte.eml"))
+
+    assert offres and all(o.texte_partiel for o in offres)

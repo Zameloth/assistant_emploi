@@ -19,8 +19,8 @@ poste.
 L'email ne donne pas de date de publication. Aucune Offre lisible : `AucuneOffre`.
 
 La description est celle que l'email porte pour le poste (sa complétude n'est pas vérifiée) : elle
-est gardée comme `texte` de l'Offre, que l'Adéquation lit comme le texte complet
-(`OffreCanonique.texte_le_plus_long`).
+est gardée comme `texte` de l'Offre, marqué partiel (`texte_partiel`) : la partie « profil
+recherché » n'apparaît que dans 2 emails sur 7, et tout texte complet (ATS) lui est préféré.
 """
 
 import logging
@@ -127,6 +127,7 @@ def _offre(url: str, reference: str, morceaux: list[_Morceau]) -> OffreVue | Non
         url=url,
         collectes=ChampsCollectes(contrat=None if contrat == "autre" else contrat),
         texte="\n".join(description) or None,
+        texte_partiel=True,  # complète pour 2 emails sur 7 seulement : partielle jusqu'à preuve
     )
 
 

@@ -46,7 +46,11 @@ class OffreVue:
     texte: str | None = None
     """Le texte de l'Offre quand l'email en donne un : un extrait de description, ou, quand
     l'email porte l'annonce entière, son texte complet, que l'Adéquation lit comme celui d'un ATS
-    (`OffreCanonique.texte_le_plus_long`)."""
+    (`OffreCanonique.texte_retenu`)."""
+    texte_partiel: bool = False
+    """Vrai quand `texte` n'est qu'un extrait ou une description dont on n'a pas démontré qu'elle
+    est complète (France Travail, Crédit Agricole) : il va sur l'Apparition, et l'Adéquation lui
+    préfère tout texte complet, même plus court (`OffreCanonique.texte_retenu`)."""
     mentions: tuple[Mention, ...] = ()
     publiee_le: date | None = None
     """La date de publication que la Source annonce ; elle va sur l'Apparition. Quand l'email ne

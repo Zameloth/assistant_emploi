@@ -13,7 +13,7 @@ Un endroit d'où proviennent les Offres (LinkedIn, WTTJ, HelloWork, Indeed, Fran
 _Avoid_: site, plateforme, job board (trop restrictif)
 
 **Apparition**:
-La présence d'une Offre sur une Source donnée ; une même Offre peut avoir plusieurs Apparitions.
+La présence d'une Offre sur une Source donnée ; une même Offre peut avoir plusieurs Apparitions. Son texte est **partiel** quand la Source n'en donne qu'un extrait (alertes France Travail, Crédit Agricole) : tout texte complet d'une autre Apparition lui est préféré, même plus court.
 _Avoid_: doublon, listing
 
 **Offre disparue**:

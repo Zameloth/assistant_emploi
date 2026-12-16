@@ -179,7 +179,7 @@ def _candidates_par_strate(session: Session) -> tuple[dict[Strate, list[int]], i
     sans_texte = {
         o.id
         for o in session.scalars(select(OffreCanonique).where(OffreCanonique.id.in_(offre_ids)))
-        if o.texte_le_plus_long is None
+        if o.texte_retenu is None
     }
     par_strate: dict[Strate, list[int]] = {s.nom: [] for s in STRATES}
     exclues = deja_alertees = 0

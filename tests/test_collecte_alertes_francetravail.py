@@ -159,3 +159,9 @@ def test_le_numero_d_offre_du_pied_de_page_n_est_pas_celui_de_la_derniere_carte(
     offres = lire_francetravail(message)
 
     assert offres[2].url == _offre(8100003)
+
+
+def test_l_extrait_d_une_alerte_est_un_texte_partiel():
+    offres = lire_francetravail(_message("trois_offres.eml"))
+
+    assert all(o.texte_partiel for o in offres)

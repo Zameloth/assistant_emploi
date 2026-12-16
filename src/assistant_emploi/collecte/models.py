@@ -1,6 +1,17 @@
 from datetime import date, datetime
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    false,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Contrat, Mention, Teletravail
@@ -64,12 +75,28 @@ class OffreCanonique(Base):
     def premiere_url(self) -> str | None:
         return next(iter(self.urls), None)
 
+    def _apparition_du_texte(self) -> "Apparition | None":
+        avec_texte = [a for a in self.apparitions if a.texte and a.texte.strip()]
+        # Un texte complet l'emporte sur tout texte partiel, même plus long ; à égalité de
+        # complétude, le plus long.
+        return max(
+            avec_texte, key=lambda a: (not a.texte_partiel, len(a.texte or "")), default=None
+        )
+
     @property
-    def texte_le_plus_long(self) -> str | None:
-        """Le plus long texte connu de l'Offre parmi ses Apparitions (un texte blanc ne compte
-        pas)."""
-        textes = [a.texte for a in self.apparitions if a.texte and a.texte.strip()]
-        return max(textes, key=len, default=None)
+    def texte_retenu(self) -> str | None:
+        """Le texte de l'Offre que lisent l'Adéquation, le Tri et les Labels : le plus long des
+        textes complets de ses Apparitions ; à défaut, le plus long des textes partiels (un texte
+        blanc ne compte pas)."""
+        retenue = self._apparition_du_texte()
+        return retenue.texte if retenue else None
+
+    @property
+    def texte_retenu_partiel(self) -> bool:
+        """Vrai si le texte retenu n'est qu'un extrait d'alerte (aucune Apparition n'a de texte
+        complet) ; faux sans texte."""
+        retenue = self._apparition_du_texte()
+        return retenue.texte_partiel if retenue else False
 
 
 class Apparition(Base):
@@ -90,6 +117,10 @@ class Apparition(Base):
     # URL sans fragment ni paramètres de suivi, pour reconnaître une URL déjà vue.
     url_normalisee: Mapped[str | None] = mapped_column(String)
     texte: Mapped[str | None] = mapped_column(Text)
+    texte_partiel: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    """Vrai quand `texte` n'est qu'un extrait d'alerte (France Travail) ou une description dont la
+    complétude n'est pas démontrée (Crédit Agricole) ; faux pour un texte d'ATS ou de page. Un
+    texte partiel ne vient qu'après tout texte complet (`OffreCanonique.texte_retenu`)."""
     vue_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     publiee_le: Mapped[date | None] = mapped_column(Date)
     """La date de publication que la Source annonce : l'ATS pour le polling (sa première

@@ -219,7 +219,7 @@ def _texte_de(page: Page) -> TexteLinkedIn:
 def apparition_a_lire(offre: OffreCanonique) -> Apparition | None:
     """L'Apparition LinkedIn dont la page reste à lire : l'Offre n'a encore aucun texte (ni d'ATS,
     ni d'email), et aucune lecture n'a déjà été refusée."""
-    if offre.texte_le_plus_long is not None:
+    if offre.texte_retenu is not None:
         return None
     return next(
         (
