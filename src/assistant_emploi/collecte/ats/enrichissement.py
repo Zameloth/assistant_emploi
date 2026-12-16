@@ -45,6 +45,7 @@ def completer_offre(
     qui manquaient à l'Offre ; une valeur connue n'est jamais écrasée. Commun à l'ATS et aux
     pages des Sources (LinkedIn)."""
     apparition.texte = texte
+    apparition.texte_partiel = False  # un texte d'ATS ou de page est complet
     if not offre.ville and (ville := extraire_ville(lieu or "")):
         offre.ville = ville
     offre.completer_champs(champs)

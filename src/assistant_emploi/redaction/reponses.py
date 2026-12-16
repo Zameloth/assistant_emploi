@@ -238,7 +238,7 @@ class GenerateurReponse:
             ligne = session.get_one(QuestionEnBase, question_id)
             dossier = session.get_one(DossierEnBase, ligne.dossier)
             offre = session.get_one(OffreCanonique, dossier.offre_id) if dossier.offre_id else None
-            texte = offre.texte_le_plus_long if offre else None
+            texte = offre.texte_retenu if offre else None
             langue = (
                 (detecter_langue(ligne.question) if ligne.nature == "question" else None)
                 or dossier.langue

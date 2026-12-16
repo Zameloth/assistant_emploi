@@ -209,7 +209,7 @@ def _proposition(
 ) -> PropositionPretentions:
     texte_offre = None
     if ligne.offre_id is not None:
-        texte_offre = session.get_one(OffreCanonique, ligne.offre_id).texte_le_plus_long
+        texte_offre = session.get_one(OffreCanonique, ligne.offre_id).texte_retenu
     return proposer_pretentions(
         attentes.pretentions, fourchette_annoncee(texte_offre) if texte_offre else None
     )

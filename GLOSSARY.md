@@ -13,8 +13,11 @@ Un endroit d'où proviennent les Offres (LinkedIn, WTTJ, HelloWork, Indeed, Fran
 _Avoid_: site, plateforme, job board (trop restrictif)
 
 **Apparition**:
-La présence d'une Offre sur une Source donnée ; une même Offre peut avoir plusieurs Apparitions.
+La présence d'une Offre sur une Source donnée ; une même Offre peut avoir plusieurs Apparitions. Son texte est **partiel** quand la Source n'en donne qu'un extrait (alertes France Travail) ou une description dont la complétude n'est pas démontrée (alertes Crédit Agricole) ; un texte d'ATS ou de page est complet.
 _Avoid_: doublon, listing
+
+**Texte retenu**:
+Le texte d'une Offre que lisent l'Adéquation, le Tri et les Labels : le plus long des textes complets de ses Apparitions, même plus court qu'un texte partiel ; à défaut seulement, le plus long des textes partiels (alors l'Adéquation évalue sur un extrait, `texte_complet` faux). Un texte blanc ne compte pas.
 
 **Offre disparue**:
 Une Offre que le board de sa Source listait et ne liste plus, lu avec succès plusieurs fois de suite (trois par défaut) ; elle n'est plus disparue si elle réapparaît. Seule une lecture réussie et non vide du board compte : une lecture en erreur, un board vide ou un ETag inchangé ne comptent jamais comme une absence. Elle suggère l'abandon d'une Candidature en préparation ou prête.

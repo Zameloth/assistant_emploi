@@ -89,9 +89,10 @@ class RapportTirage:
     tirees: dict[Strate, int]
     """Les Offres tirées (ou, en dry-run, qui le seraient)."""
     exclues_sans_texte_complet: int
-    """Les Offres d'une strate écartées faute de texte complet : leur Adéquation s'est faite sur
-    leur seul résumé, ou aucun texte n'est connu (une Offre LinkedIn éliminée au Pré-tri arrive
-    avec son résumé, ce qui trahirait sa strate). Théo ne pourrait pas les juger."""
+    """Les Offres d'une strate écartées faute de texte : leur Adéquation s'est faite sur leur seul
+    résumé, ou aucun texte n'est connu (une Offre LinkedIn éliminée au Pré-tri arrive avec son
+    résumé, ce qui trahirait sa strate). Théo ne pourrait pas les juger. Un extrait d'alerte (texte
+    partiel) est un texte : ces Offres restent tirables, dans toutes les strates."""
     exclues_deja_alertees: int
     """Les Offres d'une strate écartées parce qu'une Alerte immédiate (dont le titre dit le score)
     est déjà partie pour l'une de leurs Adéquations : Théo en a vu le score."""
@@ -176,11 +177,11 @@ def _candidates_par_strate(session: Session) -> tuple[dict[Strate, list[int]], i
             select(Adequation.offre_id).where(Adequation.alerte_envoyee_le.is_not(None))
         )
     )
-    sans_texte = {
-        o.id
-        for o in session.scalars(select(OffreCanonique).where(OffreCanonique.id.in_(offre_ids)))
-        if o.texte_le_plus_long is None
-    }
+    offres = list(session.scalars(select(OffreCanonique).where(OffreCanonique.id.in_(offre_ids))))
+    sans_texte = {o.id for o in offres if o.texte_de_l_offre is None}
+    # Un extrait compte comme un texte, partiel : la même règle pour toutes les strates, sinon sa
+    # présence trahirait celle de l'Offre (éliminée au Pré-tri ou non).
+    partiels = {o.id for o in offres if (t := o.texte_de_l_offre) and t.partiel}
     par_strate: dict[Strate, list[int]] = {s.nom: [] for s in STRATES}
     exclues = deja_alertees = 0
     for offre_id, adequation in dernieres_adequations_terminees(session, offre_ids).items():
@@ -188,7 +189,9 @@ def _candidates_par_strate(session: Session) -> tuple[dict[Strate, list[int]], i
             continue
         if offre_id in alertees:
             deja_alertees += 1
-        elif _sans_texte_complet(adequation) or offre_id in sans_texte:
+        elif offre_id in sans_texte or (
+            _sans_texte_complet(adequation) and offre_id not in partiels
+        ):
             exclues += 1
         else:
             par_strate[strate].append(offre_id)
@@ -196,9 +199,9 @@ def _candidates_par_strate(session: Session) -> tuple[dict[Strate, list[int]], i
 
 
 def _sans_texte_complet(adequation: AdequationLue) -> bool:
-    """L'Adéquation complète s'est faite sur le seul résumé. Une Offre éliminée au Pré-tri n'a
-    pas de seconde passe : son `texte_complet` est nul sans qu'elle ait été évaluée sur un
-    résumé (son texte connu est alors vérifié à part)."""
+    """L'Adéquation complète s'est faite sur le seul résumé (ou sur un extrait : l'appelant écarte
+    ce cas). Une Offre éliminée au Pré-tri n'a pas de seconde passe : son `texte_complet` est nul
+    sans qu'elle ait été évaluée sur un résumé (son texte connu est alors vérifié à part)."""
     return adequation.complete is not None and not adequation.complete.texte_complet
 
 

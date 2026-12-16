@@ -187,7 +187,7 @@ def offres_du_golden_set(session: Session) -> list[OffreALabelliser]:
             titre=offre.titre,
             ville=offre.ville,
             url=offre.premiere_url,
-            texte=offre.texte_le_plus_long,
+            texte=offre.texte_retenu,
         )
         for golden, offre in lignes
     ]
@@ -261,6 +261,7 @@ def labelliser(
             TypeAdapter(HttpUrl).validate_python(url)
         except ValidationError as erreur:
             raise ValueError(f"URL de l'Offre refusée : {url!r}") from erreur
+    texte = offre.texte_de_l_offre
     label = Label(
         valeur=valeur_du_fichier(valeur),
         motif=motif or ("autre" if note else None),
@@ -276,7 +277,8 @@ def labelliser(
             source=offre.apparitions[0].source,
             url=url,
             label=label,
-            texte=offre.texte_le_plus_long or "",
+            texte=texte.contenu if texte else "",
+            texte_partiel=texte.partiel if texte else False,
         )
     )
     devoiler(session, offre_id, horloge)

@@ -35,11 +35,11 @@ from pydantic import BaseModel, Field
 from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.toolsets import AbstractToolset
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from assistant_emploi.adequation.pipeline import derniere_adequation
-from assistant_emploi.collecte.models import Apparition, OffreCanonique
+from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.depot.fichiers import (
     Brouillons,
     ContenuCv,
@@ -392,12 +392,7 @@ class GenerateurDossier:
             if adequation is None or adequation.etape != "terminee":
                 raise AdequationEnAttente(dossier)
             offre = session.get_one(OffreCanonique, offre_id)
-            textes = session.scalars(
-                select(Apparition.texte).where(
-                    Apparition.offre_id == offre_id, Apparition.texte.is_not(None)
-                )
-            )
-            texte = max((t for t in textes if t.strip()), key=len, default=None)
+            texte = offre.texte_retenu  # un texte complet, à défaut un extrait d'alerte
             langue = (
                 (adequation.complete.langue if adequation.complete else None)
                 or (detecter_langue(texte) if texte else None)

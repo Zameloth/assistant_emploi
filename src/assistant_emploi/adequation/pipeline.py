@@ -63,7 +63,7 @@ from assistant_emploi.collecte.linkedin_texte import (
     appliquer_texte_linkedin,
     noter_lecture_echouee,
 )
-from assistant_emploi.collecte.models import Apparition, OffreCanonique
+from assistant_emploi.collecte.models import Apparition, OffreCanonique, TexteOffre
 from assistant_emploi.collecte.service import en_utc
 from assistant_emploi.collecte.url import analyser_url
 from assistant_emploi.collecte.vocabulaire import INCONNUS, ChampsCollectes, libelle
@@ -113,7 +113,8 @@ class AdequationComplete(BaseModel):
     version_prompt: str
     modele: str
     texte_complet: bool
-    """Faux si l'Offre a été évaluée sur son seul résumé, faute de texte complet."""
+    """Faux si l'Offre a été évaluée sur son seul résumé, faute de texte, ou sur un extrait
+    d'alerte (texte partiel)."""
     langue: Langue | None
     """Détectée par le code dans le texte ; elle a choisi le Profil et note le critère `langue`."""
     criteres: list[CritereApprecie]
@@ -165,6 +166,14 @@ class AdequationLue(BaseModel):
         return self.complete.score if self.complete else None
 
 
+_AVERTISSEMENT_TEXTE_PARTIEL = (
+    "(Texte partiel : seul cet extrait de l'annonce est connu, et il peut être coupé ou "
+    "incomplet. Une rubrique absente (profil recherché, années d'expérience, stack, séniorité "
+    "sans nombre d'années) n'est pas une exigence absente : c'est une information inconnue, pas "
+    "un défaut de l'Offre.)"
+)
+
+
 @dataclass(frozen=True)
 class _Offre:
     id: int
@@ -187,8 +196,13 @@ class _Offre:
             lignes.append(f"Télétravail : {libelle(self.collectes.teletravail)}")
         return "\n".join(lignes)
 
-    def pour_adequation_complete(self, texte: str | None) -> str:
-        corps = texte or "(Texte complet indisponible : seul le résumé ci-dessus est connu.)"
+    def pour_adequation_complete(self, texte: TexteOffre | None) -> str:
+        if texte is None:
+            corps = "(Texte complet indisponible : seul le résumé ci-dessus est connu.)"
+        elif texte.partiel:
+            corps = f"{_AVERTISSEMENT_TEXTE_PARTIEL}\n\n{texte.contenu}"
+        else:
+            corps = texte.contenu
         message = f"{self.resume()}\n\n## Texte de l'Offre\n\n{corps}"
         if self.historique:
             lignes = "\n".join(_ligne_historique(c) for c in self.historique)
@@ -320,7 +334,7 @@ class PipelineAdequation:
             if en_cours.etape == "terminee":
                 await self._texte_de_la_carte_a_l_aveugle(offre_id, lecture_tentee)
                 return en_cours
-        texte = await self._texte_complet(offre_id, lecture_tentee)
+        texte = await self._texte_lu(offre_id, lecture_tentee)
         offre = await asyncio.to_thread(self._offre, offre_id)  # l'ATS a pu compléter ses champs
         jugement = await self._adequation_complete(offre, contexte, texte, en_cours.champs)
         return await asyncio.to_thread(self._finaliser, en_cours.id, jugement)
@@ -332,7 +346,7 @@ class PipelineAdequation:
         état dirait si le Pré-tri a éliminé l'Offre. Idempotent : un texte déjà fourni par l'ATS
         n'est pas redemandé."""
         if await asyncio.to_thread(self._a_l_aveugle, offre_id):
-            await self._texte_complet(offre_id, lecture_tentee)
+            await self._texte_lu(offre_id, lecture_tentee)
 
     async def _pre_trier(self, offre: _Offre, contexte: Contexte) -> AdequationLue:
         """Première passe, sur le résumé ; enregistrée aussitôt, pour ne jamais la repayer."""
@@ -374,11 +388,16 @@ class PipelineAdequation:
         return ModelSettings(**REGLAGES_DES_PASSES, thinking=self._effort_complete)
 
     async def _adequation_complete(
-        self, offre: _Offre, contexte: Contexte, texte: str | None, champs_pre_tri: ChampsOffre
+        self,
+        offre: _Offre,
+        contexte: Contexte,
+        texte: TexteOffre | None,
+        champs_pre_tri: ChampsOffre,
     ) -> _Jugement:
-        """Seconde passe, sur le texte complet (ou le résumé), puis le jugement du code."""
+        """Seconde passe, sur le texte complet (ou l'extrait, ou le seul résumé), puis le jugement
+        du code."""
         # Le Profil se lit dans la langue de l'Offre (Variante CV FR ou ENG).
-        langue = detecter_langue(texte) if texte else None
+        langue = detecter_langue(texte.contenu) if texte else None
         prompt = self._prompts.complete
         agent = self._socle.agent(
             prompt,
@@ -403,11 +422,11 @@ class PipelineAdequation:
         score = calculer_score(
             {c.critere: c.appreciation for c in criteres}, contexte.attentes.poids
         )
-        texte_offre = f"{offre.resume()}\n\n{texte or ''}"
+        texte_offre = f"{offre.resume()}\n\n{texte.contenu if texte else ''}"
         complete = AdequationComplete(
             version_prompt=prompt.version,
             modele=self._socle.nom_du_modele(prompt, etage=self._etage_complete),
-            texte_complet=texte is not None,
+            texte_complet=texte is not None and not texte.partiel,
             langue=langue,
             criteres=criteres,
             verdict=sortie.verdict,
@@ -454,14 +473,15 @@ class PipelineAdequation:
                 collectes=offre.champs,
             )
 
-    async def _texte_complet(self, offre_id: int, lecture_tentee: bool = False) -> str | None:
-        """Le plus long texte connu de l'Offre : celui de l'ATS de ses liens ; à défaut, celui de
-        la page LinkedIn d'une Offre d'alerte, si elle n'a pas déjà été lue (avant le Pré-tri) ou
-        refusée. Un refus de LinkedIn n'arrête pas l'Adéquation : l'Offre garde son résumé."""
+    async def _texte_lu(self, offre_id: int, lecture_tentee: bool = False) -> TexteOffre | None:
+        """Le texte retenu de l'Offre (`OffreCanonique.texte_retenu`) : celui de l'ATS de ses
+        liens ; à défaut, celui de la page LinkedIn d'une Offre d'alerte, si elle n'a pas déjà été
+        lue (avant le Pré-tri) ou refusée. Un refus de LinkedIn n'arrête pas l'Adéquation : l'Offre
+        garde son résumé, ou son extrait d'alerte."""
         await asyncio.to_thread(self._texte_de_l_ats_des_liens, offre_id)
         if not lecture_tentee:  # une seule lecture par Adéquation
             await self._lire_linkedin(offre_id)
-        return await asyncio.to_thread(self._texte_le_plus_long, offre_id)
+        return await asyncio.to_thread(self._texte_retenu, offre_id)
 
     async def _lire_linkedin(self, offre_id: int, *, avant_l_ats: bool = False) -> bool:
         """Lit la page LinkedIn de l'Offre si elle n'a aucun texte ; vrai si une lecture a été
@@ -524,9 +544,9 @@ class PipelineAdequation:
                 self._horloge.maintenant().astimezone(UTC),
             )
 
-    def _texte_le_plus_long(self, offre_id: int) -> str | None:
+    def _texte_retenu(self, offre_id: int) -> TexteOffre | None:
         with Session(self._engine) as session:
-            return session.get_one(OffreCanonique, offre_id).texte_le_plus_long
+            return session.get_one(OffreCanonique, offre_id).texte_de_l_offre
 
     def _texte_de_l_ats_des_liens(self, offre_id: int) -> None:
         """Demande le texte complet à l'ATS des liens de l'Offre.

@@ -334,3 +334,76 @@ def test_la_premiere_candidate_refusee_par_le_garde_meme_source_la_seconde_est_r
 
     # Un autre ID HelloWork : la 1re candidate (déjà un ID HelloWork) est refusée, la 2e retenue.
     assert voir("hellowork", hellowork.format(4)) == seconde
+
+
+def test_l_apparition_d_un_texte_partiel_le_garde_marque_et_celle_d_un_texte_complet_ne_l_est_pas(
+    session,
+):
+    partielle = enregistrer_offre(
+        session,
+        source="francetravail",
+        entreprise="Acme",
+        titre="Data Engineer",
+        ville="Paris",
+        texte="Vous construirez des pipelines...",
+        texte_partiel=True,
+        vue_le=T0,
+    )
+    complete = enregistrer_offre(
+        session,
+        source="linkedin",
+        entreprise="Acme",
+        titre="Data Engineer",
+        ville="Paris",
+        texte="Texte entier de l'annonce.",
+        vue_le=T0 + timedelta(days=1),
+    )
+    session.commit()
+
+    assert partielle.apparition.texte_partiel is True
+    assert complete.apparition.texte_partiel is False
+
+
+def _avec_textes(session, *textes: tuple[str | None, bool]) -> OffreCanonique:
+    for i, (texte, partiel) in enumerate(textes):
+        resultat = enregistrer_offre(
+            session,
+            source=f"source-{i}",
+            entreprise="Acme",
+            titre="Data Engineer",
+            ville="Paris",
+            texte=texte,
+            texte_partiel=partiel,
+            vue_le=T0 + timedelta(days=i),
+        )
+    session.commit()
+    return resultat.offre
+
+
+def test_un_texte_complet_est_prefere_a_un_texte_partiel_meme_plus_long(session):
+    offre = _avec_textes(
+        session, ("Un extrait d'alerte assez long ...", True), ("Texte entier", False)
+    )
+
+    assert offre.texte_retenu == "Texte entier"
+    assert offre.texte_retenu_partiel is False
+
+
+def test_sans_texte_complet_le_plus_long_des_textes_partiels_est_retenu_et_marque_partiel(session):
+    offre = _avec_textes(session, ("Court ...", True), ("Un extrait plus long ...", True))
+
+    assert offre.texte_retenu == "Un extrait plus long ..."
+    assert offre.texte_retenu_partiel is True
+
+
+def test_entre_deux_textes_complets_le_plus_long_l_emporte(session):
+    offre = _avec_textes(session, ("Court", False), ("Plus long que l'autre", False))
+
+    assert offre.texte_retenu == "Plus long que l'autre"
+
+
+def test_une_offre_sans_texte_ou_au_texte_blanc_n_en_retient_aucun(session):
+    offre = _avec_textes(session, (None, False), ("   ", True))
+
+    assert offre.texte_retenu is None
+    assert offre.texte_retenu_partiel is False

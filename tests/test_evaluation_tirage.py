@@ -329,3 +329,27 @@ def test_une_offre_dont_l_alerte_immediate_est_partie_n_est_jamais_tiree_et_est_
     with Session(engine) as session, session.begin():
         tirer_pour_le_golden_set(session, HORLOGE)
     assert _tires(engine) == {libre}
+
+
+def test_une_offre_a_texte_partiel_reste_tirable_dans_toutes_les_strates(engine):
+    with Session(engine) as session, session.begin():
+        partielles = [
+            evaluer_offre_fictive(
+                session, "Extrait Pré-tri", elimination="pre_tri", texte_partiel=True
+            ),
+            evaluer_offre_fictive(
+                session, "Extrait Passer", verdict="passer", texte_complet=False, texte_partiel=True
+            ),
+            evaluer_offre_fictive(
+                session,
+                "Extrait Critère",
+                elimination="texte_complet",
+                texte_complet=False,
+                texte_partiel=True,
+            ),
+        ]
+
+        rapport = tirer_pour_le_golden_set(session, HORLOGE)
+
+    assert rapport.exclues_sans_texte_complet == 0
+    assert _tires(engine) == set(partielles)

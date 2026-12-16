@@ -60,7 +60,8 @@ class OffreResumee:
     ville: str
     url: str | None
     texte: str | None
-    """Le plus long texte connu de l'Offre."""
+    """Le texte retenu de l'Offre (`OffreCanonique.texte_retenu`) : un texte complet, à défaut
+    un extrait d'alerte."""
 
 
 @dataclass(frozen=True)
@@ -226,7 +227,7 @@ def _resumee(offre: OffreCanonique) -> OffreResumee:
         titre=offre.titre,
         ville=offre.ville,
         url=offre.premiere_url,
-        texte=offre.texte_le_plus_long,
+        texte=offre.texte_retenu,
     )
 
 

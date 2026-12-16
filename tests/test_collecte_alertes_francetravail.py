@@ -159,3 +159,22 @@ def test_le_numero_d_offre_du_pied_de_page_n_est_pas_celui_de_la_derniere_carte(
     offres = lire_francetravail(message)
 
     assert offres[2].url == _offre(8100003)
+
+
+def test_l_extrait_d_une_alerte_est_un_texte_partiel():
+    offres = lire_francetravail(_message("trois_offres.eml"))
+
+    assert all(o.texte_partiel for o in offres)
+
+
+def test_une_carte_sans_extrait_n_a_ni_texte_ni_texte_partiel():
+    html = re.sub(
+        r"Contexte\nNous recherchons un\(e\) Data Scientist[^<]*",
+        "",
+        _message("trois_offres.eml").corps_html or "",
+    )
+
+    premiere, *autres = lire_francetravail(replace(_message("trois_offres.eml"), corps_html=html))
+
+    assert (premiere.texte, premiere.texte_partiel) == (None, False)
+    assert all(o.texte_partiel for o in autres)

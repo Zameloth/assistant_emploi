@@ -31,6 +31,7 @@ def evaluer_offre_fictive(
     texte_complet: bool = True,
     etape: EtapeAdequation = "terminee",
     texte: str | None = "Nous cherchons un ingénieur data. Python, SQL.",
+    texte_partiel: bool = False,
     condition: str | None = None,
     evaluee_le: datetime = datetime(2026, 12, 2, 8, tzinfo=UTC),
     url: str | None = None,
@@ -40,7 +41,8 @@ def evaluer_offre_fictive(
 
     `elimination` : l'étape où un Critère éliminatoire écarte l'Offre (`pre_tri` : sans Adéquation
     complète ; `texte_complet` : à l'Adéquation complète) ; `texte_complet=False` : évaluée sur son
-    seul résumé.
+    seul résumé ; `texte_partiel` : le texte n'est qu'un extrait d'alerte (évalué avec
+    `texte_complet=False`).
     `etape="pre_tri_fait"` : Adéquation complète à faire.
     """
     offre = enregistrer_offre(
@@ -51,6 +53,7 @@ def evaluer_offre_fictive(
         ville="Paris",
         url=url or f"https://example.com/{entreprise.lower()}/1",
         texte=texte,
+        texte_partiel=texte_partiel,
         vue_le=datetime(2026, 12, 1, tzinfo=UTC),
     ).offre
     complete = elimination != "pre_tri" and etape == "terminee"

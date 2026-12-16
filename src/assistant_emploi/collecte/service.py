@@ -91,6 +91,7 @@ def enregistrer_offre(
     ville: str = "",
     url: str | None = None,
     texte: str | None = None,
+    texte_partiel: bool = False,
     collectes: ChampsCollectes = INCONNUS,
     fenetre: timedelta = FENETRE_PAR_DEFAUT,
     champs_requis: tuple[str, ...] = ("entreprise", "titre"),
@@ -116,6 +117,9 @@ def enregistrer_offre(
     `cle_ats` (`<ats>:<slug>:<id>`) remplace celle que l'URL révèle : le polling la connaît par
     l'API de l'ATS, quelle que soit la forme de l'URL de candidature.
 
+    `texte_partiel` dit que `texte` n'est qu'un extrait d'alerte, ou une description dont la
+    complétude n'est pas démontrée, que tout texte complet supplante.
+
     `mentions`, `salaire_affiche` (lecture des alertes) et `publiee_le` (la date de publication
     que la Source annonce, approximative pour Indeed) sont gardés sur l'Apparition.
     """
@@ -139,6 +143,7 @@ def enregistrer_offre(
         source,
         url,
         texte,
+        texte_partiel,
         collectes,
         fenetre,
         champs_requis,
@@ -158,6 +163,7 @@ def _enregistrer(
     source: str,
     url: str | None,
     texte: str | None,
+    texte_partiel: bool,
     collectes: ChampsCollectes,
     fenetre: timedelta,
     champs_requis: tuple[str, ...],
@@ -208,6 +214,7 @@ def _enregistrer(
             url=url,
             url_normalisee=entrante.url,
             texte=texte,
+            texte_partiel=texte_partiel,
             vue_le=entrante.vue_le,
             mentions=list(mentions),
             publiee_le=publiee_le,

@@ -24,6 +24,7 @@ from assistant_emploi.evaluation.campagne import Configuration, bake_off, passer
 from assistant_emploi.evaluation.langfuse_campagne import DatasetCree
 from assistant_emploi.evaluation.marqueurs import Marqueurs
 from assistant_emploi.evaluation.metriques import calculer_metriques
+from assistant_emploi.evaluation.rapport import rapport_passe
 from assistant_emploi.llm import Cassettes, Etage, JournalCouts, SocleLLM, traces_du_processus
 
 
@@ -147,6 +148,42 @@ def test_une_offre_sans_texte_complet_est_comptee_a_part(golden_set, reglages):
 
     assert (m.offres, m.sans_texte_complet) == (1, 1)
     assert [r.sans_texte_complet for r in passe.resultats] == [False, True]
+
+
+def test_une_offre_a_texte_partiel_est_evaluee_comme_en_production_et_mesuree_a_part(
+    golden_set, reglages
+):
+    atelier = next(o for o in golden_set if o.id.startswith("06_"))
+    extrait = atelier.model_copy(
+        update={
+            "id": "17_extrait",
+            "intitule": "Ingénieur MLOps (extrait)",
+            "url": None,
+            "texte": "Un extrait coupé de l'annonce...",
+            "texte_partiel": True,
+        }
+    )
+    modeles = ModelesScriptes()
+
+    def fabrique(engine, _reglages):
+        return SocleLLM(
+            modeles,
+            JournalCouts(engine),
+            efforts={Etage.TRIAGE: "low", Etage.REDACTION: "low"},
+        )
+
+    passe = asyncio.run(
+        passer_golden_set([atelier, extrait], reglages=reglages, fabrique_socle=fabrique)
+    )
+
+    # L'extrait est mesuré comme le texte complet, et résumé à part.
+    assert [r.sans_texte_complet for r in passe.resultats] == [False, False]
+    assert [r.partiel for r in passe.resultats] == [False, True]
+    m = calculer_metriques(passe.resultats)
+    assert (m.offres, m.sans_texte_complet, m.partielles) == (2, 0, 1)
+    assert "Dont 1 Offres à texte partiel" in rapport_passe(passe)
+    avertis = [c for c in modeles.contenus if "Texte partiel" in c]
+    assert len(avertis) == 1 and "Un extrait coupé de l'annonce..." in avertis[0]
 
 
 def test_le_bake_off_repete_chaque_configuration_avec_ses_modeles_son_effort_et_ses_cassettes(

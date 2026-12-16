@@ -94,6 +94,7 @@ class ModelesScriptes:
 
     def __init__(self) -> None:
         self.appels = 0
+        self.contenus: list[str] = []
 
     def modele(self, etage: Etage, prompt: Prompt) -> Model:
         def repondre(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
@@ -104,6 +105,7 @@ class ModelesScriptes:
                 for partie in message.parts
                 if isinstance(partie, UserPromptPart)
             )
+            self.contenus.append(contenu)
             entreprise, intitule = _ligne(contenu, "Entreprise"), _ligne(contenu, "Intitulé")
             if prompt.nom == "pre_tri":
                 sortie = {**_PRE_TRI_DEFAUT, **_PRE_TRI.get((entreprise, intitule), {})}

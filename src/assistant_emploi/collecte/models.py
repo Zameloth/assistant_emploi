@@ -1,10 +1,31 @@
+from dataclasses import dataclass
 from datetime import date, datetime
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    false,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Contrat, Mention, Teletravail
 from assistant_emploi.db import Base
+
+
+@dataclass(frozen=True)
+class TexteOffre:
+    """Le texte retenu d'une Offre, et s'il n'est qu'un extrait d'alerte : on ne lit jamais l'un
+    sans l'autre."""
+
+    contenu: str
+    partiel: bool = False
 
 
 class OffreCanonique(Base):
@@ -65,11 +86,29 @@ class OffreCanonique(Base):
         return next(iter(self.urls), None)
 
     @property
-    def texte_le_plus_long(self) -> str | None:
-        """Le plus long texte connu de l'Offre parmi ses Apparitions (un texte blanc ne compte
-        pas)."""
-        textes = [a.texte for a in self.apparitions if a.texte and a.texte.strip()]
-        return max(textes, key=len, default=None)
+    def texte_de_l_offre(self) -> "TexteOffre | None":
+        """Le texte que lisent l'Adéquation, le Tri et les Labels, et s'il est partiel : le plus
+        long des textes complets des Apparitions ; à défaut seulement, le plus long des textes
+        partiels (un texte complet l'emporte sur tout extrait, même plus court ; un texte blanc ne
+        compte pas). `None` sans texte."""
+        avec_texte = [a for a in self.apparitions if a.texte and a.texte.strip()]
+        retenue = max(
+            avec_texte, key=lambda a: (not a.texte_partiel, len(a.texte or "")), default=None
+        )
+        return TexteOffre(retenue.texte or "", retenue.texte_partiel) if retenue else None
+
+    @property
+    def texte_retenu(self) -> str | None:
+        """Le texte de `texte_de_l_offre`, sans son caractère partiel."""
+        texte = self.texte_de_l_offre
+        return texte.contenu if texte else None
+
+    @property
+    def texte_retenu_partiel(self) -> bool:
+        """Vrai si le texte retenu n'est qu'un extrait d'alerte (aucune Apparition n'a de texte
+        complet) ; faux sans texte."""
+        texte = self.texte_de_l_offre
+        return texte.partiel if texte else False
 
 
 class Apparition(Base):
@@ -90,6 +129,10 @@ class Apparition(Base):
     # URL sans fragment ni paramètres de suivi, pour reconnaître une URL déjà vue.
     url_normalisee: Mapped[str | None] = mapped_column(String)
     texte: Mapped[str | None] = mapped_column(Text)
+    texte_partiel: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    """Vrai quand `texte` n'est qu'un extrait d'alerte (France Travail) ou une description dont la
+    complétude n'est pas démontrée (Crédit Agricole) ; faux pour un texte d'ATS ou de page. Un
+    texte partiel ne vient qu'après tout texte complet (`OffreCanonique.texte_retenu`)."""
     vue_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     publiee_le: Mapped[date | None] = mapped_column(Date)
     """La date de publication que la Source annonce : l'ATS pour le polling (sa première

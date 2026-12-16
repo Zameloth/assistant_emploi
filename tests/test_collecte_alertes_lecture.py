@@ -765,6 +765,7 @@ def test_une_alerte_france_travail_donne_des_offres_reconnues_par_l_id_france_tr
     ]
     assert [a.publiee_le for a in apparitions] == [None, None, None]
     assert all(a.texte and a.texte.endswith("...") for a in apparitions)  # l'extrait, partiel
+    assert all(a.texte_partiel for a in apparitions)
     assert en_file == [o.id for o in offres]
     (message,) = _messages(engine)
     assert (message.statut, message.source_lecture, message.offres_vues) == (
@@ -906,6 +907,9 @@ def test_les_alertes_des_grands_groupes_donnent_des_offres_reconnues_par_leur_cl
     texte = {a.cle_source: a.texte for a in _apparitions(engine)}
     assert texte["credit_agricole:2026-900001"].startswith("À propos de l'équipe Data")
     assert texte["orange:IOS-2026-9001"] is None
+    partiel = {a.cle_source: a.texte_partiel for a in _apparitions(engine)}
+    assert partiel["credit_agricole:2026-900001"] is True
+    assert partiel["loreal:90000000001"] is False
     # Les villes : l'arrondissement d'Orange donne Paris ; « France » (Crédit Agricole) aucune.
     with Session(engine) as session:
         villes = {

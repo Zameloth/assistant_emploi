@@ -183,6 +183,7 @@ async def _mesurer(
             label=offre.label.valeur,
             motif_eliminatoire=offre.label.eliminee,
             sans_texte_complet=not offre.texte.strip(),
+            partiel=_extrait(offre),
             echec_sortie=True,
             cout=cout,
             cout_pre_tri=cout_pre_tri,
@@ -197,7 +198,8 @@ async def _mesurer(
         label=offre.label.valeur,
         motif_eliminatoire=offre.label.eliminee,
         sans_texte_complet=not offre.texte.strip()
-        or (complete is not None and not complete.texte_complet),
+        or (complete is not None and not complete.texte_complet and not offre.texte_partiel),
+        partiel=_extrait(offre),
         elimination=adequation.etape_elimination,
         verdict=adequation.verdict,
         score=adequation.score,
@@ -213,6 +215,11 @@ async def _mesurer(
     )
 
 
+def _extrait(offre: OffreLabellisee) -> bool:
+    """Le texte du golden set n'est qu'un extrait : l'Offre est mesurée, et résumée à part."""
+    return offre.texte_partiel and bool(offre.texte.strip())
+
+
 def _enregistrer(offre: OffreLabellisee, engine: Engine, horloge: Horloge) -> int:
     with Session(engine) as session, session.begin():
         return enregistrer_offre(
@@ -224,6 +231,7 @@ def _enregistrer(offre: OffreLabellisee, engine: Engine, horloge: Horloge) -> in
             ville=offre.lieu,
             url=str(offre.url) if offre.url else None,
             texte=offre.texte,
+            texte_partiel=offre.texte_partiel,
         ).offre.id
 
 
