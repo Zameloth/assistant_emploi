@@ -226,7 +226,8 @@ def _en_https(lien: str) -> str:
     except ValueError:
         return lien
     if morceaux.scheme == "http" and morceaux.hostname in _HOTES_DE_SUIVI_EN_HTTPS:
-        return urlunsplit(morceaux._replace(scheme="https"))
+        hote = morceaux.hostname if morceaux.port in (None, 80) else morceaux.netloc
+        return urlunsplit(morceaux._replace(scheme="https", netloc=hote))
     return lien
 
 

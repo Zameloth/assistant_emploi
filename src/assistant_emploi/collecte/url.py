@@ -164,11 +164,11 @@ _PARAMETRES_DE_SUIVI_EXACTS = {"gclid", "fbclid", "trk", "trackingid"}
 def normaliser_url(url: str) -> str:
     """URL comparable : sans fragment ni paramètres de suivi, hôte en minuscules. Une Offre WTTJ
     perd toute sa requête (son ID est dans le chemin ; `sp_ref`, `q`, `o`… varient entre l'URL d'un
-    email et celle collée depuis le navigateur) et son hôte est toujours `www`."""
+    email et celle collée depuis le navigateur) et est toujours en https sur l'hôte `www`."""
     parsed = urlparse(url.strip())
     reference = analyser_url(url)
     if reference is not None and reference.source == "wttj":
-        parsed = parsed._replace(netloc="www.welcometothejungle.com", query="")
+        parsed = parsed._replace(scheme="https", netloc="www.welcometothejungle.com", query="")
     parametres = [
         (cle, valeur)
         for cle, valeur in parse_qsl(parsed.query, keep_blank_values=True)

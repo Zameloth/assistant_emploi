@@ -155,6 +155,16 @@ def test_la_chaine_reelle_d_un_lien_wttj_se_resout_en_une_requete_https_sans_tou
     )
 
 
+def test_le_port_80_explicite_d_un_lien_wttj_est_retire_en_passant_en_https():
+    https = "https://t.welcometothejungle.com/ls/click?upn=u001.fixture"
+    chaine = _Chaine({https: _redirection(OFFRE_WTTJ)})
+
+    assert _liens(chaine).resoudre(
+        https.replace("https://", "http://").replace(".com/", ".com:80/")
+    )
+    assert chaine.urls == [https]
+
+
 def test_un_lien_wttj_qui_mene_a_une_page_qui_n_est_pas_une_offre_n_est_pas_demande():
     chaine = _Chaine({LIEN_WTTJ: _redirection("https://www.welcometothejungle.com/fr/jobs")})
 

@@ -13,13 +13,17 @@ jobs/<slug>`, d'où la clé de Source `wttj:<entreprise>/<slug>` ; le lecteur, f
 fait jamais. La page WTTJ n'est jamais chargée (voir `liens.LiensDeSuiviHttp`).
 """
 
+import re
 from html.parser import HTMLParser
 
 from assistant_emploi.collecte.alertes.lecteur import AucuneOffre, MessageAlerte, OffreVue
 from assistant_emploi.collecte.ats.texte import normaliser_contrat
 from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Contrat
 
-_SEPARATEUR = " - "
+_SEPARATEUR = re.compile(r"\s[-–—]\s")
+"""Le tiret entouré d'espaces ; « Saint-Denis » n'en a pas."""
+_LIBELLES_SANS_CONTRAT = {"autre", "autres", "temps partiel", "temps plein", "other", "part-time"}
+"""Les libellés de contrat de WTTJ connus, mais qui ne sont pas un contrat du vocabulaire."""
 
 
 class _Carte:
@@ -75,16 +79,19 @@ def _propre(texte: str) -> str:
 
 
 def _contrat_et_lieu(detail: str) -> tuple[Contrat | None, str]:
-    """« CDI - Paris » : le contrat puis le lieu. Avec le séparateur, le lieu est toujours ce qui le
-    suit, même si le contrat n'est pas reconnu (« Temps partiel - Paris » : contrat inconnu). Sans
-    séparateur, un contrat reconnu n'a pas de lieu, et tout autre libellé est un lieu. Un contrat
-    inconnu (« autre ») reste inconnu."""
-    tete, separateur, queue = detail.partition(_SEPARATEUR)
+    """« CDI - Paris » : le contrat puis le lieu. Le séparateur ne coupe que derrière un contrat
+    reconnu ou un libellé de contrat WTTJ connu sans équivalent (« Temps partiel - Paris » : contrat
+    inconnu, lieu Paris) ; sinon tout le libellé est le lieu (« Paris - La Défense »). Sans
+    séparateur, un contrat reconnu n'a pas de lieu."""
+    separateur = _SEPARATEUR.search(detail)
+    tete, queue = (
+        (detail[: separateur.start()], detail[separateur.end() :]) if separateur else (detail, "")
+    )
     contrat = normaliser_contrat(tete)
-    contrat = None if contrat == "autre" else contrat
-    if separateur:
-        return contrat, queue
-    return (contrat, "") if contrat else (None, detail)
+    reconnu = contrat not in (None, "autre")
+    if reconnu or tete.strip().lower() in _LIBELLES_SANS_CONTRAT:
+        return (contrat if reconnu else None), queue
+    return None, detail
 
 
 def _offre(carte: _Carte) -> OffreVue | None:

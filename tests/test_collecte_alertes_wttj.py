@@ -91,6 +91,11 @@ def test_un_email_sans_aucune_carte_leve_aucune_offre():
         ("Autres - Paris", None, "Paris"),
         ("CDI - Saint-Denis", "cdi", "Saint-Denis"),  # tiret sans espaces : pas un séparateur
         ("Saint-Denis", None, "Saint-Denis"),
+        ("Paris - La Défense", None, "Paris - La Défense"),  # tête inconnue : tout est le lieu
+        ("CDI – Paris", "cdi", "Paris"),
+        ("CDD — Lyon", "cdd", "Lyon"),
+        ("Temps plein - Lyon", None, "Lyon"),
+        ("Temps partiel", None, ""),
         ("Freelance", "freelance", ""),
     ],
 )

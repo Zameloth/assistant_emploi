@@ -176,6 +176,9 @@ def _offre_de_l_url(session: Session, url: str) -> int | None:
     conditions = [Apparition.url_normalisee == normaliser_url(url)]
     if reference and reference.cle_ats:
         conditions.append(OffreCanonique.cle_ats == reference.cle_ats)
+    if reference and reference.cle_source:
+        # La même Offre d'une Source sous une autre forme d'URL (langue, schéma, casse).
+        conditions.append(Apparition.cle_source == reference.cle_source)
     return session.scalar(
         select(OffreCanonique.id)
         .outerjoin(Apparition)
