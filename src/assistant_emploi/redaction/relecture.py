@@ -22,8 +22,14 @@ from assistant_emploi.depot.compilation import LIBELLES
 from assistant_emploi.depot.fichiers import Brouillon, Brouillons, VarianteCvCommitee
 from assistant_emploi.depot.port import Depot, Transition
 from assistant_emploi.horloge import Horloge
-from assistant_emploi.redaction.dossier import DossierLu, ModificationLue, lire_dossier
-from assistant_emploi.redaction.latex import analyser_source
+from assistant_emploi.redaction.dossier import (
+    DossierLu,
+    ModificationLue,
+    clore_le_tour,
+    empreinte_des_brouillons,
+    lire_dossier,
+)
+from assistant_emploi.redaction.latex import macros_de
 from assistant_emploi.redaction.models import (
     DecisionSurProposition,
     DossierEnBase,
@@ -171,6 +177,11 @@ class Relecture(BaseModel):
     """Le retour libre dont la régénération est en cours ; vide sinon."""
     erreur_tour: str | None
     """La cause de l'échec de la dernière régénération : le Dossier d'avant est resté."""
+    retour_en_echec: str | None
+    """Le retour de la régénération en échec, que l'écran propose de redonner."""
+    empreinte: str
+    """L'empreinte des brouillons actuels : elle change quand ils sont réécrits, et l'écran
+    recharge alors les PDF."""
     version_precedente: VersionPrecedente | None
     """La version relue avant le dernier tour, en diff avec les brouillons ; aucune sans tour."""
     interdits_proposes: list[PropositionInterdit]
@@ -220,6 +231,8 @@ def lire_relecture(
         tours=len(lu.tours),
         retour_en_cours=lu.retour_en_cours,
         erreur_tour=lu.erreur_tour,
+        retour_en_echec=lu.retour_en_echec,
+        empreinte=empreinte_des_brouillons(brouillons),
         version_precedente=_version_precedente(lu, brouillons),
         interdits_proposes=[
             PropositionInterdit(
@@ -330,7 +343,7 @@ def decider_surcharge(
     if macro not in {s.macro for s in _surcharges(lu, lettre)}:
         raise PropositionInconnue(f"aucune surcharge de \\{macro} dans la lettre de {dossier}")
     if decision == "refusee" and lettre is not None:
-        macros = _macros(lettre.tex)
+        macros = macros_de(lettre.tex)
         if macros.pop(macro, None) is not None:
             depot.ecrire_lettre(dossier, macros=macros)
     ligne = session.get_one(DossierEnBase, dossier, with_for_update=True)
@@ -341,6 +354,10 @@ def demander_un_tour(session: Session, depot: Depot, dossier: str, retour: str) 
     """Enregistre le retour libre de Théo sur le Dossier : un Tour de relecture commence, que
     la régénération dans le worker (`GenerateurDossier.regenerer`) termine. Un nouveau retour
     pendant une régénération la remplace : seule la dernière demande enregistre sa version.
+    La version relue est figée ici, au premier retour d'un tour (un retour qui en remplace un
+    autre garde la sienne) : c'est la version d'avant du tour, et celle qu'un échec remet,
+    même si un travail interrompu a déjà réécrit les brouillons.
+
     Lève `RelectureTerminee` (Candidature plus en préparation, Relecture terminée),
     `DossierInconnu` ou `TourRefuse` (Dossier pas prêt à relire). L'appelant valide la session,
     puis met la régénération en file."""
@@ -352,9 +369,22 @@ def demander_un_tour(session: Session, depot: Depot, dossier: str, retour: str) 
         raise TourRefuse(f"le Dossier de {dossier} n'est pas prêt à relire")
     if not retour.strip():
         raise TourRefuse("le retour est vide")
-    ligne.retour = retour.strip()
-    ligne.demande = (ligne.demande or 0) + 1
+    if ligne.retour_en_cours is None:
+        ligne.version_relue = depot.brouillons(dossier).model_dump(mode="json")
+    ligne.retour_en_cours = retour.strip()
+    ligne.demande += 1
+    ligne.reprises = 0
     ligne.erreur_tour = None
+    ligne.retour_en_echec = None
+
+
+def annuler_le_tour(session: Session, dossier: str, pourquoi: str) -> None:
+    """Clôt le Tour de relecture qui vient d'être demandé, quand sa régénération n'a pas pu
+    être mise en file : le Dossier n'attend pas une régénération qui ne viendra pas.
+    L'appelant valide la session."""
+    ligne = session.get(DossierEnBase, dossier, with_for_update=True)
+    if ligne is not None and ligne.retour_en_cours is not None:
+        clore_le_tour(ligne, pourquoi)
 
 
 def decider_interdit(
@@ -367,9 +397,10 @@ def decider_interdit(
     """Accepte ou refuse, une seule fois, l'ajout aux interdits stylistiques proposé au Tour de
     relecture `numero`. Seule une acceptation écrit : le Dépôt l'ajoute au `CLAUDE.md`, en un
     commit, avant la base (une acceptation reprise après un échec de la base ne le réécrit
-    pas). Lève `RelectureTerminee`, `PropositionInconnue`, `PropositionRefusee` (déjà décidée)
-    ou les erreurs d'écriture du Dépôt. L'appelant valide la session."""
-    verifier_en_preparation(depot, dossier)
+    pas). L'interdit porte sur tout le Dépôt emploi : il reste décidable après la Relecture
+    (Candidature prête, envoyée ou abandonnée). Lève `PropositionInconnue`,
+    `PropositionRefusee` (déjà décidée) ou les erreurs d'écriture du Dépôt. L'appelant valide
+    la session."""
     tour = session.scalars(
         select(TourDeRelecture)
         .where(TourDeRelecture.dossier == dossier, TourDeRelecture.numero == numero)
@@ -400,17 +431,17 @@ def variante_cv_de_base(
     d'un fichier de contenu, pas d'une Variante CV ; la base est donc, parmi les Variantes CV
     commitées qui ne sont d'aucune Candidature, celle qui s'appuie sur le même fichier de
     contenu (à défaut, n'importe laquelle) et dont l'accroche est la plus proche."""
-    macros = _macros(cv.tex) if cv else {}
+    macros = macros_de(cv.tex) if cv else {}
     accroche = macros.get("cvaccroche")
     if accroche is None:
         return None
-    bases = [v for v in variantes_cv if v.candidature is None and "cvaccroche" in _macros(v.tex)]
-    memes = [v for v in bases if _macros(v.tex).get("contentfile") == macros.get("contentfile")]
+    bases = [v for v in variantes_cv if v.candidature is None and "cvaccroche" in macros_de(v.tex)]
+    memes = [v for v in bases if macros_de(v.tex).get("contentfile") == macros.get("contentfile")]
     mots = accroche.split()
     return max(
         memes or bases,
         key=lambda v: difflib.SequenceMatcher(
-            None, _macros(v.tex)["cvaccroche"].split(), mots
+            None, macros_de(v.tex)["cvaccroche"].split(), mots
         ).ratio(),
         default=None,
     )
@@ -422,7 +453,7 @@ def diff_accroche(
     """Le diff mot à mot de l'accroche du brouillon par rapport à la Variante CV de base
     enregistrée à la génération (`base`, son chemin). Repli pour un Dossier généré avant cet
     enregistrement, ou dont la base a disparu du Dépôt : `variante_cv_de_base`, calculée ici."""
-    accroche = _macros(cv.tex).get("cvaccroche") if cv else None
+    accroche = macros_de(cv.tex).get("cvaccroche") if cv else None
     if accroche is None:
         return None
     variante = next((v for v in variantes_cv if v.chemin == base), None) or variante_cv_de_base(
@@ -431,7 +462,7 @@ def diff_accroche(
     mots = accroche.split()
     if variante is None:
         return DiffAccroche(base=None, segments=[Segment(type="ajout", texte=" ".join(mots))])
-    mots_base = _macros(variante.tex).get("cvaccroche", "").split()
+    mots_base = macros_de(variante.tex).get("cvaccroche", "").split()
     return DiffAccroche(base=variante.chemin, segments=_diff_mot_a_mot(mots_base, mots))
 
 
@@ -456,7 +487,7 @@ def _version_precedente(lu: DossierLu, brouillons: Brouillons) -> VersionPrecede
         nom: valeur
         for brouillon in (brouillons.lettre, brouillons.cv)
         if brouillon is not None
-        for nom, valeur in _macros(brouillon.tex).items()
+        for nom, valeur in macros_de(brouillon.tex).items()
     }
     return VersionPrecedente(
         numero=dernier.numero,
@@ -474,14 +505,10 @@ def _version_precedente(lu: DossierLu, brouillons: Brouillons) -> VersionPrecede
     )
 
 
-def _macros(tex: str) -> dict[str, str]:
-    return {m.nom: m.valeur for m in analyser_source(tex).macros}
-
-
 def _surcharges(lu: DossierLu, lettre: Brouillon | None) -> list[Surcharge]:
     """Les surcharges justifiées de la lettre, et celles déjà retirées (refusées, ou dont le
     refus reste à enregistrer)."""
-    macros = _macros(lettre.tex) if lettre else {}
+    macros = macros_de(lettre.tex) if lettre else {}
     noms = (
         macros.keys() | lu.decisions_surcharges.keys() | lu.justifications.keys()
     ) & MACROS_LETTRE_JUSTIFIEES

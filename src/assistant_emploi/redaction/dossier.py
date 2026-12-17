@@ -98,12 +98,18 @@ class DossierLu(BaseModel):
     """La Variante CV de base de l'accroche, fixée à la génération."""
     decisions_surcharges: dict[str, DecisionSurProposition]
     """La décision de Théo sur chaque surcharge justifiée de la lettre, par macro."""
-    tours: list[TourLu] = []
+    tours: list[TourLu]
     """Les Tours de relecture, du premier au dernier : leur nombre est le compteur de tours."""
-    retour_en_cours: str | None = None
+    retour_en_cours: str | None
     """Le retour libre dont la régénération est en cours ; vide sinon."""
-    erreur_tour: str | None = None
+    demande: int
+    """Le numéro du dernier retour, lu avec lui (`retour_en_cours`)."""
+    version_relue: Brouillons | None
+    """La version que Théo relisait quand il a donné le retour en cours, figée à la demande."""
+    erreur_tour: str | None
     """La cause de l'échec de la dernière régénération."""
+    retour_en_echec: str | None
+    """Le retour de la dernière régénération en échec, à redonner."""
 
     def passe_a_jour(self, brouillons: Brouillons) -> bool:
         """Vrai si `passe` porte sur ces brouillons, tels qu'ils sont dans le Dépôt : après
@@ -202,9 +208,23 @@ def lire_dossier(session: Session, dossier: str) -> DossierLu | None:
                 .order_by(TourDeRelecture.numero)
             )
         ],
-        retour_en_cours=ligne.retour,
+        retour_en_cours=ligne.retour_en_cours,
+        demande=ligne.demande,
+        version_relue=(
+            Brouillons.model_validate(ligne.version_relue) if ligne.version_relue else None
+        ),
         erreur_tour=ligne.erreur_tour,
+        retour_en_echec=ligne.retour_en_echec,
     )
+
+
+def clore_le_tour(ligne: DossierEnBase, cause: str) -> None:
+    """Clôt le Tour de relecture en cours sans nouvelle version : le Dossier est libéré, la
+    cause notée, et le retour gardé pour que Théo le redonne. L'appelant commite."""
+    ligne.retour_en_echec = ligne.retour_en_cours
+    ligne.retour_en_cours = None
+    ligne.version_relue = None
+    ligne.erreur_tour = cause
 
 
 def dossiers_prets_a_relire(session: Session) -> set[str]:

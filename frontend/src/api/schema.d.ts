@@ -1660,6 +1660,8 @@ export interface components {
             affirmations_etayees: components["schemas"]["Affirmation"][];
             /** Dossier */
             dossier: string;
+            /** Empreinte */
+            empreinte: string;
             /** Erreur */
             erreur: string | null;
             /** Erreur Passe */
@@ -1682,6 +1684,8 @@ export interface components {
             rapport: components["schemas"]["RapportVerification"] | null;
             /** Retour En Cours */
             retour_en_cours: string | null;
+            /** Retour En Echec */
+            retour_en_echec: string | null;
             /** Signalements */
             signalements: components["schemas"]["Signalement"][];
             /**

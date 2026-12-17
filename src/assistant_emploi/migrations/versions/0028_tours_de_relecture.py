@@ -18,9 +18,11 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     with op.batch_alter_table("dossier_candidature") as lot:
-        lot.add_column(sa.Column("retour", sa.Text(), nullable=True))
+        lot.add_column(sa.Column("retour_en_cours", sa.Text(), nullable=True))
         lot.add_column(sa.Column("demande", sa.Integer(), server_default="0", nullable=False))
+        lot.add_column(sa.Column("version_relue", sa.JSON(), nullable=True))
         lot.add_column(sa.Column("erreur_tour", sa.Text(), nullable=True))
+        lot.add_column(sa.Column("retour_en_echec", sa.Text(), nullable=True))
     op.create_table(
         "tour_de_relecture",
         sa.Column("id", sa.Integer(), nullable=False),
@@ -47,6 +49,8 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_table("tour_de_relecture")
     with op.batch_alter_table("dossier_candidature") as lot:
+        lot.drop_column("retour_en_echec")
         lot.drop_column("erreur_tour")
+        lot.drop_column("version_relue")
         lot.drop_column("demande")
-        lot.drop_column("retour")
+        lot.drop_column("retour_en_cours")

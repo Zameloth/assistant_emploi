@@ -18,6 +18,8 @@ def reponse_pdf(contenu: bytes, nom: str) -> Response:
         contenu,
         media_type="application/pdf",
         headers={
-            "Content-Disposition": f"inline; filename=\"{repli}\"; filename*=UTF-8''{quote(nom)}"
+            "Content-Disposition": f"inline; filename=\"{repli}\"; filename*=UTF-8''{quote(nom)}",
+            # Un brouillon se recompile sous la même URL (Tour de relecture, surcharge retirée).
+            "Cache-Control": "no-store",
         },
     )

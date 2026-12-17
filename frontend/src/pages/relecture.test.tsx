@@ -128,6 +128,8 @@ function relecture(): Relecture {
     tours: 0,
     retour_en_cours: null,
     erreur_tour: null,
+    retour_en_echec: null,
+    empreinte: "e1",
     version_precedente: null,
     interdits_proposes: [],
     motifs_de_refus: ["2 signalement(s) sans geste"],
@@ -237,11 +239,11 @@ describe("écran de Relecture", () => {
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
 
     const pdf = await screen.findByTitle("PDF du CV");
-    expect(pdf).toHaveAttribute("src", `/api/candidatures/${DOSSIER}/pdf/cv`);
+    expect(pdf).toHaveAttribute("src", `/api/candidatures/${DOSSIER}/pdf/cv?v=e1`);
     await userEvent.click(screen.getByRole("tab", { name: "Lettre" }));
     expect(screen.getByTitle("PDF de la lettre")).toHaveAttribute(
       "src",
-      `/api/candidatures/${DOSSIER}/pdf/lettre`,
+      `/api/candidatures/${DOSSIER}/pdf/lettre?v=e1`,
     );
     const accroche = screen.getByRole("region", { name: "Accroche du CV" });
     expect(within(accroche).getByText("sous forme de services testés.").tagName).toBe("DEL");
@@ -333,5 +335,20 @@ describe("écran de Relecture", () => {
       chemin: `/api/candidatures/${DOSSIER}/tours/1/interdit`,
       corps: { decision: "acceptee" },
     });
+  });
+
+  it("après une régénération en échec, le retour est proposé de nouveau", async () => {
+    faux.relecture = {
+      ...relecture(),
+      erreur_tour: "ModelAPIError : 503",
+      retour_en_echec: "La motivation est trop vague.",
+    };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+
+    const tour = await screen.findByRole("region", { name: "Tour de relecture" });
+    within(tour).getByText(/ModelAPIError : 503/);
+    expect(within(tour).getByRole("textbox", { name: "Retour libre" })).toHaveValue(
+      "La motivation est trop vague.",
+    );
   });
 });

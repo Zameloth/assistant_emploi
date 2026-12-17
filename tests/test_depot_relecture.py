@@ -333,3 +333,26 @@ def test_sans_section_d_interdits_stylistiques_elle_est_creee_a_la_fin(tmp_path)
 
     ecrit = (tmp_path / "depot" / "clone" / "CLAUDE.md").read_text()
     assert ecrit.endswith(f"\n\n## Interdits stylistiques\n\n- {INTERDIT}\n")
+
+
+@pytest.mark.parametrize("interdit", ["", "   "])
+def test_un_interdit_stylistique_vide_est_refuse(depot, clone, interdit):
+    tete = _git(clone, "rev-parse", "HEAD")
+
+    with pytest.raises((EcritureRefusee, ValueError)):
+        depot.ajouter_interdit_stylistique(interdit)
+
+    assert _git(clone, "rev-parse", "HEAD") == tete
+
+
+def test_un_titre_dans_un_bloc_de_code_ne_coupe_pas_la_section(tmp_path):
+    persona = tmp_path / "persona"
+    shutil.copytree(PERSONA, persona)
+    claude_md = persona / "CLAUDE.md"
+    claude_md.write_text(claude_md.read_text() + "\n```\n# un commentaire\n```\n- une puce\n")
+    depot = depot_factice(persona, tmp_path / "depot")
+
+    depot.ajouter_interdit_stylistique(INTERDIT)
+
+    ecrit = (tmp_path / "depot" / "clone" / "CLAUDE.md").read_text()
+    assert ecrit.endswith(f"- une puce\n- {INTERDIT}\n")

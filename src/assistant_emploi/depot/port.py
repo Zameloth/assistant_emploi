@@ -1,9 +1,9 @@
 import datetime as dt
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Annotated, Protocol
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from assistant_emploi.depot.compilation import DocumentCompile, ResultatCompilation
 from assistant_emploi.depot.fichiers import (
@@ -119,7 +119,7 @@ class InterditStylistique(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    interdit: str
+    interdit: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 class Prete(BaseModel):

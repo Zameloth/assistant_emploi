@@ -395,7 +395,9 @@ class ServiceDepot:
 
     def ajouter_interdit_stylistique(self, interdit: str) -> bool:
         """Ajoute l'interdit aux interdits stylistiques du `CLAUDE.md`, en un commit ; Faux
-        (sans commit) s'il y figure déjà."""
+        (sans commit) s'il y figure déjà. Lève `EcritureRefusee` s'il est vide."""
+        if not interdit.strip():
+            raise EcritureRefusee("interdit stylistique vide")
         ajoute: list[bool] = []
 
         def ajouter(racine: Path) -> list[str]:

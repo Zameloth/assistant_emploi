@@ -604,19 +604,28 @@ def ajouter_interdit_stylistique(texte: str, interdit: str) -> str | None:
     lignes = texte.splitlines(keepends=True)
     if lignes and not lignes[-1].endswith("\n"):
         lignes[-1] += "\n"
-    debut = next((i for i, ligne in enumerate(lignes) if _TITRE_INTERDITS.match(ligne)), None)
+    titres = _lignes_de_titre(lignes)
+    debut = next((i for i in titres if _TITRE_INTERDITS.match(lignes[i])), None)
     if debut is None:
         fin_du_texte = "".join(lignes).rstrip("\n")
         return f"{fin_du_texte}\n\n## Interdits stylistiques\n\n{puce}"
-    fin = next(
-        (i for i in range(debut + 1, len(lignes)) if _TITRE_DE_SECTION.match(lignes[i])),
-        len(lignes),
-    )
+    fin = next((i for i in titres if i > debut), len(lignes))
     if any(ligne.strip() == puce.strip() for ligne in lignes[debut:fin]):
         return None
     while fin > debut + 1 and not lignes[fin - 1].strip():
         fin -= 1
     return "".join([*lignes[:fin], puce, *lignes[fin:]])
+
+
+def _lignes_de_titre(lignes: list[str]) -> list[int]:
+    """Les lignes de titre Markdown, hors des blocs de code (« ``` »)."""
+    titres, dans_un_bloc = [], False
+    for i, ligne in enumerate(lignes):
+        if ligne.lstrip().startswith("```"):
+            dans_un_bloc = not dans_un_bloc
+        elif not dans_un_bloc and _TITRE_DE_SECTION.match(ligne):
+            titres.append(i)
+    return titres
 
 
 def load_profil(chemin: Path) -> str:

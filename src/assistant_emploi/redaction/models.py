@@ -88,14 +88,19 @@ class DossierEnBase(Base):
     pretentions: Mapped[int | None] = mapped_column(Integer)
     """Les prétentions que Théo a retenues à la place de la proposition (#62), en euros bruts
     annuels ; vide, la proposition vaut."""
-    retour: Mapped[str | None] = mapped_column(Text)
+    retour_en_cours: Mapped[str | None] = mapped_column(Text)
     """Le retour libre de Théo dont la régénération est en cours (#61) ; vide hors d'un Tour
     de relecture en cours."""
     demande: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     """Le numéro du dernier retour : une régénération commencée pour un retour plus ancien
-    n'enregistre rien."""
+    n'enregistre rien. (`server_default` : la colonne est ajoutée à une table déjà remplie.)"""
+    version_relue: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    """Les `Brouillons` tels que Théo les relisait quand il a donné son retour, figés à la
+    demande : la version d'avant du tour, celle qu'un échec remet en place."""
     erreur_tour: Mapped[str | None] = mapped_column(Text)
     """La cause de l'échec de la dernière régénération ; le Dossier d'avant est resté."""
+    retour_en_echec: Mapped[str | None] = mapped_column(Text)
+    """Le retour de la dernière régénération en échec, gardé pour que Théo le redonne."""
 
 
 class TourDeRelecture(Base):

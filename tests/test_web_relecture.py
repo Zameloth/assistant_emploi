@@ -390,6 +390,7 @@ def test_les_pdf_compiles_se_lisent_dans_le_navigateur(client, preparer):
     assert reponse.headers["content-type"] == "application/pdf"
     assert reponse.headers["content-disposition"].startswith("inline")
     assert reponse.content == b"%PDF-1.5 lettre"
+    assert reponse.headers["cache-control"] == "no-store"
 
 
 def test_un_pdf_pas_encore_compile_est_introuvable(client, preparer):
@@ -741,7 +742,7 @@ def test_une_relecture_terminee_refuse_un_retour(client, preparer, depot, file_d
 def test_un_retour_vide_est_refuse(client, preparer, file_de_travaux, retour):
     dossier = preparer()
 
-    assert _retour(client, dossier, retour).status_code in (409, 422)
+    assert _retour(client, dossier, retour).status_code == 422
     assert _travaux(file_de_travaux) == []
 
 
@@ -863,3 +864,55 @@ def test_pendant_une_regeneration_une_surcharge_ne_se_retire_pas_de_la_lettre(
 
     assert reponse.status_code == 409
     assert "\\def\\valeur" in depot.brouillons(dossier).lettre.tex
+
+
+def test_l_empreinte_des_brouillons_change_avec_eux_pour_recharger_les_pdf(client, preparer, depot):
+    dossier = preparer()
+    avant = _relecture(client, dossier)["empreinte"]
+
+    depot.ecrire_lettre(dossier, macros={"entreprise": "Pixelia", "motivation": "Réécrite."})
+
+    assert _relecture(client, dossier)["empreinte"] != avant
+
+
+class FileEnPanne(InMemoryConnector):
+    async def defer_jobs_all(self, jobs):
+        raise RuntimeError("file de travaux indisponible")
+
+
+def test_un_retour_qui_ne_peut_pas_etre_mis_en_file_libere_le_dossier(
+    engine, client_web, depot, preparer
+):
+    client = client_web(depot=depot, horloge=HORLOGE, job_queue=App(connector=FileEnPanne()))
+
+    def session_de_test():
+        with Session(engine) as session:
+            yield session
+
+    client.app.dependency_overrides[get_session] = session_de_test
+    dossier = preparer()
+
+    reponse = _retour(client, dossier)
+
+    assert reponse.status_code == 503
+    relecture = _relecture(client, dossier)
+    assert relecture["retour_en_cours"] is None
+    assert relecture["retour_en_echec"] == RETOUR
+    assert "une régénération est en cours" not in relecture["motifs_de_refus"]
+
+
+@pytest.mark.parametrize("fin", ["prete", "abandon"])
+def test_un_interdit_en_attente_reste_decidable_apres_la_relecture(
+    client, preparer, engine, clone, fin
+):
+    """Il porte sur tout le Dépôt emploi, pas sur la Candidature (décision de Théo)."""
+    dossier = preparer()
+    _tour(engine, dossier, 1, motivation=MOTIVATION, interdit=INTERDIT)
+    _tous_les_gestes(client, dossier)
+    assert client.post(f"/api/candidatures/{dossier}/{fin}").status_code == 204
+
+    reponse = _decider_interdit(client, dossier, 1, "acceptee")
+
+    assert reponse.status_code == 204, reponse.text
+    assert f"- {INTERDIT}\n" in (clone / "CLAUDE.md").read_text()
+    assert _decider_interdit(client, dossier, 1, "refusee").status_code == 409

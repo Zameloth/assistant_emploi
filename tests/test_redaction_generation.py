@@ -8,6 +8,7 @@ sortie typée. Le bout en bout sur cassettes est dans `test_redaction_generation
 import asyncio
 import os
 import shutil
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -52,9 +53,13 @@ from assistant_emploi.redaction.generation import (
     RedactionAReprendre,
     exemples_de_style,
 )
-from assistant_emploi.redaction.models import DossierEnBase
 from assistant_emploi.redaction.outils import toolset_redaction
-from assistant_emploi.redaction.relecture import demander_un_tour
+from assistant_emploi.redaction.relecture import (
+    abandonner,
+    decider_modification,
+    decider_surcharge,
+    demander_un_tour,
+)
 from assistant_emploi.suivi.candidatures import creer_candidature
 from assistant_emploi.travaux import (
     mettre_en_file_generation_dossier,
@@ -108,7 +113,7 @@ class AgentJoue:
         puis: list[tuple[str, dict[str, Any]]] | None = None,
         affirmations: list[dict[str, Any]] | None = None,
         panne_passe: Exception | None = None,
-        pendant=None,
+        pendant: Callable[[], None] | None = None,
         panne_apres_ecriture: Exception | None = None,
     ):
         self.panne_apres_ecriture = panne_apres_ecriture
@@ -1033,14 +1038,14 @@ def test_une_regeneration_en_echec_garde_le_dossier_courant_et_note_sa_cause(
     agent = AgentJoue(
         _ecritures(dossier, motivation=MOTIVATION_DU_TOUR),
         SORTIE,
-        panne_apres_ecriture=ModelAPIError("faux", "503"),
+        panne_apres_ecriture=ValueError("sortie illisible"),
     )
 
     lu = asyncio.run(generateur(agent).regenerer(dossier))
 
     assert service.brouillons(dossier) == brouillons
     assert (lu.statut, lu.tours, lu.retour_en_cours) == ("pret_a_relire", [], None)
-    assert lu.erreur_tour.startswith("ModelAPIError")
+    assert lu.erreur_tour == "ValueError : sortie illisible"
     assert (lu.premier_jet, lu.passe, lu.rapport) == (avant.premier_jet, avant.passe, avant.rapport)
     assert lu.passe_a_jour(service.brouillons(dossier))
 
@@ -1093,11 +1098,12 @@ def test_la_regeneration_d_un_tour_de_relecture_tourne_dans_le_worker(engine):
     ]
 
 
-def test_apres_un_tour_les_surcharges_de_la_nouvelle_lettre_attendent_une_nouvelle_decision(
+def test_apres_un_tour_les_propositions_de_l_ancienne_version_attendent_une_nouvelle_decision(
     engine, service, generateur
 ):
-    """Les décisions portaient sur la lettre d'avant ; les modifications de contenu proposées,
-    elles, visent les fichiers de contenu et restent."""
+    """Les décisions sur les surcharges portaient sur la lettre d'avant ; les modifications de
+    contenu encore proposées aussi : la régénération repropose ce qui vaut toujours, sans
+    doublon. Une modification déjà décidée reste."""
     dossier = _je_postule(engine, service)
     proposee = {
         "fichier": "fr_content",
@@ -1105,13 +1111,240 @@ def test_apres_un_tour_les_surcharges_de_la_nouvelle_lettre_attendent_une_nouvel
         "apres": "\\item Python, SQL, PyTorch",
         "justification": "L'Offre met PyTorch en avant.",
     }
-    agent = AgentJoue(_ecritures(dossier), {**SORTIE, "modifications_de_contenu": [proposee]})
-    asyncio.run(generateur(agent).generer(dossier))
+    refusee = {**proposee, "apres": "\\item Python, SQL, Docker"}
+    accroche = {"accroche": "Une accroche réécrite pour l'Offre."}
+    sortie = {
+        **SORTIE,
+        "justifications": {"accroche": "L'Offre insiste sur la vision."},
+        "modifications_de_contenu": [proposee, refusee],
+    }
+    ecritures = _ecritures(dossier)
+    ecritures[1][1]["macros"].update(accroche)
+    lu = asyncio.run(generateur(AgentJoue(ecritures, sortie)).generer(dossier))
     with Session(engine) as session, session.begin():
-        session.get_one(DossierEnBase, dossier).decisions_surcharges = {"accroche": "refusee"}
+        decider_surcharge(session, service, dossier, "accroche", "acceptee")
+        decider_modification(
+            session, service, dossier, lu.modifications_de_contenu[1].id, "refusee"
+        )
     _retour(engine, service, dossier)
 
-    lu = asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE)).regenerer(dossier))
+    lu = asyncio.run(
+        generateur(
+            AgentJoue(_ecritures(dossier), {**SORTIE, "modifications_de_contenu": [proposee]})
+        ).regenerer(dossier)
+    )
 
     assert lu.decisions_surcharges == {}
-    assert [m.statut for m in lu.modifications_de_contenu] == ["proposee"]
+    assert [(m.apres, m.statut) for m in lu.modifications_de_contenu] == [
+        (refusee["apres"], "refusee"),
+        (proposee["apres"], "proposee"),
+    ]
+
+
+def _dossier_relu(engine, service, generateur) -> tuple[str, Any]:
+    """Un Dossier généré puis relu, avec un retour libre en attente de régénération."""
+    dossier = _je_postule(engine, service)
+    lu = asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE)).generer(dossier))
+    _retour(engine, service, dossier)
+    return dossier, lu
+
+
+def test_un_echec_avant_la_redaction_libere_le_dossier_et_garde_le_retour(
+    engine, service, generateur, monkeypatch
+):
+    dossier, _ = _dossier_relu(engine, service, generateur)
+    agent = AgentJoue(_ecritures(dossier), SORTIE)
+
+    def illisible(_dossier):
+        raise ValueError("suivi.yaml illisible")
+
+    monkeypatch.setattr(service, "contexte_redaction", illisible)
+    lu = asyncio.run(generateur(agent).regenerer(dossier))
+
+    assert agent.runs == 0
+    assert (lu.retour_en_cours, lu.retour_en_echec) == (None, RETOUR)
+    assert lu.erreur_tour == "ValueError : suivi.yaml illisible"
+
+
+def test_une_erreur_transitoire_d_un_tour_est_reprise_une_fois_puis_le_retour_reste_a_redonner(
+    engine, service, generateur
+):
+    dossier, avant = _dossier_relu(engine, service, generateur)
+    brouillons = service.brouillons(dossier)
+    agent = AgentJoue(
+        _ecritures(dossier, motivation=MOTIVATION_DU_TOUR),
+        SORTIE,
+        panne_apres_ecriture=ModelAPIError("faux", "503"),
+    )
+
+    with pytest.raises(RedactionAReprendre):
+        asyncio.run(generateur(agent).regenerer(dossier))
+    with Session(engine) as session:
+        assert lire_dossier(session, dossier).retour_en_cours == RETOUR
+    lu = asyncio.run(generateur(agent).regenerer(dossier))
+
+    assert agent.runs == 2
+    assert (lu.retour_en_cours, lu.retour_en_echec, lu.tours) == (None, RETOUR, [])
+    assert lu.erreur_tour.startswith("ModelAPIError")
+    assert service.brouillons(dossier) == brouillons
+    assert lu.premier_jet == avant.premier_jet
+
+
+def test_un_tour_rejoue_apres_un_arret_du_worker_garde_la_version_que_theo_a_relue(
+    engine, service, generateur
+):
+    dossier, _ = _dossier_relu(engine, service, generateur)
+    tue = AgentJoue(
+        _ecritures(dossier, motivation="Version écrite puis perdue."),
+        SORTIE,
+        panne_apres_ecriture=asyncio.CancelledError(),
+    )
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(generateur(tue).regenerer(dossier))
+
+    rejeu = AgentJoue(_ecritures(dossier, motivation=MOTIVATION_DU_TOUR), SORTIE)
+    lu = asyncio.run(generateur(rejeu).regenerer(dossier))
+
+    [tour] = lu.tours
+    assert tour.avant.motivation == MOTIVATION
+    assert "Version écrite puis perdue." not in rejeu.message
+
+
+def test_un_rejeu_en_echec_remet_la_version_que_theo_a_relue(engine, service, generateur):
+    dossier, _ = _dossier_relu(engine, service, generateur)
+    brouillons = service.brouillons(dossier)
+    tue = AgentJoue(
+        _ecritures(dossier, motivation="Version écrite puis perdue."),
+        SORTIE,
+        panne_apres_ecriture=asyncio.CancelledError(),
+    )
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(generateur(tue).regenerer(dossier))
+
+    asyncio.run(
+        generateur(
+            AgentJoue(_ecritures(dossier), SORTIE, panne_apres_ecriture=ValueError("boum"))
+        ).regenerer(dossier)
+    )
+
+    assert service.brouillons(dossier) == brouillons
+
+
+def test_une_candidature_abandonnee_pendant_la_regeneration_ne_compte_aucun_tour(
+    engine, service, generateur
+):
+    dossier, avant = _dossier_relu(engine, service, generateur)
+
+    def abandon():
+        with Session(engine) as session, session.begin():
+            abandonner(session, service, dossier, HorlogeReglable(PRET))
+
+    agent = AgentJoue(_ecritures(dossier, motivation=MOTIVATION_DU_TOUR), SORTIE, pendant=abandon)
+    lu = asyncio.run(generateur(agent).regenerer(dossier))
+
+    assert (lu.tours, lu.retour_en_cours) == ([], None)
+    assert lu.premier_jet == avant.premier_jet
+    assert (lu.variante_cv, lu.lettre) == (avant.variante_cv, avant.lettre)
+
+
+def test_un_retour_en_attente_quand_la_relecture_est_terminee_est_clos_sans_rediger(
+    engine, service, generateur
+):
+    dossier, _ = _dossier_relu(engine, service, generateur)
+    service.appliquer_transition(dossier, Transition(vers="prete", date=PRET.date()))
+    agent = AgentJoue(_ecritures(dossier, motivation=MOTIVATION_DU_TOUR), SORTIE)
+
+    lu = asyncio.run(generateur(agent).regenerer(dossier))
+
+    assert agent.runs == 0
+    assert (lu.tours, lu.retour_en_cours) == ([], None)
+    assert "plus en préparation" in lu.erreur_tour
+
+
+def test_une_regeneration_interrompue_par_le_fournisseur_est_remise_en_file(engine):
+    connector = InMemoryConnector()
+    file = App(connector=connector)
+
+    class FournisseurEnPanne:
+        async def regenerer(self, dossier: str):
+            raise RedactionAReprendre(dossier)
+
+    worker = construire_app(connector, Mock(), (), generateur_dossier=FournisseurEnPanne)
+
+    async def scenario():
+        async with file.open_async():
+            await mettre_en_file_regeneration_dossier(file, "Pixelia_2026-12-04")
+        await worker.run_worker_async(wait=False, install_signal_handlers=False)
+
+    asyncio.run(scenario())
+
+    [travail] = connector.jobs.values()
+    assert (travail["status"], travail["attempts"]) == ("todo", 1)
+
+
+def test_l_agent_d_un_tour_voit_les_retours_des_tours_precedents_dans_l_ordre(
+    engine, service, generateur
+):
+    dossier, _ = _dossier_relu(engine, service, generateur)
+    asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE)).regenerer(dossier))
+    _retour(engine, service, dossier, "Deuxième retour : raccourcis l'accroche.")
+    asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE)).regenerer(dossier))
+    _retour(engine, service, dossier, "Troisième retour : cite Pixelia une fois.")
+    agent = AgentJoue(_ecritures(dossier), SORTIE)
+
+    asyncio.run(generateur(agent).regenerer(dossier))
+
+    precedents = agent.message.index("## Retours des tours précédents")
+    assert (
+        precedents
+        < agent.message.index(f"1. {RETOUR}")
+        < agent.message.index("2. Deuxième retour")
+        < agent.message.index("## Retour du candidat\n\nTroisième retour")
+    )
+
+
+def test_le_premier_tour_ne_parle_pas_de_tours_precedents(engine, service, generateur):
+    dossier, _ = _dossier_relu(engine, service, generateur)
+    agent = AgentJoue(_ecritures(dossier), SORTIE)
+
+    asyncio.run(generateur(agent).regenerer(dossier))
+
+    assert "tours précédents" not in agent.message
+
+
+def _abonne(engine) -> PushFactice:
+    with Session(engine) as session, session.begin():
+        abonner(
+            session,
+            Destinataire("https://push.example/1", "cle", "auth"),
+            libelle="Téléphone",
+            maintenant=JE_POSTULE,
+        )
+    return PushFactice()
+
+
+def test_un_tour_reussi_est_annonce_par_web_push(engine, service, generateur):
+    dossier, _ = _dossier_relu(engine, service, generateur)
+    push = _abonne(engine)
+
+    asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE), push).regenerer(dossier))
+
+    [envoi] = push.envoyees
+    assert envoi.notification.titre == "Dossier régénéré"
+    assert envoi.notification.url == f"/candidatures?dossier={dossier}&vue=relecture"
+    assert "Pixelia" in envoi.notification.corps
+
+
+def test_un_tour_en_echec_ou_perime_n_est_pas_annonce(engine, service, generateur):
+    dossier, _ = _dossier_relu(engine, service, generateur)
+    push = _abonne(engine)
+    en_echec = AgentJoue(_ecritures(dossier), SORTIE, panne_apres_ecriture=ValueError("x"))
+    asyncio.run(generateur(en_echec, push).regenerer(dossier))
+    _retour(engine, service, dossier)
+    perime = AgentJoue(
+        _ecritures(dossier), SORTIE, pendant=lambda: _retour(engine, service, dossier, "Autre.")
+    )
+
+    asyncio.run(generateur(perime, push).regenerer(dossier))
+
+    assert push.envoyees == []

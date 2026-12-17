@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { cn } from "@/lib/utils";
@@ -50,7 +50,17 @@ function MessageDErreur({ message }: { message: string | null }) {
   ) : null;
 }
 
-function Pdf({ dossier, pdf }: { dossier: string; pdf: RelectureLue["pdf"] }) {
+/** Les PDF compilés : leur URL porte l'empreinte des brouillons, pour que l'écran les recharge
+ * quand ils sont réécrits (Tour de relecture, surcharge retirée). */
+function Pdf({
+  dossier,
+  pdf,
+  empreinte,
+}: {
+  dossier: string;
+  pdf: RelectureLue["pdf"];
+  empreinte: string;
+}) {
   const [onglet, setOnglet] = useState<"cv" | "lettre">("cv");
   const titre = onglet === "cv" ? "PDF du CV" : "PDF de la lettre";
   return (
@@ -79,9 +89,9 @@ function Pdf({ dossier, pdf }: { dossier: string; pdf: RelectureLue["pdf"] }) {
       </div>
       {pdf[onglet] ? (
         <iframe
-          key={onglet}
+          key={`${onglet}-${empreinte}`}
           title={titre}
-          src={`/api/candidatures/${encodeURIComponent(dossier)}/pdf/${onglet}`}
+          src={`/api/candidatures/${encodeURIComponent(dossier)}/pdf/${onglet}?v=${empreinte}`}
           className="w-full flex-1 rounded-b-md border border-border"
         />
       ) : (
@@ -199,24 +209,55 @@ const LIBELLES_DES_TEXTES: Record<string, string> = {
   jobtitle: "Intitulé du CV",
 };
 
-/** Le Tour de relecture : un retour libre fait régénérer la Variante CV et la lettre ; la
- * version précédente se compare aux brouillons, et l'agent peut proposer un interdit
- * stylistique pour le `CLAUDE.md`. */
-function TourDeRelecture({
-  relecture,
-  modifiable,
-}: {
-  relecture: RelectureLue;
-  modifiable: boolean;
-}) {
+/** Le retour libre : il fait régénérer la Variante CV et la lettre. Après un échec, le retour
+ * est proposé de nouveau. */
+function FormulaireDeRetour({ relecture }: { relecture: RelectureLue }) {
   const dossier = relecture.dossier;
-  const [retour, setRetour] = useState("");
+  const enEchec = relecture.retour_en_echec;
+  const [retour, setRetour] = useState(enEchec ?? "");
+  useEffect(() => {
+    if (enEchec) setRetour((actuel) => actuel || enEchec);
+  }, [enEchec]);
   const regeneration = useAction(dossier, (texte: string) =>
     api.POST("/api/candidatures/{dossier}/retour", {
       params: { path: { dossier } },
       body: { retour: texte },
     }),
   );
+  return (
+    <form
+      className="flex flex-col gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        regeneration.action.mutate(retour.trim(), { onSuccess: () => setRetour("") });
+      }}
+    >
+      <label className="text-sm" htmlFor="retour-libre">
+        Retour libre
+      </label>
+      <textarea
+        id="retour-libre"
+        value={retour}
+        onChange={(e) => setRetour(e.target.value)}
+        rows={3}
+        className="rounded-md border border-border p-2 text-sm"
+      />
+      <button
+        type="submit"
+        className={BOUTON}
+        disabled={!retour.trim() || regeneration.action.isPending}
+      >
+        Régénérer
+      </button>
+      <MessageDErreur message={regeneration.erreur} />
+    </form>
+  );
+}
+
+/** Les ajouts aux interdits stylistiques du `CLAUDE.md` proposés par l'agent : ils portent sur
+ * tout le Dépôt emploi, et restent décidables après la Relecture. */
+function PropositionsDInterdit({ relecture }: { relecture: RelectureLue }) {
+  const dossier = relecture.dossier;
   const interdit = useAction(
     dossier,
     ({ numero, decision }: { numero: number; decision: Decision }) =>
@@ -225,54 +266,8 @@ function TourDeRelecture({
         body: { decision },
       }),
   );
-  const precedente = relecture.version_precedente;
-  const enCours = relecture.retour_en_cours !== null;
   return (
-    <section aria-label="Tour de relecture" className="flex flex-col gap-2">
-      <h3 className="font-semibold">Tour de relecture</h3>
-      <p className="text-xs text-muted-foreground">
-        {relecture.tours === 0
-          ? "Aucun tour de relecture"
-          : `${relecture.tours} tour${relecture.tours > 1 ? "s" : ""} de relecture`}
-      </p>
-      {relecture.erreur_tour && (
-        <p className="text-sm text-destructive">
-          La dernière régénération a échoué, le Dossier est inchangé : {relecture.erreur_tour}
-        </p>
-      )}
-      {enCours ? (
-        <p className="text-sm">
-          Régénération en cours, avec le retour : « {relecture.retour_en_cours} »
-        </p>
-      ) : (
-        modifiable && (
-          <form
-            className="flex flex-col gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              regeneration.action.mutate(retour.trim(), { onSuccess: () => setRetour("") });
-            }}
-          >
-            <label className="text-sm" htmlFor="retour-libre">
-              Retour libre
-            </label>
-            <textarea
-              id="retour-libre"
-              value={retour}
-              onChange={(e) => setRetour(e.target.value)}
-              rows={3}
-              className="rounded-md border border-border p-2 text-sm"
-            />
-            <button
-              type="submit"
-              className={BOUTON}
-              disabled={!retour.trim() || regeneration.action.isPending}
-            >
-              Régénérer
-            </button>
-          </form>
-        )
-      )}
+    <>
       {relecture.interdits_proposes.map((p) => (
         <div
           key={p.numero}
@@ -286,26 +281,72 @@ function TourDeRelecture({
           <p className="my-2 text-sm">{p.interdit}</p>
           <BoutonsDeDecision
             decision={p.decision ?? null}
-            desactive={!modifiable || interdit.action.isPending}
+            desactive={interdit.action.isPending}
             onDecide={(decision) => interdit.action.mutate({ numero: p.numero, decision })}
           />
         </div>
       ))}
-      {precedente && (
-        <section aria-label="Version précédente" className="flex flex-col gap-1">
-          <h4 className="text-sm font-semibold">Version précédente (tour {precedente.numero})</h4>
-          <p className="text-xs text-muted-foreground">Retour : « {precedente.retour} »</p>
-          {precedente.textes.map((t) => (
-            <p key={t.macro} className="text-sm">
-              <span className="block text-xs text-muted-foreground">
-                {LIBELLES_DES_TEXTES[t.macro] ?? t.macro}
-              </span>
-              <Segments segments={t.segments} />
-            </p>
-          ))}
-        </section>
+      <MessageDErreur message={interdit.erreur} />
+    </>
+  );
+}
+
+/** La version relue avant le dernier tour, en diff avec les brouillons, sans son PDF. */
+function VersionPrecedente({
+  precedente,
+}: {
+  precedente: NonNullable<RelectureLue["version_precedente"]>;
+}) {
+  return (
+    <section aria-label="Version précédente" className="flex flex-col gap-1">
+      <h4 className="text-sm font-semibold">Version précédente (tour {precedente.numero})</h4>
+      <p className="text-xs text-muted-foreground">Retour : « {precedente.retour} »</p>
+      {precedente.textes.map((t) => (
+        <p key={t.macro} className="text-sm">
+          <span className="block text-xs text-muted-foreground">
+            {LIBELLES_DES_TEXTES[t.macro] ?? t.macro}
+          </span>
+          <Segments segments={t.segments} />
+        </p>
+      ))}
+    </section>
+  );
+}
+
+/** Le Tour de relecture : le compteur, le retour libre ou la régénération en cours, les
+ * interdits stylistiques proposés et la version précédente. */
+function TourDeRelecture({
+  relecture,
+  modifiable,
+}: {
+  relecture: RelectureLue;
+  modifiable: boolean;
+}) {
+  return (
+    <section aria-label="Tour de relecture" className="flex flex-col gap-2">
+      <h3 className="font-semibold">Tour de relecture</h3>
+      <p className="text-xs text-muted-foreground">
+        {relecture.tours === 0
+          ? "Aucun tour de relecture"
+          : `${relecture.tours} tour${relecture.tours > 1 ? "s" : ""} de relecture`}
+      </p>
+      {relecture.erreur_tour && (
+        <p className="text-sm text-destructive">
+          La dernière régénération n'a pas abouti, le Dossier est inchangé :{" "}
+          {relecture.erreur_tour}
+        </p>
       )}
-      <MessageDErreur message={regeneration.erreur ?? interdit.erreur} />
+      {relecture.retour_en_cours !== null ? (
+        <p className="text-sm">
+          Régénération en cours, avec le retour : « {relecture.retour_en_cours} »
+        </p>
+      ) : (
+        modifiable && <FormulaireDeRetour relecture={relecture} />
+      )}
+      <PropositionsDInterdit relecture={relecture} />
+      {relecture.version_precedente && (
+        <VersionPrecedente precedente={relecture.version_precedente} />
+      )}
     </section>
   );
 }
@@ -533,7 +574,7 @@ export function Relecture({ dossier, surPc }: { dossier: string; surPc: boolean 
           data-disposition={surPc ? "cote" : "empilee"}
           className={cn("mt-4 gap-6", surPc ? "grid grid-cols-2" : "flex flex-col")}
         >
-          <Pdf dossier={dossier} pdf={r.pdf} />
+          <Pdf dossier={dossier} pdf={r.pdf} empreinte={r.empreinte} />
           <div className="flex flex-col gap-6">
             <Rapport relecture={r} modifiable={modifiable} />
             <Accroche accroche={r.accroche} />

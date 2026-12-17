@@ -258,12 +258,15 @@ def construire_app(
         """Relance les vérifications et la Passe de vérification après une édition directe."""
         await generateur_dossier().reverifier(dossier)
 
-    @app.task(name=NOM_TRAVAIL_REGENERATION_DOSSIER)
+    @app.task(name=NOM_TRAVAIL_REGENERATION_DOSSIER, retry=REPRISE_GENERATION_DOSSIER)
     async def regenerer_dossier(dossier: str) -> None:
-        """Termine un Tour de relecture : régénère le Dossier avec le retour libre de Théo. Un
-        échec est noté sur le Dossier, sans reprise : Théo redonne son retour. Si la Passe de
-        vérification a échoué, elle est remise en file seule."""
+        """Termine un Tour de relecture : régénère le Dossier avec le retour libre de Théo. Une
+        erreur transitoire du fournisseur est reprise comme à la génération ; tout autre échec
+        est noté sur le Dossier. Si la Passe de vérification a échoué, elle est remise en file
+        seule."""
         lu = await generateur_dossier().regenerer(dossier)
+        # Après un tour, l'ancien rapport de la passe reste (`passe` n'est pas vide) : c'est
+        # `erreur_passe` qui dit l'échec de la nouvelle passe.
         if lu.statut == "pret_a_relire" and lu.erreur_passe is not None:
             await mettre_en_file_verification_dossier(app, dossier)
 

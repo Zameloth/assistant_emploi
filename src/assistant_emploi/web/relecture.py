@@ -1,12 +1,13 @@
 """API de l'écran de Relecture d'un Dossier de candidature (#60)."""
 
+import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from procrastinate import App
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, StringConstraints
 from sqlalchemy.orm import Session
 
 from assistant_emploi.db import get_session
@@ -25,6 +26,7 @@ from assistant_emploi.redaction.relecture import (
     SignalementInconnu,
     TourRefuse,
     abandonner,
+    annuler_le_tour,
     decider_interdit,
     decider_modification,
     decider_surcharge,
@@ -41,6 +43,8 @@ from assistant_emploi.web.candidatures import get_depot, get_horloge
 from assistant_emploi.web.erreurs_depot import ERREURS_DU_DEPOT, STATUTS_DU_DEPOT, erreur_http
 from assistant_emploi.web.offres import get_job_queue
 from assistant_emploi.web.pdf import REPONSE_PDF, reponse_pdf
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -220,8 +224,15 @@ async def relancer_la_verification(
     await mettre_en_file_verification_dossier(job_queue, dossier)
 
 
+LONGUEUR_MAX_DU_RETOUR = 4000
+"""Un retour libre tient en quelques phrases ; la borne protège le prompt."""
+
+
 class RetourLibre(BaseModel):
-    retour: str = Field(min_length=1, max_length=4000)
+    retour: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=LONGUEUR_MAX_DU_RETOUR),
+    ]
 
 
 @router.post("/candidatures/{dossier}/retour", status_code=202)
@@ -241,7 +252,15 @@ async def donner_un_retour(
         session.rollback()
         raise erreur_http(erreur, _STATUTS) from erreur
     session.commit()
-    await mettre_en_file_regeneration_dossier(job_queue, dossier)
+    try:
+        await mettre_en_file_regeneration_dossier(job_queue, dossier)
+    except Exception as erreur:
+        logger.exception("Dossier %s : régénération non mise en file", dossier)
+        await run_in_threadpool(
+            annuler_le_tour, session, dossier, "la régénération n'a pas pu être mise en file"
+        )
+        session.commit()
+        raise HTTPException(503, "file de travaux indisponible : redonner le retour") from erreur
 
 
 @router.post("/candidatures/{dossier}/tours/{numero}/interdit", status_code=204)
@@ -257,7 +276,7 @@ async def decider_d_un_interdit(
     rien n'est écrit."""
     try:
         await run_in_threadpool(decider_interdit, session, depot, dossier, numero, body.decision)
-    except (RelectureTerminee, PropositionInconnue, PropositionRefusee, *ERREURS_DU_DEPOT) as e:
+    except (PropositionInconnue, PropositionRefusee, *ERREURS_DU_DEPOT) as e:
         session.rollback()
         raise erreur_http(e, _STATUTS) from e
     session.commit()

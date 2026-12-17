@@ -41,6 +41,11 @@ def analyser_source(source: str) -> SourceAnalysee:
     return SourceAnalysee(macros, "".join(reste).strip())
 
 
+def macros_de(source: str) -> dict[str, str]:
+    """Les macros définies par une source, par nom : la dernière définition l'emporte."""
+    return {m.nom: m.valeur for m in analyser_source(source).macros}
+
+
 def _corps_entre_accolades(texte: str, debut: int) -> tuple[str, int]:
     debut = _sauter_espaces(texte, debut)
     if debut >= len(texte) or texte[debut] != "{":
