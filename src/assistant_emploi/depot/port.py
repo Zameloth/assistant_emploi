@@ -3,7 +3,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Annotated, Protocol
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from assistant_emploi.depot.compilation import DocumentCompile, ResultatCompilation
 from assistant_emploi.depot.fichiers import (
@@ -111,7 +111,7 @@ class InversionDeModification(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     fichier: str
-    commit: str
+    commit: str = Field(pattern=r"^[0-9a-f]{7,64}$")
 
 
 class ModificationAcceptee(BaseModel):
@@ -354,15 +354,14 @@ class Depot(Protocol):
         ni `apres` n'y figurent mot pour mot."""
         ...
 
-    def inverser_modification_de_contenu(
-        self, dossier: str, *, fichier: str, commit: str
-    ) -> str | None:
-        """Applique à l'envers le diff de `commit` sur un fichier de contenu du CV, en un nouveau
-        commit (jamais de `git revert` du commit entier ni de réécriture d'historique) : annuler
-        une modification acceptée, ou rétablir une annulation. Rend le nouveau commit. Idempotente :
-        diff inverse déjà appliqué, elle ne change rien et rend `None`. Lève `EcritureRefusee` hors
-        d'un fichier de contenu ou de « en préparation », si `commit` est inconnu, ou si le fichier
-        a changé depuis à l'endroit de la modification (diff inverse inapplicable)."""
+    def inverser_modification_de_contenu(self, dossier: str, *, fichier: str, commit: str) -> str:
+        """Défait ce que `commit` a changé dans un fichier de contenu du CV, en un nouveau commit
+        (fusion à trois voies : jamais de `git revert` du commit entier ni de réécriture
+        d'historique) : annuler une modification acceptée, ou rétablir une annulation. Rend le
+        commit d'inversion, dont le message dit `Inverse: <commit>` : une reprise après une panne
+        le retrouve et ne réécrit rien. Lève `EcritureRefusee` hors d'un fichier de contenu ou de
+        « en préparation », si `commit` est inconnu, ou si le fichier a changé depuis à l'endroit
+        de la modification (conflit, ou modification déjà défaite par un autre changement)."""
         ...
 
     def pdf_brouillon(self, dossier: str, document: DocumentCompile) -> bytes | None:

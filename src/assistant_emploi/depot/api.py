@@ -210,7 +210,7 @@ def create_app(service: ServiceDepot) -> FastAPI:
     @app.post("/candidatures/{dossier}/modifications-de-contenu/inversion")
     def inverser_modification_de_contenu(
         dossier: str, inversion: InversionDeModification
-    ) -> dict[str, str | None]:
+    ) -> dict[str, str]:
         commit = service.inverser_modification_de_contenu(dossier, **inversion.model_dump())
         return {"commit": commit}
 

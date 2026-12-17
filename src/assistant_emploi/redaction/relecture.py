@@ -478,18 +478,17 @@ def _relecture_en_cours(session: Session, dossier: str) -> DossierLu:
 
 
 def _dossiers_par_contenu(session: Session, depot: Depot, dossier: str) -> dict[str, list[str]]:
-    """Les autres Dossiers en préparation à relire, par fichier de contenu du CV (son nom sans
-    extension, la macro `\\contentfile` de leur Variante CV) : un fichier de contenu est partagé
-    par toutes les Variantes CV qui le chargent. Les Candidatures prêtes, envoyées ou abandonnées
-    n'en font pas partie : leurs PDF sont déjà compilés."""
+    """Les autres Dossiers en préparation, par fichier de contenu du CV (son nom sans extension,
+    la macro `\\contentfile` de leur Variante CV) : un fichier de contenu est partagé par toutes
+    les Variantes CV qui le chargent. Quel que soit l'état du Dossier (prêt à relire, en
+    génération ou en régénération), dès que sa Candidature est « en préparation » et que sa
+    Variante CV est écrite ; les Candidatures prêtes, envoyées ou abandonnées n'en font pas
+    partie : leurs PDF sont déjà compilés. Au mieux : un Dossier dont le Dépôt ne se lit pas est
+    ignoré (journalisé), il ne fait échouer ni l'écran, ni le geste."""
     par_contenu: dict[str, list[str]] = {}
     autres = session.scalars(
         select(DossierEnBase.dossier)
-        .where(
-            DossierEnBase.dossier != dossier,
-            DossierEnBase.statut == "pret_a_relire",
-            DossierEnBase.retour_en_cours.is_(None),
-        )
+        .where(DossierEnBase.dossier != dossier)
         .order_by(DossierEnBase.dossier)
     )
     for autre in autres:
@@ -499,14 +498,28 @@ def _dossiers_par_contenu(session: Session, depot: Depot, dossier: str) -> dict[
             cv = depot.brouillons(autre).cv
         except CandidatureInconnue:
             continue
+        except Exception:
+            logger.warning("Dossier %s : Dépôt illisible, contenu partagé ignoré", autre)
+            continue
         contenu = macros_de(cv.tex).get("contentfile") if cv else None
         if contenu:
-            par_contenu.setdefault(contenu, []).append(autre)
+            par_contenu.setdefault(Path(contenu).stem, []).append(autre)
     return par_contenu
 
 
 def _autres_dossiers(session: Session, depot: Depot, dossier: str, fichier: str) -> list[str]:
     return _dossiers_par_contenu(session, depot, dossier).get(Path(fichier).stem, [])
+
+
+def _forcer_les_passes(session: Session, dossiers: list[str]) -> None:
+    """Le contenu du CV a changé sous leurs brouillons : l'empreinte de la Passe de vérification
+    ne le couvre pas, la prochaine Passe de chacun de ces Dossiers est forcée (`version_fiches`,
+    comme un Fait nouveau, #115) et « Marquer prête » refusée tant qu'elle n'a pas tourné. Un
+    Dossier en génération ou en régénération la lit à la fin de sa rédaction."""
+    for dossier in dossiers:
+        ligne = session.get(DossierEnBase, dossier, with_for_update=True)
+        if ligne is not None:
+            ligne.version_fiches += 1
 
 
 def decider_modification(
@@ -519,18 +532,20 @@ def decider_modification(
     """Accepte ou refuse une modification de fichier de contenu proposée : une fois, ou, après
     une annulation (`annuler_modification`), l'accepter de nouveau (jamais la refuser). Acceptée
     pour la première fois, le Dépôt l'écrit dans le fichier de contenu, en un commit dont la base
-    garde le SHA ; ré-acceptée, il applique à l'envers le diff du commit d'annulation. Le Dépôt
+    garde le SHA ; ré-acceptée, il défait le commit d'annulation (fusion à trois voies). Le Dépôt
     écrit avant la base : si la base échoue ensuite, la modification reste proposée, et
     l'accepter de nouveau la marque acceptée (le Dépôt ne réécrit pas une modification déjà
     appliquée ; son commit n'est alors plus connu, et elle ne s'annulera plus).
 
-    Rend les autres Dossiers en préparation qui chargent le même fichier de contenu, dont le CV
-    change aussi : l'appelant met leur vérification en file, comme celle du Dossier (les
-    brouillons sont à recompiler et revérifier). Lève `RelectureTerminee`, `PropositionInconnue`,
+    Rend les autres Dossiers en préparation qui chargent le même fichier de contenu, lus avant
+    l'écriture : leur CV change aussi. La Passe de chacun d'eux, et celle du Dossier, est forcée
+    (voir `_forcer_les_passes`) ; l'appelant met en file leur vérification (les brouillons sont à
+    recompiler et revérifier). Lève `RelectureTerminee`, `PropositionInconnue`,
     `PropositionRefusee` (déjà décidée, sans diff, refus d'une modification annulée, ou
     ré-acceptation hors Relecture en cours ou sans commit d'annulation connu), ou les erreurs
     d'écriture du Dépôt. L'appelant valide la session."""
     ligne = _modification_verrouillee(session, depot, dossier, modification_id)
+    autres: list[str] = []
     if ligne.statut == "annulee":
         _relecture_en_cours(session, dossier)
         if decision == "refusee":
@@ -540,6 +555,7 @@ def decider_modification(
                 f"le commit de l'annulation de la modification {modification_id} n'est pas gardé "
                 ": elle ne peut plus être acceptée de nouveau"
             )
+        autres = _autres_dossiers(session, depot, dossier, ligne.fichier)
         ligne.commit_du_depot = depot.inverser_modification_de_contenu(
             dossier, fichier=ligne.fichier, commit=ligne.commit_du_depot
         )
@@ -550,31 +566,35 @@ def decider_modification(
             raise PropositionRefusee(
                 f"le passage à remplacer ne figure pas dans {ligne.fichier} : rien à appliquer"
             )
+        autres = _autres_dossiers(session, depot, dossier, ligne.fichier)
         ligne.commit_du_depot = depot.appliquer_modification_de_contenu(
             dossier, fichier=ligne.fichier, avant=ligne.avant, apres=ligne.apres
         )
     ligne.statut = decision
-    return (
-        _autres_dossiers(session, depot, dossier, ligne.fichier) if decision == "acceptee" else []
-    )
+    if decision == "acceptee":
+        _forcer_les_passes(session, [dossier, *autres])
+    return autres
 
 
 def annuler_modification(
     session: Session, depot: Depot, dossier: str, modification_id: int
 ) -> list[str]:
     """Annule une modification de contenu acceptée, en Relecture en cours seulement : le Dépôt
-    applique à l'envers le diff du commit qui l'avait écrite (le SHA gardé à l'acceptation), en
-    un nouveau commit, dont la base garde le SHA : l'historique n'est jamais réécrit, et rien
-    d'autre que ce diff n'est défait. La modification passe à `annulee` ; elle peut être
-    acceptée de nouveau, jusqu'au prochain Tour de relecture ou à la prochaine génération.
+    défait, en un nouveau commit, ce que le commit gardé à l'acceptation avait changé (fusion à
+    trois voies : seul ce changement, là où il a été fait), et la base garde le SHA de
+    l'annulation. L'historique n'est jamais réécrit. La modification passe à `annulee` ; elle
+    peut être acceptée de nouveau, jusqu'au prochain Tour de relecture ou à la prochaine
+    génération.
 
-    Refusée par `EcritureRefusee` si le fichier a changé depuis à cet endroit (une modification
-    plus récente qui le chevauche, par exemple), et par `PropositionRefusee` si le commit n'est
-    pas gardé (acceptée avant que la base le garde, ou reprise après une panne). Le Dépôt écrit
-    avant la base : une annulation reprise après un échec de la base ne réécrit rien.
+    Refusée par `EcritureRefusee` si le fichier a changé depuis à cet endroit (conflit avec une
+    modification plus récente qui touche le même passage ou une ligne adjacente), et par
+    `PropositionRefusee` si le commit n'est pas gardé (acceptée avant que la base le garde, ou
+    reprise après une panne). Le Dépôt écrit avant la base : une annulation reprise après un
+    échec de la base retrouve son commit (`Inverse: <sha>`) et ne réécrit rien.
 
-    Rend les autres Dossiers en préparation qui chargent le même fichier de contenu, à
-    revérifier (voir `decider_modification`). Lève aussi `RelectureTerminee`, `DossierInconnu`,
+    Rend les autres Dossiers en préparation qui chargent le même fichier de contenu, lus avant
+    l'écriture, à revérifier ; leur Passe et celle du Dossier sont forcées (voir
+    `decider_modification`). Lève aussi `RelectureTerminee`, `DossierInconnu`,
     `PropositionInconnue` et `PropositionRefusee` (pas acceptée, Dossier hors Relecture ou en
     régénération). L'appelant valide la session."""
     ligne = _modification_verrouillee(session, depot, dossier, modification_id)
@@ -589,11 +609,13 @@ def annuler_modification(
             f"le commit de la modification {modification_id} n'est pas gardé (acceptée avant "
             "cette version, ou reprise après une panne) : elle ne peut pas être annulée"
         )
+    autres = _autres_dossiers(session, depot, dossier, ligne.fichier)
     ligne.commit_du_depot = depot.inverser_modification_de_contenu(
         dossier, fichier=ligne.fichier, commit=ligne.commit_du_depot
     )
     ligne.statut = "annulee"
-    return _autres_dossiers(session, depot, dossier, ligne.fichier)
+    _forcer_les_passes(session, [dossier, *autres])
+    return autres
 
 
 def decider_surcharge(
@@ -987,7 +1009,9 @@ def _motifs_de_refus(
             "la Passe de vérification ne porte pas sur les brouillons actuels : la relancer"
         )
     elif lu.passe_forcee:
-        motifs.append("Passe de vérification à relancer : une Fiche projet a changé")
+        motifs.append(
+            "Passe de vérification à relancer : une Fiche projet ou le contenu du CV a changé"
+        )
     for document, libelle in LIBELLES.items():
         if not getattr(pdf, document):
             motifs.append(f"PDF non compilé : {libelle}")

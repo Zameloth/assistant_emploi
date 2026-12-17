@@ -180,6 +180,18 @@ def _git(
     return sortie
 
 
+_SHA = re.compile(r"[0-9a-f]{7,64}")
+"""Un identifiant de commit : jamais une option, ni une référence, pour git."""
+
+
+class _DejaInverse(Exception):
+    """Le commit d'inversion existe déjà (reprise après une panne) : son SHA est à rendre."""
+
+    def __init__(self, commit: str) -> None:
+        super().__init__(commit)
+        self.commit = commit
+
+
 class ServiceDepot:
     """Le clone du Dépôt emploi et toutes les opérations git, sous un verrou unique."""
 
@@ -783,81 +795,120 @@ class ServiceDepot:
         accepte. Rend le commit, `None` si elle était déjà appliquée. Lève `EcritureRefusee`
         hors d'un fichier de contenu suivi, ou si `avant` n'y figure pas mot pour mot."""
 
-        def changer(racine: Path, texte: str) -> bool:
+        def changer(_racine: Path, texte: str) -> str | None:
             if avant and avant in texte:
-                (racine / fichier).write_text(texte.replace(avant, apres, 1), encoding="utf-8")
-                return True
+                return texte.replace(avant, apres, 1)
             if apres and apres in texte:
-                return False  # déjà appliquée : une acceptation reprise après une panne
+                return None  # déjà appliquée : une acceptation reprise après une panne
             raise EcritureRefusee(f"le passage à remplacer ne figure plus dans {fichier}")
 
         return self._changer_le_contenu(dossier, fichier, "proposition acceptée", changer)
 
-    def inverser_modification_de_contenu(
-        self, dossier: str, *, fichier: str, commit: str
-    ) -> str | None:
-        """Applique à l'envers, en un nouveau commit, le diff de `commit` sur le fichier de
-        contenu du CV : l'annulation d'une modification acceptée, ou le rétablissement d'une
-        annulation. Seul le diff de ce commit est inversé, à l'endroit exact qu'il avait changé
-        (jamais de `git revert` du commit entier, ni de réécriture d'historique). Rend le nouveau
-        commit, `None` si le diff inverse était déjà appliqué. Lève `EcritureRefusee` hors d'un
-        fichier de contenu suivi ou de « en préparation », si le commit est inconnu, ou si le
-        fichier a changé depuis à cet endroit (diff inverse inapplicable)."""
+    def inverser_modification_de_contenu(self, dossier: str, *, fichier: str, commit: str) -> str:
+        """Défait, en un nouveau commit, ce que `commit` a changé dans le fichier de contenu du
+        CV : l'annulation d'une modification acceptée, ou le rétablissement d'une annulation. Une
+        fusion à trois voies (base : le fichier après `commit`, version actuelle, version d'avant
+        `commit`) ne défait que ce commit, là où il a changé le fichier, même si d'autres
+        modifications ont touché des lignes voisines depuis ; jamais de `git revert` du commit
+        entier, ni de réécriture d'historique. Le message du commit porte `Inverse: <commit>` :
+        une reprise après une panne retrouve ce commit au lieu d'en écrire un second, sans rien
+        déduire de l'état du fichier. Rend le commit d'inversion. Lève `EcritureRefusee` hors d'un
+        fichier de contenu suivi ou de « en préparation », si `commit` est inconnu, ou si le
+        fichier a changé depuis à cet endroit (conflit de fusion, ou modification déjà défaite
+        par un autre changement)."""
+        if not _SHA.fullmatch(commit):
+            raise EcritureRefusee(f"{commit!r} n'est pas un identifiant de commit")
 
-        def changer(racine: Path, _texte: str) -> bool:
+        def changer(racine: Path, texte: str) -> str | None:
+            deja = self._git(
+                "log", "--format=%H", "-1", f"--grep=^Inverse: {commit}$", "--", fichier
+            ).strip()
+            if deja:
+                raise _DejaInverse(deja)
             try:
-                diff = self._git(
-                    "diff", "--no-color", "--no-ext-diff", f"{commit}^", commit, "--", fichier
-                )
+                apres = self._octets("show", f"{commit}:{fichier}")
+                avant = self._octets("show", f"{commit}^:{fichier}")
             except CommandeGitEchouee as erreur:
                 raise EcritureRefusee(
-                    f"le commit {commit} est introuvable dans le Dépôt"
+                    f"le commit {commit} est introuvable dans le Dépôt, ou sans parent"
                 ) from erreur
-            if not diff:
+            if apres == avant:
                 raise EcritureRefusee(f"le commit {commit} ne change pas {fichier}")
-            with tempfile.NamedTemporaryFile("w", encoding="utf-8", newline="") as patch:
-                patch.write(diff)
-                patch.flush()
-                if self._applicable(patch.name, "--reverse"):
-                    self._git("apply", "--reverse", patch.name)
-                    return True
-                if self._applicable(patch.name):
-                    return False  # déjà inversée : une reprise après une panne
-            raise EcritureRefusee(
-                f"le fichier {fichier} a changé depuis, à l'endroit de la modification "
-                "(une modification plus récente ou un autre changement) : "
-                "l'annulation est refusée"
-            )
+            actuel = texte.encode()
+            with tempfile.TemporaryDirectory() as dossier_temporaire:
+                fichiers = {"ours": actuel, "base": apres, "theirs": avant}
+                for nom, contenu in fichiers.items():
+                    (Path(dossier_temporaire) / nom).write_bytes(contenu)
+                fusion = subprocess.run(  # noqa: S603
+                    ["git", "merge-file", "-p", "ours", "base", "theirs"],  # noqa: S607
+                    cwd=dossier_temporaire,
+                    capture_output=True,
+                    check=False,
+                    timeout=self._timeout,
+                )
+            if fusion.returncode != 0:
+                raise EcritureRefusee(
+                    f"le fichier {fichier} a changé depuis, à l'endroit de la modification : une "
+                    "modification plus récente touche le même passage ou une ligne adjacente, "
+                    "annulez-la d'abord ; l'annulation est refusée"
+                )
+            if fusion.stdout == actuel:
+                raise EcritureRefusee(
+                    f"le fichier {fichier} a changé depuis : il ne contient plus la modification "
+                    "(un autre changement l'a déjà défaite), l'annulation est refusée"
+                )
+            return fusion.stdout.decode()
 
-        return self._changer_le_contenu(dossier, fichier, "proposition annulée", changer)
-
-    def _applicable(self, patch: str, *options: str) -> bool:
         try:
-            self._git("apply", "--check", *options, patch)
-        except CommandeGitEchouee:
-            return False
-        return True
+            inversion = self._changer_le_contenu(
+                dossier, fichier, "proposition annulée", changer, f"Inverse: {commit}"
+            )
+        except _DejaInverse as deja:
+            return deja.commit
+        assert inversion is not None
+        return inversion
+
+    def _octets(self, *arguments: str) -> bytes:
+        """La sortie d'une commande git, en octets (fins de ligne intactes)."""
+        resultat = subprocess.run(  # noqa: S603
+            ["git", "-c", "core.quotePath=false", *arguments],  # noqa: S607
+            cwd=self._racine,
+            capture_output=True,
+            check=False,
+            timeout=self._timeout,
+            env={**os.environ, **IDENTITE_GIT, **self._env},
+        )
+        if resultat.returncode != 0:
+            raise CommandeGitEchouee(
+                f"git {' '.join(arguments)} : {resultat.stderr.decode(errors='replace').strip()}"
+            )
+        return resultat.stdout
 
     def _changer_le_contenu(
         self,
         dossier: str,
         fichier: str,
         libelle: str,
-        changer: Callable[[Path, str], bool],
+        changer: Callable[[Path, str], str | None],
+        trailer: str | None = None,
     ) -> str | None:
         """Change le fichier de contenu du CV en un commit « Candidature X : <libelle> sur
-        <fichier> » : `changer(racine, texte)` l'écrit et rend vrai, ou rend faux si rien n'est à
-        changer. Rend le commit, `None` s'il n'y en a pas."""
+        <fichier> » (suivi de `trailer`, s'il y en a un) : `changer(racine, texte)` rend le
+        nouveau texte, ou `None` si rien n'est à changer. Les fins de ligne du fichier sont
+        gardées. Rend le commit, `None` s'il n'y en a pas."""
         entreprise = self._entreprise(dossier)
         ecrit = []
 
         def modifier(racine: Path) -> list[str]:
-            if not changer(racine, self._texte_de_contenu(racine, dossier, fichier)):
+            nouveau = changer(racine, self._texte_de_contenu(racine, dossier, fichier))
+            if nouveau is None:
                 return []
+            (racine / fichier).write_bytes(nouveau.encode())
             ecrit.append(fichier)
             return ecrit
 
-        ecriture = self.ecrire(f"Candidature {entreprise} : {libelle} sur {fichier}", modifier)
+        message = f"Candidature {entreprise} : {libelle} sur {fichier}"
+        ecriture = self.ecrire(f"{message}\n\n{trailer}" if trailer else message, modifier)
         return ecriture.commit if ecrit else None
 
     def _texte_de_contenu(self, racine: Path, dossier: str, fichier: str) -> str:
@@ -873,7 +924,7 @@ class ServiceDepot:
         self._verifier_en_preparation(dossier)
         if not self._est_suivi(fichier):
             raise EcritureRefusee(f"fichier de contenu absent du Dépôt : {fichier}")
-        return (racine / fichier).read_text(encoding="utf-8")
+        return (racine / fichier).read_bytes().decode()
 
     def ecrire_reponse(self, dossier: str, reponse: ReponseEnregistree) -> None:
         """Remplace ou ajoute la Réponse dans `reponses.md` de la Candidature, en un commit.

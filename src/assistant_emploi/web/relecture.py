@@ -193,6 +193,20 @@ class Decision(BaseModel):
     decision: DecisionSurProposition
 
 
+async def _mettre_en_file_les_verifications(
+    job_queue: App, dossier: str, autres: list[str]
+) -> None:
+    """La vérification du Dossier, puis celle des autres Dossiers qui partagent le fichier de
+    contenu : l'écriture et son SHA sont déjà validés, une mise en file qui échoue pour un autre
+    Dossier est journalisée et n'empêche pas les suivants (la Passe est déjà forcée)."""
+    await mettre_en_file_verification_dossier(job_queue, dossier)
+    for autre in autres:
+        try:
+            await mettre_en_file_verification_dossier(job_queue, autre)
+        except Exception:
+            logger.exception("Dossier %s : vérification non mise en file", autre)
+
+
 @router.post("/candidatures/{dossier}/modifications/{modification_id}", status_code=204)
 async def decider_d_une_modification(
     dossier: str,
@@ -222,8 +236,7 @@ async def decider_d_une_modification(
         raise erreur_http(e, _STATUTS) from e
     session.commit()
     if body.decision == "acceptee":
-        for a_verifier in (dossier, *autres):
-            await mettre_en_file_verification_dossier(job_queue, a_verifier)
+        await _mettre_en_file_les_verifications(job_queue, dossier, autres)
 
 
 @router.post("/candidatures/{dossier}/modifications/{modification_id}/annulation", status_code=204)
@@ -253,8 +266,7 @@ async def annuler_une_modification(
         session.rollback()
         raise erreur_http(erreur, _STATUTS) from erreur
     session.commit()
-    for a_verifier in (dossier, *autres):
-        await mettre_en_file_verification_dossier(job_queue, a_verifier)
+    await _mettre_en_file_les_verifications(job_queue, dossier, autres)
 
 
 @router.post("/candidatures/{dossier}/surcharges/{macro}", status_code=204)

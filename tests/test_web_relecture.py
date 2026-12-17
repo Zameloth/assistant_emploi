@@ -636,6 +636,61 @@ def test_un_retour_en_arriere_previent_et_reverifie_les_autres_dossiers_du_meme_
     assert {args["dossier"] for _, args in _travaux(file_de_travaux)} == {dossier, autre}
 
 
+def test_une_erreur_du_depot_sur_un_autre_dossier_ne_perd_pas_le_commit_de_l_annulation(
+    client, preparer, engine, clone, depot, monkeypatch
+):
+    dossier = preparer()
+    autre = preparer("Cobaltix")
+    avant = (clone / "cv" / "fr_content.tex").read_text()
+    id_ = _modification(engine, dossier, avant.splitlines()[0], "% Passage réécrit")
+    _decider_modification(client, dossier, id_, "acceptee")
+    brouillons = depot.brouillons
+
+    def illisible(nom: str):
+        if nom == autre:
+            raise ConnectionError("Dépôt injoignable")
+        return brouillons(nom)
+
+    monkeypatch.setattr(depot, "brouillons", illisible)
+
+    assert _annuler_modification(client, dossier, id_).status_code == 204
+
+    assert (clone / "cv" / "fr_content.tex").read_text() == avant
+    assert _relecture(client, dossier)["modifications_de_contenu"][0]["statut"] == "annulee"
+    assert _decider_modification(client, dossier, id_, "acceptee").status_code == 204
+    assert (clone / "cv" / "fr_content.tex").read_text().startswith("% Passage réécrit")
+
+
+def test_un_changement_du_contenu_force_la_passe_du_dossier_et_de_ceux_qui_le_partagent(
+    client, preparer, engine, clone, file_de_travaux
+):
+    dossier = preparer()
+    en_regeneration = preparer("Cobaltix")
+    en_generation = preparer("Zephyrix", statut="en_attente")
+    with Session(engine) as session, session.begin():
+        session.get_one(DossierEnBase, en_regeneration).retour_en_cours = "Plus court."
+    avant = (clone / "cv" / "fr_content.tex").read_text()
+    id_ = _modification(engine, dossier, avant.splitlines()[0], "% Passage réécrit")
+    file_de_travaux.jobs.clear()
+
+    assert _decider_modification(client, dossier, id_, "acceptee").status_code == 204
+
+    relecture = _relecture(client, dossier)
+    assert relecture["passe_forcee"] is True
+    assert any("contenu du CV" in m for m in relecture["motifs_de_refus"])
+    assert {args["dossier"] for _, args in _travaux(file_de_travaux)} == {
+        dossier,
+        en_regeneration,
+        en_generation,
+    }
+    with Session(engine) as session:
+        versions = {
+            d: session.get_one(DossierEnBase, d).version_fiches
+            for d in (dossier, en_regeneration, en_generation)
+        }
+    assert versions == {dossier: 1, en_regeneration: 1, en_generation: 1}
+
+
 def test_un_dossier_qui_n_est_plus_en_preparation_n_est_pas_reverifie_avec_le_contenu_partage(
     client, preparer, engine, clone, file_de_travaux
 ):
@@ -1727,7 +1782,7 @@ def test_apres_un_fait_nouveau_confirme_prete_attend_la_passe_forcee(client, pre
     relecture = _relecture(client, dossier)
     assert relecture["prete_possible"] is False
     assert relecture["motifs_de_refus"] == [
-        "Passe de vérification à relancer : une Fiche projet a changé"
+        "Passe de vérification à relancer : une Fiche projet ou le contenu du CV a changé"
     ]
     assert client.post(f"/api/candidatures/{dossier}/prete").status_code == 409
 

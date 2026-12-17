@@ -11,6 +11,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from assistant_emploi.depot.factice import depot_factice
 from assistant_emploi.depot.fichiers import Brouillons, OffreSuivie
@@ -271,12 +272,13 @@ def test_une_annulation_deja_ecrite_se_reprend_sans_rien_changer(depot, clone):
     dossier = _candidature(depot)
     avant = (PERSONA / "cv" / "fr_content.tex").read_text()
     commit = _accepter(depot, dossier, "Docker, FastAPI, pytest", "Docker, FastAPI")
-    _inverser(depot, dossier, commit)
+    annulation = _inverser(depot, dossier, commit)
     tete = _git(clone, "rev-parse", "HEAD")
 
-    assert _inverser(depot, dossier, commit) is None
+    assert _inverser(depot, dossier, commit) == annulation
 
     assert _git(clone, "rev-parse", "HEAD") == tete
+    assert f"Inverse: {commit}" in _git(clone, "log", "-1", "--format=%B")
     assert (clone / CONTENU).read_text() == avant
 
 
@@ -328,6 +330,71 @@ def test_deux_modifications_qui_se_chevauchent_s_annulent_dans_l_ordre_ou_pas_du
     _inverser(depot, dossier, seconde)
     _inverser(depot, dossier, premiere)
     assert (clone / CONTENU).read_text() == (PERSONA / "cv" / "fr_content.tex").read_text()
+
+
+def test_une_modification_voisine_sans_chevauchement_ne_gene_pas_l_annulation(depot, clone):
+    dossier = _candidature(depot)
+    premiere = _accepter(depot, dossier, "Python, SQL", "Python, SQL, Go")
+    _accepter(depot, dossier, "Docker, FastAPI, pytest", "Docker, FastAPI, pytest, JAX")
+
+    _inverser(depot, dossier, premiere)
+
+    contenu = (clone / CONTENU).read_text()
+    assert "Python, SQL\n" in contenu and "Python, SQL, Go" not in contenu
+    assert "Docker, FastAPI, pytest, JAX" in contenu
+
+
+def test_une_modification_sur_la_ligne_adjacente_est_un_vrai_conflit(depot, clone):
+    dossier = _candidature(depot)
+    lignes = (PERSONA / "cv" / "fr_content.tex").read_text().splitlines()
+    haut, bas = lignes[5].strip(), lignes[6].strip()
+    premiere = _accepter(depot, dossier, haut, haut + " et Go")
+    _accepter(depot, dossier, bas, bas + " et Rust")
+    tete = _git(clone, "rev-parse", "HEAD")
+
+    with pytest.raises(EcritureRefusee, match="a changé depuis"):
+        _inverser(depot, dossier, premiere)
+
+    assert _git(clone, "rev-parse", "HEAD") == tete
+
+
+def test_une_modification_defaite_par_un_autre_changement_ne_s_annule_pas_sans_rien_ecrire(
+    depot, clone
+):
+    """Le texte d'avant est revenu par une autre modification : l'état du fichier ne prouve pas
+    que celle-ci a été annulée."""
+    dossier = _candidature(depot)
+    premiere = _accepter(depot, dossier, "Python, SQL", "Python, SQL, Go")
+    _accepter(depot, dossier, "Python, SQL, Go", "Python, SQL")
+    tete = _git(clone, "rev-parse", "HEAD")
+
+    with pytest.raises(EcritureRefusee, match="a changé depuis"):
+        _inverser(depot, dossier, premiere)
+
+    assert _git(clone, "rev-parse", "HEAD") == tete
+
+
+def test_les_fins_de_ligne_du_fichier_sont_gardees(depot, clone):
+    dossier = _candidature(depot)
+    original = (clone / CONTENU).read_bytes().replace(b"\n", b"\r\n")
+    (clone / CONTENU).write_bytes(original)
+    _git(clone, "commit", "--all", "--message", "Fins de ligne CRLF")
+    commit = _accepter(depot, dossier, "Python, SQL", "Python, SQL, Go")
+    assert b"\r\n" in (clone / CONTENU).read_bytes()
+
+    _inverser(depot, dossier, commit)
+
+    assert (clone / CONTENU).read_bytes() == original
+
+
+@pytest.mark.parametrize("commit", ["--output=injection.txt", "HEAD", "zz"])
+def test_un_commit_qui_n_est_pas_un_sha_est_refuse(depot, clone, commit):
+    dossier = _candidature(depot)
+
+    with pytest.raises((EcritureRefusee, ValidationError)):
+        _inverser(depot, dossier, commit)
+
+    assert not (clone / "injection.txt").exists()
 
 
 def test_un_commit_inconnu_ne_s_annule_pas(depot, clone):

@@ -166,13 +166,11 @@ class ClientDepot:
         reponse = self._http.post(chemin, json=modification.model_dump())
         return self._valider(dict[str, str | None], reponse)["commit"]
 
-    def inverser_modification_de_contenu(
-        self, dossier: str, *, fichier: str, commit: str
-    ) -> str | None:
+    def inverser_modification_de_contenu(self, dossier: str, *, fichier: str, commit: str) -> str:
         inversion = InversionDeModification(fichier=fichier, commit=commit)
         chemin = f"{_candidature(dossier)}/modifications-de-contenu/inversion"
         reponse = self._http.post(chemin, json=inversion.model_dump())
-        return self._valider(dict[str, str | None], reponse)["commit"]
+        return self._valider(dict[str, str], reponse)["commit"]
 
     def pdf_brouillon(self, dossier: str, document: DocumentCompile) -> bytes | None:
         return self._pdf(f"{_candidature(dossier)}/brouillons/{document}/pdf")
