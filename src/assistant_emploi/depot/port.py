@@ -122,6 +122,15 @@ class InterditStylistique(BaseModel):
     interdit: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
+class FaitNouveau(BaseModel):
+    """Un fait à ajouter à une Fiche projet : un Fait nouveau confirmé en Relecture (#115)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    fiche_id: str
+    fait: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
 class Prete(BaseModel):
     """Le jour du passage à « prête »."""
 
@@ -217,6 +226,13 @@ class Depot(Protocol):
         ...
 
     def fiches_projet(self) -> list[FicheProjet]: ...
+
+    def ajouter_fait_nouveau(self, fiche_id: str, fait: str) -> bool:
+        """Ajoute le fait en dernière puce de la section « Faits ajoutés en Relecture » de la
+        Fiche projet, en un commit : un Fait nouveau que Théo confirme (#115). Faux (sans
+        commit) s'il y figure déjà. Lève `EcritureRefusee` si le fait est vide ou si la Fiche
+        n'existe pas."""
+        ...
 
     def contexte_redaction(self, dossier: str) -> ContexteRedaction:
         """Ce que la rédaction du Dossier de la Candidature lit du Dépôt, en une lecture :

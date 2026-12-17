@@ -19,6 +19,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -98,6 +99,11 @@ class DossierEnBase(Base):
     erreur_tour: Mapped[str | None] = mapped_column(Text)
     """La cause de l'échec de la dernière régénération ; le Dossier d'avant est resté."""
     retour_en_echec: Mapped[str | None] = mapped_column(Text)
+    passe_forcee: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    """Vrai quand la prochaine revérification doit relancer la Passe de vérification même si
+    les brouillons n'ont pas changé : un Fait nouveau confirmé a changé les Fiches projet,
+    que l'empreinte des brouillons ne couvre pas (#115). Posé à la confirmation, levé quand
+    une passe réussit."""
     """Le retour de la dernière régénération en échec, gardé pour que Théo le redonne."""
 
 
@@ -181,6 +187,12 @@ class GesteSurSignalement(Base):
     trace: Mapped[str | None] = mapped_column(String(32))
     """La trace Langfuse de la passe qui a fait le signalement."""
     fait_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ajout_fiche_id: Mapped[str | None] = mapped_column(String)
+    """Pour un Fait nouveau confirmé (#115) : la Fiche projet où le fait a été ajouté."""
+    ajout_texte: Mapped[str | None] = mapped_column(Text)
+    """Le texte ajouté à la Fiche projet, tel que Théo l'a confirmé."""
+    ajout_confirme_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """L'instant de la confirmation : une proposition ne se confirme qu'une fois."""
 
 
 NatureQuestion = Literal["question", "lettre_longue"]

@@ -45,6 +45,7 @@ from assistant_emploi.depot.fichiers import (
     SuiviCandidature,
     VarianteCvCommitee,
     ajouter_entreprise_cible,
+    ajouter_fait_nouveau,
     ajouter_interdit_stylistique,
     dump_offre_labellisee,
     dump_reponses,
@@ -409,6 +410,27 @@ class ServiceDepot:
             return ["CLAUDE.md"]
 
         self.ecrire("CLAUDE.md : interdit stylistique ajouté en Relecture", ajouter)
+        return ajoute[0]
+
+    def ajouter_fait_nouveau(self, fiche_id: str, fait: str) -> bool:
+        """Ajoute le fait à la Fiche projet, en un commit ; Faux (sans commit) s'il y figure
+        déjà. Lève `EcritureRefusee` s'il est vide ou si la Fiche n'existe pas."""
+        if not fait.strip():
+            raise EcritureRefusee("fait nouveau vide")
+        if fiche_id not in {fiche.id for fiche in self.fiches_projet()}:
+            raise EcritureRefusee(f"aucune Fiche projet {fiche_id!r}")
+        ajoute: list[bool] = []
+
+        def ajouter(racine: Path) -> list[str]:
+            chemin = racine / "projets" / f"{fiche_id}.md"
+            nouveau = ajouter_fait_nouveau(chemin.read_text(encoding="utf-8"), fait)
+            ajoute.append(nouveau is not None)
+            if nouveau is None:
+                return []
+            chemin.write_text(nouveau, encoding="utf-8")
+            return [chemin.relative_to(racine).as_posix()]
+
+        self.ecrire(f"Fiche projet {fiche_id} : fait nouveau ajouté en Relecture", ajouter)
         return ajoute[0]
 
     def profil(self, langue: Literal["fr", "en"] = "fr") -> str:

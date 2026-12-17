@@ -237,7 +237,7 @@ class GenerateurDossier:
         await asyncio.to_thread(self._notifier, lu, offre, "Dossier prêt à relire")
         return lu
 
-    async def reverifier(self, dossier: str) -> DossierLu:
+    async def reverifier(self, dossier: str, *, forcer_la_passe: bool = False) -> DossierLu:
         """Relance les vérifications déterministes et la Passe de vérification sur les
         brouillons tels qu'ils sont, après une édition directe, sans rien rédiger : les
         rapports sont remplacés, le premier jet et les citations de la rédaction restent.
@@ -245,6 +245,8 @@ class GenerateurDossier:
         La Passe (un appel LLM) ne tourne pas si elle a réussi sur ces mêmes brouillons
         (`DossierLu.passe_a_jour`, sans échec depuis) : son rapport est gardé. Seuls les
         brouillons en décident : un changement des Fiches projet ou du CLAUDE.md ne la relance pas.
+        `forcer_la_passe` (ou `DossierLu.passe_forcee`, que pose un Fait nouveau confirmé, #115)
+        la relance quand même : les Fiches projet ont changé sous des brouillons inchangés.
 
         Ne fait rien, et rend le Dossier tel quel, hors d'un Dossier « prêt à relire » dont
         la Candidature est « en préparation » : avant, la génération vérifiera elle-même ;
@@ -272,7 +274,13 @@ class GenerateurDossier:
             lu.justifications,
             lu.decisions_surcharges,
         )
-        if lu.passe is not None and lu.erreur_passe is None and lu.passe_a_jour(brouillons):
+        forcee = forcer_la_passe or lu.passe_forcee
+        if (
+            not forcee
+            and lu.passe is not None
+            and lu.erreur_passe is None
+            and lu.passe_a_jour(brouillons)
+        ):
             passe = lu.passe
         else:
             passe = await self._passer(dossier, contexte, brouillons)
@@ -713,6 +721,7 @@ def _noter_la_passe(
         ligne.passe = passe.model_dump(mode="json")
         ligne.empreinte_passe = empreinte_des_brouillons(brouillons)
         ligne.erreur_passe = None
+        ligne.passe_forcee = False
 
 
 def cause(erreur: BaseException) -> str:

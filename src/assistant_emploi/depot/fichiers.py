@@ -617,6 +617,35 @@ def ajouter_interdit_stylistique(texte: str, interdit: str) -> str | None:
     return "".join([*lignes[:fin], puce, *lignes[fin:]])
 
 
+TITRE_DES_FAITS_AJOUTES = "Faits ajoutés en Relecture"
+"""La section d'une Fiche projet où la Relecture ajoute les Faits nouveaux (#115)."""
+
+_TITRE_FAITS = re.compile(rf"^#+\s*{re.escape(TITRE_DES_FAITS_AJOUTES)}\s*$", re.IGNORECASE)
+
+
+def ajouter_fait_nouveau(texte: str, fait: str) -> str | None:
+    """Le texte d'une Fiche projet avec `fait` en dernière puce de sa section « Faits ajoutés
+    en Relecture », ou `None` s'il y figure déjà. Sans cette section, elle est créée à la fin
+    de la Fiche : les sections de Théo, dont la forme varie d'une Fiche à l'autre, ne sont
+    jamais retouchées. L'ajout est textuel : le reste de la Fiche ne change pas."""
+    fait = " ".join(fait.split())
+    puce = f"- {fait}\n"
+    lignes = texte.splitlines(keepends=True)
+    if lignes and not lignes[-1].endswith("\n"):
+        lignes[-1] += "\n"
+    titres = _lignes_de_titre(lignes)
+    debut = next((i for i in titres if _TITRE_FAITS.match(lignes[i])), None)
+    if debut is None:
+        fin_du_texte = "".join(lignes).rstrip("\n")
+        return f"{fin_du_texte}\n\n## {TITRE_DES_FAITS_AJOUTES}\n\n{puce}"
+    fin = next((i for i in titres if i > debut), len(lignes))
+    if any(ligne.strip() == puce.strip() for ligne in lignes[debut:fin]):
+        return None
+    while fin > debut + 1 and not lignes[fin - 1].strip():
+        fin -= 1
+    return "".join([*lignes[:fin], puce, *lignes[fin:]])
+
+
 def _lignes_de_titre(lignes: list[str]) -> list[int]:
     """Les lignes de titre Markdown, hors des blocs de code (« ``` »)."""
     titres, dans_un_bloc = [], False

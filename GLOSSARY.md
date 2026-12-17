@@ -179,6 +179,10 @@ _Avoid_: override, réécriture
 Une affirmation que la Passe de vérification juge non étayée ou interdite ; en Relecture, Théo lui donne un geste : À corriger, Faux signalement ou Fait nouveau, enregistré pour l'évaluation de la passe.
 _Avoid_: alerte, warning
 
+**Fait nouveau**:
+Le geste de Théo sur un signalement dont le fait est vrai mais manque à la Fiche projet. Il mène à une proposition d'ajout à une Fiche projet (le texte est l'affirmation signalée, la Fiche est celle de la citation, tous deux modifiables), que Théo confirme pour qu'elle soit commitée dans le Dépôt emploi, et qui fait relancer la Passe de vérification du Dossier.
+_Avoid_: correction de la Fiche
+
 **Tour de relecture**:
 Un retour libre de Théo sur la Variante CV et la lettre du Dossier de candidature, suivi d'une régénération ; la version relue reste consultable, et le nombre de tours mesure la qualité de la rédaction. Le retour sur une Réponse n'en est pas un.
 _Avoid_: itération, round

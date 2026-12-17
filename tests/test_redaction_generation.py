@@ -452,6 +452,40 @@ def test_une_reverification_sans_changement_des_brouillons_ne_relance_pas_la_pas
     assert lu.rapport is not None
 
 
+def test_une_reverification_forcee_relance_la_passe_meme_si_les_brouillons_sont_inchanges(
+    engine, service, generateur
+):
+    dossier = _je_postule(engine, service)
+    asyncio.run(
+        generateur(AgentJoue(_ecritures(dossier), SORTIE, affirmations=[INVENTEE])).generer(dossier)
+    )
+    agent = AgentJoue([], SORTIE, affirmations=[])
+
+    lu = asyncio.run(generateur(agent).reverifier(dossier, forcer_la_passe=True))
+
+    assert len(agent.verifie) == 1
+    assert lu.passe.signalements == []
+    assert lu.passe_a_jour(service.brouillons(dossier))
+
+
+def test_une_passe_forcee_par_un_fait_nouveau_confirme_tourne_une_fois_puis_se_leve(
+    engine, service, generateur
+):
+    dossier = _je_postule(engine, service)
+    asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE)).generer(dossier))
+    with Session(engine) as session, session.begin():
+        session.get_one(DossierEnBase, dossier).passe_forcee = True
+    agent = AgentJoue([], SORTIE, affirmations=[INVENTEE])
+
+    forcee = asyncio.run(generateur(agent).reverifier(dossier))
+    suivante = asyncio.run(generateur(agent).reverifier(dossier))
+
+    assert len(agent.verifie) == 1
+    assert [a.affirmation for a in forcee.passe.signalements] == [INVENTEE["affirmation"]]
+    assert not forcee.passe_forcee
+    assert suivante.passe == forcee.passe
+
+
 def test_une_reverification_relance_la_passe_quand_la_precedente_a_echoue(
     engine, service, generateur
 ):

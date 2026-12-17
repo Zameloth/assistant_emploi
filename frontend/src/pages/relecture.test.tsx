@@ -35,11 +35,39 @@ vi.mock("@/api/client", async (original) => {
         s.id === geste[1] ? { ...s, geste: (corps as { geste: never }).geste } : s,
       );
       const sansGeste = signalements.filter((s) => !s.geste).length;
+      const nouveau = signalements.find((s) => s.id === geste[1])!;
       faux.relecture = {
         ...relecture,
         signalements,
+        faits_nouveaux:
+          nouveau.geste === "fait_nouveau" &&
+          !relecture.faits_nouveaux.some((f) => f.affirmation_id === nouveau.id)
+            ? [
+                ...relecture.faits_nouveaux,
+                {
+                  affirmation_id: nouveau.id,
+                  texte: nouveau.affirmation,
+                  fiche_id: nouveau.fiche_id ?? null,
+                  confirme: false,
+                },
+              ]
+            : relecture.faits_nouveaux,
         motifs_de_refus: sansGeste ? [`${sansGeste} signalement(s) sans geste`] : [],
         prete_possible: sansGeste === 0,
+      };
+      return new Response(null, { status: 204 });
+    }
+    const fait = /\/signalements\/([^/]+)\/fait-nouveau(\/apercu)?$/.exec(chemin);
+    if (fait && fait[2]) {
+      const { fiche_id, texte } = corps as { fiche_id: string; texte: string };
+      return Response.json({ diff: `--- projets/${fiche_id}.md\n+- ${texte}\n` });
+    }
+    if (fait) {
+      faux.relecture = {
+        ...relecture,
+        faits_nouveaux: relecture.faits_nouveaux.map((f) =>
+          f.affirmation_id === fait[1] ? { ...f, confirme: true } : f,
+        ),
       };
       return new Response(null, { status: 204 });
     }
@@ -142,6 +170,11 @@ function relecture(): Relecture {
     empreinte: "e1",
     version_precedente: null,
     interdits_proposes: [],
+    faits_nouveaux: [],
+    fiches_projet: [
+      { id: "assistant_documentaire", titre: "Assistant documentaire" },
+      { id: "detection_capteurs", titre: "Détection d'anomalies" },
+    ],
     motifs_de_refus: ["2 signalement(s) sans geste"],
     prete_possible: false,
   };
@@ -346,6 +379,55 @@ describe("écran de Relecture", () => {
       chemin: `/api/candidatures/${DOSSIER}/tours/1/interdit`,
       corps: { decision: "acceptee" },
     });
+  });
+
+  it("le geste Fait nouveau propose un ajout à la Fiche de la citation, confirmé après retouche", async () => {
+    faux.relecture = {
+      ...relecture(),
+      signalements: [
+        { ...signalement("a1", "j'ai déployé un modèle en production"), fiche_id: "assistant_documentaire" },
+      ],
+    };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+    const rapport = await screen.findByRole("region", { name: "Rapport de vérification" });
+    expect(screen.queryByRole("form", { name: /Fait nouveau/ })).toBeNull();
+
+    await userEvent.click(within(rapport).getByRole("button", { name: "Fait nouveau" }));
+
+    const formulaire = await screen.findByRole("form", { name: /Fait nouveau/ });
+    const texte = within(formulaire).getByRole("textbox", { name: "Fait à ajouter" });
+    expect(texte).toHaveValue("j'ai déployé un modèle en production");
+    const fiche = within(formulaire).getByRole("combobox", { name: "Fiche projet" });
+    expect(fiche).toHaveValue("assistant_documentaire");
+    await userEvent.selectOptions(fiche, "detection_capteurs");
+    await userEvent.clear(texte);
+    await userEvent.type(texte, "Un modèle tourne en production");
+    await within(formulaire).findByText(/\+- Un modèle tourne en production/);
+    expect(within(formulaire).getByText(/projets\/detection_capteurs\.md/)).toBeInTheDocument();
+
+    await userEvent.click(within(formulaire).getByRole("button", { name: "Confirmer" }));
+
+    await screen.findByText(/Ajouté à la Fiche projet/);
+    expect(faux.appels).toContainEqual({
+      methode: "POST",
+      chemin: `/api/candidatures/${DOSSIER}/signalements/a1/fait-nouveau`,
+      corps: { fiche_id: "detection_capteurs", texte: "Un modèle tourne en production" },
+    });
+  });
+
+  it("sans Fiche dans la citation, aucune n'est pré-choisie et Confirmer attend un choix ; abandonner n'écrit rien", async () => {
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+    const rapport = await screen.findByRole("region", { name: "Rapport de vérification" });
+    const premier = within(rapport).getByRole("group", { name: /déployé un modèle/ });
+    await userEvent.click(within(premier).getByRole("button", { name: "Fait nouveau" }));
+
+    const formulaire = await screen.findByRole("form", { name: /Fait nouveau/ });
+    expect(within(formulaire).getByRole("combobox", { name: "Fiche projet" })).toHaveValue("");
+    expect(within(formulaire).getByRole("button", { name: "Confirmer" })).toBeDisabled();
+    await userEvent.click(within(formulaire).getByRole("button", { name: "Abandonner" }));
+
+    expect(screen.queryByRole("form", { name: /Fait nouveau/ })).toBeNull();
+    expect(faux.appels.filter((a) => a.chemin.includes("/fait-nouveau") && !a.chemin.endsWith("/apercu"))).toEqual([]);
   });
 
   it("après une régénération en échec, le retour est proposé de nouveau", async () => {

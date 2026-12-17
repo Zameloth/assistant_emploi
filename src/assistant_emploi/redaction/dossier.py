@@ -112,6 +112,9 @@ class DossierLu(BaseModel):
     retour_en_echec: str | None
     """Le retour de la dernière régénération en échec, à redonner."""
 
+    passe_forcee: bool
+    """La prochaine revérification doit relancer la Passe, même sur des brouillons inchangés."""
+
     def passe_a_jour(self, brouillons: Brouillons) -> bool:
         """Vrai si `passe` porte sur ces brouillons, tels qu'ils sont dans le Dépôt : après
         une édition, ou un échec de la passe qui a suivi, l'ancien rapport est périmé et ne
@@ -216,6 +219,7 @@ def lire_dossier(session: Session, dossier: str) -> DossierLu | None:
         ),
         erreur_tour=ligne.erreur_tour,
         retour_en_echec=ligne.retour_en_echec,
+        passe_forcee=ligne.passe_forcee,
     )
 
 
