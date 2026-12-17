@@ -225,6 +225,10 @@ class GenerateurDossier:
         brouillons tels qu'ils sont, après une édition directe, sans rien rédiger : les
         rapports sont remplacés, le premier jet et les citations de la rédaction restent.
 
+        La Passe (un appel LLM) ne tourne pas si elle a réussi sur ces mêmes brouillons
+        (`DossierLu.passe_a_jour`, sans échec depuis) : son rapport est gardé. Seuls les
+        brouillons en décident : un changement des Fiches projet ou du CLAUDE.md ne la relance pas.
+
         Ne fait rien, et rend le Dossier tel quel, hors d'un Dossier « prêt à relire » dont
         la Candidature est « en préparation » : avant, la génération vérifiera elle-même ;
         après, le texte n'est plus censé changer.
@@ -251,7 +255,10 @@ class GenerateurDossier:
             lu.justifications,
             lu.decisions_surcharges,
         )
-        passe = await self._passer(dossier, contexte, brouillons)
+        if lu.passe is not None and lu.erreur_passe is None and lu.passe_a_jour(brouillons):
+            passe = lu.passe
+        else:
+            passe = await self._passer(dossier, contexte, brouillons)
         lu = await asyncio.to_thread(
             self._enregistrer_les_rapports, dossier, brouillons, rapport, passe
         )

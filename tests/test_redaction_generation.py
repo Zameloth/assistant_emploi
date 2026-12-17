@@ -414,6 +414,41 @@ def test_une_nouvelle_generation_remet_a_zero_les_decisions_sur_les_surcharges(
     assert lu.decisions_surcharges == {}
 
 
+def test_une_reverification_sans_changement_des_brouillons_ne_relance_pas_la_passe(
+    engine, service, generateur
+):
+    dossier = _je_postule(engine, service)
+    avant = asyncio.run(
+        generateur(AgentJoue(_ecritures(dossier), SORTIE, affirmations=[INVENTEE])).generer(dossier)
+    )
+    agent = AgentJoue([], SORTIE, affirmations=[])
+
+    lu = asyncio.run(generateur(agent).reverifier(dossier))
+
+    assert agent.verifie == []
+    assert lu.passe == avant.passe
+    assert lu.passe_a_jour(service.brouillons(dossier))
+    assert lu.rapport is not None
+
+
+def test_une_reverification_relance_la_passe_quand_la_precedente_a_echoue(
+    engine, service, generateur
+):
+    dossier = _je_postule(engine, service)
+    asyncio.run(
+        generateur(
+            AgentJoue(_ecritures(dossier), SORTIE, panne_passe=ValueError("illisible"))
+        ).generer(dossier)
+    )
+    agent = AgentJoue([], SORTIE, affirmations=[INVENTEE])
+
+    lu = asyncio.run(generateur(agent).reverifier(dossier))
+
+    assert len(agent.verifie) == 1
+    assert lu.erreur_passe is None
+    assert [a.affirmation for a in lu.passe.signalements] == [INVENTEE["affirmation"]]
+
+
 def _editer(service, dossier: str, motivation: str) -> None:
     service.ecrire_lettre(
         dossier,
