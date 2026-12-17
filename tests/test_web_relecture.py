@@ -938,6 +938,12 @@ def test_un_tour_sans_proposition_d_interdit_n_a_rien_a_decider(client, preparer
     assert _relecture(client, dossier)["interdits_proposes"] == []
 
 
+def _tete_message(clone: Path) -> str:
+    return subprocess.run(
+        ["git", "log", "-1", "--format=%s"], cwd=clone, check=True, capture_output=True, text=True
+    ).stdout
+
+
 def _tete(clone: Path) -> str:
     return subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=clone, check=True, capture_output=True, text=True
@@ -1314,3 +1320,261 @@ def test_la_relecture_donne_le_texte_actuel_des_deux_macros_editables(client, pr
 
     assert relecture["motivation"] == MOTIVATION
     assert relecture["cvaccroche"] == NOUVELLE_ACCROCHE
+
+
+FICHE = "assistant_recherche_documentaire"
+AUTRE_FICHE = "detection_anomalies_capteurs"
+CITEE = NON_ETAYEE.model_copy(update={"fiche_id": FICHE})
+
+
+def _faits_nouveaux(client, dossier: str) -> list[dict]:
+    return _relecture(client, dossier)["faits_nouveaux"]
+
+
+def test_le_geste_fait_nouveau_propose_l_affirmation_et_la_fiche_de_la_citation(client, preparer):
+    dossier = preparer(affirmations=(CITEE, INTERDITE, ETAYEE))
+    assert _faits_nouveaux(client, dossier) == []
+
+    _geste(client, dossier, "a1", "fait_nouveau")
+
+    assert _faits_nouveaux(client, dossier) == [
+        {
+            "affirmation_id": "a1",
+            "texte": "j'ai déployé un modèle en production",
+            "fiche_id": FICHE,
+            "confirme": False,
+        }
+    ]
+    assert FICHE in {f["id"] for f in _relecture(client, dossier)["fiches_projet"]}
+
+
+@pytest.mark.parametrize("citation", [None, "CLAUDE.md", "fiche_disparue"])
+def test_sans_fiche_projet_dans_la_citation_aucune_fiche_n_est_pre_choisie(
+    client, preparer, citation
+):
+    dossier = preparer(affirmations=(NON_ETAYEE.model_copy(update={"fiche_id": citation}),))
+
+    _geste(client, dossier, "a1", "fait_nouveau")
+
+    [proposition] = _faits_nouveaux(client, dossier)
+    assert proposition["fiche_id"] is None
+
+
+FAIT = "Le jeu d'évaluation compte aussi 20 questions pièges"
+
+
+def _apercu(client, dossier: str, fiche: str, texte: str, affirmation_id: str = "a1"):
+    return client.post(
+        f"/api/candidatures/{dossier}/signalements/{affirmation_id}/fait-nouveau/apercu",
+        json={"fiche_id": fiche, "texte": texte},
+    )
+
+
+def _confirmer(client, dossier: str, fiche: str, texte: str, affirmation_id: str = "a1"):
+    return client.post(
+        f"/api/candidatures/{dossier}/signalements/{affirmation_id}/fait-nouveau",
+        json={"fiche_id": fiche, "texte": texte},
+    )
+
+
+def test_l_apercu_d_un_fait_nouveau_montre_le_diff_de_la_fiche_sans_rien_ecrire(
+    client, preparer, clone
+):
+    dossier = preparer(affirmations=(CITEE,))
+    _geste(client, dossier, "a1", "fait_nouveau")
+    tete = _tete(clone)
+    avant = (clone / "projets" / f"{FICHE}.md").read_text()
+
+    reponse = _apercu(client, dossier, FICHE, FAIT)
+
+    assert reponse.status_code == 200, reponse.text
+    diff = reponse.json()["diff"]
+    assert f"+## Faits ajoutés en Relecture\n+\n+- {FAIT}\n" in diff
+    assert f"--- projets/{FICHE}.md" in diff
+    assert (clone / "projets" / f"{FICHE}.md").read_text() == avant
+    assert _tete(clone) == tete
+
+
+def test_un_fait_nouveau_confirme_est_commite_sur_la_fiche_choisie_et_remet_la_passe_en_file(
+    client, preparer, clone, file_de_travaux, engine
+):
+    dossier = preparer(affirmations=(CITEE,))
+    _geste(client, dossier, "a1", "fait_nouveau")
+    cible = (clone / "projets" / f"{AUTRE_FICHE}.md").read_text()
+    prechoisie = (clone / "projets" / f"{FICHE}.md").read_text()
+
+    reponse = _confirmer(client, dossier, AUTRE_FICHE, f"  {FAIT}  ")
+
+    assert reponse.status_code == 204, reponse.text
+    assert (clone / "projets" / f"{AUTRE_FICHE}.md").read_text() == (
+        cible.rstrip("\n") + f"\n\n## Faits ajoutés en Relecture\n\n- {FAIT}\n"
+    )
+    assert (clone / "projets" / f"{FICHE}.md").read_text() == prechoisie
+    assert _tete_message(clone).startswith(f"Fiche projet {AUTRE_FICHE} : fait")
+    assert _faits_nouveaux(client, dossier) == [
+        {"affirmation_id": "a1", "texte": FAIT, "fiche_id": AUTRE_FICHE, "confirme": True}
+    ]
+    assert _travaux(file_de_travaux) == [("redaction.verifier_dossier", {"dossier": dossier})]
+    with Session(engine) as session:
+        assert session.get_one(DossierEnBase, dossier).version_fiches == 1
+        [geste] = session.query(GesteSurSignalement).all()
+        assert (geste.geste, geste.ajout_fiche_id, geste.ajout_texte) == (
+            "fait_nouveau",
+            AUTRE_FICHE,
+            FAIT,
+        )
+
+
+def test_un_fait_nouveau_non_confirme_n_ecrit_rien(client, preparer, clone, file_de_travaux):
+    dossier = preparer(affirmations=(CITEE,))
+    tete = _tete(clone)
+
+    _geste(client, dossier, "a1", "fait_nouveau")
+    _apercu(client, dossier, FICHE, FAIT)
+
+    assert _tete(clone) == tete
+    assert _faits_nouveaux(client, dossier)[0]["confirme"] is False
+    assert _travaux(file_de_travaux) == []
+
+
+def test_un_fait_nouveau_ne_se_confirme_qu_une_fois(client, preparer, clone):
+    dossier = preparer(affirmations=(CITEE,))
+    _geste(client, dossier, "a1", "fait_nouveau")
+    assert _confirmer(client, dossier, FICHE, FAIT).status_code == 204
+    tete = _tete(clone)
+
+    assert _confirmer(client, dossier, FICHE, "Un autre fait").status_code == 409
+
+    assert _tete(clone) == tete
+
+
+@pytest.mark.parametrize("texte", ["", "   "])
+def test_un_fait_nouveau_vide_est_refuse(client, preparer, clone, file_de_travaux, texte):
+    dossier = preparer(affirmations=(CITEE,))
+    _geste(client, dossier, "a1", "fait_nouveau")
+    tete = _tete(clone)
+
+    assert _confirmer(client, dossier, FICHE, texte).status_code == 422
+
+    assert _tete(clone) == tete
+    assert _travaux(file_de_travaux) == []
+
+
+def test_un_fait_nouveau_pour_une_fiche_inexistante_est_refuse(
+    client, preparer, clone, file_de_travaux
+):
+    dossier = preparer(affirmations=(CITEE,))
+    _geste(client, dossier, "a1", "fait_nouveau")
+    tete = _tete(clone)
+
+    assert _confirmer(client, dossier, "inconnue", FAIT).status_code == 409
+    assert _apercu(client, dossier, "inconnue", FAIT).status_code == 409
+
+    assert _tete(clone) == tete
+    assert _travaux(file_de_travaux) == []
+    assert _faits_nouveaux(client, dossier)[0]["confirme"] is False
+
+
+@pytest.mark.parametrize("geste", [None, "a_corriger", "faux_signalement"])
+def test_sans_geste_fait_nouveau_il_n_y_a_pas_de_proposition_a_confirmer(
+    client, preparer, clone, geste
+):
+    dossier = preparer(affirmations=(CITEE,))
+    if geste:
+        _geste(client, dossier, "a1", geste)
+    tete = _tete(clone)
+
+    assert _confirmer(client, dossier, FICHE, FAIT).status_code == 404
+    assert _apercu(client, dossier, FICHE, FAIT).status_code == 404
+
+    assert _tete(clone) == tete
+
+
+def test_le_geste_d_un_fait_nouveau_deja_commite_ne_se_change_plus(client, preparer):
+    dossier = preparer(affirmations=(CITEE,))
+    _geste(client, dossier, "a1", "fait_nouveau")
+    _confirmer(client, dossier, FICHE, FAIT)
+
+    assert _geste(client, dossier, "a1", "faux_signalement").status_code == 409
+    assert _geste(client, dossier, "a1", "fait_nouveau").status_code == 204
+
+    [signalement] = _relecture(client, dossier)["signalements"]
+    assert signalement["geste"] == "fait_nouveau"
+
+
+def test_apres_un_fait_nouveau_confirme_prete_attend_la_passe_forcee(client, preparer):
+    dossier = preparer(affirmations=(CITEE,))
+    _geste(client, dossier, "a1", "fait_nouveau")
+    assert _relecture(client, dossier)["prete_possible"] is True
+
+    _confirmer(client, dossier, FICHE, FAIT)
+
+    relecture = _relecture(client, dossier)
+    assert relecture["prete_possible"] is False
+    assert relecture["motifs_de_refus"] == [
+        "Passe de vérification à relancer : une Fiche projet a changé"
+    ]
+    assert client.post(f"/api/candidatures/{dossier}/prete").status_code == 409
+
+
+def test_une_proposition_reste_confirmable_apres_marquer_prete(client, preparer, depot, clone):
+    dossier = preparer(affirmations=(CITEE,))
+    _geste(client, dossier, "a1", "fait_nouveau")
+    assert client.post(f"/api/candidatures/{dossier}/prete").status_code == 204
+    assert [f["confirme"] for f in _faits_nouveaux(client, dossier)] == [False]
+
+    assert _confirmer(client, dossier, FICHE, FAIT).status_code == 204
+
+    assert f"- {FAIT}\n" in (clone / "projets" / f"{FICHE}.md").read_text()
+    assert [f["confirme"] for f in _faits_nouveaux(client, dossier)] == [True]
+
+
+def test_apres_un_fait_nouveau_confirme_la_relecture_dit_la_passe_a_relancer_meme_en_echec(
+    client, preparer, engine
+):
+    dossier = preparer(affirmations=(CITEE,))
+    _geste(client, dossier, "a1", "fait_nouveau")
+    assert _relecture(client, dossier)["passe_forcee"] is False
+
+    _confirmer(client, dossier, FICHE, FAIT)
+    assert _relecture(client, dossier)["passe_forcee"] is True
+
+    with Session(engine) as session, session.begin():
+        session.get_one(DossierEnBase, dossier).erreur_passe = "ModelAPIError : indisponible"
+    relecture = _relecture(client, dossier)
+    assert (relecture["passe_forcee"], relecture["passe_a_jour"]) == (True, True)
+
+
+def test_le_geste_d_un_fait_nouveau_se_change_une_fois_la_passe_forcee_passee(
+    client, preparer, engine, clone
+):
+    dossier = preparer(affirmations=(CITEE,))
+    _geste(client, dossier, "a1", "fait_nouveau")
+    _confirmer(client, dossier, FICHE, FAIT)
+    with Session(engine) as session, session.begin():
+        ligne = session.get_one(DossierEnBase, dossier)
+        ligne.version_fiches_passe = ligne.version_fiches
+    tete = _tete(clone)
+
+    assert _geste(client, dossier, "a1", "a_corriger").status_code == 204
+
+    [signalement] = _relecture(client, dossier)["signalements"]
+    assert signalement["geste"] == "a_corriger"
+    assert _tete(clone) == tete
+    [proposition] = _faits_nouveaux(client, dossier)
+    assert (proposition["confirme"], proposition["texte"]) == (True, FAIT)
+
+
+def test_un_fait_nouveau_ne_se_confirme_pas_pendant_un_tour_de_relecture(
+    client, preparer, engine, clone, file_de_travaux
+):
+    dossier = preparer(affirmations=(CITEE,))
+    _geste(client, dossier, "a1", "fait_nouveau")
+    with Session(engine) as session, session.begin():
+        session.get_one(DossierEnBase, dossier).retour_en_cours = "Plus court."
+    tete = _tete(clone)
+
+    assert _confirmer(client, dossier, FICHE, FAIT).status_code == 409
+
+    assert _tete(clone) == tete
+    assert _travaux(file_de_travaux) == []

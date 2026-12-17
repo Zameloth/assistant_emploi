@@ -21,7 +21,13 @@ from sqlalchemy.orm import Session
 from assistant_emploi.collecte.service import en_utc
 from assistant_emploi.depot.brouillons import MACROS_LETTRE_JUSTIFIEES, refus_de_valeur
 from assistant_emploi.depot.compilation import LIBELLES
-from assistant_emploi.depot.fichiers import Brouillon, Brouillons, VarianteCvCommitee
+from assistant_emploi.depot.fichiers import (
+    Brouillon,
+    Brouillons,
+    FicheProjet,
+    VarianteCvCommitee,
+    ajouter_fait_nouveau,
+)
 from assistant_emploi.depot.port import Depot, Transition
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.llm.ports import Notation, Score
@@ -161,6 +167,26 @@ class PropositionInterdit(BaseModel):
     decision: DecisionSurProposition | None
 
 
+class FicheChoisissable(BaseModel):
+    """Une Fiche projet du Dépôt emploi où un Fait nouveau peut s'ajouter."""
+
+    id: str
+    titre: str
+
+
+class PropositionFaitNouveau(BaseModel):
+    """L'ajout à une Fiche projet que le geste Fait nouveau propose (#115) : le texte est
+    l'affirmation signalée, la Fiche est celle de la citation du signalement ; Théo retouche
+    l'un et l'autre avant de confirmer. Rien n'est écrit sans sa confirmation."""
+
+    affirmation_id: str
+    texte: str
+    fiche_id: str | None
+    """La Fiche projet de la citation du signalement ; aucune si elle pointe le `CLAUDE.md`,
+    rien, ou une Fiche qui n'existe plus."""
+    confirme: bool
+
+
 class Relecture(BaseModel):
     """Ce que l'écran de Relecture présente d'un Dossier de candidature."""
 
@@ -180,6 +206,9 @@ class Relecture(BaseModel):
     rapport: RapportVerification | None
     """Le rapport des vérifications déterministes."""
     passe_a_jour: bool
+    passe_forcee: bool
+    """Un Fait nouveau confirmé a changé les Fiches projet depuis la dernière Passe réussie :
+    elle est à relancer (« Marquer prête » est refusée), même si les brouillons n'ont pas changé."""
     erreur_passe: str | None
     accroche: DiffAccroche | None
     """Absent tant que la Variante CV n'est pas écrite."""
@@ -207,6 +236,11 @@ class Relecture(BaseModel):
     """La version relue avant le dernier tour, en diff avec les brouillons ; aucune sans tour."""
     interdits_proposes: list[PropositionInterdit]
     """Les ajouts aux interdits stylistiques proposés aux Tours de relecture, décidés ou non."""
+    faits_nouveaux: list[PropositionFaitNouveau]
+    """Les propositions d'ajout à une Fiche projet des signalements au geste Fait nouveau,
+    confirmées ou non."""
+    fiches_projet: list[FicheChoisissable]
+    """Les Fiches projet du Dépôt emploi, parmi lesquelles choisir celle d'un Fait nouveau."""
     motifs_de_refus: list[str]
     """Pourquoi « Marquer prête » serait refusé ; vide, elle est possible."""
 
@@ -223,6 +257,7 @@ def lire_relecture(
     etat: EtatCandidature,
     brouillons: Brouillons,
     variantes_cv: list[VarianteCvCommitee],
+    fiches: list[FicheProjet],
 ) -> Relecture:
     """La Relecture du Dossier, d'après la base, l'état de la Candidature et ses brouillons tels
     qu'ils sont dans le Dépôt emploi. Lève `DossierInconnu`."""
@@ -245,6 +280,7 @@ def lire_relecture(
         else [],
         rapport=lu.rapport,
         passe_a_jour=passe_a_jour,
+        passe_forcee=lu.passe_forcee,
         erreur_passe=lu.erreur_passe,
         accroche=diff_accroche(brouillons.cv, variantes_cv, base=lu.variante_cv_de_base),
         motivation=macros_de(brouillons.lettre.tex).get("motivation")
@@ -266,8 +302,50 @@ def lire_relecture(
             for t in lu.tours
             if t.interdit_propose
         ],
+        faits_nouveaux=_faits_nouveaux(session, dossier, signalements, fiches),
+        fiches_projet=[FicheChoisissable(id=f.id, titre=f.titre) for f in fiches],
         motifs_de_refus=_motifs_de_refus(lu, etat, pdf, passe_a_jour, signalements),
     )
+
+
+def _faits_nouveaux(
+    session: Session, dossier: str, signalements: list[Signalement], fiches: list[FicheProjet]
+) -> list[PropositionFaitNouveau]:
+    """Une proposition par signalement au geste Fait nouveau, et par Fait nouveau déjà commité :
+    celle-ci porte le texte et la Fiche tels que Théo les a confirmés."""
+    confirmes = {
+        affirmation_id: (fiche_id, texte)
+        for affirmation_id, fiche_id, texte in session.execute(
+            select(
+                GesteSurSignalement.affirmation_id,
+                GesteSurSignalement.ajout_fiche_id,
+                GesteSurSignalement.ajout_texte,
+            ).where(
+                GesteSurSignalement.dossier == dossier,
+                GesteSurSignalement.ajout_confirme_le.is_not(None),
+            )
+        )
+    }
+    ids = {f.id for f in fiches}
+    propositions = []
+    for s in signalements:
+        if s.id in confirmes:
+            fiche_id, texte = confirmes[s.id]
+            propositions.append(
+                PropositionFaitNouveau(
+                    affirmation_id=s.id, texte=texte, fiche_id=fiche_id, confirme=True
+                )
+            )
+        elif s.geste == "fait_nouveau":
+            propositions.append(
+                PropositionFaitNouveau(
+                    affirmation_id=s.id,
+                    texte=s.affirmation,
+                    fiche_id=s.fiche_id if s.fiche_id in ids else None,
+                    confirme=False,
+                )
+            )
+    return propositions
 
 
 def _a_regarder(lu: DossierLu) -> list[Affirmation]:
@@ -292,12 +370,14 @@ def verifier_en_preparation(depot: Depot, dossier: str) -> None:
 def relire_dans_le_depot(session: Session, depot: Depot, dossier: str) -> Relecture:
     """La Relecture du Dossier, avec l'état et les brouillons lus dans le Dépôt emploi."""
     suivi = depot.suivi(dossier)
+    contexte = depot.contexte_redaction(dossier)
     return lire_relecture(
         session,
         dossier,
         etat=suivi.etat,
         brouillons=depot.brouillons(dossier),
-        variantes_cv=depot.contexte_redaction(dossier).variantes_cv,
+        variantes_cv=contexte.variantes_cv,
+        fiches=contexte.fiches_projet,
     )
 
 
@@ -549,6 +629,78 @@ def decider_interdit(
     tour.decision_interdit = decision
 
 
+def _proposition_de_fait_nouveau(
+    session: Session, dossier: str, affirmation_id: str, *, verrouiller: bool = True
+) -> GesteSurSignalement:
+    """Le geste Fait nouveau d'un signalement : la proposition d'ajout à une Fiche projet,
+    verrouillée pour la confirmer. Lève `PropositionInconnue` sans ce geste."""
+    requete = select(GesteSurSignalement).where(
+        GesteSurSignalement.dossier == dossier,
+        GesteSurSignalement.affirmation_id == affirmation_id,
+    )
+    geste = session.scalars(requete.with_for_update() if verrouiller else requete).one_or_none()
+    if geste is None or geste.geste != "fait_nouveau":
+        raise PropositionInconnue(f"aucun Fait nouveau sur le signalement {affirmation_id}")
+    return geste
+
+
+def apercu_fait_nouveau(
+    session: Session, depot: Depot, dossier: str, affirmation_id: str, fiche_id: str, texte: str
+) -> str:
+    """Le diff unifié que la confirmation ferait à la Fiche projet ; vide si le fait y figure
+    déjà. Ne lit que le Dépôt, sans verrou : rien n'est écrit. Les contrôles d'écriture
+    (texte vide…) restent ceux du Dépôt, à la confirmation. Lève `PropositionInconnue` (pas de
+    geste Fait nouveau sur ce signalement) ou `PropositionRefusee` (Fiche inexistante)."""
+    _proposition_de_fait_nouveau(session, dossier, affirmation_id, verrouiller=False)
+    fiche = next((f for f in depot.fiches_projet() if f.id == fiche_id), None)
+    if fiche is None:
+        raise PropositionRefusee(f"aucune Fiche projet {fiche_id!r}")
+    nouvelle = ajouter_fait_nouveau(fiche.texte, texte)
+    chemin = f"projets/{fiche.id}.md"
+    return "".join(
+        difflib.unified_diff(
+            fiche.texte.splitlines(keepends=True),
+            (nouvelle or fiche.texte).splitlines(keepends=True),
+            fromfile=chemin,
+            tofile=chemin,
+        )
+    )
+
+
+def confirmer_fait_nouveau(
+    session: Session,
+    depot: Depot,
+    dossier: str,
+    affirmation_id: str,
+    fiche_id: str,
+    texte: str,
+    *,
+    moment: datetime,
+) -> None:
+    """Confirme, une seule fois, la proposition de Fait nouveau d'un signalement : le Dépôt
+    ajoute le texte retouché à la Fiche projet choisie, en un commit, avant la base (une
+    confirmation reprise après un échec de la base ne le réécrit pas). La Passe de vérification
+    du Dossier est ensuite à relancer, forcée : les Fiches projet ont changé sous des
+    brouillons inchangés (`DossierEnBase.version_fiches`) ; l'appelant la met en file. La Fiche
+    est celle du Dépôt, pas forcément celle de la citation. Lève `PropositionInconnue` (pas de
+    geste Fait nouveau), `PropositionRefusee` (déjà confirmée, ou Tour de relecture en cours) ou
+    les erreurs d'écriture du Dépôt (`EcritureRefusee` : Fiche inexistante). L'appelant valide
+    la session."""
+    geste = _proposition_de_fait_nouveau(session, dossier, affirmation_id)
+    ligne = session.get(DossierEnBase, dossier, with_for_update=True)
+    if ligne is not None and ligne.retour_en_cours is not None:
+        raise PropositionRefusee("une régénération est en cours : le Dossier est réécrit")
+    if geste.ajout_confirme_le is not None:
+        raise PropositionRefusee(f"le Fait nouveau de {affirmation_id} est déjà confirmé")
+    texte = texte.strip()
+    depot.ajouter_fait_nouveau(fiche_id, texte)
+    geste.ajout_fiche_id = fiche_id
+    geste.ajout_texte = texte
+    geste.ajout_confirme_le = moment.astimezone(UTC)
+    if ligne is not None:
+        ligne.version_fiches += 1
+
+
 def abandonner(session: Session, depot: Depot, dossier: str, horloge: Horloge) -> None:
     """Abandonne la Candidature (Issue « abandonnée ») : avant « prête », le Dépôt supprime ses
     brouillons non commités. Le cache des Candidatures suit aussitôt. Lève les erreurs
@@ -682,6 +834,8 @@ def _motifs_de_refus(
         motifs.append(
             "la Passe de vérification ne porte pas sur les brouillons actuels : la relancer"
         )
+    elif lu.passe_forcee:
+        motifs.append("Passe de vérification à relancer : une Fiche projet a changé")
     for document, libelle in LIBELLES.items():
         if not getattr(pdf, document):
             motifs.append(f"PDF non compilé : {libelle}")
@@ -733,7 +887,8 @@ def enregistrer_geste(
 ) -> None:
     """Enregistre (ou remplace) le geste de Théo sur un signalement de la dernière passe, tant
     que la Candidature est en préparation, en un upsert : deux premiers gestes simultanés ne
-    se heurtent pas. Lève `RelectureTerminee`, `DossierInconnu` ou `SignalementInconnu`.
+    se heurtent pas. Lève `RelectureTerminee`, `DossierInconnu`, `SignalementInconnu` ou
+    `PropositionRefusee` (le Fait nouveau est commité et la Passe forcée n'a pas encore tourné).
     L'appelant valide la session."""
     verifier_en_preparation(depot, dossier)
     lu = lire_dossier(session, dossier)
@@ -743,7 +898,29 @@ def enregistrer_geste(
     signalement = next((a for a in _a_regarder(lu) if a.id == affirmation_id), None)
     if signalement is None or (passe is None and signalement.statut != StatutAffirmation.NEGATION):
         raise SignalementInconnu(f"aucun signalement {affirmation_id} dans la passe de {dossier}")
+    if (
+        geste != "fait_nouveau"
+        and lu.passe_forcee
+        and _fait_nouveau_commite(session, dossier, affirmation_id)
+    ):
+        raise PropositionRefusee(
+            f"le Fait nouveau de {affirmation_id} est déjà dans une Fiche projet : son geste "
+            "se rouvre quand la Passe de vérification, relancée, l'aura relue"
+        )
     inscrire_geste(session, dossier, passe, signalement, geste, moment=moment)
+
+
+def _fait_nouveau_commite(session: Session, dossier: str, affirmation_id: str) -> bool:
+    return (
+        session.scalar(
+            select(GesteSurSignalement.id).where(
+                GesteSurSignalement.dossier == dossier,
+                GesteSurSignalement.affirmation_id == affirmation_id,
+                GesteSurSignalement.ajout_confirme_le.is_not(None),
+            )
+        )
+        is not None
+    )
 
 
 def inscrire_geste(

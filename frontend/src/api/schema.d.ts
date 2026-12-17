@@ -456,6 +456,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/candidatures/{dossier}/signalements/{affirmation_id}/fait-nouveau": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirmer Un Fait Nouveau
+         * @description Confirme l'ajout du Fait nouveau à la Fiche projet choisie : il est commité dans le Dépôt
+         *     emploi, puis la Passe de vérification du Dossier est remise en file, forcée. Une seule
+         *     confirmation par proposition (409 ensuite) ; sans confirmation, rien n'est écrit.
+         */
+        post: operations["confirmer_un_fait_nouveau_api_candidatures__dossier__signalements__affirmation_id__fait_nouveau_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidatures/{dossier}/signalements/{affirmation_id}/fait-nouveau/apercu": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apercu D Un Fait Nouveau
+         * @description Le diff que la confirmation du Fait nouveau ferait à la Fiche projet : rien n'est
+         *     écrit.
+         */
+        post: operations["apercu_d_un_fait_nouveau_api_candidatures__dossier__signalements__affirmation_id__fait_nouveau_apercu_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/candidatures/{dossier}/surcharges/{macro}": {
         parameters: {
             query?: never;
@@ -981,6 +1024,11 @@ export interface components {
             /** Texte Libre */
             texte_libre?: string | null;
         };
+        /** ApercuFaitNouveau */
+        ApercuFaitNouveau: {
+            /** Diff */
+            diff: string;
+        };
         /** CandidatureCreee */
         CandidatureCreee: {
             /** Dossier */
@@ -1270,6 +1318,16 @@ export interface components {
              */
             recu_le: string;
         };
+        /**
+         * FaitNouveauDemande
+         * @description La Fiche projet choisie et le texte, tels que Théo les a retouchés.
+         */
+        FaitNouveauDemande: {
+            /** Fiche Id */
+            fiche_id: string;
+            /** Texte */
+            texte: string;
+        };
         /** FicheAffichee */
         FicheAffichee: {
             /** A L Aveugle */
@@ -1299,6 +1357,16 @@ export interface components {
             url: string | null;
             /** Ville */
             ville: string;
+        };
+        /**
+         * FicheChoisissable
+         * @description Une Fiche projet du Dépôt emploi où un Fait nouveau peut s'ajouter.
+         */
+        FicheChoisissable: {
+            /** Id */
+            id: string;
+            /** Titre */
+            titre: string;
         };
         /**
          * Formulaire
@@ -1584,6 +1652,22 @@ export interface components {
             montant: number | null;
         };
         /**
+         * PropositionFaitNouveau
+         * @description L'ajout à une Fiche projet que le geste Fait nouveau propose (#115) : le texte est
+         *     l'affirmation signalée, la Fiche est celle de la citation du signalement ; Théo retouche
+         *     l'un et l'autre avant de confirmer. Rien n'est écrit sans sa confirmation.
+         */
+        PropositionFaitNouveau: {
+            /** Affirmation Id */
+            affirmation_id: string;
+            /** Confirme */
+            confirme: boolean;
+            /** Fiche Id */
+            fiche_id: string | null;
+            /** Texte */
+            texte: string;
+        };
+        /**
          * PropositionInterdit
          * @description L'ajout aux interdits stylistiques du `CLAUDE.md` proposé par l'agent à un Tour de
          *     relecture, que Théo accepte ou refuse.
@@ -1700,6 +1784,10 @@ export interface components {
             erreur_tour: string | null;
             /** Etat */
             etat: ("en_preparation" | "prete") | ("envoyee" | "en_entretien" | "offre_recue") | "abandonnee" | ("acceptee" | "refusee" | "declinee" | "sans_reponse");
+            /** Faits Nouveaux */
+            faits_nouveaux: components["schemas"]["PropositionFaitNouveau"][];
+            /** Fiches Projet */
+            fiches_projet: components["schemas"]["FicheChoisissable"][];
             /** Interdits Proposes */
             interdits_proposes: components["schemas"]["PropositionInterdit"][];
             /** Modifications De Contenu */
@@ -1710,6 +1798,8 @@ export interface components {
             motivation: string | null;
             /** Passe A Jour */
             passe_a_jour: boolean;
+            /** Passe Forcee */
+            passe_forcee: boolean;
             pdf: components["schemas"]["PdfCompiles"];
             /** Prete Possible */
             readonly prete_possible: boolean;
@@ -2723,6 +2813,76 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirmer_un_fait_nouveau_api_candidatures__dossier__signalements__affirmation_id__fait_nouveau_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+                affirmation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FaitNouveauDemande"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apercu_d_un_fait_nouveau_api_candidatures__dossier__signalements__affirmation_id__fait_nouveau_apercu_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+                affirmation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FaitNouveauDemande"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApercuFaitNouveau"];
+                };
             };
             /** @description Validation Error */
             422: {

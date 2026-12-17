@@ -1,54 +1,17 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "@/api/client";
 import type { components, paths } from "@/api/schema";
 import { cn } from "@/lib/utils";
+import { BOUTON, BOUTON_PRINCIPAL, MessageDErreur, useAction } from "./actions";
+import { PropositionDeFaitNouveau } from "./fait-nouveau";
 import { ChecksDuRapport, LigneDeSignalement } from "./verification";
 import { VueLaterale } from "./vue-laterale";
 
 type RelectureLue = components["schemas"]["Relecture"];
 type Decision = "acceptee" | "refusee";
-
-const BOUTON =
-  "rounded-md border border-border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50";
-const BOUTON_PRINCIPAL = `${BOUTON} bg-primary text-primary-foreground hover:bg-primary/90`;
-
-/** Une action de la Relecture : son erreur s'affiche, puis la Relecture et le pipeline se
- * relisent. */
-function useAction<T>(
-  dossier: string,
-  appel: (variables: T) => Promise<{ response: Response; error?: unknown }>,
-) {
-  const queryClient = useQueryClient();
-  const [erreur, setErreur] = useState<string | null>(null);
-  const action = useMutation({
-    mutationFn: async (variables: T) => {
-      const { response, error } = await appel(variables);
-      if (!response.ok) {
-        const detail = (error as { detail?: unknown } | undefined)?.detail;
-        throw new Error(typeof detail === "string" ? detail : `Échec (${response.status})`);
-      }
-    },
-    onMutate: () => setErreur(null),
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["relecture", dossier] }),
-        queryClient.invalidateQueries({ queryKey: ["candidatures"] }),
-      ]),
-    onError: (e: Error) => setErreur(e.message),
-  });
-  return { action, erreur };
-}
-
-function MessageDErreur({ message }: { message: string | null }) {
-  return message ? (
-    <p role="alert" className="mt-2 text-sm text-destructive">
-      {message}
-    </p>
-  ) : null;
-}
 
 /** Les PDF compilés : leur URL porte l'empreinte des brouillons, pour que l'écran les recharge
  * quand ils sont réécrits (Tour de relecture, surcharge retirée). */
@@ -119,6 +82,7 @@ function Rapport({ relecture, modifiable }: { relecture: RelectureLue; modifiabl
             <LigneDeSignalement
               key={s.id}
               signalement={s}
+              suite={<PropositionDeFaitNouveau relecture={relecture} signalement={s} />}
               modifiable={modifiable}
               enregistrer={(geste) =>
                 api.PUT("/api/candidatures/{dossier}/signalements/{affirmation_id}", {
@@ -619,8 +583,11 @@ function Actions({ relecture }: { relecture: RelectureLue }) {
   const verificationARelancer =
     relecture.etat === "en_preparation" &&
     relecture.statut === "pret_a_relire" &&
-    (!relecture.passe_a_jour || verificationEnEchec) &&
-    !verification.action.isSuccess;
+    (!relecture.passe_a_jour ||
+      relecture.passe_forcee ||
+      relecture.erreur_passe !== null ||
+      verificationEnEchec) &&
+    !verification.action.isPending;
   return (
     <section aria-label="Marquer prête" className="flex flex-col gap-2 border-t border-border pt-3">
       {relecture.motifs_de_refus.length > 0 && (

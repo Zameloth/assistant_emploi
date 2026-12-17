@@ -31,6 +31,8 @@ from assistant_emploi.redaction.relecture import (
     TourRefuse,
     abandonner,
     annuler_le_tour,
+    apercu_fait_nouveau,
+    confirmer_fait_nouveau,
     decider_interdit,
     decider_modification,
     decider_surcharge,
@@ -111,7 +113,13 @@ async def faire_un_geste(
                 session, depot, dossier, affirmation_id, body.geste, moment=horloge.maintenant()
             )
         )
-    except (DossierInconnu, SignalementInconnu, RelectureTerminee, *ERREURS_DU_DEPOT) as erreur:
+    except (
+        DossierInconnu,
+        SignalementInconnu,
+        RelectureTerminee,
+        PropositionRefusee,
+        *ERREURS_DU_DEPOT,
+    ) as erreur:
         session.rollback()
         raise erreur_http(erreur, _STATUTS) from erreur
     session.commit()
@@ -353,3 +361,66 @@ async def decider_d_un_interdit(
         session.rollback()
         raise erreur_http(e, _STATUTS) from e
     session.commit()
+
+
+class FaitNouveauDemande(BaseModel):
+    """La Fiche projet choisie et le texte, tels que Théo les a retouchés."""
+
+    fiche_id: str
+    texte: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class ApercuFaitNouveau(BaseModel):
+    diff: str
+    """Le diff unifié de la Fiche projet ; vide si le fait y figure déjà."""
+
+
+@router.post("/candidatures/{dossier}/signalements/{affirmation_id}/fait-nouveau/apercu")
+async def apercu_d_un_fait_nouveau(
+    dossier: str,
+    affirmation_id: str,
+    body: FaitNouveauDemande,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+) -> ApercuFaitNouveau:
+    """Le diff que la confirmation du Fait nouveau ferait à la Fiche projet : rien n'est
+    écrit."""
+    try:
+        diff = await run_in_threadpool(
+            apercu_fait_nouveau, session, depot, dossier, affirmation_id, body.fiche_id, body.texte
+        )
+    except (PropositionInconnue, PropositionRefusee, *ERREURS_DU_DEPOT) as erreur:
+        raise erreur_http(erreur, _STATUTS) from erreur
+    return ApercuFaitNouveau(diff=diff)
+
+
+@router.post("/candidatures/{dossier}/signalements/{affirmation_id}/fait-nouveau", status_code=204)
+async def confirmer_un_fait_nouveau(
+    dossier: str,
+    affirmation_id: str,
+    body: FaitNouveauDemande,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+    horloge: Annotated[Horloge, Depends(get_horloge)],
+    job_queue: Annotated[App, Depends(get_job_queue)],
+) -> None:
+    """Confirme l'ajout du Fait nouveau à la Fiche projet choisie : il est commité dans le Dépôt
+    emploi, puis la Passe de vérification du Dossier est remise en file, forcée. Une seule
+    confirmation par proposition (409 ensuite) ; sans confirmation, rien n'est écrit."""
+    try:
+        await run_in_threadpool(
+            lambda: confirmer_fait_nouveau(
+                session,
+                depot,
+                dossier,
+                affirmation_id,
+                body.fiche_id,
+                body.texte,
+                moment=horloge.maintenant(),
+            )
+        )
+    except (PropositionInconnue, PropositionRefusee, *ERREURS_DU_DEPOT) as erreur:
+        session.rollback()
+        raise erreur_http(erreur, _STATUTS) from erreur
+    session.commit()
+    await mettre_en_file_verification_dossier(job_queue, dossier)
