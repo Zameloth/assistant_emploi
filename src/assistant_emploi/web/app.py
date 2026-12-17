@@ -12,8 +12,8 @@ from assistant_emploi.collecte.saisie import Extraction
 from assistant_emploi.config import Settings
 from assistant_emploi.depot.client import client_depot
 from assistant_emploi.depot.port import Depot
-from assistant_emploi.evaluation.langfuse_campagne import DatasetLangfuse
 from assistant_emploi.horloge import Horloge, HorlogeReelle
+from assistant_emploi.llm.notation_langfuse import NotationLangfuse
 from assistant_emploi.llm.ports import Notation
 from assistant_emploi.llm.traces import traces_du_processus
 from assistant_emploi.notifications.port import Push
@@ -68,6 +68,10 @@ def create_app(
         else registre_des_ats(ClientRegule(TransportHttpx())),
     )
 
+    notation_du_processus = (
+        notation if notation is not None else NotationLangfuse.depuis_reglages(settings)
+    )
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         with traces_du_processus(settings):
@@ -75,6 +79,8 @@ def create_app(
                 async with queue.open_async():
                     yield
             finally:
+                if isinstance(notation_du_processus, NotationLangfuse):
+                    notation_du_processus.fermer()
                 if pages_httpx:
                     await pages_httpx.aclose()
 
@@ -84,7 +90,7 @@ def create_app(
     app.state.horloge = horloge or HorlogeReelle()
     app.state.job_queue = queue
     app.state.push = push or depuis_reglages(settings)
-    app.state.notation = notation or DatasetLangfuse.depuis_reglages(settings)
+    app.state.notation = notation_du_processus
     app.state.extraction = extraction
     app.include_router(travaux.router(queue), prefix="/api")
 

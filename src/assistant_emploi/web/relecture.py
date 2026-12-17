@@ -3,7 +3,7 @@
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from procrastinate import App
@@ -19,14 +19,15 @@ from assistant_emploi.redaction.dossier import lire_dossier
 from assistant_emploi.redaction.models import DecisionSurProposition, Geste
 from assistant_emploi.redaction.relecture import (
     DossierInconnu,
-    EditionRefusee,
-    MacroEditable,
+    MacroRetouchable,
     PreteRefusee,
     PropositionInconnue,
     PropositionRefusee,
     Relecture,
     RelectureTerminee,
+    RetoucheRefusee,
     SignalementInconnu,
+    TexteInvalide,
     TourRefuse,
     abandonner,
     annuler_le_tour,
@@ -34,10 +35,11 @@ from assistant_emploi.redaction.relecture import (
     decider_modification,
     decider_surcharge,
     demander_un_tour,
-    editer_un_texte,
     enregistrer_geste,
+    envoyer_les_scores,
     marquer_prete,
     relire_dans_le_depot,
+    retoucher_un_texte,
     verifier_en_preparation,
 )
 from assistant_emploi.travaux import (
@@ -66,7 +68,8 @@ _STATUTS: dict[type[Exception], int] = {
     PropositionRefusee: 409,
     RelectureTerminee: 409,
     TourRefuse: 409,
-    EditionRefusee: 409,
+    RetoucheRefusee: 409,
+    TexteInvalide: 422,
     **STATUTS_DU_DEPOT,
 }
 
@@ -121,17 +124,26 @@ async def prete(
     depot: Annotated[Depot, Depends(get_depot)],
     horloge: Annotated[Horloge, Depends(get_horloge)],
     notation: Annotated[Notation | None, Depends(get_notation)],
+    apres_la_reponse: BackgroundTasks,
 ) -> None:
     """« Marquer prête » : refusé (409, avec ses motifs) tant qu'un signalement n'a pas de geste,
     qu'une vérification déterministe échoue ou que la Passe de vérification n'est pas à jour.
-    Accepté, la distance d'édition et le nombre de Tours de relecture partent en scores à la
-    trace de génération Langfuse ; leur échec ne bloque pas « prête »."""
+    Accepté, la distance d'édition et le nombre de Tours de relecture partent en scores à
+    Langfuse. L'envoi se fait une fois la session validée et la réponse rendue (tâche de fond) :
+    ni transaction ouverte pendant un appel externe, ni attente de Théo sur un Langfuse lent, et
+    son échec, journalisé, ne bloque pas « prête »."""
     try:
-        await run_in_threadpool(marquer_prete, session, depot, dossier, horloge, notation)
+        scores = await run_in_threadpool(
+            lambda: marquer_prete(
+                session, depot, dossier, horloge, avec_scores=notation is not None
+            )
+        )
     except (DossierInconnu, PreteRefusee, *ERREURS_DU_DEPOT) as erreur:
         session.rollback()
         raise erreur_http(erreur, _STATUTS) from erreur
     session.commit()
+    if notation is not None and scores:
+        apres_la_reponse.add_task(envoyer_les_scores, notation, dossier, scores)
 
 
 @router.post("/candidatures/{dossier}/abandon", status_code=204)
@@ -289,28 +301,34 @@ async def donner_un_retour(
         raise HTTPException(503, "file de travaux indisponible : redonner le retour") from erreur
 
 
-class TexteEdite(BaseModel):
+class TexteRetouche(BaseModel):
     texte: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 @router.put("/candidatures/{dossier}/textes/{macro}", status_code=204)
-async def editer_un_texte_du_dossier(
+async def retoucher_un_texte_du_dossier(
     dossier: str,
-    macro: MacroEditable,
-    body: TexteEdite,
+    macro: MacroRetouchable,
+    body: TexteRetouche,
     session: Annotated[Session, Depends(get_session)],
     depot: Annotated[Depot, Depends(get_depot)],
     job_queue: Annotated[App, Depends(get_job_queue)],
 ) -> None:
-    """Édition directe de `\\motivation` ou de `\\cvaccroche` : le brouillon est réécrit dans le
+    """Retouche de `\\motivation` ou de `\\cvaccroche` : le brouillon est réécrit dans le
     Dépôt, puis le Dossier est recompilé et revérifié (vérifications déterministes et Passe de
     vérification sur le texte modifié). Ce n'est pas un Tour de relecture. Refusé (409) pendant
     une régénération, hors « prêt à relire » ou une fois la Relecture terminée."""
     try:
         a_reverifier = await run_in_threadpool(
-            editer_un_texte, session, depot, dossier, macro, body.texte
+            retoucher_un_texte, session, depot, dossier, macro, body.texte
         )
-    except (RelectureTerminee, DossierInconnu, EditionRefusee, *ERREURS_DU_DEPOT) as erreur:
+    except (
+        RelectureTerminee,
+        DossierInconnu,
+        RetoucheRefusee,
+        TexteInvalide,
+        *ERREURS_DU_DEPOT,
+    ) as erreur:
         session.rollback()
         raise erreur_http(erreur, _STATUTS) from erreur
     session.commit()

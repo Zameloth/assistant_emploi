@@ -229,8 +229,10 @@ export interface paths {
          * Prete
          * @description « Marquer prête » : refusé (409, avec ses motifs) tant qu'un signalement n'a pas de geste,
          *     qu'une vérification déterministe échoue ou que la Passe de vérification n'est pas à jour.
-         *     Accepté, la distance d'édition et le nombre de Tours de relecture partent en scores à la
-         *     trace de génération Langfuse ; leur échec ne bloque pas « prête ».
+         *     Accepté, la distance d'édition et le nombre de Tours de relecture partent en scores à
+         *     Langfuse. L'envoi se fait une fois la session validée et la réponse rendue (tâche de fond) :
+         *     ni transaction ouverte pendant un appel externe, ni attente de Théo sur un Langfuse lent, et
+         *     son échec, journalisé, ne bloque pas « prête ».
          */
         post: operations["prete_api_candidatures__dossier__prete_post"];
         delete?: never;
@@ -485,13 +487,13 @@ export interface paths {
         };
         get?: never;
         /**
-         * Editer Un Texte Du Dossier
-         * @description Édition directe de `\motivation` ou de `\cvaccroche` : le brouillon est réécrit dans le
+         * Retoucher Un Texte Du Dossier
+         * @description Retouche de `\motivation` ou de `\cvaccroche` : le brouillon est réécrit dans le
          *     Dépôt, puis le Dossier est recompilé et revérifié (vérifications déterministes et Passe de
          *     vérification sur le texte modifié). Ce n'est pas un Tour de relecture. Refusé (409) pendant
          *     une régénération, hors « prêt à relire » ou une fois la Relecture terminée.
          */
-        put: operations["editer_un_texte_du_dossier_api_candidatures__dossier__textes__macro__put"];
+        put: operations["retoucher_un_texte_du_dossier_api_candidatures__dossier__textes__macro__put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1895,8 +1897,8 @@ export interface components {
             /** Segments */
             segments: components["schemas"]["Segment"][];
         };
-        /** TexteEdite */
-        TexteEdite: {
+        /** TexteRetouche */
+        TexteRetouche: {
             /** Texte */
             texte: string;
         };
@@ -2767,7 +2769,7 @@ export interface operations {
             };
         };
     };
-    editer_un_texte_du_dossier_api_candidatures__dossier__textes__macro__put: {
+    retoucher_un_texte_du_dossier_api_candidatures__dossier__textes__macro__put: {
         parameters: {
             query?: never;
             header?: never;
@@ -2779,7 +2781,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TexteEdite"];
+                "application/json": components["schemas"]["TexteRetouche"];
             };
         };
         responses: {

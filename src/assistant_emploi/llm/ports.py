@@ -42,12 +42,19 @@ class SourceModeles(Protocol):
     def modele(self, etage: Etage, prompt: Prompt) -> Model: ...
 
 
+@dataclass(frozen=True)
+class Score:
+    """Un score numérique sur une trace de run (identifiant OTel, 32 hexadécimaux)."""
+
+    trace: str
+    nom: str
+    valeur: float
+
+
 class Notation(Protocol):
-    """Port `Notation` : envoie des scores à la trace Langfuse d'un run (`POST /api/public/scores`,
-    en lot). Un score est le dictionnaire de l'API : `id` stable (renvoyé, il remplace),
-    `name`, `traceId`, `dataType`, `value`.
+    """Port `Notation` : attache des scores aux traces Langfuse de runs déjà faits, en lot.
 
-    Adaptateurs : `DatasetLangfuse` (réel, `evaluation.langfuse_campagne`), faux en test. Lève
-    quand Langfuse refuse tout ou partie du lot : l'appelant décide de ce que cela coûte."""
+    Adaptateurs : `NotationLangfuse` (réel, `llm.notation_langfuse`), faux en test. Lève quand
+    Langfuse refuse tout ou partie du lot : l'appelant décide de ce que cela coûte."""
 
-    def noter(self, scores: Sequence[dict]) -> None: ...
+    def noter(self, scores: Sequence[Score]) -> None: ...

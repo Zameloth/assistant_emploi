@@ -832,7 +832,15 @@ def test_un_retour_vide_est_refuse(client, preparer, file_de_travaux, retour):
     assert _travaux(file_de_travaux) == []
 
 
-def _tour(engine, dossier: str, numero: int, *, motivation: str, interdit: str | None = None):
+def _tour(
+    engine,
+    dossier: str,
+    numero: int,
+    *,
+    motivation: str,
+    interdit: str | None = None,
+    trace: str | None = None,
+):
     """Un Tour de relecture tel que la régénération l'enregistre : la version relue avant."""
     with Session(engine) as session, session.begin():
         session.add(
@@ -843,7 +851,7 @@ def _tour(engine, dossier: str, numero: int, *, motivation: str, interdit: str |
                 motivation=motivation,
                 cvaccroche=ACCROCHE,
                 jobtitle="Ingénieure ML",
-                trace=None,
+                trace=trace,
                 fait_le=HORLOGE.maintenant(),
                 interdit_propose=interdit,
             )
@@ -1004,22 +1012,22 @@ def test_un_interdit_en_attente_reste_decidable_apres_la_relecture(
     assert _decider_interdit(client, dossier, 1, "refusee").status_code == 409
 
 
-# --- Édition directe de la motivation et de l'accroche (#114) ----------------------------------
+# --- Retouche de la motivation et de l'accroche (#114) ----------------------------------
 
 NOUVELLE_MOTIVATION = "J'ai évalué un assistant documentaire sur 60 questions écrites à la main."
 NOUVELLE_ACCROCHE = "Ingénieure ML junior, j'évalue mes modèles avant de les livrer."
 
 
-def _editer(client, dossier: str, macro: str, texte: str):
+def _retoucher(client, dossier: str, macro: str, texte: str):
     return client.put(f"/api/candidatures/{dossier}/textes/{macro}", json={"texte": texte})
 
 
-def test_editer_la_motivation_reecrit_la_lettre_et_remet_la_verification_en_file(
+def test_retoucher_la_motivation_reecrit_la_lettre_et_remet_la_verification_en_file(
     client, preparer, depot, file_de_travaux
 ):
     dossier = preparer()
 
-    reponse = _editer(client, dossier, "motivation", NOUVELLE_MOTIVATION)
+    reponse = _retoucher(client, dossier, "motivation", NOUVELLE_MOTIVATION)
 
     assert reponse.status_code == 204, reponse.text
     assert NOUVELLE_MOTIVATION in depot.brouillons(dossier).lettre.tex
@@ -1029,13 +1037,13 @@ def test_editer_la_motivation_reecrit_la_lettre_et_remet_la_verification_en_file
     assert relecture["prete_possible"] is False
 
 
-def test_editer_l_accroche_reecrit_la_variante_cv_sans_toucher_au_reste(
+def test_retoucher_l_accroche_reecrit_la_variante_cv_sans_toucher_au_reste(
     client, preparer, depot, file_de_travaux
 ):
     dossier = preparer()
     avant = macros_de(depot.brouillons(dossier).cv.tex)
 
-    reponse = _editer(client, dossier, "cvaccroche", NOUVELLE_ACCROCHE)
+    reponse = _retoucher(client, dossier, "cvaccroche", NOUVELLE_ACCROCHE)
 
     assert reponse.status_code == 204, reponse.text
     apres = macros_de(depot.brouillons(dossier).cv.tex)
@@ -1045,9 +1053,7 @@ def test_editer_l_accroche_reecrit_la_variante_cv_sans_toucher_au_reste(
     assert _travaux(file_de_travaux) == [("redaction.verifier_dossier", {"dossier": dossier})]
 
 
-def test_une_edition_directe_n_est_pas_un_tour_et_ne_change_pas_le_premier_jet(
-    client, preparer, engine
-):
+def test_une_retouche_n_est_pas_un_tour_et_ne_change_pas_le_premier_jet(client, preparer, engine):
     dossier = preparer()
     with Session(engine) as session, session.begin():
         session.get_one(DossierEnBase, dossier).premier_jet = {
@@ -1056,7 +1062,7 @@ def test_une_edition_directe_n_est_pas_un_tour_et_ne_change_pas_le_premier_jet(
             "jobtitle": "Ingénieure ML junior",
         }
 
-    assert _editer(client, dossier, "motivation", NOUVELLE_MOTIVATION).status_code == 204
+    assert _retoucher(client, dossier, "motivation", NOUVELLE_MOTIVATION).status_code == 204
 
     assert _relecture(client, dossier)["tours"] == 0
     with Session(engine) as session:
@@ -1065,58 +1071,61 @@ def test_une_edition_directe_n_est_pas_un_tour_et_ne_change_pas_le_premier_jet(
         assert ligne.demande == 0
 
 
-def test_une_edition_est_refusee_pendant_une_regeneration(client, preparer, depot, file_de_travaux):
+def test_une_retouche_est_refusee_pendant_une_regeneration(
+    client, preparer, depot, file_de_travaux
+):
     dossier = preparer()
     _retour(client, dossier)
 
-    reponse = _editer(client, dossier, "motivation", NOUVELLE_MOTIVATION)
+    reponse = _retoucher(client, dossier, "motivation", NOUVELLE_MOTIVATION)
 
     assert reponse.status_code == 409
     assert NOUVELLE_MOTIVATION not in depot.brouillons(dossier).lettre.tex
     assert [t for t, _ in _travaux(file_de_travaux)] == ["redaction.regenerer_dossier"]
 
 
-def test_une_edition_est_refusee_hors_pret_a_relire(client, preparer, depot):
+def test_une_retouche_est_refusee_hors_pret_a_relire(client, preparer, depot):
     dossier = preparer(statut="en_attente")
 
-    assert _editer(client, dossier, "motivation", NOUVELLE_MOTIVATION).status_code == 409
+    assert _retoucher(client, dossier, "motivation", NOUVELLE_MOTIVATION).status_code == 409
     assert NOUVELLE_MOTIVATION not in depot.brouillons(dossier).lettre.tex
 
 
-def test_une_edition_est_refusee_apres_la_fin_de_la_relecture(client, preparer, depot):
+def test_une_retouche_est_refusee_apres_la_fin_de_la_relecture(client, preparer, depot):
     dossier = preparer()
     _tous_les_gestes(client, dossier)
     assert client.post(f"/api/candidatures/{dossier}/prete").status_code == 204
 
-    assert _editer(client, dossier, "motivation", NOUVELLE_MOTIVATION).status_code == 409
+    assert _retoucher(client, dossier, "motivation", NOUVELLE_MOTIVATION).status_code == 409
 
 
-def test_une_edition_d_un_dossier_inconnu_est_introuvable(client):
-    assert _editer(client, "Inconnue_2026-12-03", "motivation", "Texte.").status_code == 404
+def test_une_retouche_d_un_dossier_inconnu_est_introuvable(client):
+    assert _retoucher(client, "Inconnue_2026-12-03", "motivation", "Texte.").status_code == 404
 
 
 @pytest.mark.parametrize(
     ("macro", "texte"), [("motivation", "  "), ("jobtitle", "Texte."), ("cvaccroche", "")]
 )
-def test_une_edition_vide_ou_sur_une_autre_macro_est_refusee(
+def test_une_retouche_vide_ou_sur_une_autre_macro_est_refusee(
     client, preparer, file_de_travaux, macro, texte
 ):
     dossier = preparer()
 
-    assert _editer(client, dossier, macro, texte).status_code == 422
+    assert _retoucher(client, dossier, macro, texte).status_code == 422
     assert _travaux(file_de_travaux) == []
 
 
-def test_editer_avec_le_texte_actuel_ne_remet_rien_en_file(client, preparer, file_de_travaux):
+def test_retoucher_avec_le_texte_actuel_ne_remet_rien_en_file(client, preparer, file_de_travaux):
     dossier = preparer()
 
-    assert _editer(client, dossier, "motivation", MOTIVATION).status_code == 204
+    assert _retoucher(client, dossier, "motivation", MOTIVATION).status_code == 204
     assert _travaux(file_de_travaux) == []
 
 
 # --- Scores de relecture envoyés à Langfuse au passage à « prête » (#114) -----------------------
 
 TRACE = "0123456789abcdef0123456789abcdef"
+TRACE_INITIALE = "fedcba9876543210fedcba9876543210"
 
 
 def _tracer(engine, dossier: str, *, premier_jet: dict | None, trace: str | None = TRACE):
@@ -1126,14 +1135,17 @@ def _tracer(engine, dossier: str, *, premier_jet: dict | None, trace: str | None
         ligne.premier_jet = premier_jet
 
 
-def _scores(lots: list[list[dict]]) -> dict[str, float]:
-    assert len(lots) == 1
-    return {s["name"]: s["value"] for s in lots[0]}
+def _scores(notation) -> dict[str, tuple[str, float]]:
+    """Les scores envoyés : nom -> (trace, valeur)."""
+    assert len(notation.lots) == 1
+    return {s.nom: (s.trace, s.valeur) for s in notation.lots[0]}
 
 
-def test_marquer_prete_envoie_la_distance_d_edition_et_les_tours_a_la_trace_de_generation(
+def test_marquer_prete_envoie_la_distance_et_les_tours_chacun_sur_sa_trace(
     client, preparer, engine, notation
 ):
+    """La distance va sur la trace de la dernière génération (celle de `premier_jet`), le
+    nombre de tours sur celle de la génération initiale (la trace du premier tour)."""
     dossier = preparer()
     mots = MOTIVATION.split()
     _tracer(
@@ -1141,25 +1153,23 @@ def test_marquer_prete_envoie_la_distance_d_edition_et_les_tours_a_la_trace_de_g
         dossier,
         premier_jet={"motivation": " ".join([*mots[:-1], "autre"]), "cvaccroche": ACCROCHE},
     )
-    _tour(engine, dossier, 1, motivation="avant")
+    _tour(engine, dossier, 1, motivation="avant", trace=TRACE_INITIALE)
     _tous_les_gestes(client, dossier)
 
     assert client.post(f"/api/candidatures/{dossier}/prete").status_code == 204
 
-    [lot] = notation.lots
-    assert {s["traceId"] for s in lot} == {TRACE}
-    assert len({s["id"] for s in lot}) == len(lot)
-    scores = _scores(notation.lots)
-    assert scores["tours_de_relecture"] == 1
-    assert scores["distance_edition_cvaccroche"] == 0
-    # un mot de la motivation diffère du premier jet
-    assert scores["distance_edition_motivation"] == pytest.approx(1 / len(MOTIVATION.split()))
-    assert scores["distance_edition"] == pytest.approx(
-        1 / (len(MOTIVATION.split()) + len(ACCROCHE.split()))
-    )
+    scores = _scores(notation)
+    assert scores["tours_de_relecture"] == (TRACE_INITIALE, 1)
+    assert scores["distance_edition_cvaccroche"] == (TRACE, 0)
+    # un mot de la motivation diffère du premier jet, ponctuation finale comprise
+    motivation = scores["distance_edition_motivation"]
+    assert motivation[0] == TRACE
+    assert 0 < motivation[1] <= 2 / len(mots)
+    assert scores["distance_edition"][0] == TRACE
+    assert 0 < scores["distance_edition"][1] < motivation[1]
 
 
-def test_la_distance_se_mesure_contre_le_premier_jet_du_dernier_tour_pas_contre_la_generation(
+def test_sans_tour_le_nombre_de_tours_va_sur_la_trace_de_generation(
     client, preparer, engine, notation
 ):
     dossier = preparer()
@@ -1168,7 +1178,24 @@ def test_la_distance_se_mesure_contre_le_premier_jet_du_dernier_tour_pas_contre_
 
     client.post(f"/api/candidatures/{dossier}/prete")
 
-    assert _scores(notation.lots)["distance_edition"] == 0
+    scores = _scores(notation)
+    assert scores["tours_de_relecture"] == (TRACE, 0)
+    assert scores["distance_edition"] == (TRACE, 0)
+
+
+def test_la_distance_se_mesure_contre_le_premier_jet_du_dernier_tour(
+    client, preparer, engine, notation
+):
+    """Le premier jet est celui du dernier tour : une motivation différente de la génération
+    initiale, mais identique à ce premier jet, a une distance nulle."""
+    dossier = preparer()
+    _tracer(engine, dossier, premier_jet={"motivation": MOTIVATION, "cvaccroche": ACCROCHE})
+    _tour(engine, dossier, 1, motivation="Une toute autre version de la génération initiale.")
+    _tous_les_gestes(client, dossier)
+
+    client.post(f"/api/candidatures/{dossier}/prete")
+
+    assert _scores(notation)["distance_edition"][1] == 0
 
 
 def test_sans_trace_de_generation_aucun_score_n_est_envoye(client, preparer, engine, notation):
@@ -1215,9 +1242,73 @@ def test_un_prete_refuse_n_envoie_aucun_score(client, preparer, engine, notation
     assert notation.lots == []
 
 
+def test_les_scores_partent_apres_le_commit_de_prete(client, preparer, engine, notation, depot):
+    """Aucun appel externe pendant la transaction : à l'envoi, « prête » est déjà commité."""
+    dossier = preparer()
+    _tracer(engine, dossier, premier_jet={"motivation": MOTIVATION, "cvaccroche": ACCROCHE})
+    _tous_les_gestes(client, dossier)
+    vu = []
+    noter = notation.noter
+
+    def noter_en_regardant_le_cache(scores):
+        vu.append(
+            [c["etat"] for c in client.get("/api/candidatures").json() if c["dossier"] == dossier]
+        )
+        noter(scores)
+
+    notation.noter = noter_en_regardant_le_cache
+
+    client.post(f"/api/candidatures/{dossier}/prete")
+
+    assert vu == [["prete"]]
+
+
+# --- Retouche : textes valides, brouillon intact, vérification attendue (#114) ------------------
+
+
+@pytest.mark.parametrize("texte", ["Une hausse de 50% du CA.", "Ingénieure ML \\", "Un } de trop"])
+def test_un_texte_qui_casserait_le_brouillon_est_refuse_sans_rien_ecrire(
+    client, preparer, depot, file_de_travaux, texte
+):
+    dossier = preparer()
+    avant = depot.brouillons(dossier)
+
+    reponse = _retoucher(client, dossier, "motivation", texte)
+
+    assert reponse.status_code == 422, reponse.text
+    assert isinstance(reponse.json()["detail"], str)
+    assert depot.brouillons(dossier) == avant
+    assert _travaux(file_de_travaux) == []
+
+
+def test_une_retouche_ne_reecrit_pas_une_lettre_dont_la_lecture_est_corrompue(
+    client, preparer, depot, clone
+):
+    """Un brouillon que `\\def` ne relit plus fidèlement (ici un `%` laissé par un agent) ne
+    se réécrit pas : la relecture perdrait les macros qu'elle n'a pas retrouvées."""
+    dossier = preparer(macros={"poste": "Ingénieur ML", "recruteur": "Mme Durand"})
+    lettre = depot.brouillons(dossier).lettre
+    corrompue = lettre.tex.replace(MOTIVATION, "Une hausse de 50% du CA.")
+    (clone / lettre.chemin).write_text(corrompue, encoding="utf-8")
+
+    reponse = _retoucher(client, dossier, "motivation", "Texte corrigé.")
+
+    assert reponse.status_code == 409, reponse.text
+    assert (clone / lettre.chemin).read_text(encoding="utf-8") == corrompue
+
+
+def test_une_retouche_remet_a_zero_l_echec_de_l_ancienne_passe(client, preparer):
+    dossier = preparer(passe=False)
+    assert _relecture(client, dossier)["erreur_passe"] is not None
+
+    assert _retoucher(client, dossier, "motivation", NOUVELLE_MOTIVATION).status_code == 204
+
+    assert _relecture(client, dossier)["erreur_passe"] is None
+
+
 def test_la_relecture_donne_le_texte_actuel_des_deux_macros_editables(client, preparer):
     dossier = preparer()
-    assert _editer(client, dossier, "cvaccroche", NOUVELLE_ACCROCHE).status_code == 204
+    assert _retoucher(client, dossier, "cvaccroche", NOUVELLE_ACCROCHE).status_code == 204
 
     relecture = _relecture(client, dossier)
 

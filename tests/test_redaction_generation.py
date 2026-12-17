@@ -62,6 +62,7 @@ from assistant_emploi.redaction.relecture import (
     decider_modification,
     decider_surcharge,
     demander_un_tour,
+    retoucher_un_texte,
 )
 from assistant_emploi.suivi.candidatures import creer_candidature
 from assistant_emploi.travaux import (
@@ -1558,3 +1559,19 @@ def test_la_derniere_tentative_du_worker_clot_toujours_le_tour(engine):
     assert travail["status"] == "succeeded"
     assert permises[-1] is False and all(permises[:-1])
     assert len(permises) == REPRISE_GENERATION_DOSSIER.max_attempts + 1
+
+
+def test_une_retouche_fait_tourner_la_passe_sur_le_texte_retouche(engine, service, generateur):
+    dossier = _je_postule(engine, service)
+    asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE)).generer(dossier))
+    with Session(engine) as session, session.begin():
+        retoucher_un_texte(session, service, dossier, "motivation", "Un texte retouché à la main.")
+    agent = AgentJoue([], SORTIE)
+
+    lu = asyncio.run(generateur(agent).reverifier(dossier))
+
+    [verifie] = agent.verifie
+    assert "Un texte retouché à la main." in verifie
+    assert lu.passe_a_jour(service.brouillons(dossier))
+    assert lu.premier_jet.motivation == MOTIVATION
+    assert lu.tours == []

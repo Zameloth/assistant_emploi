@@ -168,8 +168,8 @@ Une version développée de la lettre, demandée par Théo quand un formulaire l
 _Avoid_: lettre étendue
 
 **Relecture**:
-L'examen du Dossier de candidature par Théo avant « prête » : PDF compilés, rapport de vérification, diff de l'accroche par rapport à la Variante CV de base, propositions de l'agent à accepter ou refuser. « Marquer prête » exige un geste sur chaque Signalement et la réussite des vérifications déterministes.
-_Avoid_: validation, revue
+L'examen du Dossier de candidature par Théo avant « prête » : PDF compilés, rapport de vérification, diff de l'accroche par rapport à la Variante CV de base, propositions de l'agent à accepter ou refuser. Théo y retouche à la main la motivation et l'accroche (une retouche n'est pas un Tour de relecture : elle repasse les vérifications et la Passe, et ne change pas le premier jet). « Marquer prête » exige un geste sur chaque Signalement et la réussite des vérifications déterministes, puis envoie à Langfuse, en scores, la distance d'édition du Dossier (texte final contre le premier jet de l'agent) et le nombre de Tours de relecture.
+_Avoid_: validation, revue, édition directe
 
 **Surcharge**:
 Un paragraphe de la lettre (`accroche`, `valeur` ou `conclusion`) que l'agent réécrit à la place du texte par défaut du template. Elle est justifiée par l'agent, d'office (conclusion hors CDI, lettre d'une autre langue que le template) ou par Théo qui l'accepte en Relecture ; refusée, elle est retirée de la lettre.

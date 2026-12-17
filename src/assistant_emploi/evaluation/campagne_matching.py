@@ -52,13 +52,13 @@ from assistant_emploi.evaluation.campagne import (
 from assistant_emploi.evaluation.langfuse_campagne import (
     DatasetCree,
     DatasetLangfuse,
-    ScoresRefuses,
     scores_langfuse,
 )
 from assistant_emploi.evaluation.marqueurs import Marqueurs
 from assistant_emploi.evaluation.rapport import rapport_configuration, rapport_passe
 from assistant_emploi.horloge import HorlogeReelle
 from assistant_emploi.llm import traces_du_processus
+from assistant_emploi.llm.notation_langfuse import ScoresRefuses
 
 REPETITIONS_DU_BAKE_OFF = 3
 EFFORTS_PAR_DEFAUT = "low,medium,high"

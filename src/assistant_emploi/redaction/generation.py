@@ -62,6 +62,7 @@ from assistant_emploi.redaction.dossier import (
     clore_le_tour,
     empreinte_des_brouillons,
     lire_dossier,
+    reecrire_variante_cv,
 )
 from assistant_emploi.redaction.latex import analyser_source, macros_de
 from assistant_emploi.redaction.modeles import Citation, EntreeVerification, OffreVisee
@@ -601,14 +602,7 @@ class GenerateurDossier:
         ne l'a pas permis (injoignable, Candidature sortie de la Relecture)."""
         try:
             if avant.cv is not None:
-                cv = macros_de(avant.cv.tex)
-                self._depot.ecrire_variante_cv(
-                    dossier,
-                    langue=langue or "fr",
-                    contenu=cv.get("contentfile", ""),
-                    jobtitle=cv.get("jobtitle", ""),
-                    cvaccroche=cv.get("cvaccroche", ""),
-                )
+                reecrire_variante_cv(self._depot, dossier, avant.cv, langue)
             if avant.lettre is not None:
                 self._depot.ecrire_lettre(dossier, macros=macros_de(avant.lettre.tex))
             self._depot.compiler_brouillons(dossier)

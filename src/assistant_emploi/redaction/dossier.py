@@ -9,7 +9,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.collecte.service import en_utc
-from assistant_emploi.depot.fichiers import Brouillons
+from assistant_emploi.depot.fichiers import Brouillon, Brouillons
+from assistant_emploi.depot.port import Depot
+from assistant_emploi.redaction.latex import macros_de
 from assistant_emploi.redaction.modeles import Citation
 from assistant_emploi.redaction.models import (
     DecisionSurProposition,
@@ -243,4 +245,20 @@ def dossiers_prets_a_relire(session: Session) -> set[str]:
         session.scalars(
             select(DossierEnBase.dossier).where(DossierEnBase.statut == "pret_a_relire")
         )
+    )
+
+
+def reecrire_variante_cv(
+    depot: Depot, dossier: str, cv: Brouillon, langue: str | None, **remplacements: str
+) -> str:
+    """Réécrit la Variante CV du brouillon `cv` dans le Dépôt, macro pour macro (`contentfile`,
+    `jobtitle`, `cvaccroche`), `remplacements` prenant la place de ce qu'il contient. Lève les
+    erreurs d'écriture du Dépôt."""
+    macros = {**macros_de(cv.tex), **remplacements}
+    return depot.ecrire_variante_cv(
+        dossier,
+        langue=langue or "fr",
+        contenu=macros.get("contentfile", ""),
+        jobtitle=macros.get("jobtitle", ""),
+        cvaccroche=macros.get("cvaccroche", ""),
     )

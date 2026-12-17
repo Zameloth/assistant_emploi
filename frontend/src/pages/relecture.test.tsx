@@ -313,10 +313,10 @@ describe("écran de Relecture", () => {
     expect(screen.getByRole("button", { name: "Marquer prête" })).toBeDisabled();
   });
 
-  it("la motivation et l'accroche s'éditent directement, sans devenir un tour", async () => {
+  it("la motivation et l'accroche se retouchent, sans devenir un tour", async () => {
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
 
-    const edition = await screen.findByRole("region", { name: "Édition directe" });
+    const edition = await screen.findByRole("region", { name: "Retouche" });
     const motivation = within(edition).getByRole("textbox", { name: "Motivation" });
     expect(motivation).toHaveValue("J'ai construit un jeu de 60 questions.");
     expect(within(edition).getByRole("textbox", { name: "Accroche du CV" })).toHaveValue(
@@ -340,7 +340,7 @@ describe("écran de Relecture", () => {
   it("l'accroche s'enregistre à part et une édition refusée affiche sa cause", async () => {
     faux.refusEdition = true;
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
-    const edition = await screen.findByRole("region", { name: "Édition directe" });
+    const edition = await screen.findByRole("region", { name: "Retouche" });
     const accroche = within(edition).getByRole("textbox", { name: "Accroche du CV" });
 
     await userEvent.type(accroche, " Ajout.");
@@ -352,12 +352,21 @@ describe("écran de Relecture", () => {
     );
   });
 
-  it("pas d'édition pendant une régénération", async () => {
+  it("une Passe périmée sans retouche de l'écran n'annonce pas de vérification en cours", async () => {
+    faux.relecture = { ...relecture(), passe_a_jour: false };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+
+    await screen.findByRole("region", { name: "Retouche" });
+    expect(screen.queryByText(/Vérification en cours/)).toBeNull();
+    screen.getByRole("button", { name: "Relancer la vérification" });
+  });
+
+  it("pas de retouche pendant une régénération", async () => {
     faux.relecture = { ...relecture(), retour_en_cours: "Plus court." };
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
 
     await screen.findByRole("region", { name: "Tour de relecture" });
-    expect(screen.queryByRole("region", { name: "Édition directe" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Retouche" })).toBeNull();
   });
 
   it("montre le compteur de tours et la version précédente en diff, sans PDF", async () => {

@@ -3,7 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "@/api/client";
-import type { components } from "@/api/schema";
+import type { components, paths } from "@/api/schema";
 import { cn } from "@/lib/utils";
 import { ChecksDuRapport, LigneDeSignalement } from "./verification";
 import { VueLaterale } from "./vue-laterale";
@@ -256,7 +256,25 @@ function FormulaireDeRetour({ relecture }: { relecture: RelectureLue }) {
   );
 }
 
-type MacroEditable = "motivation" | "cvaccroche";
+type MacroRetouchable =
+  paths["/api/candidatures/{dossier}/textes/{macro}"]["put"]["parameters"]["path"]["macro"];
+
+/** Au-delà, une vérification qui ne revient pas n'est plus attendue : l'écran cesse de se
+ * relire et laisse « Relancer la vérification ». */
+const DELAI_DE_VERIFICATION = 5 * 60 * 1000;
+
+/** La Passe attend de revenir sur le texte que Théo vient de retoucher : seulement depuis une
+ * retouche de cet écran, tant que la Passe n'est ni à jour ni en échec. */
+function verificationAttendue(lue: RelectureLue | null | undefined, depuis: number | null) {
+  return (
+    depuis !== null &&
+    Date.now() - depuis < DELAI_DE_VERIFICATION &&
+    lue?.etat === "en_preparation" &&
+    lue.statut === "pret_a_relire" &&
+    !lue.passe_a_jour &&
+    !lue.erreur_passe
+  );
+}
 
 /** Un texte édité à la main. Le brouillon de saisie repart du texte du serveur à chaque
  * changement de celui-ci (`key` du parent), si bien qu'une régénération ou une autre édition le
@@ -267,12 +285,14 @@ function ChampEdite({
   libelle,
   bouton,
   valeur,
+  apres,
 }: {
   dossier: string;
-  macro: MacroEditable;
+  macro: MacroRetouchable;
   libelle: string;
   bouton: string;
   valeur: string;
+  apres: () => void;
 }) {
   const [texte, setTexte] = useState(valeur);
   const edition = useAction(dossier, (nouveau: string) =>
@@ -287,12 +307,15 @@ function ChampEdite({
       className="flex flex-col gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        edition.action.mutate(texte.trim());
+        edition.action.mutate(texte.trim(), { onSuccess: apres });
       }}
     >
       <label className="text-sm" htmlFor={id}>
         {libelle}
       </label>
+      <p className="text-xs text-muted-foreground">
+        Source LaTeX, comme celle de l'agent : écrire \\% pour un pour cent.
+      </p>
       <textarea
         id={id}
         value={texte}
@@ -312,17 +335,24 @@ function ChampEdite({
   );
 }
 
-/** L'édition directe de `\\motivation` et de `\\cvaccroche` : le brouillon est réécrit et
+/** La retouche de `\\motivation` et de `\\cvaccroche` : le brouillon est réécrit et
  * recompilé, puis les vérifications et la Passe de vérification repartent sur le texte modifié.
  * Ce n'est pas un Tour de relecture. Masquée pendant une régénération, qui réécrit les mêmes
  * brouillons. */
-function EditionDirecte({ relecture }: { relecture: RelectureLue }) {
+function Retouche({
+  relecture,
+  enAttente,
+  apres,
+}: {
+  relecture: RelectureLue;
+  enAttente: boolean;
+  apres: () => void;
+}) {
   const dossier = relecture.dossier;
-  const enCours = !relecture.passe_a_jour && !relecture.erreur_passe;
   return (
-    <section aria-label="Édition directe" className="flex flex-col gap-3">
-      <h3 className="font-semibold">Édition directe</h3>
-      {enCours && (
+    <section aria-label="Retouche" className="flex flex-col gap-3">
+      <h3 className="font-semibold">Retouche</h3>
+      {enAttente && (
         <p role="status" className="text-sm text-muted-foreground">
           Vérification en cours sur le texte modifié…
         </p>
@@ -335,6 +365,7 @@ function EditionDirecte({ relecture }: { relecture: RelectureLue }) {
           libelle="Motivation"
           bouton="Enregistrer la motivation"
           valeur={relecture.motivation}
+          apres={apres}
         />
       )}
       {relecture.cvaccroche !== null && (
@@ -345,6 +376,7 @@ function EditionDirecte({ relecture }: { relecture: RelectureLue }) {
           libelle="Accroche du CV"
           bouton="Enregistrer l'accroche"
           valeur={relecture.cvaccroche}
+          apres={apres}
         />
       )}
     </section>
@@ -644,14 +676,14 @@ function Actions({ relecture }: { relecture: RelectureLue }) {
 /** L'écran de Relecture du Dossier : le panneau de la Candidature élargi en plein écran. Sur PC,
  * les PDF à gauche et le rapport à droite ; sur téléphone, le même contenu empilé. */
 export function Relecture({ dossier, surPc }: { dossier: string; surPc: boolean }) {
+  const [retoucheLe, setRetoucheLe] = useState<number | null>(null);
   const relecture = useQuery({
     queryKey: ["relecture", dossier],
-    // Pendant une régénération, l'écran se relit jusqu'à la nouvelle version.
-    // Après une édition directe, jusqu'au rapport de la Passe sur le texte modifié.
+    // Pendant une régénération, l'écran se relit jusqu'à la nouvelle version ; après une
+    // retouche, jusqu'au rapport de la Passe sur le texte modifié (ou son échec).
     refetchInterval: (requete) => {
       const lue = requete.state.data;
-      const verifie = lue?.passe_a_jour || lue?.erreur_passe || lue?.etat !== "en_preparation";
-      return lue?.retour_en_cours || (lue?.statut === "pret_a_relire" && !verifie) ? 5000 : false;
+      return lue?.retour_en_cours || verificationAttendue(lue, retoucheLe) ? 5000 : false;
     },
     queryFn: async () =>
       (
@@ -703,7 +735,13 @@ export function Relecture({ dossier, surPc }: { dossier: string; surPc: boolean 
             <Rapport relecture={r} modifiable={modifiable} />
             <Accroche accroche={r.accroche} />
             <Propositions relecture={r} modifiable={modifiable} />
-            {modifiable && r.retour_en_cours === null && <EditionDirecte relecture={r} />}
+            {modifiable && r.retour_en_cours === null && (
+              <Retouche
+                relecture={r}
+                enAttente={verificationAttendue(r, retoucheLe)}
+                apres={() => setRetoucheLe(Date.now())}
+              />
+            )}
             <TourDeRelecture relecture={r} modifiable={modifiable} />
             <Actions relecture={r} />
           </div>
