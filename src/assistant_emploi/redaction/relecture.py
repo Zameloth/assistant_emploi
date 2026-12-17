@@ -190,6 +190,9 @@ class Relecture(BaseModel):
     rapport: RapportVerification | None
     """Le rapport des vérifications déterministes."""
     passe_a_jour: bool
+    passe_forcee: bool
+    """Un Fait nouveau confirmé a changé les Fiches projet depuis la dernière Passe réussie :
+    elle est à relancer (« Marquer prête » est refusée), même si les brouillons n'ont pas changé."""
     erreur_passe: str | None
     accroche: DiffAccroche | None
     """Absent tant que la Variante CV n'est pas écrite."""
@@ -256,6 +259,7 @@ def lire_relecture(
         else [],
         rapport=lu.rapport,
         passe_a_jour=passe_a_jour,
+        passe_forcee=lu.passe_forcee,
         erreur_passe=lu.erreur_passe,
         accroche=diff_accroche(brouillons.cv, variantes_cv, base=lu.variante_cv_de_base),
         modifications_de_contenu=lu.modifications_de_contenu,
@@ -564,9 +568,13 @@ def confirmer_fait_nouveau(
     du Dossier est ensuite à relancer, forcée : les Fiches projet ont changé sous des
     brouillons inchangés (`DossierEnBase.version_fiches`) ; l'appelant la met en file. La Fiche
     est celle du Dépôt, pas forcément celle de la citation. Lève `PropositionInconnue` (pas de
-    geste Fait nouveau), `PropositionRefusee` (déjà confirmée) ou les erreurs
-    d'écriture du Dépôt (`EcritureRefusee` : Fiche inexistante). L'appelant valide la session."""
+    geste Fait nouveau), `PropositionRefusee` (déjà confirmée, ou Tour de relecture en cours) ou
+    les erreurs d'écriture du Dépôt (`EcritureRefusee` : Fiche inexistante). L'appelant valide
+    la session."""
     geste = _proposition_de_fait_nouveau(session, dossier, affirmation_id)
+    ligne = session.get(DossierEnBase, dossier, with_for_update=True)
+    if ligne is not None and ligne.retour_en_cours is not None:
+        raise PropositionRefusee("une régénération est en cours : le Dossier est réécrit")
     if geste.ajout_confirme_le is not None:
         raise PropositionRefusee(f"le Fait nouveau de {affirmation_id} est déjà confirmé")
     texte = texte.strip()
@@ -574,7 +582,6 @@ def confirmer_fait_nouveau(
     geste.ajout_fiche_id = fiche_id
     geste.ajout_texte = texte
     geste.ajout_confirme_le = moment.astimezone(UTC)
-    ligne = session.get(DossierEnBase, dossier, with_for_update=True)
     if ligne is not None:
         ligne.version_fiches += 1
 
@@ -766,7 +773,7 @@ def enregistrer_geste(
     """Enregistre (ou remplace) le geste de Théo sur un signalement de la dernière passe, tant
     que la Candidature est en préparation, en un upsert : deux premiers gestes simultanés ne
     se heurtent pas. Lève `RelectureTerminee`, `DossierInconnu`, `SignalementInconnu` ou
-    `PropositionRefusee` (le Fait nouveau est déjà commité : son geste ne change plus).
+    `PropositionRefusee` (le Fait nouveau est commité et la Passe forcée n'a pas encore tourné).
     L'appelant valide la session."""
     verifier_en_preparation(depot, dossier)
     lu = lire_dossier(session, dossier)
@@ -776,10 +783,14 @@ def enregistrer_geste(
     signalement = next((a for a in _a_regarder(lu) if a.id == affirmation_id), None)
     if signalement is None or (passe is None and signalement.statut != StatutAffirmation.NEGATION):
         raise SignalementInconnu(f"aucun signalement {affirmation_id} dans la passe de {dossier}")
-    if geste != "fait_nouveau" and _fait_nouveau_commite(session, dossier, affirmation_id):
+    if (
+        geste != "fait_nouveau"
+        and lu.passe_forcee
+        and _fait_nouveau_commite(session, dossier, affirmation_id)
+    ):
         raise PropositionRefusee(
-            f"le Fait nouveau de {affirmation_id} est déjà dans une Fiche projet : "
-            "son geste ne change plus"
+            f"le Fait nouveau de {affirmation_id} est déjà dans une Fiche projet : son geste "
+            "se rouvre quand la Passe de vérification, relancée, l'aura relue"
         )
     inscrire_geste(session, dossier, passe, signalement, geste, moment=moment)
 

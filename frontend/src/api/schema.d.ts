@@ -1767,6 +1767,8 @@ export interface components {
             motifs_de_refus: string[];
             /** Passe A Jour */
             passe_a_jour: boolean;
+            /** Passe Forcee */
+            passe_forcee: boolean;
             pdf: components["schemas"]["PdfCompiles"];
             /** Prete Possible */
             readonly prete_possible: boolean;

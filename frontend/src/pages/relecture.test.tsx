@@ -154,6 +154,7 @@ function relecture(): Relecture {
     affirmations_etayees: [],
     rapport: { checks: [{ id: "compilation", status: "ok", details: [] }], avertissements: [], reussi: true },
     passe_a_jour: true,
+    passe_forcee: false,
     erreur_passe: null,
     accroche: {
       base: "cv/cv_fr_ml.tex",
@@ -585,6 +586,17 @@ describe("écran de Relecture", () => {
       );
     },
   );
+
+  it("« Relancer la vérification » est proposé quand un Fait nouveau confirmé force la Passe", async () => {
+    faux.relecture = { ...relecture(), passe_forcee: true, erreur_passe: "ModelAPIError : panne" };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+    await screen.findByRole("region", { name: "Rapport de vérification" });
+
+    await userEvent.click(screen.getByRole("button", RELANCER));
+
+    await screen.findByText(/Vérification relancée/);
+    expect(screen.getByRole("button", RELANCER)).toBeInTheDocument();
+  });
 
   it("« Relancer la vérification » n'est pas proposé une fois la Candidature abandonnée", async () => {
     faux.relecture = {

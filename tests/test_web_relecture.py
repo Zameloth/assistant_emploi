@@ -1191,3 +1191,54 @@ def test_une_proposition_reste_confirmable_apres_marquer_prete(client, preparer,
 
     assert f"- {FAIT}\n" in (clone / "projets" / f"{FICHE}.md").read_text()
     assert [f["confirme"] for f in _faits_nouveaux(client, dossier)] == [True]
+
+
+def test_apres_un_fait_nouveau_confirme_la_relecture_dit_la_passe_a_relancer_meme_en_echec(
+    client, preparer, engine
+):
+    dossier = preparer(affirmations=(CITEE,))
+    _geste(client, dossier, "a1", "fait_nouveau")
+    assert _relecture(client, dossier)["passe_forcee"] is False
+
+    _confirmer(client, dossier, FICHE, FAIT)
+    assert _relecture(client, dossier)["passe_forcee"] is True
+
+    with Session(engine) as session, session.begin():
+        session.get_one(DossierEnBase, dossier).erreur_passe = "ModelAPIError : indisponible"
+    relecture = _relecture(client, dossier)
+    assert (relecture["passe_forcee"], relecture["passe_a_jour"]) == (True, True)
+
+
+def test_le_geste_d_un_fait_nouveau_se_change_une_fois_la_passe_forcee_passee(
+    client, preparer, engine, clone
+):
+    dossier = preparer(affirmations=(CITEE,))
+    _geste(client, dossier, "a1", "fait_nouveau")
+    _confirmer(client, dossier, FICHE, FAIT)
+    with Session(engine) as session, session.begin():
+        ligne = session.get_one(DossierEnBase, dossier)
+        ligne.version_fiches_passe = ligne.version_fiches
+    tete = _tete(clone)
+
+    assert _geste(client, dossier, "a1", "a_corriger").status_code == 204
+
+    [signalement] = _relecture(client, dossier)["signalements"]
+    assert signalement["geste"] == "a_corriger"
+    assert _tete(clone) == tete
+    [proposition] = _faits_nouveaux(client, dossier)
+    assert (proposition["confirme"], proposition["texte"]) == (True, FAIT)
+
+
+def test_un_fait_nouveau_ne_se_confirme_pas_pendant_un_tour_de_relecture(
+    client, preparer, engine, clone, file_de_travaux
+):
+    dossier = preparer(affirmations=(CITEE,))
+    _geste(client, dossier, "a1", "fait_nouveau")
+    with Session(engine) as session, session.begin():
+        session.get_one(DossierEnBase, dossier).retour_en_cours = "Plus court."
+    tete = _tete(clone)
+
+    assert _confirmer(client, dossier, FICHE, FAIT).status_code == 409
+
+    assert _tete(clone) == tete
+    assert _travaux(file_de_travaux) == []

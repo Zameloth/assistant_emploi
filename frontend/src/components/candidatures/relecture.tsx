@@ -456,8 +456,11 @@ function Actions({ relecture }: { relecture: RelectureLue }) {
   const verificationARelancer =
     relecture.etat === "en_preparation" &&
     relecture.statut === "pret_a_relire" &&
-    (!relecture.passe_a_jour || verificationEnEchec) &&
-    !verification.action.isSuccess;
+    (!relecture.passe_a_jour ||
+      relecture.passe_forcee ||
+      relecture.erreur_passe !== null ||
+      verificationEnEchec) &&
+    !verification.action.isPending;
   return (
     <section aria-label="Marquer prête" className="flex flex-col gap-2 border-t border-border pt-3">
       {relecture.motifs_de_refus.length > 0 && (
