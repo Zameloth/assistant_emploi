@@ -3,7 +3,7 @@
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from procrastinate import App
@@ -14,10 +14,13 @@ from assistant_emploi.db import get_session
 from assistant_emploi.depot.compilation import DocumentCompile
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge
+from assistant_emploi.llm.ports import Notation
 from assistant_emploi.redaction.dossier import lire_dossier
 from assistant_emploi.redaction.models import DecisionSurProposition, Geste
 from assistant_emploi.redaction.relecture import (
     DossierInconnu,
+    EditionRefusee,
+    MacroEditable,
     PreteRefusee,
     PropositionInconnue,
     PropositionRefusee,
@@ -31,6 +34,7 @@ from assistant_emploi.redaction.relecture import (
     decider_modification,
     decider_surcharge,
     demander_un_tour,
+    editer_un_texte,
     enregistrer_geste,
     marquer_prete,
     relire_dans_le_depot,
@@ -49,6 +53,11 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
+
+def get_notation(request: Request) -> Notation | None:
+    return request.app.state.notation
+
+
 _STATUTS: dict[type[Exception], int] = {
     DossierInconnu: 404,
     SignalementInconnu: 404,
@@ -57,6 +66,7 @@ _STATUTS: dict[type[Exception], int] = {
     PropositionRefusee: 409,
     RelectureTerminee: 409,
     TourRefuse: 409,
+    EditionRefusee: 409,
     **STATUTS_DU_DEPOT,
 }
 
@@ -110,11 +120,14 @@ async def prete(
     session: Annotated[Session, Depends(get_session)],
     depot: Annotated[Depot, Depends(get_depot)],
     horloge: Annotated[Horloge, Depends(get_horloge)],
+    notation: Annotated[Notation | None, Depends(get_notation)],
 ) -> None:
     """« Marquer prête » : refusé (409, avec ses motifs) tant qu'un signalement n'a pas de geste,
-    qu'une vérification déterministe échoue ou que la Passe de vérification n'est pas à jour."""
+    qu'une vérification déterministe échoue ou que la Passe de vérification n'est pas à jour.
+    Accepté, la distance d'édition et le nombre de Tours de relecture partent en scores à la
+    trace de génération Langfuse ; leur échec ne bloque pas « prête »."""
     try:
-        await run_in_threadpool(marquer_prete, session, depot, dossier, horloge)
+        await run_in_threadpool(marquer_prete, session, depot, dossier, horloge, notation)
     except (DossierInconnu, PreteRefusee, *ERREURS_DU_DEPOT) as erreur:
         session.rollback()
         raise erreur_http(erreur, _STATUTS) from erreur
@@ -274,6 +287,35 @@ async def donner_un_retour(
         )
         session.commit()
         raise HTTPException(503, "file de travaux indisponible : redonner le retour") from erreur
+
+
+class TexteEdite(BaseModel):
+    texte: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+@router.put("/candidatures/{dossier}/textes/{macro}", status_code=204)
+async def editer_un_texte_du_dossier(
+    dossier: str,
+    macro: MacroEditable,
+    body: TexteEdite,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+    job_queue: Annotated[App, Depends(get_job_queue)],
+) -> None:
+    """Édition directe de `\\motivation` ou de `\\cvaccroche` : le brouillon est réécrit dans le
+    Dépôt, puis le Dossier est recompilé et revérifié (vérifications déterministes et Passe de
+    vérification sur le texte modifié). Ce n'est pas un Tour de relecture. Refusé (409) pendant
+    une régénération, hors « prêt à relire » ou une fois la Relecture terminée."""
+    try:
+        a_reverifier = await run_in_threadpool(
+            editer_un_texte, session, depot, dossier, macro, body.texte
+        )
+    except (RelectureTerminee, DossierInconnu, EditionRefusee, *ERREURS_DU_DEPOT) as erreur:
+        session.rollback()
+        raise erreur_http(erreur, _STATUTS) from erreur
+    session.commit()
+    if a_reverifier:
+        await mettre_en_file_verification_dossier(job_queue, dossier)
 
 
 @router.post("/candidatures/{dossier}/tours/{numero}/interdit", status_code=204)

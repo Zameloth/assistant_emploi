@@ -8,6 +8,7 @@ signalement est regardé et les données d'évaluation sont produites.
 """
 
 import difflib
+import logging
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -22,6 +23,7 @@ from assistant_emploi.depot.compilation import LIBELLES
 from assistant_emploi.depot.fichiers import Brouillon, Brouillons, VarianteCvCommitee
 from assistant_emploi.depot.port import Depot, Transition
 from assistant_emploi.horloge import Horloge
+from assistant_emploi.llm.ports import Notation
 from assistant_emploi.redaction.dossier import (
     DossierLu,
     ModificationLue,
@@ -49,6 +51,8 @@ from assistant_emploi.redaction.rapport import (
 from assistant_emploi.suivi.cache import inscrire
 from assistant_emploi.suivi.etats import EtatCandidature
 
+logger = logging.getLogger(__name__)
+
 
 class DossierInconnu(LookupError):
     """Aucun Dossier de candidature pour cette Candidature (« Je postule » non enregistré)."""
@@ -72,6 +76,11 @@ class PropositionRefusee(ValueError):
 
 class TourRefuse(ValueError):
     """Le retour libre est refusé : le Dossier n'est pas (encore) prêt à relire."""
+
+
+class EditionRefusee(ValueError):
+    """L'édition directe est refusée : le Dossier n'est pas « prêt à relire », ou une
+    régénération réécrit les brouillons."""
 
 
 class PreteRefusee(ValueError):
@@ -167,6 +176,11 @@ class Relecture(BaseModel):
     erreur_passe: str | None
     accroche: DiffAccroche | None
     """Absent tant que la Variante CV n'est pas écrite."""
+    motivation: str | None
+    """Le texte actuel de `\\motivation`, que Théo édite directement (#114) ; absent tant que
+    la lettre n'est pas écrite."""
+    cvaccroche: str | None
+    """Le texte actuel de `\\cvaccroche`, qu'il édite de même."""
     modifications_de_contenu: list[ModificationLue]
     """Les modifications de fichiers de contenu du CV proposées par l'agent, à accepter ou
     refuser."""
@@ -226,6 +240,10 @@ def lire_relecture(
         passe_a_jour=passe_a_jour,
         erreur_passe=lu.erreur_passe,
         accroche=diff_accroche(brouillons.cv, variantes_cv, base=lu.variante_cv_de_base),
+        motivation=macros_de(brouillons.lettre.tex).get("motivation")
+        if brouillons.lettre
+        else None,
+        cvaccroche=macros_de(brouillons.cv.tex).get("cvaccroche") if brouillons.cv else None,
         modifications_de_contenu=lu.modifications_de_contenu,
         surcharges=_surcharges(lu, brouillons.lettre),
         tours=len(lu.tours),
@@ -276,7 +294,13 @@ def relire_dans_le_depot(session: Session, depot: Depot, dossier: str) -> Relect
     )
 
 
-def marquer_prete(session: Session, depot: Depot, dossier: str, horloge: Horloge) -> None:
+def marquer_prete(
+    session: Session,
+    depot: Depot,
+    dossier: str,
+    horloge: Horloge,
+    notation: Notation | None = None,
+) -> None:
     """« Marquer prête » : vérifie la Relecture, puis le Dépôt copie les PDF et commite
     « Candidature X » ; le cache des Candidatures suit aussitôt. Lève `PreteRefusee` avec ses
     motifs, `DossierInconnu`, ou les erreurs d'écriture du Dépôt. L'appelant valide la
@@ -284,8 +308,83 @@ def marquer_prete(session: Session, depot: Depot, dossier: str, horloge: Horloge
     relecture = relire_dans_le_depot(session, depot, dossier)
     if relecture.motifs_de_refus:
         raise PreteRefusee(f"« prête » refusée : {' ; '.join(relecture.motifs_de_refus)}")
+    scores = _scores_avant_prete(session, depot, dossier) if notation is not None else []
     depot.marquer_prete(dossier, horloge.aujourd_hui())
     inscrire(session, dossier, depot.suivi(dossier))
+    if notation is not None and scores:
+        try:
+            notation.noter(scores)
+        except Exception:
+            logger.exception("Dossier %s : scores de relecture non envoyés à Langfuse", dossier)
+
+
+def _scores_avant_prete(session: Session, depot: Depot, dossier: str) -> list[dict]:
+    """Les scores de relecture, lus avant que « prête » ne déplace les brouillons : aucun sans
+    trace de génération, ni quand leur calcul échoue (journalisé)."""
+    try:
+        lu = lire_dossier(session, dossier)
+        if lu is None or lu.trace is None:
+            return []
+        return scores_de_relecture(lu, depot.brouillons(dossier))
+    except Exception:
+        logger.exception("Dossier %s : scores de relecture non calculés", dossier)
+        return []
+
+
+def distance_d_edition(avant: str, apres: str) -> tuple[int, int]:
+    """La distance d'édition entre deux textes, au mot : le nombre minimal de mots à ajouter,
+    retirer ou remplacer (Levenshtein), et la longueur de référence (le plus long des deux, en
+    mots). Leur rapport, entre 0 (identiques) et 1, est la distance normalisée ; rendus
+    séparément, ils s'agrègent sans biais entre textes de longueurs différentes."""
+    a, b = avant.split(), apres.split()
+    ligne = list(range(len(b) + 1))
+    for i, mot_a in enumerate(a, start=1):
+        precedente, ligne[0] = ligne[0], i
+        for j, mot_b in enumerate(b, start=1):
+            precedente, ligne[j] = (
+                ligne[j],
+                min(ligne[j] + 1, ligne[j - 1] + 1, precedente + (mot_a != mot_b)),
+            )
+    return ligne[-1], max(len(a), len(b))
+
+
+def scores_de_relecture(lu: DossierLu, brouillons: Brouillons) -> list[dict]:
+    """Les scores Langfuse du Dossier à sa sortie de la Relecture, sur la trace de génération
+    (`lu.trace`) : le nombre de Tours de relecture (`tours_de_relecture`) et la distance
+    d'édition normalisée du texte final contre `premier_jet`, la dernière version de l'agent :
+    par macro (`distance_edition_motivation`, `distance_edition_cvaccroche`) et agrégée
+    (`distance_edition`, la somme des distances sur la somme des longueurs de référence, donc
+    pondérée par la taille des textes). Une macro sans référence ou sans texte n'est pas notée ;
+    sans aucune, pas de distance. Les identifiants sont stables par trace : renvoyés, les
+    scores se remplacent."""
+    finales = {
+        nom: valeur
+        for brouillon in (brouillons.lettre, brouillons.cv)
+        if brouillon is not None
+        for nom, valeur in macros_de(brouillon.tex).items()
+    }
+    scores: dict[str, float] = {"tours_de_relecture": len(lu.tours)}
+    distances = []
+    for macro in ("motivation", "cvaccroche"):
+        reference = getattr(lu.premier_jet, macro, None)
+        if reference is None or macro not in finales:
+            continue
+        distance, longueur = distance_d_edition(reference, finales[macro])
+        distances.append((distance, longueur))
+        scores[f"distance_edition_{macro}"] = distance / longueur if longueur else 0.0
+    if distances:
+        total = sum(longueur for _, longueur in distances)
+        scores["distance_edition"] = sum(d for d, _ in distances) / total if total else 0.0
+    return [
+        {
+            "id": f"{lu.trace}:{nom}",
+            "name": nom,
+            "traceId": lu.trace,
+            "dataType": "NUMERIC",
+            "value": float(valeur),
+        }
+        for nom, valeur in scores.items()
+    ]
 
 
 def decider_modification(
@@ -395,6 +494,53 @@ def demander_un_tour(session: Session, depot: Depot, dossier: str, retour: str) 
     ligne.erreur_tour = None
     ligne.retour_en_echec = None
     return ligne.demande
+
+
+MacroEditable = Literal["motivation", "cvaccroche"]
+"""Les textes que Théo édite directement dans la Relecture ; `\\jobtitle` n'est pas de ceux-là."""
+
+
+def editer_un_texte(
+    session: Session, depot: Depot, dossier: str, macro: MacroEditable, texte: str
+) -> bool:
+    """Édition directe de `\\motivation` (lettre) ou de `\\cvaccroche` (Variante CV) : le Dépôt
+    réécrit le brouillon, sous le verrou de la ligne du Dossier, que prend aussi un retour libre :
+    une édition ne se mêle donc pas à une régénération qui commence, et elle ne passe pas après.
+    Ce n'est pas un Tour de relecture : ni le compteur de tours, ni le numéro de demande, ni
+    `premier_jet` (la dernière version de l'agent) ne bougent. Rend vrai quand les brouillons
+    ont changé, donc à recompiler et revérifier (vérifications déterministes et Passe de
+    vérification), ce que l'appelant met en file ; faux si le texte est déjà le bon.
+
+    Lève `RelectureTerminee`, `DossierInconnu`, `EditionRefusee` (Dossier pas prêt à relire,
+    régénération en cours) ou les erreurs d'écriture du Dépôt (texte qui lit un fichier,
+    accolades non équilibrées). L'appelant valide la session."""
+    verifier_en_preparation(depot, dossier)
+    ligne = session.get(DossierEnBase, dossier, with_for_update=True)
+    if ligne is None:
+        raise DossierInconnu(dossier)
+    if ligne.statut != "pret_a_relire":
+        raise EditionRefusee(f"le Dossier de {dossier} n'est pas prêt à relire")
+    if ligne.retour_en_cours is not None:
+        raise EditionRefusee("une régénération est en cours : l'agent réécrit les brouillons")
+    brouillons = depot.brouillons(dossier)
+    texte = texte.strip()
+    if macro == "motivation":
+        macros = macros_de(brouillons.lettre.tex) if brouillons.lettre else {}
+        if macros.get("motivation") == texte:
+            return False
+        depot.ecrire_lettre(dossier, macros={**macros, "motivation": texte})
+    else:
+        cv = macros_de(brouillons.cv.tex) if brouillons.cv else {}
+        if cv.get("cvaccroche") == texte:
+            return False
+        depot.ecrire_variante_cv(
+            dossier,
+            langue=ligne.langue or "fr",
+            contenu=cv.get("contentfile", ""),
+            jobtitle=cv.get("jobtitle", ""),
+            cvaccroche=texte,
+        )
+    return True
 
 
 def annuler_le_tour(session: Session, dossier: str, demande: int, pourquoi: str) -> None:

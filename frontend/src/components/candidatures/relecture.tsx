@@ -256,6 +256,101 @@ function FormulaireDeRetour({ relecture }: { relecture: RelectureLue }) {
   );
 }
 
+type MacroEditable = "motivation" | "cvaccroche";
+
+/** Un texte édité à la main. Le brouillon de saisie repart du texte du serveur à chaque
+ * changement de celui-ci (`key` du parent), si bien qu'une régénération ou une autre édition le
+ * remplace. */
+function ChampEdite({
+  dossier,
+  macro,
+  libelle,
+  bouton,
+  valeur,
+}: {
+  dossier: string;
+  macro: MacroEditable;
+  libelle: string;
+  bouton: string;
+  valeur: string;
+}) {
+  const [texte, setTexte] = useState(valeur);
+  const edition = useAction(dossier, (nouveau: string) =>
+    api.PUT("/api/candidatures/{dossier}/textes/{macro}", {
+      params: { path: { dossier, macro } },
+      body: { texte: nouveau },
+    }),
+  );
+  const id = `edition-${macro}`;
+  return (
+    <form
+      className="flex flex-col gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        edition.action.mutate(texte.trim());
+      }}
+    >
+      <label className="text-sm" htmlFor={id}>
+        {libelle}
+      </label>
+      <textarea
+        id={id}
+        value={texte}
+        onChange={(e) => setTexte(e.target.value)}
+        rows={macro === "motivation" ? 8 : 3}
+        className="rounded-md border border-border p-2 text-sm"
+      />
+      <button
+        type="submit"
+        className={BOUTON}
+        disabled={!texte.trim() || texte.trim() === valeur.trim() || edition.action.isPending}
+      >
+        {bouton}
+      </button>
+      <MessageDErreur message={edition.erreur} />
+    </form>
+  );
+}
+
+/** L'édition directe de `\\motivation` et de `\\cvaccroche` : le brouillon est réécrit et
+ * recompilé, puis les vérifications et la Passe de vérification repartent sur le texte modifié.
+ * Ce n'est pas un Tour de relecture. Masquée pendant une régénération, qui réécrit les mêmes
+ * brouillons. */
+function EditionDirecte({ relecture }: { relecture: RelectureLue }) {
+  const dossier = relecture.dossier;
+  const enCours = !relecture.passe_a_jour && !relecture.erreur_passe;
+  return (
+    <section aria-label="Édition directe" className="flex flex-col gap-3">
+      <h3 className="font-semibold">Édition directe</h3>
+      {enCours && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Vérification en cours sur le texte modifié…
+        </p>
+      )}
+      {relecture.motivation !== null && (
+        <ChampEdite
+          key={`motivation-${relecture.motivation}`}
+          dossier={dossier}
+          macro="motivation"
+          libelle="Motivation"
+          bouton="Enregistrer la motivation"
+          valeur={relecture.motivation}
+        />
+      )}
+      {relecture.cvaccroche !== null && (
+        <ChampEdite
+          key={`cvaccroche-${relecture.cvaccroche}`}
+          dossier={dossier}
+          macro="cvaccroche"
+          libelle="Accroche du CV"
+          bouton="Enregistrer l'accroche"
+          valeur={relecture.cvaccroche}
+        />
+      )}
+    </section>
+  );
+}
+
 /** Les ajouts aux interdits stylistiques du `CLAUDE.md` proposés par l'agent : ils portent sur
  * tout le Dépôt emploi, et restent décidables après la Relecture. */
 function PropositionsDInterdit({ relecture }: { relecture: RelectureLue }) {
@@ -552,7 +647,12 @@ export function Relecture({ dossier, surPc }: { dossier: string; surPc: boolean 
   const relecture = useQuery({
     queryKey: ["relecture", dossier],
     // Pendant une régénération, l'écran se relit jusqu'à la nouvelle version.
-    refetchInterval: (requete) => (requete.state.data?.retour_en_cours ? 5000 : false),
+    // Après une édition directe, jusqu'au rapport de la Passe sur le texte modifié.
+    refetchInterval: (requete) => {
+      const lue = requete.state.data;
+      const verifie = lue?.passe_a_jour || lue?.erreur_passe || lue?.etat !== "en_preparation";
+      return lue?.retour_en_cours || (lue?.statut === "pret_a_relire" && !verifie) ? 5000 : false;
+    },
     queryFn: async () =>
       (
         await api.GET("/api/candidatures/{dossier}/relecture", {
@@ -603,6 +703,7 @@ export function Relecture({ dossier, surPc }: { dossier: string; surPc: boolean 
             <Rapport relecture={r} modifiable={modifiable} />
             <Accroche accroche={r.accroche} />
             <Propositions relecture={r} modifiable={modifiable} />
+            {modifiable && r.retour_en_cours === null && <EditionDirecte relecture={r} />}
             <TourDeRelecture relecture={r} modifiable={modifiable} />
             <Actions relecture={r} />
           </div>

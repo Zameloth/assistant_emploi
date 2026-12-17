@@ -14,6 +14,7 @@ const DOSSIER = "Pixelia_2026-12-03";
 const faux = vi.hoisted(() => ({
   relecture: null as null | Relecture,
   echecImmediat: false,
+  refusEdition: false,
   appels: [] as { methode: string; chemin: string; corps: unknown }[],
 }));
 
@@ -70,6 +71,18 @@ vi.mock("@/api/client", async (original) => {
             ? { ...p, decision: (corps as { decision: "acceptee" | "refusee" }).decision }
             : p,
         ),
+      };
+      return new Response(null, { status: 204 });
+    }
+    const texte = /\/textes\/(motivation|cvaccroche)$/.exec(chemin);
+    if (texte) {
+      if (faux.refusEdition) return Response.json({ detail: "une régénération est en cours" }, { status: 409 });
+      faux.relecture = {
+        ...relecture,
+        [texte[1]]: (corps as { texte: string }).texte,
+        passe_a_jour: false,
+        prete_possible: false,
+        motifs_de_refus: ["la Passe de vérification ne porte pas sur les brouillons actuels : la relancer"],
       };
       return new Response(null, { status: 204 });
     }
@@ -139,6 +152,8 @@ function relecture(): Relecture {
     retour_en_cours: null,
     erreur_tour: null,
     retour_en_echec: null,
+    motivation: "J'ai construit un jeu de 60 questions.",
+    cvaccroche: "Ingénieure ML junior, je les livre en production.",
     empreinte: "e1",
     version_precedente: null,
     interdits_proposes: [],
@@ -151,6 +166,7 @@ beforeEach(() => {
   faux.relecture = relecture();
   faux.appels = [];
   faux.echecImmediat = false;
+  faux.refusEdition = false;
 });
 
 describe("écran de Relecture", () => {
@@ -295,6 +311,53 @@ describe("écran de Relecture", () => {
     });
     expect(within(tour).queryByRole("button", { name: "Régénérer" })).toBeNull();
     expect(screen.getByRole("button", { name: "Marquer prête" })).toBeDisabled();
+  });
+
+  it("la motivation et l'accroche s'éditent directement, sans devenir un tour", async () => {
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+
+    const edition = await screen.findByRole("region", { name: "Édition directe" });
+    const motivation = within(edition).getByRole("textbox", { name: "Motivation" });
+    expect(motivation).toHaveValue("J'ai construit un jeu de 60 questions.");
+    expect(within(edition).getByRole("textbox", { name: "Accroche du CV" })).toHaveValue(
+      "Ingénieure ML junior, je les livre en production.",
+    );
+    expect(within(edition).getByRole("button", { name: "Enregistrer la motivation" })).toBeDisabled();
+
+    await userEvent.clear(motivation);
+    await userEvent.type(motivation, "Texte retouché.");
+    await userEvent.click(within(edition).getByRole("button", { name: "Enregistrer la motivation" }));
+
+    expect(faux.appels).toContainEqual({
+      methode: "PUT",
+      chemin: `/api/candidatures/${DOSSIER}/textes/motivation`,
+      corps: { texte: "Texte retouché." },
+    });
+    await screen.findByText(/Vérification en cours/);
+    expect(screen.getByText("Aucun tour de relecture")).toBeInTheDocument();
+  });
+
+  it("l'accroche s'enregistre à part et une édition refusée affiche sa cause", async () => {
+    faux.refusEdition = true;
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+    const edition = await screen.findByRole("region", { name: "Édition directe" });
+    const accroche = within(edition).getByRole("textbox", { name: "Accroche du CV" });
+
+    await userEvent.type(accroche, " Ajout.");
+    await userEvent.click(within(edition).getByRole("button", { name: "Enregistrer l'accroche" }));
+
+    await within(edition).findByText("une régénération est en cours");
+    expect(faux.appels.map((a) => a.chemin)).toContain(
+      `/api/candidatures/${DOSSIER}/textes/cvaccroche`,
+    );
+  });
+
+  it("pas d'édition pendant une régénération", async () => {
+    faux.relecture = { ...relecture(), retour_en_cours: "Plus court." };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+
+    await screen.findByRole("region", { name: "Tour de relecture" });
+    expect(screen.queryByRole("region", { name: "Édition directe" })).toBeNull();
   });
 
   it("montre le compteur de tours et la version précédente en diff, sans PDF", async () => {

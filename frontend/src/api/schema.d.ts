@@ -229,6 +229,8 @@ export interface paths {
          * Prete
          * @description « Marquer prête » : refusé (409, avec ses motifs) tant qu'un signalement n'a pas de geste,
          *     qu'une vérification déterministe échoue ou que la Passe de vérification n'est pas à jour.
+         *     Accepté, la distance d'édition et le nombre de Tours de relecture partent en scores à la
+         *     trace de génération Langfuse ; leur échec ne bloque pas « prête ».
          */
         post: operations["prete_api_candidatures__dossier__prete_post"];
         delete?: never;
@@ -468,6 +470,29 @@ export interface paths {
          *     Acceptée sans justification de l'agent, son geste la justifie : le Dossier est revérifié.
          */
         post: operations["decider_d_une_surcharge_api_candidatures__dossier__surcharges__macro__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidatures/{dossier}/textes/{macro}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Editer Un Texte Du Dossier
+         * @description Édition directe de `\motivation` ou de `\cvaccroche` : le brouillon est réécrit dans le
+         *     Dépôt, puis le Dossier est recompilé et revérifié (vérifications déterministes et Passe de
+         *     vérification sur le texte modifié). Ce n'est pas un Tour de relecture. Refusé (409) pendant
+         *     une régénération, hors « prêt à relire » ou une fois la Relecture terminée.
+         */
+        put: operations["editer_un_texte_du_dossier_api_candidatures__dossier__textes__macro__put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1659,6 +1684,8 @@ export interface components {
             accroche: components["schemas"]["DiffAccroche"] | null;
             /** Affirmations Etayees */
             affirmations_etayees: components["schemas"]["Affirmation"][];
+            /** Cvaccroche */
+            cvaccroche: string | null;
             /** Dossier */
             dossier: string;
             /** Empreinte */
@@ -1677,6 +1704,8 @@ export interface components {
             modifications_de_contenu: components["schemas"]["ModificationLue"][];
             /** Motifs De Refus */
             motifs_de_refus: string[];
+            /** Motivation */
+            motivation: string | null;
             /** Passe A Jour */
             passe_a_jour: boolean;
             pdf: components["schemas"]["PdfCompiles"];
@@ -1865,6 +1894,11 @@ export interface components {
             macro: string;
             /** Segments */
             segments: components["schemas"]["Segment"][];
+        };
+        /** TexteEdite */
+        TexteEdite: {
+            /** Texte */
+            texte: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -2712,6 +2746,40 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Decision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    editer_un_texte_du_dossier_api_candidatures__dossier__textes__macro__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+                macro: "motivation" | "cvaccroche";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TexteEdite"];
             };
         };
         responses: {

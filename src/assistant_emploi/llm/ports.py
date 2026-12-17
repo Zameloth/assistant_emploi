@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
@@ -39,3 +40,14 @@ class SourceModeles(Protocol):
     """
 
     def modele(self, etage: Etage, prompt: Prompt) -> Model: ...
+
+
+class Notation(Protocol):
+    """Port `Notation` : envoie des scores à la trace Langfuse d'un run (`POST /api/public/scores`,
+    en lot). Un score est le dictionnaire de l'API : `id` stable (renvoyé, il remplace),
+    `name`, `traceId`, `dataType`, `value`.
+
+    Adaptateurs : `DatasetLangfuse` (réel, `evaluation.langfuse_campagne`), faux en test. Lève
+    quand Langfuse refuse tout ou partie du lot : l'appelant décide de ce que cela coûte."""
+
+    def noter(self, scores: Sequence[dict]) -> None: ...
