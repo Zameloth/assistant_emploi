@@ -73,6 +73,7 @@ vi.mock("@/api/client", async (original) => {
       };
       return new Response(null, { status: 204 });
     }
+    if (/\/(surcharges\/[^/]+|verification)$/.test(chemin)) return new Response(null, { status: 204 });
     return Response.json({ detail: "inconnu" }, { status: 404 });
   };
   return { api: creerClient(fetchFaux) };
@@ -379,5 +380,96 @@ describe("écran de Relecture", () => {
     expect(within(tour).getByRole("textbox", { name: "Retour libre" })).toHaveValue(
       "La motivation est trop vague.",
     );
+  });
+
+  it("une surcharge acceptée peut encore être refusée ; une surcharge refusée est définitive", async () => {
+    faux.relecture = {
+      ...relecture(),
+      surcharges: [
+        { macro: "conclusion", valeur: "Au plaisir.", justification: null, decision: "acceptee" },
+        { macro: "valeur", valeur: null, justification: null, decision: "refusee" },
+      ],
+    };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+
+    const acceptee = await screen.findByRole("group", { name: "Surcharge de \\conclusion" });
+    const refusee = screen.getByRole("group", { name: "Surcharge de \\valeur" });
+    within(acceptee).getByText("Acceptée");
+    expect(within(acceptee).queryByRole("button", { name: "Accepter" })).toBeNull();
+    expect(within(refusee).queryByRole("button")).toBeNull();
+
+    await userEvent.click(within(acceptee).getByRole("button", { name: "Refuser" }));
+
+    await waitFor(() =>
+      expect(faux.appels).toContainEqual({
+        methode: "POST",
+        chemin: `/api/candidatures/${DOSSIER}/surcharges/conclusion`,
+        corps: { decision: "refusee" },
+      }),
+    );
+  });
+
+  it("une modification de contenu déjà décidée reste non révisable, contrairement à une surcharge", async () => {
+    faux.relecture = {
+      ...relecture(),
+      modifications_de_contenu: [
+        {
+          id: 1,
+          fichier: "cv/cv_fr_ml.tex",
+          justification: "Plus précis.",
+          diff: "-a +b",
+          avant: "a",
+          apres: "b",
+          proposee_le: "2026-12-04T09:00:00Z",
+          statut: "acceptee",
+        },
+      ],
+    };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+
+    const groupe = await screen.findByRole("group", { name: "Modification de cv/cv_fr_ml.tex" });
+
+    within(groupe).getByText("Acceptée");
+    expect(within(groupe).queryByRole("button")).toBeNull();
+  });
+
+  const RELANCER = { name: "Relancer la vérification" };
+
+  it("pas de « Relancer la vérification » quand tout passe et que la passe est à jour", async () => {
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+    await screen.findByRole("region", { name: "Rapport de vérification" });
+
+    expect(screen.queryByRole("button", RELANCER)).toBeNull();
+  });
+
+  it.each(["echec", "non_evalue"] as const)(
+    "« Relancer la vérification » est proposé quand une vérification est %s, passe à jour",
+    async (status) => {
+      faux.relecture = {
+        ...relecture(),
+        rapport: { checks: [{ id: "compilation", status, details: [] }], avertissements: [], reussi: false },
+      };
+      await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+
+      await userEvent.click(await screen.findByRole("button", RELANCER));
+
+      await waitFor(() =>
+        expect(faux.appels.map((a) => a.chemin)).toContain(
+          `/api/candidatures/${DOSSIER}/verification`,
+        ),
+      );
+    },
+  );
+
+  it("« Relancer la vérification » n'est pas proposé une fois la Candidature abandonnée", async () => {
+    faux.relecture = {
+      ...relecture(),
+      etat: "abandonnee",
+      rapport: { checks: [{ id: "compilation", status: "echec", details: [] }], avertissements: [], reussi: false },
+    };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+    await screen.findByRole("region", { name: "Rapport de vérification" });
+
+    expect(screen.queryByRole("button", RELANCER)).toBeNull();
   });
 });

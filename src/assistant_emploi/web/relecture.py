@@ -34,6 +34,7 @@ from assistant_emploi.redaction.relecture import (
     enregistrer_geste,
     marquer_prete,
     relire_dans_le_depot,
+    verifier_en_preparation,
 )
 from assistant_emploi.travaux import (
     mettre_en_file_regeneration_dossier,
@@ -191,12 +192,14 @@ async def decider_d_une_surcharge(
     depot: Annotated[Depot, Depends(get_depot)],
     job_queue: Annotated[App, Depends(get_job_queue)],
 ) -> None:
-    """Accepte ou refuse une surcharge justifiée de la lettre (`accroche`, `valeur`,
-    `conclusion`). Refusée, elle est retirée de la lettre, puis le Dossier est recompilé et
-    revérifié."""
+    """Accepte ou refuse une surcharge de la lettre (`accroche`, `valeur`, `conclusion`).
+    Refusée, elle est retirée de la lettre, puis le Dossier est recompilé et revérifié.
+    Acceptée sans justification de l'agent, son geste la justifie : le Dossier est revérifié."""
 
     try:
-        await run_in_threadpool(decider_surcharge, session, depot, dossier, macro, body.decision)
+        a_reverifier = await run_in_threadpool(
+            decider_surcharge, session, depot, dossier, macro, body.decision
+        )
     except (
         RelectureTerminee,
         DossierInconnu,
@@ -207,7 +210,7 @@ async def decider_d_une_surcharge(
         session.rollback()
         raise erreur_http(erreur, _STATUTS) from erreur
     session.commit()
-    if body.decision == "refusee":
+    if a_reverifier:
         await mettre_en_file_verification_dossier(job_queue, dossier)
 
 
@@ -215,12 +218,18 @@ async def decider_d_une_surcharge(
 async def relancer_la_verification(
     dossier: str,
     session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
     job_queue: Annotated[App, Depends(get_job_queue)],
 ) -> None:
     """Remet en file les vérifications et la Passe de vérification du Dossier, sur ses
-    brouillons tels qu'ils sont (après un échec de la passe, ou une passe périmée)."""
+    brouillons tels qu'ils sont (après un échec de la passe, une passe périmée ou une
+    vérification en échec). 409 si la Candidature n'est plus en préparation."""
     if await run_in_threadpool(lire_dossier, session, dossier) is None:
         raise HTTPException(404, f"aucun Dossier de candidature pour {dossier}")
+    try:
+        await run_in_threadpool(verifier_en_preparation, depot, dossier)
+    except (RelectureTerminee, *ERREURS_DU_DEPOT) as erreur:
+        raise erreur_http(erreur, _STATUTS) from erreur
     await mettre_en_file_verification_dossier(job_queue, dossier)
 
 

@@ -171,6 +171,10 @@ _Avoid_: lettre étendue
 L'examen du Dossier de candidature par Théo avant « prête » : PDF compilés, rapport de vérification, diff de l'accroche par rapport à la Variante CV de base, propositions de l'agent à accepter ou refuser. « Marquer prête » exige un geste sur chaque Signalement et la réussite des vérifications déterministes.
 _Avoid_: validation, revue
 
+**Surcharge**:
+Un paragraphe de la lettre (`accroche`, `valeur` ou `conclusion`) que l'agent réécrit à la place du texte par défaut du template. Elle est justifiée par l'agent, d'office (conclusion hors CDI, lettre d'une autre langue que le template) ou par Théo qui l'accepte en Relecture ; refusée, elle est retirée de la lettre.
+_Avoid_: override, réécriture
+
 **Signalement**:
 Une affirmation que la Passe de vérification juge non étayée ou interdite ; en Relecture, Théo lui donne un geste : À corriger, Faux signalement ou Fait nouveau, enregistré pour l'évaluation de la passe.
 _Avoid_: alerte, warning

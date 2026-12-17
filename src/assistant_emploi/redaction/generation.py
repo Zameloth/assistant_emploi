@@ -66,6 +66,7 @@ from assistant_emploi.redaction.dossier import (
 from assistant_emploi.redaction.latex import analyser_source, macros_de
 from assistant_emploi.redaction.modeles import Citation, EntreeVerification, OffreVisee
 from assistant_emploi.redaction.models import (
+    DecisionSurProposition,
     DossierEnBase,
     ModificationDeContenu,
     TourDeRelecture,
@@ -241,6 +242,10 @@ class GenerateurDossier:
         brouillons tels qu'ils sont, après une édition directe, sans rien rédiger : les
         rapports sont remplacés, le premier jet et les citations de la rédaction restent.
 
+        La Passe (un appel LLM) ne tourne pas si elle a réussi sur ces mêmes brouillons
+        (`DossierLu.passe_a_jour`, sans échec depuis) : son rapport est gardé. Seuls les
+        brouillons en décident : un changement des Fiches projet ou du CLAUDE.md ne la relance pas.
+
         Ne fait rien, et rend le Dossier tel quel, hors d'un Dossier « prêt à relire » dont
         la Candidature est « en préparation » : avant, la génération vérifiera elle-même ;
         après, le texte n'est plus censé changer.
@@ -259,9 +264,18 @@ class GenerateurDossier:
         contexte = await asyncio.to_thread(self._depot.contexte_redaction, dossier)
         brouillons = await asyncio.to_thread(self._depot.brouillons, dossier)
         rapport = await self._verifier(
-            dossier, offre, contexte, brouillons, lu.citations, lu.justifications
+            dossier,
+            offre,
+            contexte,
+            brouillons,
+            lu.citations,
+            lu.justifications,
+            lu.decisions_surcharges,
         )
-        passe = await self._passer(dossier, contexte, brouillons)
+        if lu.passe is not None and lu.erreur_passe is None and lu.passe_a_jour(brouillons):
+            passe = lu.passe
+        else:
+            passe = await self._passer(dossier, contexte, brouillons)
         lu = await asyncio.to_thread(
             self._enregistrer_les_rapports, dossier, brouillons, rapport, passe
         )
@@ -359,7 +373,8 @@ class GenerateurDossier:
     async def _rediger_et_verifier(
         self, dossier: str, offre_id: int, offre: OffreVisee, tour: _Tour | None = None
     ) -> tuple[ContexteRedaction, _Redaction, RapportVerification]:
-        """Le contexte lu au Dépôt, le run de l'agent, puis les vérifications déterministes."""
+        """Le contexte lu au Dépôt, le run de l'agent, puis les vérifications déterministes :
+        une nouvelle version n'a encore aucune décision de Théo sur ses surcharges."""
         contexte = await asyncio.to_thread(self._depot.contexte_redaction, dossier)
         redaction = await self._rediger(dossier, offre_id, offre, contexte, tour)
         rapport = await self._verifier(
@@ -369,6 +384,7 @@ class GenerateurDossier:
             redaction.brouillons,
             redaction.sortie.citations,
             redaction.sortie.justifications,
+            {},
         )
         return contexte, redaction, rapport
 
@@ -409,6 +425,7 @@ class GenerateurDossier:
         brouillons: Brouillons,
         citations: list[Citation],
         justifications: dict[str, str],
+        decisions_surcharges: dict[str, DecisionSurProposition],
     ) -> RapportVerification:
         """Les vérifications déterministes, après compilation des brouillons."""
         compilations = await asyncio.to_thread(self._depot.compiler_brouillons, dossier)
@@ -421,6 +438,7 @@ class GenerateurDossier:
                 fiches=contexte.fiches_projet,
                 termes_interdits=termes_pas_d_experience(contexte.claude_md),
                 justifications=justifications,
+                decisions_surcharges=decisions_surcharges,
                 compilations=compilations,
                 template_lettre=contexte.template_lettre,
             )
@@ -473,8 +491,9 @@ class GenerateurDossier:
         passe: RapportPasse | BaseException,
     ) -> None:
         """Ce que la génération et le Tour de relecture enregistrent de la même façon : les
-        brouillons, le premier jet, la trace, les rapports, la sortie de l'agent et les
-        modifications de contenu qu'il propose."""
+        brouillons, le premier jet, la trace, les rapports, la sortie de l'agent (les décisions
+        sur les surcharges de l'ancienne version sont remises à zéro) et les modifications de
+        contenu qu'il propose."""
         maintenant = self._horloge.maintenant().astimezone(UTC)
         brouillons = redaction.brouillons
         ligne.variante_cv = brouillons.cv.chemin if brouillons.cv else None
@@ -484,6 +503,7 @@ class GenerateurDossier:
         ligne.rapport = rapport.model_dump(mode="json")
         _noter_la_passe(ligne, brouillons, passe)
         ligne.justifications = redaction.sortie.justifications
+        ligne.decisions_surcharges = None
         ligne.citations = [c.model_dump() for c in redaction.sortie.citations]
         ligne.version_prompt = self._prompt.version
         ligne.modele = self._socle.nom_du_modele(self._prompt, etage=Etage.REDACTION)
@@ -550,7 +570,6 @@ class GenerateurDossier:
             ligne.version_relue = None
             ligne.erreur_tour = None
             ligne.retour_en_echec = None
-            ligne.decisions_surcharges = None
             self._noter_la_redaction(session, ligne, contexte, redaction, rapport, passe)
         return self._lire(dossier), True
 

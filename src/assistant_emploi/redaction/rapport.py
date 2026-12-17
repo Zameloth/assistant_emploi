@@ -205,3 +205,7 @@ class RapportPasse(BaseModel):
         if not self.affirmations:
             return 0.0
         return len(self.signalements) / len(self.affirmations)
+
+
+DecisionSurProposition = Literal["acceptee", "refusee"]
+"""La décision de Théo sur une proposition de l'agent (modification de contenu, surcharge)."""

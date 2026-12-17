@@ -126,6 +126,33 @@ def test_une_surcharge_sans_justification_echoue_et_avec_justification_passe():
     assert avec.status == CheckStatus.OK
 
 
+def test_une_surcharge_acceptee_par_theo_vaut_justification():
+    lettre = _avec_surcharge("conclusion")
+
+    acceptee = check(
+        verifier(lettre=lettre, decisions_surcharges={"conclusion": "acceptee"}),
+        CheckId.MACROS_AUTORISEES,
+    )
+    sans_decision = check(verifier(lettre=lettre), CheckId.MACROS_AUTORISEES)
+    autre_macro = check(
+        verifier(lettre=lettre, decisions_surcharges={"valeur": "acceptee"}),
+        CheckId.MACROS_AUTORISEES,
+    )
+
+    assert acceptee.status == CheckStatus.OK
+    assert sans_decision.status == CheckStatus.ECHEC
+    assert autre_macro.status == CheckStatus.ECHEC
+
+
+def test_une_surcharge_refusee_ne_vaut_pas_justification():
+    c = check(
+        verifier(lettre=_avec_surcharge("valeur"), decisions_surcharges={"valeur": "refusee"}),
+        CheckId.MACROS_AUTORISEES,
+    )
+
+    assert c.status == CheckStatus.ECHEC
+
+
 def test_une_justification_vide_ne_compte_pas():
     c = check(
         verifier(lettre=_avec_surcharge("valeur"), justifications={"valeur": "  "}),

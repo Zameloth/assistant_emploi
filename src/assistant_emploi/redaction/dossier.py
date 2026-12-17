@@ -97,7 +97,8 @@ class DossierLu(BaseModel):
     variante_cv_de_base: str | None
     """La Variante CV de base de l'accroche, fixée à la génération."""
     decisions_surcharges: dict[str, DecisionSurProposition]
-    """La décision de Théo sur chaque surcharge justifiée de la lettre, par macro."""
+    """La décision de Théo sur chaque surcharge de la lettre, par macro ; acceptée, elle la
+    justifie."""
     tours: list[TourLu]
     """Les Tours de relecture, du premier au dernier : leur nombre est le compteur de tours."""
     retour_en_cours: str | None

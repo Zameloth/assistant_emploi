@@ -54,6 +54,7 @@ from assistant_emploi.redaction.generation import (
     RedactionAReprendre,
     exemples_de_style,
 )
+from assistant_emploi.redaction.models import DossierEnBase
 from assistant_emploi.redaction.outils import toolset_redaction
 from assistant_emploi.redaction.relecture import (
     abandonner,
@@ -390,6 +391,83 @@ def test_une_edition_relance_les_verifications_et_la_passe_sur_le_texte_modifie_
     assert tirets.status == "echec"
     assert lu.premier_jet.motivation == MOTIVATION
     assert lu.citations[0].fiche_id == "assistant_recherche_documentaire"
+
+
+def test_une_surcharge_acceptee_en_relecture_est_justifiee_a_la_reverification(
+    engine, service, generateur
+):
+    dossier = _je_postule(engine, service)
+    asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE)).generer(dossier))
+    service.ecrire_lettre(
+        dossier,
+        macros={
+            "entreprise": "Pixelia",
+            "poste": "Ingénieur ML junior",
+            "motivation": MOTIVATION,
+            "valeur": "Je mesure avant d'optimiser.",
+        },
+    )
+
+    def macros_autorisees():
+        lu = asyncio.run(generateur(AgentJoue([], SORTIE)).reverifier(dossier))
+        return next(c for c in lu.rapport.checks if c.id == "macros_autorisees")
+
+    assert macros_autorisees().status == "echec"
+    with Session(engine) as session, session.begin():
+        decider_surcharge(session, service, dossier, "valeur", "acceptee")
+
+    assert macros_autorisees().status == "ok"
+
+
+def test_une_nouvelle_generation_remet_a_zero_les_decisions_sur_les_surcharges(
+    engine, service, generateur
+):
+    dossier = _je_postule(engine, service)
+    asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE)).generer(dossier))
+    with Session(engine) as session, session.begin():
+        ligne = session.get_one(DossierEnBase, dossier)
+        ligne.statut = "en_attente"
+        ligne.decisions_surcharges = {"conclusion": "acceptee"}
+
+    lu = asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE)).generer(dossier))
+
+    assert lu.statut == "pret_a_relire"
+    assert lu.decisions_surcharges == {}
+
+
+def test_une_reverification_sans_changement_des_brouillons_ne_relance_pas_la_passe(
+    engine, service, generateur
+):
+    dossier = _je_postule(engine, service)
+    avant = asyncio.run(
+        generateur(AgentJoue(_ecritures(dossier), SORTIE, affirmations=[INVENTEE])).generer(dossier)
+    )
+    agent = AgentJoue([], SORTIE, affirmations=[])
+
+    lu = asyncio.run(generateur(agent).reverifier(dossier))
+
+    assert agent.verifie == []
+    assert lu.passe == avant.passe
+    assert lu.passe_a_jour(service.brouillons(dossier))
+    assert lu.rapport is not None
+
+
+def test_une_reverification_relance_la_passe_quand_la_precedente_a_echoue(
+    engine, service, generateur
+):
+    dossier = _je_postule(engine, service)
+    asyncio.run(
+        generateur(
+            AgentJoue(_ecritures(dossier), SORTIE, panne_passe=ValueError("illisible"))
+        ).generer(dossier)
+    )
+    agent = AgentJoue([], SORTIE, affirmations=[INVENTEE])
+
+    lu = asyncio.run(generateur(agent).reverifier(dossier))
+
+    assert len(agent.verifie) == 1
+    assert lu.erreur_passe is None
+    assert [a.affirmation for a in lu.passe.signalements] == [INVENTEE["affirmation"]]
 
 
 def _editer(service, dossier: str, motivation: str) -> None:
