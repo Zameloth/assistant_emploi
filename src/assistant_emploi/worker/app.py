@@ -49,6 +49,7 @@ from assistant_emploi.travaux import (
     NOM_TRAVAIL_GENERATION_DOSSIER,
     NOM_TRAVAIL_LECTURE_ALERTES,
     NOM_TRAVAIL_PRECHARGEMENT_QUESTIONS,
+    NOM_TRAVAIL_REGENERATION_DOSSIER,
     NOM_TRAVAIL_REPONSE,
     NOM_TRAVAIL_VERIFICATION_DOSSIER,
     adequations_depuis_un_fil,
@@ -256,6 +257,15 @@ def construire_app(
     async def verifier_dossier(dossier: str) -> None:
         """Relance les vérifications et la Passe de vérification après une édition directe."""
         await generateur_dossier().reverifier(dossier)
+
+    @app.task(name=NOM_TRAVAIL_REGENERATION_DOSSIER)
+    async def regenerer_dossier(dossier: str) -> None:
+        """Termine un Tour de relecture : régénère le Dossier avec le retour libre de Théo. Un
+        échec est noté sur le Dossier, sans reprise : Théo redonne son retour. Si la Passe de
+        vérification a échoué, elle est remise en file seule."""
+        lu = await generateur_dossier().regenerer(dossier)
+        if lu.statut == "pret_a_relire" and lu.erreur_passe is not None:
+            await mettre_en_file_verification_dossier(app, dossier)
 
     @app.task(name=NOM_TRAVAIL_REPONSE, retry=REPRISE_REPONSE)
     async def repondre(question_id: int) -> None:

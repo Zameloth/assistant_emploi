@@ -17,6 +17,9 @@ NOM_TRAVAIL_GENERATION_DOSSIER = "redaction.generer_dossier"
 NOM_TRAVAIL_VERIFICATION_DOSSIER = "redaction.verifier_dossier"
 """Relance les vérifications et la Passe de vérification d'un Dossier édité ; argument :
 `dossier`."""
+NOM_TRAVAIL_REGENERATION_DOSSIER = "redaction.regenerer_dossier"
+"""Régénère le Dossier de candidature après un retour libre de Théo (Tour de relecture) ;
+argument : `dossier`."""
 NOM_TRAVAIL_REPONSE = "redaction.repondre"
 """Génère et vérifie la Réponse à une Question de formulaire ; argument : `question_id`."""
 NOM_TRAVAIL_PRECHARGEMENT_QUESTIONS = "redaction.precharger_questions"
@@ -111,6 +114,22 @@ async def mettre_en_file_verification_dossier(job_queue: App, dossier: str) -> i
     tache = job_queue.configure_task(
         name=NOM_TRAVAIL_VERIFICATION_DOSSIER,
         queueing_lock=f"verification:{dossier}",
+        lock=f"dossier:{dossier}",
+    )
+    try:
+        return await tache.defer_async(dossier=dossier)
+    except AlreadyEnqueued:
+        return None
+
+
+async def mettre_en_file_regeneration_dossier(job_queue: App, dossier: str) -> int | None:
+    """Met en file la régénération d'un Tour de relecture ; `None` si elle y attend déjà : elle
+    lira le dernier retour quand elle tournera. Elle partage le verrou de la génération et de
+    la vérification : une seule rédaction du Dossier à la fois, donc deux régénérations ne
+    mélangent jamais leurs brouillons."""
+    tache = job_queue.configure_task(
+        name=NOM_TRAVAIL_REGENERATION_DOSSIER,
+        queueing_lock=f"regeneration:{dossier}",
         lock=f"dossier:{dossier}",
     )
     try:

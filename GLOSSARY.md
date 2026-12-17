@@ -176,8 +176,12 @@ Une affirmation que la Passe de vérification juge non étayée ou interdite ; e
 _Avoid_: alerte, warning
 
 **Tour de relecture**:
-Un retour libre de Théo sur le Dossier de candidature, suivi d'une régénération ; le nombre de tours mesure la qualité de la rédaction.
+Un retour libre de Théo sur la Variante CV et la lettre du Dossier de candidature, suivi d'une régénération ; la version relue reste consultable, et le nombre de tours mesure la qualité de la rédaction. Le retour sur une Réponse n'en est pas un.
 _Avoid_: itération, round
+
+**Interdit stylistique**:
+Une formule ou une tournure que les lettres doivent éviter, listée dans la section « Interdits stylistiques » du `CLAUDE.md` du Dépôt emploi. Un Tour de relecture sur une remarque de style peut en faire proposer un par l'agent ; il n'est ajouté que si Théo l'accepte.
+_Avoid_: règle de style (les règles de style disent quoi faire, les interdits quoi éviter)
 
 **Variante CV**:
 Une déclinaison du CV LaTeX (fichier `cv_*.tex`) orientée vers un type de poste ou une Offre.

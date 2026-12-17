@@ -52,10 +52,13 @@ from assistant_emploi.redaction.generation import (
     RedactionAReprendre,
     exemples_de_style,
 )
+from assistant_emploi.redaction.models import DossierEnBase
 from assistant_emploi.redaction.outils import toolset_redaction
+from assistant_emploi.redaction.relecture import demander_un_tour
 from assistant_emploi.suivi.candidatures import creer_candidature
 from assistant_emploi.travaux import (
     mettre_en_file_generation_dossier,
+    mettre_en_file_regeneration_dossier,
     mettre_en_file_verification_dossier,
 )
 from assistant_emploi.worker.app import construire_app
@@ -105,8 +108,12 @@ class AgentJoue:
         puis: list[tuple[str, dict[str, Any]]] | None = None,
         affirmations: list[dict[str, Any]] | None = None,
         panne_passe: Exception | None = None,
+        pendant=None,
+        panne_apres_ecriture: Exception | None = None,
     ):
+        self.panne_apres_ecriture = panne_apres_ecriture
         self.panne_passe = panne_passe
+        self.pendant = pendant
         self.appels = appels
         self.affirmations = affirmations or []
         self.verifie: list[str] = []
@@ -125,6 +132,8 @@ class AgentJoue:
         def repondre(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
             if len(messages) == 1:
                 self.runs += 1
+                if self.pendant is not None:
+                    self.pendant()
             if self.panne is not None:
                 raise self.panne
             self.instructions = info.instructions
@@ -134,6 +143,8 @@ class AgentJoue:
             retours = [p for p in messages[-1].parts if isinstance(p, ToolReturnPart)]
             if not retours:
                 return ModelResponse(parts=[ToolCallPart(nom, args) for nom, args in self.appels])
+            if self.panne_apres_ecriture is not None:
+                raise self.panne_apres_ecriture
             if self.puis and len(messages) == 3:
                 return ModelResponse(parts=[ToolCallPart(nom, args) for nom, args in self.puis])
             self.retours = retours
@@ -880,6 +891,40 @@ def test_de_bout_en_bout_une_offre_en_anglais_utilise_le_contenu_anglais(
     assert lu.passe.affirmations, "la Passe de vérification a suivi la génération"
 
 
+@pytest.mark.tex
+@avec_tex
+def test_de_bout_en_bout_un_tour_de_relecture_regenere_le_dossier_sur_cassettes(
+    engine, service, url_service, tmp_path
+):
+    """La génération rejoue ses cassettes, inchangées ; la régénération a les siennes (#61)."""
+    offre = next(
+        o
+        for o in load_golden_set(PERSONA / "evaluation" / "golden_set")
+        if o.id == "01_lumen_ml_engineer_junior"
+    )
+    dossier = _je_postule(
+        engine, service, entreprise=offre.entreprise, titre=offre.intitule, texte=offre.texte
+    )
+    generateur = _generateur_sur_cassettes(engine, service, url_service)
+    avant = asyncio.run(generateur.generer(dossier))
+    retour = (
+        "Le ton est trop convenu : pas de formule comme « je suis convaincue que », va droit "
+        "au fait et cite le jeu d'évaluation dès la première phrase de la motivation."
+    )
+    _retour(engine, service, dossier, retour)
+
+    lu = asyncio.run(generateur.regenerer(dossier))
+
+    [tour] = lu.tours
+    assert (tour.numero, tour.retour, tour.avant) == (1, retour, avant.premier_jet)
+    assert tour.interdit_propose, "un retour de style fait proposer un interdit stylistique"
+    assert lu.premier_jet != avant.premier_jet
+    assert lu.premier_jet.motivation in service.brouillons(dossier).lettre.tex
+    assert lu.rapport.reussi, lu.rapport.model_dump_json(indent=2)
+    assert lu.passe_a_jour(service.brouillons(dossier))
+    assert _templates(tmp_path / "depot" / "clone") == _templates(PERSONA)
+
+
 def test_une_offre_sans_entreprise_connue_est_decrite_comme_inconnue_a_la_redaction():
     from datetime import date
 
@@ -916,3 +961,157 @@ def test_la_redaction_lit_le_texte_complet_meme_plus_court_qu_une_description_pa
 
     assert court in agent.message
     assert "Description partielle" not in agent.message
+
+
+# --- Tours de relecture (#61) : un retour libre de Théo, puis `GenerateurDossier.regenerer` ---
+
+RETOUR = "Le paragraphe de motivation est trop vague : parle du jeu d'évaluation."
+MOTIVATION_DU_TOUR = (
+    "Pour évaluer un assistant de recherche documentaire, j'ai construit un jeu de 60 "
+    "questions, et je veux mesurer vos modèles de vision avec la même exigence."
+)
+
+
+def _retour(engine, service, dossier: str, retour: str = RETOUR) -> None:
+    with Session(engine) as session, session.begin():
+        demander_un_tour(session, service, dossier, retour)
+
+
+def test_un_retour_libre_regenere_le_dossier_compte_un_tour_et_garde_la_version_precedente(
+    engine, service, generateur
+):
+    dossier = _je_postule(engine, service)
+    asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE)).generer(dossier))
+    _retour(engine, service, dossier)
+    agent = AgentJoue(_ecritures(dossier, motivation=MOTIVATION_DU_TOUR), SORTIE)
+
+    lu = asyncio.run(generateur(agent).regenerer(dossier))
+
+    assert RETOUR in agent.message
+    [tour] = lu.tours
+    assert (tour.numero, tour.retour) == (1, RETOUR)
+    assert tour.avant.motivation == MOTIVATION
+    assert tour.avant.jobtitle == "Ingénieure ML junior"
+    assert lu.premier_jet.motivation == MOTIVATION_DU_TOUR
+    assert MOTIVATION_DU_TOUR in service.brouillons(dossier).lettre.tex
+    assert lu.retour_en_cours is None
+    assert lu.statut == "pret_a_relire"
+
+
+def test_un_retour_donne_pendant_la_regeneration_la_perime_sans_melanger_les_versions(
+    engine, service, generateur
+):
+    dossier = _je_postule(engine, service)
+    asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE)).generer(dossier))
+    _retour(engine, service, dossier)
+    second = "Finalement, garde la motivation telle quelle et raccourcis l'accroche."
+    perimee = AgentJoue(
+        _ecritures(dossier, motivation=MOTIVATION_DU_TOUR),
+        SORTIE,
+        pendant=lambda: _retour(engine, service, dossier, second),
+    )
+
+    lu = asyncio.run(generateur(perimee).regenerer(dossier))
+
+    assert (lu.tours, lu.retour_en_cours) == ([], second)
+    assert lu.premier_jet.motivation == MOTIVATION
+    assert MOTIVATION_DU_TOUR not in service.brouillons(dossier).lettre.tex
+    agent = AgentJoue(_ecritures(dossier), SORTIE)
+    lu = asyncio.run(generateur(agent).regenerer(dossier))
+    [tour] = lu.tours
+    assert (tour.numero, tour.retour, tour.avant.motivation) == (1, second, MOTIVATION)
+    assert second in agent.message and RETOUR not in agent.message
+
+
+def test_une_regeneration_en_echec_garde_le_dossier_courant_et_note_sa_cause(
+    engine, service, generateur
+):
+    dossier = _je_postule(engine, service)
+    avant = asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE)).generer(dossier))
+    brouillons = service.brouillons(dossier)
+    _retour(engine, service, dossier)
+    agent = AgentJoue(
+        _ecritures(dossier, motivation=MOTIVATION_DU_TOUR),
+        SORTIE,
+        panne_apres_ecriture=ModelAPIError("faux", "503"),
+    )
+
+    lu = asyncio.run(generateur(agent).regenerer(dossier))
+
+    assert service.brouillons(dossier) == brouillons
+    assert (lu.statut, lu.tours, lu.retour_en_cours) == ("pret_a_relire", [], None)
+    assert lu.erreur_tour.startswith("ModelAPIError")
+    assert (lu.premier_jet, lu.passe, lu.rapport) == (avant.premier_jet, avant.passe, avant.rapport)
+    assert lu.passe_a_jour(service.brouillons(dossier))
+
+
+def test_une_remarque_de_style_fait_proposer_un_interdit_stylistique_le_prompt_ne_change_qu_alors(
+    engine, service, generateur
+):
+    dossier = _je_postule(engine, service)
+    premier = AgentJoue(_ecritures(dossier), SORTIE)
+    asyncio.run(generateur(premier).generer(dossier))
+    _retour(engine, service, dossier, "Pas de « je suis convaincue que », c'est creux.")
+    interdit = "« je suis convaincue que » en ouverture de phrase"
+    agent = AgentJoue(_ecritures(dossier), {**SORTIE, "interdit_stylistique": interdit})
+
+    lu = asyncio.run(generateur(agent).regenerer(dossier))
+
+    [tour] = lu.tours
+    assert (tour.interdit_propose, tour.decision_interdit) == (interdit, None)
+    assert "## Tour de relecture" in agent.instructions
+    assert "## Tour de relecture" not in premier.instructions
+    assert agent.instructions.startswith(premier.instructions)
+
+
+def test_la_regeneration_d_un_tour_de_relecture_tourne_dans_le_worker(engine):
+    connector = InMemoryConnector()
+    file = App(connector=connector)
+    regeneres = []
+
+    class GenerateurQuiRegenere:
+        async def regenerer(self, dossier: str):
+            regeneres.append(dossier)
+            return Mock(statut="pret_a_relire", erreur_passe="ModelAPIError : 503")
+
+        async def reverifier(self, dossier: str):
+            pass
+
+    worker = construire_app(connector, Mock(), (), generateur_dossier=GenerateurQuiRegenere)
+
+    async def scenario():
+        async with file.open_async():
+            await mettre_en_file_regeneration_dossier(file, "Pixelia_2026-12-04")
+        await worker.run_worker_async(wait=False, install_signal_handlers=False)
+
+    asyncio.run(scenario())
+
+    assert regeneres == ["Pixelia_2026-12-04"]
+    assert [(j["task_name"], j["status"]) for j in connector.jobs.values()] == [
+        ("redaction.regenerer_dossier", "succeeded"),
+        ("redaction.verifier_dossier", "succeeded"),
+    ]
+
+
+def test_apres_un_tour_les_surcharges_de_la_nouvelle_lettre_attendent_une_nouvelle_decision(
+    engine, service, generateur
+):
+    """Les décisions portaient sur la lettre d'avant ; les modifications de contenu proposées,
+    elles, visent les fichiers de contenu et restent."""
+    dossier = _je_postule(engine, service)
+    proposee = {
+        "fichier": "fr_content",
+        "avant": "\\item Python, SQL",
+        "apres": "\\item Python, SQL, PyTorch",
+        "justification": "L'Offre met PyTorch en avant.",
+    }
+    agent = AgentJoue(_ecritures(dossier), {**SORTIE, "modifications_de_contenu": [proposee]})
+    asyncio.run(generateur(agent).generer(dossier))
+    with Session(engine) as session, session.begin():
+        session.get_one(DossierEnBase, dossier).decisions_surcharges = {"accroche": "refusee"}
+    _retour(engine, service, dossier)
+
+    lu = asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE)).regenerer(dossier))
+
+    assert lu.decisions_surcharges == {}
+    assert [m.statut for m in lu.modifications_de_contenu] == ["proposee"]

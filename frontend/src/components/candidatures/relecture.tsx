@@ -150,6 +150,34 @@ function Rapport({ relecture, modifiable }: { relecture: RelectureLue; modifiabl
   );
 }
 
+type SegmentLu = NonNullable<RelectureLue["accroche"]>["segments"][number];
+
+/** Un diff mot à mot : les ajouts soulignés en vert, les retraits barrés en rouge. */
+function Segments({ segments }: { segments: SegmentLu[] }) {
+  return (
+    <>
+      {segments.map((s, i) => {
+        const espace = i > 0 ? " " : "";
+        if (s.type === "ajout")
+          return (
+            <span key={i}>
+              {espace}
+              <ins className="bg-green-100 no-underline">{s.texte}</ins>
+            </span>
+          );
+        if (s.type === "retrait")
+          return (
+            <span key={i}>
+              {espace}
+              <del className="bg-red-100 text-muted-foreground">{s.texte}</del>
+            </span>
+          );
+        return <span key={i}>{espace + s.texte}</span>;
+      })}
+    </>
+  );
+}
+
 function Accroche({ accroche }: { accroche: RelectureLue["accroche"] }) {
   if (!accroche) return null;
   return (
@@ -159,25 +187,125 @@ function Accroche({ accroche }: { accroche: RelectureLue["accroche"] }) {
         {accroche.base ? `Par rapport à ${accroche.base}` : "Aucune Variante CV de base"}
       </p>
       <p className="mt-1">
-        {accroche.segments.map((s, i) => {
-          const espace = i > 0 ? " " : "";
-          if (s.type === "ajout")
-            return (
-              <span key={i}>
-                {espace}
-                <ins className="bg-green-100 no-underline">{s.texte}</ins>
-              </span>
-            );
-          if (s.type === "retrait")
-            return (
-              <span key={i}>
-                {espace}
-                <del className="bg-red-100 text-muted-foreground">{s.texte}</del>
-              </span>
-            );
-          return <span key={i}>{espace + s.texte}</span>;
-        })}
+        <Segments segments={accroche.segments} />
       </p>
+    </section>
+  );
+}
+
+const LIBELLES_DES_TEXTES: Record<string, string> = {
+  motivation: "Motivation",
+  cvaccroche: "Accroche du CV",
+  jobtitle: "Intitulé du CV",
+};
+
+/** Le Tour de relecture : un retour libre fait régénérer la Variante CV et la lettre ; la
+ * version précédente se compare aux brouillons, et l'agent peut proposer un interdit
+ * stylistique pour le `CLAUDE.md`. */
+function TourDeRelecture({
+  relecture,
+  modifiable,
+}: {
+  relecture: RelectureLue;
+  modifiable: boolean;
+}) {
+  const dossier = relecture.dossier;
+  const [retour, setRetour] = useState("");
+  const regeneration = useAction(dossier, (texte: string) =>
+    api.POST("/api/candidatures/{dossier}/retour", {
+      params: { path: { dossier } },
+      body: { retour: texte },
+    }),
+  );
+  const interdit = useAction(
+    dossier,
+    ({ numero, decision }: { numero: number; decision: Decision }) =>
+      api.POST("/api/candidatures/{dossier}/tours/{numero}/interdit", {
+        params: { path: { dossier, numero } },
+        body: { decision },
+      }),
+  );
+  const precedente = relecture.version_precedente;
+  const enCours = relecture.retour_en_cours !== null;
+  return (
+    <section aria-label="Tour de relecture" className="flex flex-col gap-2">
+      <h3 className="font-semibold">Tour de relecture</h3>
+      <p className="text-xs text-muted-foreground">
+        {relecture.tours === 0
+          ? "Aucun tour de relecture"
+          : `${relecture.tours} tour${relecture.tours > 1 ? "s" : ""} de relecture`}
+      </p>
+      {relecture.erreur_tour && (
+        <p className="text-sm text-destructive">
+          La dernière régénération a échoué, le Dossier est inchangé : {relecture.erreur_tour}
+        </p>
+      )}
+      {enCours ? (
+        <p className="text-sm">
+          Régénération en cours, avec le retour : « {relecture.retour_en_cours} »
+        </p>
+      ) : (
+        modifiable && (
+          <form
+            className="flex flex-col gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              regeneration.action.mutate(retour.trim(), { onSuccess: () => setRetour("") });
+            }}
+          >
+            <label className="text-sm" htmlFor="retour-libre">
+              Retour libre
+            </label>
+            <textarea
+              id="retour-libre"
+              value={retour}
+              onChange={(e) => setRetour(e.target.value)}
+              rows={3}
+              className="rounded-md border border-border p-2 text-sm"
+            />
+            <button
+              type="submit"
+              className={BOUTON}
+              disabled={!retour.trim() || regeneration.action.isPending}
+            >
+              Régénérer
+            </button>
+          </form>
+        )
+      )}
+      {relecture.interdits_proposes.map((p) => (
+        <div
+          key={p.numero}
+          role="group"
+          aria-label={`Interdit stylistique proposé au tour ${p.numero}`}
+          className="rounded-md border border-border p-2"
+        >
+          <span className="text-sm font-medium">
+            Interdit stylistique proposé pour le CLAUDE.md
+          </span>
+          <p className="my-2 text-sm">{p.interdit}</p>
+          <BoutonsDeDecision
+            decision={p.decision ?? null}
+            desactive={!modifiable || interdit.action.isPending}
+            onDecide={(decision) => interdit.action.mutate({ numero: p.numero, decision })}
+          />
+        </div>
+      ))}
+      {precedente && (
+        <section aria-label="Version précédente" className="flex flex-col gap-1">
+          <h4 className="text-sm font-semibold">Version précédente (tour {precedente.numero})</h4>
+          <p className="text-xs text-muted-foreground">Retour : « {precedente.retour} »</p>
+          {precedente.textes.map((t) => (
+            <p key={t.macro} className="text-sm">
+              <span className="block text-xs text-muted-foreground">
+                {LIBELLES_DES_TEXTES[t.macro] ?? t.macro}
+              </span>
+              <Segments segments={t.segments} />
+            </p>
+          ))}
+        </section>
+      )}
+      <MessageDErreur message={regeneration.erreur ?? interdit.erreur} />
     </section>
   );
 }
@@ -358,6 +486,8 @@ function Actions({ relecture }: { relecture: RelectureLue }) {
 export function Relecture({ dossier, surPc }: { dossier: string; surPc: boolean }) {
   const relecture = useQuery({
     queryKey: ["relecture", dossier],
+    // Pendant une régénération, l'écran se relit jusqu'à la nouvelle version.
+    refetchInterval: (requete) => (requete.state.data?.retour_en_cours ? 5000 : false),
     queryFn: async () =>
       (
         await api.GET("/api/candidatures/{dossier}/relecture", {
@@ -408,6 +538,7 @@ export function Relecture({ dossier, surPc }: { dossier: string; surPc: boolean 
             <Rapport relecture={r} modifiable={modifiable} />
             <Accroche accroche={r.accroche} />
             <Propositions relecture={r} modifiable={modifiable} />
+            <TourDeRelecture relecture={r} modifiable={modifiable} />
             <Actions relecture={r} />
           </div>
         </div>

@@ -31,6 +31,7 @@ from assistant_emploi.redaction.models import (
     GesteSurSignalement,
     ModificationDeContenu,
     StatutGeneration,
+    TourDeRelecture,
 )
 from assistant_emploi.redaction.rapport import (
     Affirmation,
@@ -61,6 +62,10 @@ class PropositionInconnue(LookupError):
 
 class PropositionRefusee(ValueError):
     """La décision demandée sur la proposition est impossible (déjà décidée, inapplicable)."""
+
+
+class TourRefuse(ValueError):
+    """Le retour libre est refusé : le Dossier n'est pas (encore) prêt à relire."""
 
 
 class PreteRefusee(ValueError):
@@ -108,6 +113,32 @@ class DiffAccroche(BaseModel):
     segments: list[Segment]
 
 
+class TexteDuTour(BaseModel):
+    """Le diff mot à mot d'un texte de l'agent (`motivation`, `cvaccroche`, `jobtitle`) entre
+    la version précédente et les brouillons actuels."""
+
+    macro: str
+    segments: list[Segment]
+
+
+class VersionPrecedente(BaseModel):
+    """La version relue avant le dernier Tour de relecture, sans son PDF (#61)."""
+
+    numero: int
+    retour: str
+    textes: list[TexteDuTour]
+
+
+class PropositionInterdit(BaseModel):
+    """L'ajout aux interdits stylistiques du `CLAUDE.md` proposé par l'agent à un Tour de
+    relecture, que Théo accepte ou refuse."""
+
+    numero: int
+    """Le Tour de relecture qui l'a proposé."""
+    interdit: str
+    decision: DecisionSurProposition | None
+
+
 class Relecture(BaseModel):
     """Ce que l'écran de Relecture présente d'un Dossier de candidature."""
 
@@ -134,6 +165,16 @@ class Relecture(BaseModel):
     """Les modifications de fichiers de contenu du CV proposées par l'agent, à accepter ou
     refuser."""
     surcharges: list[Surcharge]
+    tours: int
+    """Le compteur des Tours de relecture du Dossier."""
+    retour_en_cours: str | None
+    """Le retour libre dont la régénération est en cours ; vide sinon."""
+    erreur_tour: str | None
+    """La cause de l'échec de la dernière régénération : le Dossier d'avant est resté."""
+    version_precedente: VersionPrecedente | None
+    """La version relue avant le dernier tour, en diff avec les brouillons ; aucune sans tour."""
+    interdits_proposes: list[PropositionInterdit]
+    """Les ajouts aux interdits stylistiques proposés aux Tours de relecture, décidés ou non."""
     motifs_de_refus: list[str]
     """Pourquoi « Marquer prête » serait refusé ; vide, elle est possible."""
 
@@ -176,6 +217,17 @@ def lire_relecture(
         accroche=diff_accroche(brouillons.cv, variantes_cv, base=lu.variante_cv_de_base),
         modifications_de_contenu=lu.modifications_de_contenu,
         surcharges=_surcharges(lu, brouillons.lettre),
+        tours=len(lu.tours),
+        retour_en_cours=lu.retour_en_cours,
+        erreur_tour=lu.erreur_tour,
+        version_precedente=_version_precedente(lu, brouillons),
+        interdits_proposes=[
+            PropositionInterdit(
+                numero=t.numero, interdit=t.interdit_propose, decision=t.decision_interdit
+            )
+            for t in lu.tours
+            if t.interdit_propose
+        ],
         motifs_de_refus=_motifs_de_refus(lu, etat, pdf, passe_a_jour, signalements),
     )
 
@@ -265,12 +317,15 @@ def decider_surcharge(
     brouillon de la lettre, qui reprend le paragraphe du template (les brouillons sont alors à
     recompiler et revérifier, ce que l'appelant met en file). Une surcharge déjà retirée
     (refus repris après un échec de la base) reste proposée tant qu'elle a sa justification.
-    Lève `RelectureTerminee`, `DossierInconnu`, `PropositionInconnue`, ou les erreurs
-    d'écriture du Dépôt. L'appelant valide la session."""
+    Lève `RelectureTerminee`, `DossierInconnu`, `PropositionInconnue`, `PropositionRefusee`
+    (pendant une régénération), ou les erreurs d'écriture du Dépôt. L'appelant valide la
+    session."""
     verifier_en_preparation(depot, dossier)
     lu = lire_dossier(session, dossier)
     if lu is None:
         raise DossierInconnu(dossier)
+    if lu.retour_en_cours is not None:
+        raise PropositionRefusee("une régénération est en cours : l'agent réécrit la lettre")
     lettre = depot.brouillons(dossier).lettre
     if macro not in {s.macro for s in _surcharges(lu, lettre)}:
         raise PropositionInconnue(f"aucune surcharge de \\{macro} dans la lettre de {dossier}")
@@ -280,6 +335,53 @@ def decider_surcharge(
             depot.ecrire_lettre(dossier, macros=macros)
     ligne = session.get_one(DossierEnBase, dossier, with_for_update=True)
     ligne.decisions_surcharges = {**(ligne.decisions_surcharges or {}), macro: decision}
+
+
+def demander_un_tour(session: Session, depot: Depot, dossier: str, retour: str) -> None:
+    """Enregistre le retour libre de Théo sur le Dossier : un Tour de relecture commence, que
+    la régénération dans le worker (`GenerateurDossier.regenerer`) termine. Un nouveau retour
+    pendant une régénération la remplace : seule la dernière demande enregistre sa version.
+    Lève `RelectureTerminee` (Candidature plus en préparation, Relecture terminée),
+    `DossierInconnu` ou `TourRefuse` (Dossier pas prêt à relire). L'appelant valide la session,
+    puis met la régénération en file."""
+    verifier_en_preparation(depot, dossier)
+    ligne = session.get(DossierEnBase, dossier, with_for_update=True)
+    if ligne is None:
+        raise DossierInconnu(dossier)
+    if ligne.statut != "pret_a_relire":
+        raise TourRefuse(f"le Dossier de {dossier} n'est pas prêt à relire")
+    if not retour.strip():
+        raise TourRefuse("le retour est vide")
+    ligne.retour = retour.strip()
+    ligne.demande = (ligne.demande or 0) + 1
+    ligne.erreur_tour = None
+
+
+def decider_interdit(
+    session: Session,
+    depot: Depot,
+    dossier: str,
+    numero: int,
+    decision: DecisionSurProposition,
+) -> None:
+    """Accepte ou refuse, une seule fois, l'ajout aux interdits stylistiques proposé au Tour de
+    relecture `numero`. Seule une acceptation écrit : le Dépôt l'ajoute au `CLAUDE.md`, en un
+    commit, avant la base (une acceptation reprise après un échec de la base ne le réécrit
+    pas). Lève `RelectureTerminee`, `PropositionInconnue`, `PropositionRefusee` (déjà décidée)
+    ou les erreurs d'écriture du Dépôt. L'appelant valide la session."""
+    verifier_en_preparation(depot, dossier)
+    tour = session.scalars(
+        select(TourDeRelecture)
+        .where(TourDeRelecture.dossier == dossier, TourDeRelecture.numero == numero)
+        .with_for_update()
+    ).one_or_none()
+    if tour is None or not tour.interdit_propose:
+        raise PropositionInconnue(f"aucun interdit stylistique proposé au tour {numero}")
+    if tour.decision_interdit is not None:
+        raise PropositionRefusee(f"l'interdit du tour {numero} est déjà {tour.decision_interdit}")
+    if decision == "acceptee":
+        depot.ajouter_interdit_stylistique(tour.interdit_propose)
+    tour.decision_interdit = decision
 
 
 def abandonner(session: Session, depot: Depot, dossier: str, horloge: Horloge) -> None:
@@ -330,16 +432,46 @@ def diff_accroche(
     if variante is None:
         return DiffAccroche(base=None, segments=[Segment(type="ajout", texte=" ".join(mots))])
     mots_base = _macros(variante.tex).get("cvaccroche", "").split()
+    return DiffAccroche(base=variante.chemin, segments=_diff_mot_a_mot(mots_base, mots))
+
+
+def _diff_mot_a_mot(avant: list[str], apres: list[str]) -> list[Segment]:
     segments = []
-    for operation, i1, i2, j1, j2 in difflib.SequenceMatcher(None, mots_base, mots).get_opcodes():
+    for operation, i1, i2, j1, j2 in difflib.SequenceMatcher(None, avant, apres).get_opcodes():
         if operation == "equal":
-            segments.append(Segment(type="egal", texte=" ".join(mots[j1:j2])))
+            segments.append(Segment(type="egal", texte=" ".join(apres[j1:j2])))
             continue
         if i2 > i1:
-            segments.append(Segment(type="retrait", texte=" ".join(mots_base[i1:i2])))
+            segments.append(Segment(type="retrait", texte=" ".join(avant[i1:i2])))
         if j2 > j1:
-            segments.append(Segment(type="ajout", texte=" ".join(mots[j1:j2])))
-    return DiffAccroche(base=variante.chemin, segments=segments)
+            segments.append(Segment(type="ajout", texte=" ".join(apres[j1:j2])))
+    return segments
+
+
+def _version_precedente(lu: DossierLu, brouillons: Brouillons) -> VersionPrecedente | None:
+    if not lu.tours:
+        return None
+    dernier = lu.tours[-1]
+    actuels = {
+        nom: valeur
+        for brouillon in (brouillons.lettre, brouillons.cv)
+        if brouillon is not None
+        for nom, valeur in _macros(brouillon.tex).items()
+    }
+    return VersionPrecedente(
+        numero=dernier.numero,
+        retour=dernier.retour,
+        textes=[
+            TexteDuTour(
+                macro=macro,
+                segments=_diff_mot_a_mot(
+                    (getattr(dernier.avant, macro) or "").split(),
+                    actuels.get(macro, "").split(),
+                ),
+            )
+            for macro in ("motivation", "cvaccroche", "jobtitle")
+        ],
+    )
 
 
 def _macros(tex: str) -> dict[str, str]:
@@ -376,6 +508,8 @@ def _motifs_de_refus(
         motifs.append("la Candidature n'est plus en préparation")
     if lu.statut != "pret_a_relire":
         motifs.append("le Dossier n'est pas prêt à relire")
+    if lu.retour_en_cours is not None:
+        motifs.append("une régénération est en cours")
     if lu.rapport is None:
         motifs.append("les vérifications déterministes n'ont pas été faites")
     elif not lu.rapport.reussi:

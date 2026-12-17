@@ -114,6 +114,14 @@ class ModificationAcceptee(BaseModel):
     apres: str
 
 
+class InterditStylistique(BaseModel):
+    """Un interdit à ajouter aux interdits stylistiques du `CLAUDE.md`."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    interdit: str
+
+
 class Prete(BaseModel):
     """Le jour du passage à « prête »."""
 
@@ -201,6 +209,12 @@ class Depot(Protocol):
         ...
 
     def coordonnees(self) -> Coordonnees: ...
+
+    def ajouter_interdit_stylistique(self, interdit: str) -> bool:
+        """Ajoute l'interdit en dernière puce des interdits stylistiques du `CLAUDE.md`, en un
+        commit : la proposition d'un Tour de relecture que Théo accepte (#61). Faux (sans
+        commit) s'il y figure déjà."""
+        ...
 
     def fiches_projet(self) -> list[FicheProjet]: ...
 

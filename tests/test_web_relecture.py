@@ -7,6 +7,7 @@ génération l'enregistre, avec des PDF simulés à côté des brouillons.
 """
 
 import datetime as dt
+import subprocess
 from datetime import datetime
 from pathlib import Path
 
@@ -25,6 +26,7 @@ from assistant_emploi.redaction.models import (
     DossierEnBase,
     GesteSurSignalement,
     ModificationDeContenu,
+    TourDeRelecture,
 )
 from assistant_emploi.redaction.rapport import (
     Affirmation,
@@ -696,3 +698,168 @@ def test_une_negation_que_la_passe_classe_deja_interdite_n_attend_qu_un_geste(cl
     ids = [(s["id"], s["statut"]) for s in _relecture(client, dossier)["signalements"]]
 
     assert ids == [("a2", "interdite")]
+
+
+# --- Tours de relecture (#61) ------------------------------------------------------------------
+
+RETOUR = "La motivation est trop vague : parle du jeu d'évaluation."
+
+
+def _retour(client, dossier: str, retour: str = RETOUR):
+    return client.post(f"/api/candidatures/{dossier}/retour", json={"retour": retour})
+
+
+def test_un_retour_libre_lance_la_regeneration_et_bloque_prete_tant_qu_elle_tourne(
+    client, preparer, file_de_travaux
+):
+    dossier = preparer()
+    _tous_les_gestes(client, dossier)
+
+    reponse = _retour(client, dossier)
+
+    assert reponse.status_code == 202, reponse.text
+    assert _travaux(file_de_travaux) == [("redaction.regenerer_dossier", {"dossier": dossier})]
+    relecture = _relecture(client, dossier)
+    assert relecture["retour_en_cours"] == RETOUR
+    assert relecture["prete_possible"] is False
+    assert "une régénération est en cours" in relecture["motifs_de_refus"]
+    assert client.post(f"/api/candidatures/{dossier}/prete").status_code == 409
+
+
+def test_une_relecture_terminee_refuse_un_retour(client, preparer, depot, file_de_travaux):
+    dossier = preparer()
+    _tous_les_gestes(client, dossier)
+    assert client.post(f"/api/candidatures/{dossier}/prete").status_code == 204
+
+    reponse = _retour(client, dossier)
+
+    assert reponse.status_code == 409
+    assert _travaux(file_de_travaux) == []
+
+
+@pytest.mark.parametrize("retour", ["", "   "])
+def test_un_retour_vide_est_refuse(client, preparer, file_de_travaux, retour):
+    dossier = preparer()
+
+    assert _retour(client, dossier, retour).status_code in (409, 422)
+    assert _travaux(file_de_travaux) == []
+
+
+def _tour(engine, dossier: str, numero: int, *, motivation: str, interdit: str | None = None):
+    """Un Tour de relecture tel que la régénération l'enregistre : la version relue avant."""
+    with Session(engine) as session, session.begin():
+        session.add(
+            TourDeRelecture(
+                dossier=dossier,
+                numero=numero,
+                retour=f"Retour {numero}.",
+                motivation=motivation,
+                cvaccroche=ACCROCHE,
+                jobtitle="Ingénieure ML",
+                trace=None,
+                fait_le=HORLOGE.maintenant(),
+                interdit_propose=interdit,
+            )
+        )
+
+
+def test_la_relecture_compte_les_tours_et_montre_la_version_precedente_en_diff(
+    client, preparer, engine
+):
+    dossier = preparer()
+    _tour(engine, dossier, 1, motivation="Une première motivation.")
+    _tour(engine, dossier, 2, motivation="J'ai construit un jeu de questions.")
+
+    relecture = _relecture(client, dossier)
+
+    assert relecture["tours"] == 2
+    precedente = relecture["version_precedente"]
+    assert (precedente["numero"], precedente["retour"]) == (2, "Retour 2.")
+    textes = {t["macro"]: t for t in precedente["textes"]}
+    assert textes["motivation"]["segments"] == [
+        {"type": "egal", "texte": "J'ai construit un jeu de"},
+        {"type": "retrait", "texte": "questions."},
+        {"type": "ajout", "texte": "60 questions pour évaluer un assistant documentaire."},
+    ]
+    assert textes["cvaccroche"]["segments"] == [{"type": "egal", "texte": ACCROCHE}]
+    assert textes["jobtitle"]["segments"] == [
+        {"type": "egal", "texte": "Ingénieure ML"},
+        {"type": "ajout", "texte": "junior"},
+    ]
+
+
+def test_sans_tour_de_relecture_il_n_y_a_pas_de_version_precedente(client, preparer):
+    relecture = _relecture(client, preparer())
+
+    assert (relecture["tours"], relecture["version_precedente"]) == (0, None)
+
+
+INTERDIT = "« je suis convaincue que » en ouverture de phrase"
+
+
+def _decider_interdit(client, dossier: str, numero: int, decision: str):
+    return client.post(
+        f"/api/candidatures/{dossier}/tours/{numero}/interdit", json={"decision": decision}
+    )
+
+
+def test_un_interdit_stylistique_propose_et_accepte_est_commite_dans_le_claude_md(
+    client, preparer, engine, clone
+):
+    dossier = preparer()
+    _tour(engine, dossier, 1, motivation=MOTIVATION, interdit=INTERDIT)
+    assert _relecture(client, dossier)["interdits_proposes"] == [
+        {"numero": 1, "interdit": INTERDIT, "decision": None}
+    ]
+
+    reponse = _decider_interdit(client, dossier, 1, "acceptee")
+
+    assert reponse.status_code == 204, reponse.text
+    assert f"- {INTERDIT}\n" in (clone / "CLAUDE.md").read_text()
+    assert _relecture(client, dossier)["interdits_proposes"][0]["decision"] == "acceptee"
+    assert _decider_interdit(client, dossier, 1, "refusee").status_code == 409
+
+
+def test_un_interdit_stylistique_refuse_n_ecrit_rien(client, preparer, engine, clone):
+    dossier = preparer()
+    _tour(engine, dossier, 1, motivation=MOTIVATION, interdit=INTERDIT)
+    avant = (clone / "CLAUDE.md").read_text()
+    tete = _tete(clone)
+
+    reponse = _decider_interdit(client, dossier, 1, "refusee")
+
+    assert reponse.status_code == 204, reponse.text
+    assert (clone / "CLAUDE.md").read_text() == avant
+    assert _tete(clone) == tete
+    assert _relecture(client, dossier)["interdits_proposes"][0]["decision"] == "refusee"
+
+
+@pytest.mark.parametrize("numero", [1, 2])
+def test_un_tour_sans_proposition_d_interdit_n_a_rien_a_decider(client, preparer, engine, numero):
+    dossier = preparer()
+    _tour(engine, dossier, 1, motivation=MOTIVATION)
+
+    assert _decider_interdit(client, dossier, numero, "acceptee").status_code == 404
+    assert _relecture(client, dossier)["interdits_proposes"] == []
+
+
+def _tete(clone: Path) -> str:
+    return subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=clone, check=True, capture_output=True, text=True
+    ).stdout
+
+
+def test_pendant_une_regeneration_une_surcharge_ne_se_retire_pas_de_la_lettre(
+    client, preparer, depot
+):
+    """L'agent réécrit la lettre : un refus de surcharge la réécrirait en même temps."""
+    dossier = preparer(
+        macros={"valeur": "Je mesure avant d'optimiser."},
+        justifications={"valeur": "L'Offre insiste sur la mesure."},
+    )
+    _retour(client, dossier)
+
+    reponse = _surcharge(client, dossier, "valeur", "refusee")
+
+    assert reponse.status_code == 409
+    assert "\\def\\valeur" in depot.brouillons(dossier).lettre.tex

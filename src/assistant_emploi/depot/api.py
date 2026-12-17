@@ -34,6 +34,7 @@ from assistant_emploi.depot.port import (
     CommitInconnu,
     EcritureRefusee,
     EcrituresBloquees,
+    InterditStylistique,
     ModificationAcceptee,
     Modifications,
     NouvelleCandidature,
@@ -116,6 +117,10 @@ def create_app(service: ServiceDepot) -> FastAPI:
     @app.delete("/entreprises-cibles/{ats}/{slug}")
     def retirer_entreprise_cible(ats: str, slug: str) -> dict[str, bool]:
         return {"retiree": service.retirer_entreprise_cible(ats, slug)}
+
+    @app.post("/claude-md/interdits-stylistiques")
+    def ajouter_interdit_stylistique(corps: InterditStylistique) -> dict[str, bool]:
+        return {"ajoute": service.ajouter_interdit_stylistique(corps.interdit)}
 
     @app.get("/coordonnees")
     def coordonnees() -> Coordonnees:

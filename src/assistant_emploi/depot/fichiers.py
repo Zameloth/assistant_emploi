@@ -591,6 +591,34 @@ def load_claude_md(chemin: Path) -> str:
     return _lire_texte(chemin)
 
 
+_TITRE_INTERDITS = re.compile(r"^#+\s*interdits stylistiques\s*$", re.IGNORECASE)
+_TITRE_DE_SECTION = re.compile(r"^#+\s")
+
+
+def ajouter_interdit_stylistique(texte: str, interdit: str) -> str | None:
+    """Le texte du `CLAUDE.md` avec `interdit` en dernière puce de sa section « Interdits
+    stylistiques » (à tout niveau de titre), ou `None` s'il y figure déjà. Sans cette section,
+    elle est créée à la fin. L'ajout est textuel : le reste du fichier ne change pas."""
+    interdit = " ".join(interdit.split())
+    puce = f"- {interdit}\n"
+    lignes = texte.splitlines(keepends=True)
+    if lignes and not lignes[-1].endswith("\n"):
+        lignes[-1] += "\n"
+    debut = next((i for i, ligne in enumerate(lignes) if _TITRE_INTERDITS.match(ligne)), None)
+    if debut is None:
+        fin_du_texte = "".join(lignes).rstrip("\n")
+        return f"{fin_du_texte}\n\n## Interdits stylistiques\n\n{puce}"
+    fin = next(
+        (i for i in range(debut + 1, len(lignes)) if _TITRE_DE_SECTION.match(lignes[i])),
+        len(lignes),
+    )
+    if any(ligne.strip() == puce.strip() for ligne in lignes[debut:fin]):
+        return None
+    while fin > debut + 1 and not lignes[fin - 1].strip():
+        fin -= 1
+    return "".join([*lignes[:fin], puce, *lignes[fin:]])
+
+
 def load_profil(chemin: Path) -> str:
     """Le contenu d'un CV (`cv/<langue>_content.tex`) : compétences, expériences, formation."""
     return _lire_texte(chemin)

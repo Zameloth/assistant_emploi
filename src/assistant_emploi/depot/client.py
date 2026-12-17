@@ -34,6 +34,7 @@ from assistant_emploi.depot.port import (
     CommitInconnu,
     EcritureRefusee,
     EcrituresBloquees,
+    InterditStylistique,
     ModificationAcceptee,
     Modifications,
     NouvelleCandidature,
@@ -66,6 +67,11 @@ class ClientDepot:
     def retirer_entreprise_cible(self, ats: str, slug: str) -> bool:
         chemin = f"/entreprises-cibles/{quote(ats, safe='')}/{quote(slug, safe='')}"
         return self._valider(dict[str, bool], self._http.delete(chemin))["retiree"]
+
+    def ajouter_interdit_stylistique(self, interdit: str) -> bool:
+        corps = InterditStylistique(interdit=interdit).model_dump()
+        reponse = self._http.post("/claude-md/interdits-stylistiques", json=corps)
+        return self._valider(dict[str, bool], reponse)["ajoute"]
 
     def coordonnees(self) -> Coordonnees:
         return self._lire(Coordonnees, "/coordonnees")

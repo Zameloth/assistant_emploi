@@ -6,6 +6,7 @@ compilés sont simulés : la compilation a ses propres tests (`test_depot_brouil
 """
 
 import datetime as dt
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -279,3 +280,56 @@ def test_l_abandon_lit_l_etat_apres_avoir_tire_le_depot(depot, clone, tmp_path):
     depot.appliquer_transition(dossier, Transition(vers="abandonnee", date=JOUR))
 
     assert (clone / "cv" / "cv_fr_pixelia.tex").exists()
+
+
+# --- Interdits stylistiques (#61) : la proposition d'un Tour de relecture, acceptée ---
+
+INTERDIT = "« je suis convaincue que » en ouverture de phrase"
+
+
+def test_un_interdit_stylistique_accepte_est_commite_a_la_fin_de_sa_section_du_claude_md(
+    depot, clone
+):
+    avant = (PERSONA / "CLAUDE.md").read_text()
+
+    assert depot.ajouter_interdit_stylistique(INTERDIT)
+
+    assert (clone / "CLAUDE.md").read_text() == avant.rstrip("\n") + f"\n- {INTERDIT}\n"
+    assert _git(clone, "status", "--porcelain", "--", "CLAUDE.md") == ""
+    assert _git(clone, "log", "-1", "--format=%s").startswith("CLAUDE.md : interdit stylistique")
+
+
+def test_un_interdit_stylistique_deja_present_ne_fait_aucun_commit(depot, clone):
+    depot.ajouter_interdit_stylistique(INTERDIT)
+    tete = _git(clone, "rev-parse", "HEAD")
+
+    assert not depot.ajouter_interdit_stylistique(f"  {INTERDIT} ")
+
+    assert _git(clone, "rev-parse", "HEAD") == tete
+
+
+def test_l_interdit_va_dans_une_sous_section_suivie_d_une_autre_section(tmp_path):
+    persona = tmp_path / "persona"
+    shutil.copytree(PERSONA, persona)
+    claude_md = persona / "CLAUDE.md"
+    texte = claude_md.read_text().replace("## Interdits stylistiques", "### Interdits stylistiques")
+    claude_md.write_text(texte + "\n### Corps fixe\n\nUn paragraphe.\n")
+    depot = depot_factice(persona, tmp_path / "depot")
+
+    depot.ajouter_interdit_stylistique(INTERDIT)
+
+    ecrit = (tmp_path / "depot" / "clone" / "CLAUDE.md").read_text()
+    assert f"lettre\n- {INTERDIT}\n\n### Corps fixe\n" in ecrit
+
+
+def test_sans_section_d_interdits_stylistiques_elle_est_creee_a_la_fin(tmp_path):
+    persona = tmp_path / "persona"
+    shutil.copytree(PERSONA, persona)
+    claude_md = persona / "CLAUDE.md"
+    claude_md.write_text(claude_md.read_text().split("## Interdits stylistiques")[0])
+    depot = depot_factice(persona, tmp_path / "depot")
+
+    depot.ajouter_interdit_stylistique(INTERDIT)
+
+    ecrit = (tmp_path / "depot" / "clone" / "CLAUDE.md").read_text()
+    assert ecrit.endswith(f"\n\n## Interdits stylistiques\n\n- {INTERDIT}\n")

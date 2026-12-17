@@ -36,4 +36,4 @@ $contenus_cv
 
 ## Lettres validées (exemples de style)
 
-$exemples
+$exemples$tour_de_relecture

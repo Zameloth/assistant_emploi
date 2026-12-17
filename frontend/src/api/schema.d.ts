@@ -409,6 +409,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/candidatures/{dossier}/retour": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Donner Un Retour
+         * @description Le retour libre de Théo sur le Dossier : un Tour de relecture, dont la régénération de la
+         *     Variante CV et de la lettre tourne dans le worker. Un retour donné pendant une régénération
+         *     la remplace. Refusé (409) une fois la Relecture terminée, ou avant « prêt à relire ».
+         */
+        post: operations["donner_un_retour_api_candidatures__dossier__retour_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/candidatures/{dossier}/signalements/{affirmation_id}": {
         parameters: {
             query?: never;
@@ -446,6 +468,28 @@ export interface paths {
          *     revérifié.
          */
         post: operations["decider_d_une_surcharge_api_candidatures__dossier__surcharges__macro__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidatures/{dossier}/tours/{numero}/interdit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decider D Un Interdit
+         * @description Accepte ou refuse l'ajout aux interdits stylistiques proposé par l'agent au Tour de
+         *     relecture `numero`. Accepté, il est commité dans le `CLAUDE.md` du Dépôt emploi ; refusé,
+         *     rien n'est écrit.
+         */
+        post: operations["decider_d_un_interdit_api_candidatures__dossier__tours__numero__interdit_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1511,6 +1555,19 @@ export interface components {
             /** Montant */
             montant: number | null;
         };
+        /**
+         * PropositionInterdit
+         * @description L'ajout aux interdits stylistiques du `CLAUDE.md` proposé par l'agent à un Tour de
+         *     relecture, que Théo accepte ou refuse.
+         */
+        PropositionInterdit: {
+            /** Decision */
+            decision: ("acceptee" | "refusee") | null;
+            /** Interdit */
+            interdit: string;
+            /** Numero */
+            numero: number;
+        };
         /** PropositionPretentions */
         PropositionPretentions: {
             fourchette: components["schemas"]["Fourchette"] | null;
@@ -1607,8 +1664,12 @@ export interface components {
             erreur: string | null;
             /** Erreur Passe */
             erreur_passe: string | null;
+            /** Erreur Tour */
+            erreur_tour: string | null;
             /** Etat */
             etat: ("en_preparation" | "prete") | ("envoyee" | "en_entretien" | "offre_recue") | "abandonnee" | ("acceptee" | "refusee" | "declinee" | "sans_reponse");
+            /** Interdits Proposes */
+            interdits_proposes: components["schemas"]["PropositionInterdit"][];
             /** Modifications De Contenu */
             modifications_de_contenu: components["schemas"]["ModificationLue"][];
             /** Motifs De Refus */
@@ -1619,6 +1680,8 @@ export interface components {
             /** Prete Possible */
             readonly prete_possible: boolean;
             rapport: components["schemas"]["RapportVerification"] | null;
+            /** Retour En Cours */
+            retour_en_cours: string | null;
             /** Signalements */
             signalements: components["schemas"]["Signalement"][];
             /**
@@ -1628,6 +1691,9 @@ export interface components {
             statut: "en_attente" | "pret_a_relire" | "echec";
             /** Surcharges */
             surcharges: components["schemas"]["Surcharge"][];
+            /** Tours */
+            tours: number;
+            version_precedente: components["schemas"]["VersionPrecedente"] | null;
         };
         /** ReponseRetouchee */
         ReponseRetouchee: {
@@ -1645,6 +1711,11 @@ export interface components {
             envoyees: number;
             /** Purgees */
             purgees: number;
+        };
+        /** RetourLibre */
+        RetourLibre: {
+            /** Retour */
+            retour: string;
         };
         /**
          * Segment
@@ -1779,6 +1850,17 @@ export interface components {
             /** Valeur */
             valeur: string | null;
         };
+        /**
+         * TexteDuTour
+         * @description Le diff mot à mot d'un texte de l'agent (`motivation`, `cvaccroche`, `jobtitle`) entre
+         *     la version précédente et les brouillons actuels.
+         */
+        TexteDuTour: {
+            /** Macro */
+            macro: string;
+            /** Segments */
+            segments: components["schemas"]["Segment"][];
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -1791,6 +1873,18 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /**
+         * VersionPrecedente
+         * @description La version relue avant le dernier Tour de relecture, sans son PDF (#61).
+         */
+        VersionPrecedente: {
+            /** Numero */
+            numero: number;
+            /** Retour */
+            retour: string;
+            /** Textes */
+            textes: components["schemas"]["TexteDuTour"][];
         };
         /**
          * VueEnvoi
@@ -2531,6 +2625,41 @@ export interface operations {
             };
         };
     };
+    donner_un_retour_api_candidatures__dossier__retour_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetourLibre"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     faire_un_geste_api_candidatures__dossier__signalements__affirmation_id__put: {
         parameters: {
             query?: never;
@@ -2572,6 +2701,40 @@ export interface operations {
             path: {
                 dossier: string;
                 macro: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Decision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decider_d_un_interdit_api_candidatures__dossier__tours__numero__interdit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+                numero: number;
             };
             cookie?: never;
         };

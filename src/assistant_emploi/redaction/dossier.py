@@ -17,6 +17,7 @@ from assistant_emploi.redaction.models import (
     ModificationDeContenu,
     StatutGeneration,
     StatutModification,
+    TourDeRelecture,
 )
 from assistant_emploi.redaction.rapport import RapportPasse, RapportVerification
 
@@ -45,6 +46,22 @@ class PremierJet(BaseModel):
     jobtitle: str | None = None
 
 
+class TourLu(BaseModel):
+    """Un Tour de relecture : le retour de Théo et la version qu'il relisait (#61)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    numero: int
+    retour: str
+    avant: PremierJet
+    """`\\motivation`, `\\cvaccroche` et `\\jobtitle` d'avant le tour (sans PDF)."""
+    trace: str | None
+    """La trace Langfuse du run qui avait rédigé la version d'avant."""
+    fait_le: datetime
+    interdit_propose: str | None
+    decision_interdit: DecisionSurProposition | None
+
+
 class DossierLu(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -57,6 +74,8 @@ class DossierLu(BaseModel):
     variante_cv: str | None
     lettre: str | None
     premier_jet: PremierJet | None
+    """La dernière version de l'agent : celle de la génération, puis celle du dernier Tour de
+    relecture (#61) ; la référence de la distance d'édition (#14)."""
     trace: str | None
     """L'identifiant de la trace Langfuse du run de rédaction."""
     erreur: str | None
@@ -79,6 +98,12 @@ class DossierLu(BaseModel):
     """La Variante CV de base de l'accroche, fixée à la génération."""
     decisions_surcharges: dict[str, DecisionSurProposition]
     """La décision de Théo sur chaque surcharge justifiée de la lettre, par macro."""
+    tours: list[TourLu] = []
+    """Les Tours de relecture, du premier au dernier : leur nombre est le compteur de tours."""
+    retour_en_cours: str | None = None
+    """Le retour libre dont la régénération est en cours ; vide sinon."""
+    erreur_tour: str | None = None
+    """La cause de l'échec de la dernière régénération."""
 
     def passe_a_jour(self, brouillons: Brouillons) -> bool:
         """Vrai si `passe` porte sur ces brouillons, tels qu'ils sont dans le Dépôt : après
@@ -159,6 +184,26 @@ def lire_dossier(session: Session, dossier: str) -> DossierLu | None:
         ],
         variante_cv_de_base=ligne.variante_cv_de_base,
         decisions_surcharges=ligne.decisions_surcharges or {},
+        tours=[
+            TourLu(
+                numero=t.numero,
+                retour=t.retour,
+                avant=PremierJet(
+                    motivation=t.motivation, cvaccroche=t.cvaccroche, jobtitle=t.jobtitle
+                ),
+                trace=t.trace,
+                fait_le=en_utc(t.fait_le),
+                interdit_propose=t.interdit_propose,
+                decision_interdit=t.decision_interdit,
+            )
+            for t in session.scalars(
+                select(TourDeRelecture)
+                .where(TourDeRelecture.dossier == dossier)
+                .order_by(TourDeRelecture.numero)
+            )
+        ],
+        retour_en_cours=ligne.retour,
+        erreur_tour=ligne.erreur_tour,
     )
 
 

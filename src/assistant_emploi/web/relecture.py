@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from procrastinate import App
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from assistant_emploi.db import get_session
@@ -23,14 +23,20 @@ from assistant_emploi.redaction.relecture import (
     Relecture,
     RelectureTerminee,
     SignalementInconnu,
+    TourRefuse,
     abandonner,
+    decider_interdit,
     decider_modification,
     decider_surcharge,
+    demander_un_tour,
     enregistrer_geste,
     marquer_prete,
     relire_dans_le_depot,
 )
-from assistant_emploi.travaux import mettre_en_file_verification_dossier
+from assistant_emploi.travaux import (
+    mettre_en_file_regeneration_dossier,
+    mettre_en_file_verification_dossier,
+)
 from assistant_emploi.web.candidatures import get_depot, get_horloge
 from assistant_emploi.web.erreurs_depot import ERREURS_DU_DEPOT, STATUTS_DU_DEPOT, erreur_http
 from assistant_emploi.web.offres import get_job_queue
@@ -45,6 +51,7 @@ _STATUTS: dict[type[Exception], int] = {
     PropositionInconnue: 404,
     PropositionRefusee: 409,
     RelectureTerminee: 409,
+    TourRefuse: 409,
     **STATUTS_DU_DEPOT,
 }
 
@@ -190,6 +197,7 @@ async def decider_d_une_surcharge(
         RelectureTerminee,
         DossierInconnu,
         PropositionInconnue,
+        PropositionRefusee,
         *ERREURS_DU_DEPOT,
     ) as erreur:
         session.rollback()
@@ -210,3 +218,46 @@ async def relancer_la_verification(
     if await run_in_threadpool(lire_dossier, session, dossier) is None:
         raise HTTPException(404, f"aucun Dossier de candidature pour {dossier}")
     await mettre_en_file_verification_dossier(job_queue, dossier)
+
+
+class RetourLibre(BaseModel):
+    retour: str = Field(min_length=1, max_length=4000)
+
+
+@router.post("/candidatures/{dossier}/retour", status_code=202)
+async def donner_un_retour(
+    dossier: str,
+    body: RetourLibre,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+    job_queue: Annotated[App, Depends(get_job_queue)],
+) -> None:
+    """Le retour libre de Théo sur le Dossier : un Tour de relecture, dont la régénération de la
+    Variante CV et de la lettre tourne dans le worker. Un retour donné pendant une régénération
+    la remplace. Refusé (409) une fois la Relecture terminée, ou avant « prêt à relire »."""
+    try:
+        await run_in_threadpool(demander_un_tour, session, depot, dossier, body.retour)
+    except (RelectureTerminee, DossierInconnu, TourRefuse, *ERREURS_DU_DEPOT) as erreur:
+        session.rollback()
+        raise erreur_http(erreur, _STATUTS) from erreur
+    session.commit()
+    await mettre_en_file_regeneration_dossier(job_queue, dossier)
+
+
+@router.post("/candidatures/{dossier}/tours/{numero}/interdit", status_code=204)
+async def decider_d_un_interdit(
+    dossier: str,
+    numero: int,
+    body: Decision,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+) -> None:
+    """Accepte ou refuse l'ajout aux interdits stylistiques proposé par l'agent au Tour de
+    relecture `numero`. Accepté, il est commité dans le `CLAUDE.md` du Dépôt emploi ; refusé,
+    rien n'est écrit."""
+    try:
+        await run_in_threadpool(decider_interdit, session, depot, dossier, numero, body.decision)
+    except (RelectureTerminee, PropositionInconnue, PropositionRefusee, *ERREURS_DU_DEPOT) as e:
+        session.rollback()
+        raise erreur_http(e, _STATUTS) from e
+    session.commit()

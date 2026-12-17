@@ -43,6 +43,27 @@ vi.mock("@/api/client", async (original) => {
       return new Response(null, { status: 204 });
     }
     if (chemin.endsWith("/prete")) return new Response(null, { status: 204 });
+    if (chemin.endsWith("/retour")) {
+      faux.relecture = {
+        ...relecture,
+        retour_en_cours: (corps as { retour: string }).retour,
+        motifs_de_refus: ["une régénération est en cours"],
+        prete_possible: false,
+      };
+      return new Response(null, { status: 202 });
+    }
+    const interdit = /\/tours\/(\d+)\/interdit$/.exec(chemin);
+    if (interdit) {
+      faux.relecture = {
+        ...relecture,
+        interdits_proposes: relecture.interdits_proposes.map((p) =>
+          p.numero === Number(interdit[1])
+            ? { ...p, decision: (corps as { decision: "acceptee" | "refusee" }).decision }
+            : p,
+        ),
+      };
+      return new Response(null, { status: 204 });
+    }
     return Response.json({ detail: "inconnu" }, { status: 404 });
   };
   return { api: creerClient(fetchFaux) };
@@ -104,6 +125,11 @@ function relecture(): Relecture {
     },
     modifications_de_contenu: [],
     surcharges: [],
+    tours: 0,
+    retour_en_cours: null,
+    erreur_tour: null,
+    version_precedente: null,
+    interdits_proposes: [],
     motifs_de_refus: ["2 signalement(s) sans geste"],
     prete_possible: false,
   };
@@ -236,5 +262,76 @@ describe("écran de Relecture", () => {
     const pc = await screen.findByRole("complementary", { name: /Relecture du Dossier/ });
     await screen.findByRole("region", { name: "Rapport de vérification" });
     expect(pc.querySelector("[data-disposition]")).toHaveAttribute("data-disposition", "cote");
+  });
+
+  it("un retour libre lance une régénération, que l'écran dit en cours", async () => {
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+
+    const tour = await screen.findByRole("region", { name: "Tour de relecture" });
+    await userEvent.type(
+      within(tour).getByRole("textbox", { name: "Retour libre" }),
+      "La motivation est trop vague.",
+    );
+    await userEvent.click(within(tour).getByRole("button", { name: "Régénérer" }));
+
+    await within(tour).findByText(/Régénération en cours/);
+    expect(faux.appels).toContainEqual({
+      methode: "POST",
+      chemin: `/api/candidatures/${DOSSIER}/retour`,
+      corps: { retour: "La motivation est trop vague." },
+    });
+    expect(within(tour).queryByRole("button", { name: "Régénérer" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Marquer prête" })).toBeDisabled();
+  });
+
+  it("montre le compteur de tours et la version précédente en diff, sans PDF", async () => {
+    faux.relecture = {
+      ...relecture(),
+      tours: 2,
+      version_precedente: {
+        numero: 2,
+        retour: "Raccourcis l'accroche.",
+        textes: [
+          {
+            macro: "cvaccroche",
+            segments: [
+              { type: "egal", texte: "Ingénieure ML" },
+              { type: "retrait", texte: "passionnée et rigoureuse." },
+              { type: "ajout", texte: "junior." },
+            ],
+          },
+        ],
+      },
+    };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+
+    const tour = await screen.findByRole("region", { name: "Tour de relecture" });
+    within(tour).getByText("2 tours de relecture");
+    const precedente = within(tour).getByRole("region", { name: "Version précédente" });
+    within(precedente).getByText(/Raccourcis l'accroche\./);
+    expect(within(precedente).getByText("passionnée et rigoureuse.").tagName).toBe("DEL");
+    expect(within(precedente).getByText("junior.").tagName).toBe("INS");
+  });
+
+  it("une proposition d'interdit stylistique s'accepte ou se refuse", async () => {
+    faux.relecture = {
+      ...relecture(),
+      tours: 1,
+      interdits_proposes: [
+        { numero: 1, interdit: "« je suis convaincue que »", decision: null },
+      ],
+    };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+
+    const proposition = await screen.findByRole("group", { name: /Interdit stylistique proposé/ });
+    within(proposition).getByText("« je suis convaincue que »");
+    await userEvent.click(within(proposition).getByRole("button", { name: "Accepter" }));
+
+    await within(proposition).findByText("Acceptée");
+    expect(faux.appels).toContainEqual({
+      methode: "POST",
+      chemin: `/api/candidatures/${DOSSIER}/tours/1/interdit`,
+      corps: { decision: "acceptee" },
+    });
   });
 });

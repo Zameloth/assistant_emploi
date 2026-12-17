@@ -59,7 +59,8 @@ class DossierEnBase(Base):
     lettre: Mapped[str | None] = mapped_column(String)
     premier_jet: Mapped[dict[str, str | None] | None] = mapped_column(JSON)
     """`\\motivation`, `\\cvaccroche` et `\\jobtitle` tels que l'agent les a écrits, avant
-    toute édition : la référence de la distance d'édition (#14)."""
+    toute édition : à la génération, puis au dernier Tour de relecture (#61). La référence de
+    la distance d'édition (#14)."""
     trace: Mapped[str | None] = mapped_column(String(32))
     """L'identifiant de la trace Langfuse du run de rédaction, s'il a été exporté."""
     erreur: Mapped[str | None] = mapped_column(Text)
@@ -87,6 +88,43 @@ class DossierEnBase(Base):
     pretentions: Mapped[int | None] = mapped_column(Integer)
     """Les prétentions que Théo a retenues à la place de la proposition (#62), en euros bruts
     annuels ; vide, la proposition vaut."""
+    retour: Mapped[str | None] = mapped_column(Text)
+    """Le retour libre de Théo dont la régénération est en cours (#61) ; vide hors d'un Tour
+    de relecture en cours."""
+    demande: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    """Le numéro du dernier retour : une régénération commencée pour un retour plus ancien
+    n'enregistre rien."""
+    erreur_tour: Mapped[str | None] = mapped_column(Text)
+    """La cause de l'échec de la dernière régénération ; le Dossier d'avant est resté."""
+
+
+class TourDeRelecture(Base):
+    """Un Tour de relecture du Dossier (#61) : le retour libre de Théo et la version qu'il
+    relisait, remplacée par la régénération. Le nombre de tours mesure la qualité de la
+    rédaction (#14)."""
+
+    __tablename__ = "tour_de_relecture"
+    __table_args__ = (UniqueConstraint("dossier", "numero"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    dossier: Mapped[str] = mapped_column(ForeignKey("dossier_candidature.dossier"))
+    numero: Mapped[int] = mapped_column(Integer)
+    """1 pour le premier tour du Dossier, puis 2…"""
+    retour: Mapped[str] = mapped_column(Text)
+    motivation: Mapped[str | None] = mapped_column(Text)
+    """`\\motivation` d'avant le tour, tel que Théo l'a relu."""
+    cvaccroche: Mapped[str | None] = mapped_column(Text)
+    jobtitle: Mapped[str | None] = mapped_column(Text)
+    trace: Mapped[str | None] = mapped_column(String(32))
+    """La trace Langfuse du run qui avait rédigé la version d'avant : celle que le retour
+    juge."""
+    fait_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    """L'instant où la régénération a remplacé la version d'avant."""
+    interdit_propose: Mapped[str | None] = mapped_column(Text)
+    """L'ajout aux interdits stylistiques du `CLAUDE.md` que l'agent propose quand le retour
+    est une remarque de style ; vide sinon."""
+    decision_interdit: Mapped[DecisionSurProposition | None] = mapped_column(String(16))
+    """La décision de Théo sur `interdit_propose` : seule une acceptation l'écrit au Dépôt."""
 
 
 class ModificationDeContenu(Base):

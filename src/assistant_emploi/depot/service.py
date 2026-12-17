@@ -45,6 +45,7 @@ from assistant_emploi.depot.fichiers import (
     SuiviCandidature,
     VarianteCvCommitee,
     ajouter_entreprise_cible,
+    ajouter_interdit_stylistique,
     dump_offre_labellisee,
     dump_reponses,
     dump_suivi,
@@ -391,6 +392,22 @@ class ServiceDepot:
     def claude_md(self) -> str:
         with self._lecture():
             return load_claude_md(self._racine / "CLAUDE.md")
+
+    def ajouter_interdit_stylistique(self, interdit: str) -> bool:
+        """Ajoute l'interdit aux interdits stylistiques du `CLAUDE.md`, en un commit ; Faux
+        (sans commit) s'il y figure déjà."""
+        ajoute: list[bool] = []
+
+        def ajouter(racine: Path) -> list[str]:
+            nouveau = ajouter_interdit_stylistique(load_claude_md(racine / "CLAUDE.md"), interdit)
+            ajoute.append(nouveau is not None)
+            if nouveau is None:
+                return []
+            (racine / "CLAUDE.md").write_text(nouveau, encoding="utf-8")
+            return ["CLAUDE.md"]
+
+        self.ecrire("CLAUDE.md : interdit stylistique ajouté en Relecture", ajouter)
+        return ajoute[0]
 
     def profil(self, langue: Literal["fr", "en"] = "fr") -> str:
         """Le Profil : le contenu du CV dans la langue demandée."""

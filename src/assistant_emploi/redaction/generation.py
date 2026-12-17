@@ -13,7 +13,9 @@ avec leurs deux rapports, l'horodatage du SLO, le premier jet (`\\motivation`, `
 `\\jobtitle` tels qu'écrits avant toute édition) et la trace Langfuse du run. Après une
 édition directe, `reverifier` relance les deux vérifications sur les brouillons, sans rien
 rédiger. Les modifications de fichiers de contenu que l'agent propose sont stockées à part avec
-leur diff, jamais écrites dans le Dépôt.
+leur diff, jamais écrites dans le Dépôt. Après un retour libre de Théo, `regenerer` termine le
+Tour de relecture (#61) : l'agent reprend la version relue avec le retour, et peut proposer un
+interdit stylistique (`SortieRegeneration`).
 
 Reprises : seule l'attente de l'Adéquation, avant tout appel au LLM, est reprise sans limite
 par le worker (`AdequationEnAttente`). Une erreur transitoire du fournisseur pendant la
@@ -35,7 +37,7 @@ from pydantic import BaseModel, Field
 from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.toolsets import AbstractToolset
-from sqlalchemy import Engine
+from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.adequation.pipeline import derniere_adequation
@@ -62,7 +64,11 @@ from assistant_emploi.redaction.dossier import (
 )
 from assistant_emploi.redaction.latex import analyser_source
 from assistant_emploi.redaction.modeles import Citation, EntreeVerification, OffreVisee
-from assistant_emploi.redaction.models import DossierEnBase, ModificationDeContenu
+from assistant_emploi.redaction.models import (
+    DossierEnBase,
+    ModificationDeContenu,
+    TourDeRelecture,
+)
 from assistant_emploi.redaction.outils import CandidatureEnRedaction
 from assistant_emploi.redaction.passe import PasseDeVerification
 from assistant_emploi.redaction.rapport import RapportPasse, RapportVerification
@@ -137,6 +143,27 @@ class SortieRedaction(BaseModel):
         "chaque affirmation factuelle de la lettre et de l'accroche.",
     )
     modifications_de_contenu: list[ModificationProposee] = Field(default_factory=list)
+
+
+class SortieRegeneration(SortieRedaction):
+    """Ce que l'agent rend après un Tour de relecture (#61) : un champ de plus, l'ajout aux
+    interdits stylistiques qu'il propose. Un type à part : la sortie de la génération, donc la
+    clé de ses cassettes, ne change pas."""
+
+    interdit_stylistique: str = Field(
+        default="",
+        description="Si le retour est une remarque de style qui vaut pour toutes les lettres : "
+        "l'interdit à ajouter aux interdits stylistiques du `CLAUDE.md`, en une ligne courte. "
+        "Vide sinon.",
+    )
+
+
+@dataclass(frozen=True)
+class _Tour:
+    """Le retour libre de Théo et la version qu'il a relue, que la régénération reprend."""
+
+    retour: str
+    avant: Brouillons
 
 
 @dataclass(frozen=True)
@@ -248,18 +275,69 @@ class GenerateurDossier:
             raise PasseAReprendre(dossier) from passe
         return lu
 
+    async def regenerer(self, dossier: str) -> DossierLu:
+        """Termine le Tour de relecture en cours : l'agent réécrit la Variante CV et la lettre
+        avec le retour libre de Théo, puis les vérifications et la Passe de vérification
+        suivent, comme à la génération. Le tour est enregistré avec la version relue (sans son
+        PDF), et le premier jet devient la nouvelle version de l'agent.
+
+        Rien n'est fait sans retour en cours. Un retour plus récent arrivé pendant le travail
+        le rend périmé : il n'enregistre rien et remet les brouillons relus, que la
+        régénération suivante reprend. Un échec remet aussi les brouillons relus et note sa
+        cause (`erreur_tour`) : le Dossier courant n'est jamais perdu.
+        """
+        lu, demande = await asyncio.to_thread(self._lire_la_demande, dossier)
+        if lu.retour_en_cours is None:
+            return lu
+        suivi = await asyncio.to_thread(self._depot.suivi, dossier)
+        if lu.statut != "pret_a_relire" or suivi.etat != "en_preparation":
+            return await asyncio.to_thread(self._clore_le_tour, dossier, demande, None)
+        offre_id, offre = await asyncio.to_thread(self._offre, dossier)
+        avant = await asyncio.to_thread(self._depot.brouillons, dossier)
+        try:
+            contexte = await asyncio.to_thread(self._depot.contexte_redaction, dossier)
+            redaction = await self._rediger(
+                dossier, offre_id, offre, contexte, _Tour(lu.retour_en_cours, avant)
+            )
+            rapport = await self._verifier(
+                dossier,
+                offre,
+                contexte,
+                redaction.brouillons,
+                redaction.sortie.citations,
+                redaction.sortie.justifications,
+            )
+        except Exception as erreur:
+            logger.exception("Dossier %s : régénération en échec", dossier)
+            await asyncio.to_thread(self._restaurer, dossier, avant, offre)
+            return await asyncio.to_thread(self._clore_le_tour, dossier, demande, erreur)
+        passe = await self._passer(dossier, contexte, redaction.brouillons)
+        enregistre = await asyncio.to_thread(
+            self._enregistrer_le_tour, dossier, demande, contexte, avant, redaction, rapport, passe
+        )
+        if enregistre is None:
+            await asyncio.to_thread(self._restaurer, dossier, avant, offre)
+            return await asyncio.to_thread(self._lire, dossier)
+        return enregistre
+
     # --- les étapes ----------------------------------------------------------------------
 
     async def _rediger(
-        self, dossier: str, offre_id: int, offre: OffreVisee, contexte: ContexteRedaction
+        self,
+        dossier: str,
+        offre_id: int,
+        offre: OffreVisee,
+        contexte: ContexteRedaction,
+        tour: _Tour | None = None,
     ) -> _Redaction:
-        """Le run de l'agent : il écrit et compile les brouillons par ses outils."""
+        """Le run de l'agent : il écrit et compile les brouillons par ses outils. Pendant un
+        Tour de relecture, il reprend la version relue avec le retour de Théo."""
         assert offre.langue is not None
         agent = self._socle.agent(
             self._prompt,
             etage=Etage.REDACTION,
-            output_type=SortieRedaction,
-            variables=_variables(contexte, offre),
+            output_type=SortieRegeneration if tour else SortieRedaction,
+            variables=_variables(contexte, offre, tour),
             model_settings=REGLAGES,
             offre_id=offre_id,
             toolsets=[self._toolset],
@@ -267,7 +345,7 @@ class GenerateurDossier:
         )
         with span_de_tache(self._prompt.nom) as span:
             resultat = await agent.run(
-                _message(offre, self._horloge.aujourd_hui()),
+                _message(offre, self._horloge.aujourd_hui(), tour),
                 deps=CandidatureEnRedaction(dossier=dossier, langue=offre.langue),
             )
         brouillons = await asyncio.to_thread(self._depot.brouillons, dossier)
@@ -346,6 +424,99 @@ class GenerateurDossier:
             for proposee in redaction.sortie.modifications_de_contenu:
                 session.add(_modification(dossier, proposee, contexte.contenus_cv, maintenant))
         return self._lire(dossier)
+
+    def _enregistrer_le_tour(
+        self,
+        dossier: str,
+        demande: int,
+        contexte: ContexteRedaction,
+        avant: Brouillons,
+        redaction: _Redaction,
+        rapport: RapportVerification,
+        passe: RapportPasse | BaseException,
+    ) -> DossierLu | None:
+        """Enregistre le Tour de relecture et la nouvelle version, si la demande est toujours
+        la dernière ; sinon rien, et `None`."""
+        maintenant = self._horloge.maintenant().astimezone(UTC)
+        brouillons = redaction.brouillons
+        sortie = redaction.sortie
+        with Session(self._engine) as session, session.begin():
+            ligne = session.get_one(DossierEnBase, dossier, with_for_update=True)
+            if ligne.demande != demande or ligne.retour is None:
+                return None
+            relue = premier_jet(avant)
+            numero = 1 + session.scalar(
+                select(func.count()).where(TourDeRelecture.dossier == dossier)
+            )
+            interdit = getattr(sortie, "interdit_stylistique", "").strip()
+            session.add(
+                TourDeRelecture(
+                    dossier=dossier,
+                    numero=numero,
+                    retour=ligne.retour,
+                    motivation=relue.motivation,
+                    cvaccroche=relue.cvaccroche,
+                    jobtitle=relue.jobtitle,
+                    trace=ligne.trace,
+                    fait_le=maintenant,
+                    interdit_propose=interdit or None,
+                )
+            )
+            ligne.retour = None
+            ligne.erreur_tour = None
+            ligne.variante_cv = brouillons.cv.chemin if brouillons.cv else None
+            ligne.lettre = brouillons.lettre.chemin if brouillons.lettre else None
+            ligne.premier_jet = premier_jet(brouillons).model_dump()
+            ligne.trace = redaction.trace
+            ligne.rapport = rapport.model_dump(mode="json")
+            _noter_la_passe(ligne, brouillons, passe)
+            ligne.justifications = sortie.justifications
+            ligne.citations = [c.model_dump() for c in sortie.citations]
+            ligne.decisions_surcharges = None
+            ligne.version_prompt = self._prompt.version
+            ligne.modele = self._socle.nom_du_modele(self._prompt, etage=Etage.REDACTION)
+            for proposee in sortie.modifications_de_contenu:
+                session.add(_modification(dossier, proposee, contexte.contenus_cv, maintenant))
+        return self._lire(dossier)
+
+    def _clore_le_tour(self, dossier: str, demande: int, erreur: BaseException | None) -> DossierLu:
+        """Clôt le Tour de relecture sans nouvelle version, si la demande est toujours la
+        dernière : après un échec (noté), ou hors de la Relecture."""
+        with Session(self._engine) as session, session.begin():
+            ligne = session.get_one(DossierEnBase, dossier, with_for_update=True)
+            if ligne.demande == demande:
+                ligne.retour = None
+                ligne.erreur_tour = cause(erreur) if erreur else None
+        return self._lire(dossier)
+
+    def _restaurer(self, dossier: str, avant: Brouillons, offre: OffreVisee) -> None:
+        """Remet les brouillons relus, macro pour macro, et les recompile : l'agent a pu les
+        réécrire avant l'échec ou la péremption de sa régénération."""
+        try:
+            if avant.cv is not None:
+                cv = _macros(avant.cv.tex)
+                assert offre.langue is not None
+                self._depot.ecrire_variante_cv(
+                    dossier,
+                    langue=offre.langue,
+                    contenu=cv.get("contentfile", ""),
+                    jobtitle=cv.get("jobtitle", ""),
+                    cvaccroche=cv.get("cvaccroche", ""),
+                )
+            if avant.lettre is not None:
+                self._depot.ecrire_lettre(dossier, macros=_macros(avant.lettre.tex))
+            self._depot.compiler_brouillons(dossier)
+        except Exception:
+            logger.exception("Dossier %s : brouillons relus non remis", dossier)
+
+    def _lire_la_demande(self, dossier: str) -> tuple[DossierLu, int]:
+        """Le Dossier et le numéro de sa dernière demande, lus ensemble : le retour lu est
+        celui de cette demande."""
+        with Session(self._engine) as session:
+            lu = lire_dossier(session, dossier)
+            if lu is None or lu.offre_id is None:
+                raise CandidatureSansDossier(dossier)
+            return lu, session.get_one(DossierEnBase, dossier).demande
 
     def _enregistrer_les_rapports(
         self,
@@ -445,6 +616,10 @@ def fiches_en_texte(fiches: Sequence[FicheProjet]) -> str:
     )
 
 
+def _macros(tex: str) -> dict[str, str]:
+    return {m.nom: m.valeur for m in analyser_source(tex).macros}
+
+
 def premier_jet(brouillons: Brouillons) -> PremierJet:
     """`\\motivation`, `\\cvaccroche` et `\\jobtitle` tels que l'agent les a écrits en dernier
     avant « prêt à relire » : la référence de la distance d'édition (#14)."""
@@ -461,7 +636,9 @@ def premier_jet(brouillons: Brouillons) -> PremierJet:
     )
 
 
-def _variables(contexte: ContexteRedaction, offre: OffreVisee) -> dict[str, str]:
+def _variables(
+    contexte: ContexteRedaction, offre: OffreVisee, tour: _Tour | None = None
+) -> dict[str, str]:
     contenus = [c for c in contexte.contenus_cv if c.langue == offre.langue]
     return {
         "claude_md": contexte.claude_md.strip(),
@@ -471,7 +648,23 @@ def _variables(contexte: ContexteRedaction, offre: OffreVisee) -> dict[str, str]
         ),
         "exemples": _exemples(contexte),
         "consigne_de_langue_du_template": _consigne_de_langue_du_template(contexte, offre),
+        "tour_de_relecture": CONSIGNE_DU_TOUR if tour else "",
     }
+
+
+CONSIGNE_DU_TOUR = """
+
+## Tour de relecture
+
+Le candidat a relu le Dossier déjà écrit et donne un retour libre, à la fin de la requête, avec \
+la version qu'il a relue. Réécris la Variante CV et la lettre avec les mêmes outils et les mêmes \
+règles, en tenant compte de ce retour ; garde ce qu'il ne remet pas en cause, et recompile.
+
+Si le retour est une remarque de style qui vaudrait pour toutes ses lettres, propose dans \
+`interdit_stylistique` une ligne courte et générale à ajouter aux interdits stylistiques du \
+`CLAUDE.md` : le candidat l'acceptera ou la refusera. Sinon, laisse ce champ vide."""
+"""Le bloc ajouté au prompt pendant un Tour de relecture, et seulement alors : sans retour, le
+prompt est identique (les cassettes de la génération restent valides)."""
 
 
 def _consigne_de_langue_du_template(contexte: ContexteRedaction, offre: OffreVisee) -> str:
@@ -511,8 +704,9 @@ def _exemples(contexte: ContexteRedaction) -> str:
     )
 
 
-def _message(offre: OffreVisee, jour: date) -> str:
-    """Le contenu variable de la requête : l'Offre, après le préfixe."""
+def _message(offre: OffreVisee, jour: date, tour: _Tour | None = None) -> str:
+    """Le contenu variable de la requête : l'Offre, après le préfixe ; pendant un Tour de
+    relecture, la version relue et le retour de Théo à la suite."""
     assert offre.langue is not None
     date_envoi = f"{jour.day} {_MOIS[offre.langue][jour.month - 1]} {jour.year}"
     lignes = [
@@ -527,6 +721,20 @@ def _message(offre: OffreVisee, jour: date) -> str:
         "",
         offre.texte or "(Texte complet indisponible : seul le résumé ci-dessus est connu.)",
     ]
+    if tour is not None:
+        lignes += [
+            "",
+            "## Version relue",
+            "",
+            *(
+                f"### `{brouillon.chemin}`\n\n```latex\n{brouillon.tex.strip()}\n```\n"
+                for brouillon in (tour.avant.cv, tour.avant.lettre)
+                if brouillon is not None
+            ),
+            "## Retour du candidat",
+            "",
+            tour.retour,
+        ]
     return "\n".join(lignes)
 
 
