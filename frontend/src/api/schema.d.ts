@@ -441,9 +441,9 @@ export interface paths {
         put?: never;
         /**
          * Decider D Une Surcharge
-         * @description Accepte ou refuse une surcharge justifiée de la lettre (`accroche`, `valeur`,
-         *     `conclusion`). Refusée, elle est retirée de la lettre, puis le Dossier est recompilé et
-         *     revérifié.
+         * @description Accepte ou refuse une surcharge de la lettre (`accroche`, `valeur`, `conclusion`).
+         *     Refusée, elle est retirée de la lettre, puis le Dossier est recompilé et revérifié.
+         *     Acceptée sans justification de l'agent, son geste la justifie : le Dossier est revérifié.
          */
         post: operations["decider_d_une_surcharge_api_candidatures__dossier__surcharges__macro__post"];
         delete?: never;

@@ -182,20 +182,38 @@ function Accroche({ accroche }: { accroche: RelectureLue["accroche"] }) {
   );
 }
 
+/** Les décisions que le serveur sait changer : une surcharge acceptée peut être refusée (la
+ * macro est alors retirée de la lettre) ; une surcharge refusée ne peut pas être rétablie (la
+ * macro n'est plus dans la lettre), ni une modification de contenu décidée (le serveur répond
+ * 409). */
 function BoutonsDeDecision({
   decision,
   onDecide,
   desactive,
+  revisable = false,
 }: {
   decision: Decision | "proposee" | null;
   onDecide: (d: Decision) => void;
   desactive: boolean;
+  revisable?: boolean;
 }) {
   if (decision === "acceptee" || decision === "refusee")
     return (
-      <span className="text-sm font-medium">
-        {decision === "acceptee" ? "Acceptée" : "Refusée"}
-      </span>
+      <div className="flex items-center gap-2">
+        <span className="text-sm font-medium">
+          {decision === "acceptee" ? "Acceptée" : "Refusée"}
+        </span>
+        {revisable && decision === "acceptee" && (
+          <button
+            type="button"
+            className={BOUTON}
+            disabled={desactive}
+            onClick={() => onDecide("refusee")}
+          >
+            Refuser
+          </button>
+        )}
+      </div>
     );
   return (
     <div className="flex gap-2">
@@ -272,6 +290,7 @@ function Propositions({ relecture, modifiable }: { relecture: RelectureLue; modi
             {s.valeur && <p className="my-2 text-sm">{s.valeur}</p>}
             <BoutonsDeDecision
               decision={s.decision}
+              revisable
               desactive={!modifiable || surcharge.action.isPending}
               onDecide={(decision) => surcharge.action.mutate({ macro: s.macro, decision })}
             />
@@ -297,9 +316,10 @@ function Actions({ relecture }: { relecture: RelectureLue }) {
   const verification = useAction(dossier, () =>
     api.POST("/api/candidatures/{dossier}/verification", { params: { path: { dossier } } }),
   );
+  const verificationEnEchec = relecture.rapport?.checks.some((c) => c.status === "echec") ?? false;
   const passeARelancer =
     relecture.statut === "pret_a_relire" &&
-    !relecture.passe_a_jour &&
+    (!relecture.passe_a_jour || verificationEnEchec) &&
     !verification.action.isSuccess;
   return (
     <section aria-label="Marquer prête" className="flex flex-col gap-2 border-t border-border pt-3">
