@@ -218,12 +218,20 @@ def lire_dossier(session: Session, dossier: str) -> DossierLu | None:
     )
 
 
-def clore_le_tour(ligne: DossierEnBase, cause: str) -> None:
+def clore_le_tour(ligne: DossierEnBase, cause: str, *, version_relue_remise: bool = True) -> None:
     """Clôt le Tour de relecture en cours sans nouvelle version : le Dossier est libéré, la
-    cause notée, et le retour gardé pour que Théo le redonne. L'appelant commite."""
+    cause notée, et le retour gardé pour que Théo le redonne. Si la version relue n'a pas pu
+    être remise dans le Dépôt, elle reste figée : le tour suivant repartira d'elle, et la
+    cause le dit. L'appelant commite."""
     ligne.retour_en_echec = ligne.retour_en_cours
     ligne.retour_en_cours = None
-    ligne.version_relue = None
+    if version_relue_remise:
+        ligne.version_relue = None
+    else:
+        cause += (
+            " ; version relue non remise : les brouillons peuvent porter le texte du tour en "
+            "échec, le prochain retour repartira de la version relue"
+        )
     ligne.erreur_tour = cause
 
 

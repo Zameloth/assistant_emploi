@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
 
+import httpx
 import pytest
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from procrastinate import App
@@ -56,6 +57,7 @@ from assistant_emploi.redaction.generation import (
 from assistant_emploi.redaction.outils import toolset_redaction
 from assistant_emploi.redaction.relecture import (
     abandonner,
+    annuler_le_tour,
     decider_modification,
     decider_surcharge,
     demander_un_tour,
@@ -66,7 +68,7 @@ from assistant_emploi.travaux import (
     mettre_en_file_regeneration_dossier,
     mettre_en_file_verification_dossier,
 )
-from assistant_emploi.worker.app import construire_app
+from assistant_emploi.worker.app import REPRISE_GENERATION_DOSSIER, construire_app
 
 RACINE = Path(__file__).resolve().parents[1]
 PERSONA = RACINE / "tests" / "fixtures" / "persona"
@@ -115,7 +117,9 @@ class AgentJoue:
         panne_passe: Exception | None = None,
         pendant: Callable[[], None] | None = None,
         panne_apres_ecriture: Exception | None = None,
+        pendant_passe: Callable[[], None] | None = None,
     ):
+        self.pendant_passe = pendant_passe
         self.panne_apres_ecriture = panne_apres_ecriture
         self.panne_passe = panne_passe
         self.pendant = pendant
@@ -161,6 +165,8 @@ class AgentJoue:
         """La Passe de vérification : rend `affirmations` et retient les textes vérifiés."""
         if self.panne_passe is not None:
             raise self.panne_passe
+        if self.pendant_passe is not None:
+            self.pendant_passe()
         self.verifie.append(
             "\n".join(
                 str(p.content) for m in messages for p in m.parts if isinstance(p, UserPromptPart)
@@ -230,11 +236,11 @@ def _je_postule(engine, service, **offre) -> str:
 
 @pytest.fixture
 def generateur(engine, service, url_service):
-    def _generateur(agent: AgentJoue, push=None) -> GenerateurDossier:
+    def _generateur(agent: AgentJoue, push=None, depot=None) -> GenerateurDossier:
         return GenerateurDossier(
             engine=engine,
             socle=SocleLLM(agent, JournalCouts(engine)),
-            depot=service,
+            depot=depot or service,
             toolset=toolset_redaction(Settings(_env_file=None, depot_api_url=url_service)),
             horloge=HorlogeReglable(PRET),
             push=push,
@@ -1075,7 +1081,7 @@ def test_la_regeneration_d_un_tour_de_relecture_tourne_dans_le_worker(engine):
     regeneres = []
 
     class GenerateurQuiRegenere:
-        async def regenerer(self, dossier: str):
+        async def regenerer(self, dossier: str, *, reprise_permise: bool = True):
             regeneres.append(dossier)
             return Mock(statut="pret_a_relire", erreur_passe="ModelAPIError : 503")
 
@@ -1266,7 +1272,7 @@ def test_une_regeneration_interrompue_par_le_fournisseur_est_remise_en_file(engi
     file = App(connector=connector)
 
     class FournisseurEnPanne:
-        async def regenerer(self, dossier: str):
+        async def regenerer(self, dossier: str, *, reprise_permise: bool = True):
             raise RedactionAReprendre(dossier)
 
     worker = construire_app(connector, Mock(), (), generateur_dossier=FournisseurEnPanne)
@@ -1348,3 +1354,129 @@ def test_un_tour_en_echec_ou_perime_n_est_pas_annonce(engine, service, generateu
     asyncio.run(generateur(perime, push).regenerer(dossier))
 
     assert push.envoyees == []
+
+
+class _DepotSansEcriture:
+    """Le Dépôt du persona, injoignable pour les écritures du générateur lui-même (la remise
+    de la version relue) ; les outils de l'agent passent par HTTP et écrivent normalement."""
+
+    def __init__(self, depot):
+        self._depot = depot
+
+    def __getattr__(self, nom):
+        return getattr(self._depot, nom)
+
+    def ecrire_lettre(self, *args, **kwargs):
+        raise httpx.ConnectError("Dépôt injoignable")
+
+
+def test_une_version_relue_non_remise_reste_figee_pour_le_tour_suivant(engine, service, generateur):
+    dossier, _ = _dossier_relu(engine, service, generateur)
+    relue = service.brouillons(dossier)
+    rate = AgentJoue(
+        _ecritures(dossier, motivation="Version du tour raté."),
+        SORTIE,
+        panne_apres_ecriture=ValueError("sortie illisible"),
+    )
+
+    lu = asyncio.run(generateur(rate, depot=_DepotSansEcriture(service)).regenerer(dossier))
+
+    assert "version relue non remise" in lu.erreur_tour
+    assert lu.version_relue == relue
+    _retour(engine, service, dossier, "Second retour.")
+    agent = AgentJoue(_ecritures(dossier, motivation=MOTIVATION_DU_TOUR), SORTIE)
+    lu = asyncio.run(generateur(agent).regenerer(dossier))
+    assert "Version du tour raté." not in agent.message
+    assert lu.tours[0].avant.motivation == MOTIVATION
+
+
+def test_sans_reprise_permise_une_erreur_transitoire_clot_le_tour_en_echec(
+    engine, service, generateur
+):
+    dossier, _ = _dossier_relu(engine, service, generateur)
+    agent = AgentJoue(_ecritures(dossier), SORTIE, panne=ModelAPIError("faux", "503"))
+
+    lu = asyncio.run(generateur(agent).regenerer(dossier, reprise_permise=False))
+
+    assert agent.runs == 1
+    assert (lu.retour_en_cours, lu.retour_en_echec) == (None, RETOUR)
+    assert lu.erreur_tour.startswith("ModelAPIError")
+
+
+def test_une_candidature_abandonnee_pendant_la_passe_ne_compte_aucun_tour(
+    engine, service, generateur
+):
+    dossier, avant = _dossier_relu(engine, service, generateur)
+
+    def abandon():
+        with Session(engine) as session, session.begin():
+            abandonner(session, service, dossier, HorlogeReglable(PRET))
+
+    agent = AgentJoue(_ecritures(dossier), SORTIE, pendant_passe=abandon)
+    lu = asyncio.run(generateur(agent).regenerer(dossier))
+
+    assert (lu.tours, lu.retour_en_cours) == ([], None)
+    assert lu.premier_jet == avant.premier_jet
+
+
+def test_une_panne_de_la_notification_n_empeche_pas_le_tour(
+    engine, service, generateur, monkeypatch
+):
+    dossier, _ = _dossier_relu(engine, service, generateur)
+
+    def en_panne(*args, **kwargs):
+        raise RuntimeError("base indisponible")
+
+    monkeypatch.setattr("assistant_emploi.redaction.generation.envoyer_a_tous", en_panne)
+    lu = asyncio.run(
+        generateur(AgentJoue(_ecritures(dossier), SORTIE), _abonne(engine)).regenerer(dossier)
+    )
+
+    assert len(lu.tours) == 1
+
+
+def test_l_annulation_d_un_tour_ne_clot_que_sa_propre_demande(engine, service, generateur):
+    dossier, _ = _dossier_relu(engine, service, generateur)
+    with Session(engine) as session, session.begin():
+        premiere = lire_dossier(session, dossier).demande
+    _retour(engine, service, dossier, "Second retour.")
+
+    with Session(engine) as session, session.begin():
+        annuler_le_tour(session, dossier, premiere, "file indisponible")
+
+    with Session(engine) as session:
+        assert lire_dossier(session, dossier).retour_en_cours == "Second retour."
+
+
+def test_la_derniere_tentative_du_worker_clot_toujours_le_tour(engine):
+    """Chaque tentative accorde une reprise tant que procrastinate en permet une après elle ;
+    la dernière n'en accorde aucune : le tour est clos, jamais laissé en cours."""
+    connector = InMemoryConnector()
+    file = App(connector=connector)
+    permises = []
+
+    class FournisseurToujoursEnPanne:
+        async def regenerer(self, dossier: str, *, reprise_permise: bool = True):
+            permises.append(reprise_permise)
+            if reprise_permise:
+                raise RedactionAReprendre(dossier)
+            return Mock(statut="pret_a_relire", erreur_passe=None)
+
+    worker = construire_app(connector, Mock(), (), generateur_dossier=FournisseurToujoursEnPanne)
+
+    async def scenario():
+        async with file.open_async():
+            await mettre_en_file_regeneration_dossier(file, "Pixelia_2026-12-04")
+        for _ in range(20):
+            [travail] = connector.jobs.values()
+            if travail["status"] != "todo":
+                break
+            travail["scheduled_at"] = None
+            await worker.run_worker_async(wait=False, install_signal_handlers=False)
+
+    asyncio.run(scenario())
+
+    [travail] = connector.jobs.values()
+    assert travail["status"] == "succeeded"
+    assert permises[-1] is False and all(permises[:-1])
+    assert len(permises) == REPRISE_GENERATION_DOSSIER.max_attempts + 1

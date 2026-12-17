@@ -210,7 +210,9 @@ const LIBELLES_DES_TEXTES: Record<string, string> = {
 };
 
 /** Le retour libre : il fait régénérer la Variante CV et la lettre. Après un échec, le retour
- * est proposé de nouveau. */
+ * est proposé de nouveau. Le champ n'est jamais vidé ici : le formulaire est démonté pendant la
+ * régénération, et remonté à neuf après chaque tour (`key`), si bien qu'un échec immédiat ne
+ * peut pas effacer le retour à redonner. */
 function FormulaireDeRetour({ relecture }: { relecture: RelectureLue }) {
   const dossier = relecture.dossier;
   const enEchec = relecture.retour_en_echec;
@@ -229,7 +231,7 @@ function FormulaireDeRetour({ relecture }: { relecture: RelectureLue }) {
       className="flex flex-col gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        regeneration.action.mutate(retour.trim(), { onSuccess: () => setRetour("") });
+        regeneration.action.mutate(retour.trim());
       }}
     >
       <label className="text-sm" htmlFor="retour-libre">
@@ -341,7 +343,7 @@ function TourDeRelecture({
           Régénération en cours, avec le retour : « {relecture.retour_en_cours} »
         </p>
       ) : (
-        modifiable && <FormulaireDeRetour relecture={relecture} />
+        modifiable && <FormulaireDeRetour key={relecture.tours} relecture={relecture} />
       )}
       <PropositionsDInterdit relecture={relecture} />
       {relecture.version_precedente && (

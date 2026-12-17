@@ -8,7 +8,7 @@ from functools import cache
 from typing import Unpack
 
 import httpx
-from procrastinate import App, BaseConnector, RetryStrategy
+from procrastinate import App, BaseConnector, JobContext, RetryStrategy
 from procrastinate.app import WorkerOptions
 from pydantic_ai.exceptions import ModelAPIError
 from sqlalchemy import create_engine
@@ -258,13 +258,19 @@ def construire_app(
         """Relance les vérifications et la Passe de vérification après une édition directe."""
         await generateur_dossier().reverifier(dossier)
 
-    @app.task(name=NOM_TRAVAIL_REGENERATION_DOSSIER, retry=REPRISE_GENERATION_DOSSIER)
-    async def regenerer_dossier(dossier: str) -> None:
+    @app.task(
+        name=NOM_TRAVAIL_REGENERATION_DOSSIER, retry=REPRISE_GENERATION_DOSSIER, pass_context=True
+    )
+    async def regenerer_dossier(contexte: JobContext, dossier: str) -> None:
         """Termine un Tour de relecture : régénère le Dossier avec le retour libre de Théo. Une
         erreur transitoire du fournisseur est reprise comme à la génération ; tout autre échec
         est noté sur le Dossier. Si la Passe de vérification a échoué, elle est remise en file
         seule."""
-        lu = await generateur_dossier().regenerer(dossier)
+        # La dernière tentative que procrastinate permet n'accorde aucune reprise : le tour est
+        # alors clos en échec, jamais laissé en cours sans travail en file.
+        assert contexte.job is not None
+        derniere = contexte.job.attempts >= (REPRISE_GENERATION_DOSSIER.max_attempts or 0)
+        lu = await generateur_dossier().regenerer(dossier, reprise_permise=not derniere)
         # Après un tour, l'ancien rapport de la passe reste (`passe` n'est pas vide) : c'est
         # `erreur_passe` qui dit l'échec de la nouvelle passe.
         if lu.statut == "pret_a_relire" and lu.erreur_passe is not None:

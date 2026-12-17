@@ -13,6 +13,7 @@ const DOSSIER = "Pixelia_2026-12-03";
 // les motifs qui refusent « prête » à partir des gestes.
 const faux = vi.hoisted(() => ({
   relecture: null as null | Relecture,
+  echecImmediat: false,
   appels: [] as { methode: string; chemin: string; corps: unknown }[],
 }));
 
@@ -43,6 +44,14 @@ vi.mock("@/api/client", async (original) => {
       return new Response(null, { status: 204 });
     }
     if (chemin.endsWith("/prete")) return new Response(null, { status: 204 });
+    if (chemin.endsWith("/retour") && faux.echecImmediat) {
+      faux.relecture = {
+        ...relecture,
+        erreur_tour: "le Dépôt est injoignable",
+        retour_en_echec: (corps as { retour: string }).retour,
+      };
+      return new Response(null, { status: 202 });
+    }
     if (chemin.endsWith("/retour")) {
       faux.relecture = {
         ...relecture,
@@ -140,6 +149,7 @@ function relecture(): Relecture {
 beforeEach(() => {
   faux.relecture = relecture();
   faux.appels = [];
+  faux.echecImmediat = false;
 });
 
 describe("écran de Relecture", () => {
@@ -347,6 +357,25 @@ describe("écran de Relecture", () => {
 
     const tour = await screen.findByRole("region", { name: "Tour de relecture" });
     within(tour).getByText(/ModelAPIError : 503/);
+    expect(within(tour).getByRole("textbox", { name: "Retour libre" })).toHaveValue(
+      "La motivation est trop vague.",
+    );
+  });
+
+  it("un tour en échec avant même la relecture de l'écran garde le retour à redonner", async () => {
+    faux.relecture = {
+      ...relecture(),
+      erreur_tour: "le Dépôt est injoignable",
+      retour_en_echec: "La motivation est trop vague.",
+    };
+    faux.echecImmediat = true;
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+
+    const tour = await screen.findByRole("region", { name: "Tour de relecture" });
+    await userEvent.click(within(tour).getByRole("button", { name: "Régénérer" }));
+
+    await waitFor(() => expect(faux.appels.some((a) => a.chemin.endsWith("/retour"))).toBe(true));
+    await new Promise((fin) => setTimeout(fin, 50));
     expect(within(tour).getByRole("textbox", { name: "Retour libre" })).toHaveValue(
       "La motivation est trop vague.",
     );

@@ -350,12 +350,13 @@ def decider_surcharge(
     ligne.decisions_surcharges = {**(ligne.decisions_surcharges or {}), macro: decision}
 
 
-def demander_un_tour(session: Session, depot: Depot, dossier: str, retour: str) -> None:
+def demander_un_tour(session: Session, depot: Depot, dossier: str, retour: str) -> int:
     """Enregistre le retour libre de Théo sur le Dossier : un Tour de relecture commence, que
     la régénération dans le worker (`GenerateurDossier.regenerer`) termine. Un nouveau retour
     pendant une régénération la remplace : seule la dernière demande enregistre sa version.
-    La version relue est figée ici, au premier retour d'un tour (un retour qui en remplace un
-    autre garde la sienne) : c'est la version d'avant du tour, et celle qu'un échec remet,
+    Renvoie le numéro de la demande. La version relue est figée ici, au premier retour d'un
+    tour (un retour qui en remplace un autre garde la sienne, comme le tour qui suit une
+    version relue non remise) : c'est la version d'avant du tour, et celle qu'un échec remet,
     même si un travail interrompu a déjà réécrit les brouillons.
 
     Lève `RelectureTerminee` (Candidature plus en préparation, Relecture terminée),
@@ -369,21 +370,22 @@ def demander_un_tour(session: Session, depot: Depot, dossier: str, retour: str) 
         raise TourRefuse(f"le Dossier de {dossier} n'est pas prêt à relire")
     if not retour.strip():
         raise TourRefuse("le retour est vide")
-    if ligne.retour_en_cours is None:
+    if ligne.version_relue is None:
         ligne.version_relue = depot.brouillons(dossier).model_dump(mode="json")
     ligne.retour_en_cours = retour.strip()
     ligne.demande += 1
     ligne.reprises = 0
     ligne.erreur_tour = None
     ligne.retour_en_echec = None
+    return ligne.demande
 
 
-def annuler_le_tour(session: Session, dossier: str, pourquoi: str) -> None:
-    """Clôt le Tour de relecture qui vient d'être demandé, quand sa régénération n'a pas pu
-    être mise en file : le Dossier n'attend pas une régénération qui ne viendra pas.
-    L'appelant valide la session."""
+def annuler_le_tour(session: Session, dossier: str, demande: int, pourquoi: str) -> None:
+    """Clôt le Tour de relecture de la demande `demande`, quand sa régénération n'a pas pu
+    être mise en file : le Dossier n'attend pas une régénération qui ne viendra pas. Un retour
+    plus récent, mis en file entre-temps, n'est pas touché. L'appelant valide la session."""
     ligne = session.get(DossierEnBase, dossier, with_for_update=True)
-    if ligne is not None and ligne.retour_en_cours is not None:
+    if ligne is not None and ligne.demande == demande and ligne.retour_en_cours is not None:
         clore_le_tour(ligne, pourquoi)
 
 

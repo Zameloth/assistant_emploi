@@ -269,7 +269,7 @@ class GenerateurDossier:
             raise PasseAReprendre(dossier) from passe
         return lu
 
-    async def regenerer(self, dossier: str) -> DossierLu:
+    async def regenerer(self, dossier: str, *, reprise_permise: bool = True) -> DossierLu:
         """Termine le Tour de relecture en cours : l'agent réécrit la Variante CV et la lettre
         avec le retour libre de Théo, puis les vérifications et la Passe de vérification
         suivent, comme à la génération. Le tour est enregistré avec la version relue, figée à
@@ -278,21 +278,35 @@ class GenerateurDossier:
         Rien n'est fait sans retour en cours. Un retour plus récent arrivé pendant le travail
         le rend périmé : il n'enregistre rien et remet la version relue, que la régénération
         suivante reprend. Une erreur transitoire du fournisseur est reprise comme à la
-        génération (`RedactionAReprendre`, une fois par retour) ; tout autre échec, où qu'il
-        survienne, remet la version relue et clôt le tour avec sa cause (`erreur_tour`) en
-        gardant le retour (`retour_en_echec`) : le Dossier courant n'est jamais perdu, ni
-        bloqué. Hors de la Relecture (Candidature plus en préparation), le tour est clos sans
-        rien enregistrer ni réécrire.
+        génération (`RedactionAReprendre`, une fois par retour), si `reprise_permise` : le
+        worker l'interdit à sa dernière tentative. Tout autre échec, où qu'il survienne,
+        remet la version relue et clôt le tour avec sa cause (`erreur_tour`) en gardant le
+        retour (`retour_en_echec`) : le Dossier n'est jamais laissé en régénération. Si la
+        version relue n'a pas pu être remise, elle reste figée et la cause le dit : le tour
+        suivant repartira d'elle. Hors de la Relecture (Candidature plus en préparation), le
+        tour est clos sans rien enregistrer ni réécrire.
         """
         lu = await asyncio.to_thread(self._lire, dossier)
         if lu.retour_en_cours is None:
             return lu
+        try:
+            return await self._regenerer(dossier, lu, reprise_permise)
+        except RedactionAReprendre:
+            raise
+        except Exception as erreur:
+            # Le filet : une panne hors des cas prévus (la base…) ne laisse pas le tour en cours.
+            logger.exception("Dossier %s : régénération interrompue", dossier)
+            await asyncio.to_thread(self._clore_le_tour, dossier, lu.demande, cause(erreur))
+            raise
+
+    async def _regenerer(self, dossier: str, lu: DossierLu, reprise_permise: bool) -> DossierLu:
         demande = lu.demande
         try:
             avant = lu.version_relue or await asyncio.to_thread(self._depot.brouillons, dossier)
         except Exception as erreur:
             logger.exception("Dossier %s : version relue illisible", dossier)
             return await asyncio.to_thread(self._clore_le_tour, dossier, demande, cause(erreur))
+        assert lu.retour_en_cours is not None
         tour = _Tour(lu.retour_en_cours, avant, [t.retour for t in lu.tours])
         try:
             if fin := await self._hors_relecture(dossier, lu):
@@ -304,24 +318,30 @@ class GenerateurDossier:
             if redaction.brouillons.cv is None or redaction.brouillons.lettre is None:
                 raise ValueError("un brouillon manque après la régénération")
             passe = await self._passer(dossier, contexte, redaction.brouillons)
-            if fin := await self._hors_relecture(dossier, lu):
-                return await asyncio.to_thread(self._clore_le_tour, dossier, demande, fin)
         except ERREURS_TRANSITOIRES as erreur:
-            await asyncio.to_thread(self._restaurer, dossier, avant, lu.langue)
-            if await asyncio.to_thread(self._compter_une_reprise_du_tour, dossier, demande):
+            remise = await asyncio.to_thread(self._restaurer, dossier, avant, lu.langue)
+            if reprise_permise and await asyncio.to_thread(
+                self._compter_une_reprise_du_tour, dossier, demande
+            ):
                 raise RedactionAReprendre(dossier) from erreur
-            return await asyncio.to_thread(self._clore_le_tour, dossier, demande, cause(erreur))
+            return await asyncio.to_thread(
+                self._clore_le_tour, dossier, demande, cause(erreur), remise
+            )
         except Exception as erreur:
             logger.exception("Dossier %s : régénération en échec", dossier)
-            await asyncio.to_thread(self._restaurer, dossier, avant, lu.langue)
-            return await asyncio.to_thread(self._clore_le_tour, dossier, demande, cause(erreur))
-        enregistre = await asyncio.to_thread(
+            remise = await asyncio.to_thread(self._restaurer, dossier, avant, lu.langue)
+            return await asyncio.to_thread(
+                self._clore_le_tour, dossier, demande, cause(erreur), remise
+            )
+        resultat = await asyncio.to_thread(
             self._enregistrer_le_tour, dossier, demande, tour, contexte, redaction, rapport, passe
         )
-        if enregistre is None:
+        if resultat is None:
             await asyncio.to_thread(self._restaurer, dossier, avant, lu.langue)
             return await asyncio.to_thread(self._lire, dossier)
-        await asyncio.to_thread(self._notifier, enregistre, offre, "Dossier régénéré")
+        enregistre, compte = resultat
+        if compte:
+            await asyncio.to_thread(self._notifier, enregistre, offre, "Dossier régénéré")
         return enregistre
 
     async def _hors_relecture(self, dossier: str, lu: DossierLu) -> str | None:
@@ -479,16 +499,25 @@ class GenerateurDossier:
         redaction: _Redaction,
         rapport: RapportVerification,
         passe: RapportPasse | BaseException,
-    ) -> DossierLu | None:
+    ) -> tuple[DossierLu, bool] | None:
         """Enregistre le Tour de relecture et la nouvelle version, si la demande est toujours
-        la dernière ; sinon rien, et `None`. Les propositions de l'ancienne version qui
-        attendaient une décision (surcharges, modifications de contenu) sont retirées : la
-        régénération repropose ce qui vaut toujours."""
+        la dernière ; sinon rien, et `None`. Le booléen dit si un tour a été compté : une
+        Candidature sortie de la Relecture clôt le tour sans rien enregistrer. Les propositions
+        de l'ancienne version qui attendaient une décision (surcharges, modifications de
+        contenu) sont retirées : la régénération repropose ce qui vaut toujours."""
         sortie = redaction.sortie
         with Session(self._engine) as session, session.begin():
             ligne = session.get_one(DossierEnBase, dossier, with_for_update=True)
             if ligne.demande != demande or ligne.retour_en_cours is None:
                 return None
+            # L'état de la Candidature est relu sous le verrou de la ligne, au dernier moment :
+            # un abandon pendant la passe ne compte pas de tour. Seule exception à la règle
+            # « pas d'appel au Dépôt dans une transaction », pour une lecture brève.
+            etat = self._depot.suivi(dossier).etat
+            if etat != "en_preparation":
+                clore_le_tour(ligne, f"la Candidature n'est plus en préparation ({etat})")
+                session.flush()
+                return self._lire_dans(session, dossier), False
             relue = premier_jet(tour.avant)
             numero = 1 + session.scalar(
                 select(func.count()).where(TourDeRelecture.dossier == dossier)
@@ -523,15 +552,18 @@ class GenerateurDossier:
             ligne.retour_en_echec = None
             ligne.decisions_surcharges = None
             self._noter_la_redaction(session, ligne, contexte, redaction, rapport, passe)
-        return self._lire(dossier)
+        return self._lire(dossier), True
 
-    def _clore_le_tour(self, dossier: str, demande: int, pourquoi: str) -> DossierLu:
+    def _clore_le_tour(
+        self, dossier: str, demande: int, pourquoi: str, remise: bool = True
+    ) -> DossierLu:
         """Clôt le Tour de relecture sans nouvelle version, si la demande est toujours la
-        dernière : le Dossier est libéré, la cause notée et le retour gardé."""
+        dernière : le Dossier est libéré, la cause notée et le retour gardé. Si la version
+        relue n'a pas été remise (`remise` faux), elle reste figée pour le tour suivant."""
         with Session(self._engine) as session, session.begin():
             ligne = session.get_one(DossierEnBase, dossier, with_for_update=True)
             if ligne.demande == demande and ligne.retour_en_cours is not None:
-                clore_le_tour(ligne, pourquoi)
+                clore_le_tour(ligne, pourquoi, version_relue_remise=remise)
         return self._lire(dossier)
 
     def _compter_une_reprise_du_tour(self, dossier: str, demande: int) -> bool:
@@ -544,9 +576,10 @@ class GenerateurDossier:
             ligne.reprises += 1
             return True
 
-    def _restaurer(self, dossier: str, avant: Brouillons, langue: str | None) -> None:
+    def _restaurer(self, dossier: str, avant: Brouillons, langue: str | None) -> bool:
         """Remet la version relue, macro pour macro, et la recompile : l'agent a pu réécrire
-        les brouillons avant l'échec ou la péremption de sa régénération."""
+        les brouillons avant l'échec ou la péremption de sa régénération. Faux si le Dépôt
+        ne l'a pas permis (injoignable, Candidature sortie de la Relecture)."""
         try:
             if avant.cv is not None:
                 cv = macros_de(avant.cv.tex)
@@ -562,6 +595,8 @@ class GenerateurDossier:
             self._depot.compiler_brouillons(dossier)
         except Exception:
             logger.exception("Dossier %s : version relue non remise", dossier)
+            return False
+        return True
 
     def _enregistrer_les_rapports(
         self,
@@ -577,8 +612,17 @@ class GenerateurDossier:
         return self._lire(dossier)
 
     def _notifier(self, lu: DossierLu, offre: OffreVisee, titre: str) -> None:
+        """L'annonce par Web Push, isolée : sa panne (la base…) ne défait ni n'interrompt ce
+        qui est déjà enregistré."""
         if self._push is None:
             return
+        try:
+            self._envoyer(lu, offre, titre)
+        except Exception:
+            logger.exception("Dossier %s : notification « %s » non envoyée", lu.dossier, titre)
+
+    def _envoyer(self, lu: DossierLu, offre: OffreVisee, titre: str) -> None:
+        assert self._push is not None
         with Session(self._engine) as session, session.begin():
             envoyer_a_tous(
                 session,
@@ -595,7 +639,11 @@ class GenerateurDossier:
 
     def _lire(self, dossier: str) -> DossierLu:
         with Session(self._engine) as session:
-            lu = lire_dossier(session, dossier)
+            return self._lire_dans(session, dossier)
+
+    @staticmethod
+    def _lire_dans(session: Session, dossier: str) -> DossierLu:
+        lu = lire_dossier(session, dossier)
         if lu is None or lu.offre_id is None:
             raise CandidatureSansDossier(dossier)
         return lu

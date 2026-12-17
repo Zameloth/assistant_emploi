@@ -247,7 +247,7 @@ async def donner_un_retour(
     Variante CV et de la lettre tourne dans le worker. Un retour donné pendant une régénération
     la remplace. Refusé (409) une fois la Relecture terminée, ou avant « prêt à relire »."""
     try:
-        await run_in_threadpool(demander_un_tour, session, depot, dossier, body.retour)
+        demande = await run_in_threadpool(demander_un_tour, session, depot, dossier, body.retour)
     except (RelectureTerminee, DossierInconnu, TourRefuse, *ERREURS_DU_DEPOT) as erreur:
         session.rollback()
         raise erreur_http(erreur, _STATUTS) from erreur
@@ -257,7 +257,11 @@ async def donner_un_retour(
     except Exception as erreur:
         logger.exception("Dossier %s : régénération non mise en file", dossier)
         await run_in_threadpool(
-            annuler_le_tour, session, dossier, "la régénération n'a pas pu être mise en file"
+            annuler_le_tour,
+            session,
+            dossier,
+            demande,
+            "la régénération n'a pas pu être mise en file",
         )
         session.commit()
         raise HTTPException(503, "file de travaux indisponible : redonner le retour") from erreur
