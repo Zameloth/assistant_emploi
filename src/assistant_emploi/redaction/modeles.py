@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from assistant_emploi.collecte.vocabulaire import Contrat
 from assistant_emploi.depot.compilation import ResultatCompilation
 from assistant_emploi.depot.fichiers import FicheProjet, TemplateLettre
+from assistant_emploi.redaction.models import DecisionSurProposition
 from assistant_emploi.redaction.rapport import Document
 from assistant_emploi.texte import Langue
 
@@ -46,6 +47,9 @@ class EntreeVerification(BaseModel):
     """La liste « pas d'expérience » du Dépôt emploi ; vide, la vérification n'est pas évaluée."""
     justifications: dict[str, str] = {}
     """Justification d'une surcharge de `accroche`, `valeur` ou `conclusion`, par macro."""
+    decisions_surcharges: dict[str, DecisionSurProposition] = {}
+    """Les décisions de Théo en Relecture sur les surcharges, par macro : une surcharge acceptée
+    vaut justification."""
     compilations: list[ResultatCompilation] | None = None
     """Résultats de `Depot.compiler` ; absents, la compilation n'est pas évaluée."""
     template_lettre: TemplateLettre | None = None

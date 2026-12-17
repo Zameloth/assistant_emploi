@@ -62,7 +62,11 @@ from assistant_emploi.redaction.dossier import (
 )
 from assistant_emploi.redaction.latex import analyser_source
 from assistant_emploi.redaction.modeles import Citation, EntreeVerification, OffreVisee
-from assistant_emploi.redaction.models import DossierEnBase, ModificationDeContenu
+from assistant_emploi.redaction.models import (
+    DecisionSurProposition,
+    DossierEnBase,
+    ModificationDeContenu,
+)
 from assistant_emploi.redaction.outils import CandidatureEnRedaction
 from assistant_emploi.redaction.passe import PasseDeVerification
 from assistant_emploi.redaction.rapport import RapportPasse, RapportVerification
@@ -238,7 +242,13 @@ class GenerateurDossier:
         contexte = await asyncio.to_thread(self._depot.contexte_redaction, dossier)
         brouillons = await asyncio.to_thread(self._depot.brouillons, dossier)
         rapport = await self._verifier(
-            dossier, offre, contexte, brouillons, lu.citations, lu.justifications
+            dossier,
+            offre,
+            contexte,
+            brouillons,
+            lu.citations,
+            lu.justifications,
+            lu.decisions_surcharges,
         )
         passe = await self._passer(dossier, contexte, brouillons)
         lu = await asyncio.to_thread(
@@ -281,6 +291,7 @@ class GenerateurDossier:
         brouillons: Brouillons,
         citations: list[Citation],
         justifications: dict[str, str],
+        decisions_surcharges: dict[str, DecisionSurProposition] | None = None,
     ) -> RapportVerification:
         """Les vérifications déterministes, après compilation des brouillons."""
         compilations = await asyncio.to_thread(self._depot.compiler_brouillons, dossier)
@@ -293,6 +304,7 @@ class GenerateurDossier:
                 fiches=contexte.fiches_projet,
                 termes_interdits=termes_pas_d_experience(contexte.claude_md),
                 justifications=justifications,
+                decisions_surcharges=decisions_surcharges or {},
                 compilations=compilations,
                 template_lettre=contexte.template_lettre,
             )

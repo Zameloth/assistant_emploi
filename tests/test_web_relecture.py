@@ -545,6 +545,17 @@ def test_une_surcharge_acceptee_reste_dans_la_lettre(client, preparer, depot, fi
     assert _surcharge(client, dossier, "conclusion", "acceptee").status_code == 404
 
 
+def test_une_surcharge_acceptee_sans_justification_remet_la_verification_en_file(
+    client, preparer, depot, file_de_travaux
+):
+    dossier = preparer(macros={"conclusion": "Au plaisir d'échanger."})
+
+    assert _surcharge(client, dossier, "conclusion", "acceptee").status_code == 204
+
+    assert "\\def\\conclusion" in depot.brouillons(dossier).lettre.tex
+    assert _travaux(file_de_travaux) == [("redaction.verifier_dossier", {"dossier": dossier})]
+
+
 def test_la_verification_se_relance_depuis_la_relecture(client, preparer, file_de_travaux):
     dossier = preparer(passe=False)
 

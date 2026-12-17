@@ -52,6 +52,7 @@ from assistant_emploi.redaction.generation import (
     RedactionAReprendre,
     exemples_de_style,
 )
+from assistant_emploi.redaction.models import DossierEnBase
 from assistant_emploi.redaction.outils import toolset_redaction
 from assistant_emploi.suivi.candidatures import creer_candidature
 from assistant_emploi.travaux import (
@@ -368,6 +369,33 @@ def test_une_edition_relance_les_verifications_et_la_passe_sur_le_texte_modifie_
     assert tirets.status == "echec"
     assert lu.premier_jet.motivation == MOTIVATION
     assert lu.citations[0].fiche_id == "assistant_recherche_documentaire"
+
+
+def test_une_surcharge_acceptee_en_relecture_est_justifiee_a_la_reverification(
+    engine, service, generateur
+):
+    dossier = _je_postule(engine, service)
+    asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE)).generer(dossier))
+    service.ecrire_lettre(
+        dossier,
+        macros={
+            "entreprise": "Pixelia",
+            "poste": "Ingénieur ML junior",
+            "motivation": MOTIVATION,
+            "valeur": "Je mesure avant d'optimiser.",
+        },
+    )
+
+    def macros_autorisees():
+        lu = asyncio.run(generateur(AgentJoue([], SORTIE)).reverifier(dossier))
+        return next(c for c in lu.rapport.checks if c.id == "macros_autorisees")
+
+    assert macros_autorisees().status == "echec"
+    with Session(engine) as session, session.begin():
+        ligne = session.get_one(DossierEnBase, dossier)
+        ligne.decisions_surcharges = {"valeur": "acceptee"}
+
+    assert macros_autorisees().status == "ok"
 
 
 def _editer(service, dossier: str, motivation: str) -> None:

@@ -275,7 +275,8 @@ def _ecart_de_langue(entree: EntreeVerification) -> tuple[TemplateLettre, Langue
 
 
 def _justifiee(entree: EntreeVerification, macro: str) -> bool:
-    """Une surcharge est justifiée par l'agent, ou d'office par la situation.
+    """Une surcharge est justifiée par l'agent, par Théo qui l'a acceptée en Relecture, ou
+    d'office par la situation.
 
     Hors CDI, `\\conclusion` doit être adaptée. Quand la lettre n'est pas dans la langue du
     template, ses textes par défaut (`\\accroche`, `\\valeur`, `\\conclusion`) doivent être
@@ -284,6 +285,8 @@ def _justifiee(entree: EntreeVerification, macro: str) -> bool:
     if macro == "conclusion" and _hors_cdi(entree):
         return True
     if _ecart_de_langue(entree) is not None:
+        return True
+    if entree.decisions_surcharges.get(macro) == "acceptee":
         return True
     return bool(entree.justifications.get(macro, "").strip())
 

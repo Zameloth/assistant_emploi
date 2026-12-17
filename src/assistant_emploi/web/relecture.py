@@ -180,9 +180,9 @@ async def decider_d_une_surcharge(
     depot: Annotated[Depot, Depends(get_depot)],
     job_queue: Annotated[App, Depends(get_job_queue)],
 ) -> None:
-    """Accepte ou refuse une surcharge justifiée de la lettre (`accroche`, `valeur`,
-    `conclusion`). Refusée, elle est retirée de la lettre, puis le Dossier est recompilé et
-    revérifié."""
+    """Accepte ou refuse une surcharge de la lettre (`accroche`, `valeur`, `conclusion`).
+    Refusée, elle est retirée de la lettre, puis le Dossier est recompilé et revérifié.
+    Acceptée sans justification de l'agent, son geste la justifie : le Dossier est revérifié."""
 
     try:
         await run_in_threadpool(decider_surcharge, session, depot, dossier, macro, body.decision)
@@ -195,7 +195,9 @@ async def decider_d_une_surcharge(
         session.rollback()
         raise erreur_http(erreur, _STATUTS) from erreur
     session.commit()
-    if body.decision == "refusee":
+    lu = await run_in_threadpool(lire_dossier, session, dossier)
+    sans_justification = lu is not None and not lu.justifications.get(macro, "").strip()
+    if body.decision == "refusee" or sans_justification:
         await mettre_en_file_verification_dossier(job_queue, dossier)
 
 
