@@ -57,6 +57,7 @@ from assistant_emploi.redaction.generation import (
 from assistant_emploi.redaction.models import DossierEnBase
 from assistant_emploi.redaction.outils import toolset_redaction
 from assistant_emploi.redaction.relecture import (
+    PropositionInconnue,
     abandonner,
     annuler_le_tour,
     decider_modification,
@@ -433,6 +434,24 @@ def test_une_nouvelle_generation_remet_a_zero_les_decisions_sur_les_surcharges(
 
     assert lu.statut == "pret_a_relire"
     assert lu.decisions_surcharges == {}
+
+
+def test_la_valeur_gardee_d_une_surcharge_refusee_est_caduque_apres_une_nouvelle_generation(
+    engine, service, generateur
+):
+    dossier = _je_postule(engine, service)
+    asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE)).generer(dossier))
+    service.ecrire_lettre(
+        dossier,
+        macros={"entreprise": "Pixelia", "motivation": MOTIVATION, "valeur": "Je mesure."},
+    )
+    with Session(engine) as session, session.begin():
+        decider_surcharge(session, service, dossier, "valeur", "refusee")
+        session.get_one(DossierEnBase, dossier).statut = "en_attente"
+    asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE)).generer(dossier))
+
+    with Session(engine) as session, pytest.raises(PropositionInconnue):
+        decider_surcharge(session, service, dossier, "valeur", "acceptee")
 
 
 def test_une_reverification_sans_changement_des_brouillons_ne_relance_pas_la_passe(

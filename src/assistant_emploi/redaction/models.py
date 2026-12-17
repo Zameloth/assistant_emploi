@@ -29,7 +29,7 @@ StatutGeneration = Literal["en_attente", "pret_a_relire", "echec"]
 """`en_attente` : « Je postule » est enregistré, la génération reste à faire ; `echec` : elle a
 échoué après l'appel au LLM, sa cause est dans `erreur`."""
 
-StatutModification = Literal["proposee"] | DecisionSurProposition
+StatutModification = Literal["proposee", "annulee"] | DecisionSurProposition
 
 Geste = Literal["a_corriger", "faux_signalement", "fait_nouveau"]
 """Le geste de Théo sur un signalement de la Passe de vérification, en Relecture (#17) :
@@ -83,6 +83,10 @@ class DossierEnBase(Base):
     """La décision de Théo sur chaque surcharge de la lettre (`accroche`, `valeur`,
     `conclusion`), par macro ; une surcharge acceptée est justifiée, une surcharge refusée est
     retirée de la lettre. Remise à zéro quand une génération réécrit la lettre."""
+    valeurs_surcharges_refusees: Mapped[dict[str, str] | None] = mapped_column(JSON)
+    """La valeur de chaque surcharge au moment où Théo l'a refusée, par macro : il peut la
+    rétablir en l'acceptant ensuite. Caduque, remise à zéro avec les décisions, quand une
+    génération ou un Tour de relecture réécrit la lettre."""
     pretentions: Mapped[int | None] = mapped_column(Integer)
     """Les prétentions que Théo a retenues à la place de la proposition (#62), en euros bruts
     annuels ; vide, la proposition vaut."""

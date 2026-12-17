@@ -107,6 +107,9 @@ class Surcharge(BaseModel):
     macro: str
     valeur: str | None
     """La valeur dans la lettre ; absente une fois la surcharge refusée et retirée."""
+    valeur_retiree: str | None = None
+    """La valeur qu'avait la surcharge refusée, gardée pour que son acceptation la rétablisse ;
+    absente si elle est dans la lettre, ou caduque (nouvelle génération, Tour de relecture)."""
     justification: str | None
     decision: DecisionSurProposition | None
 
@@ -288,6 +291,30 @@ def marquer_prete(session: Session, depot: Depot, dossier: str, horloge: Horloge
     inscrire(session, dossier, depot.suivi(dossier))
 
 
+def _modification_a_decider(
+    session: Session, depot: Depot, dossier: str, modification_id: int
+) -> ModificationDeContenu:
+    """La ligne verrouillée d'une modification de ce Dossier : lève `RelectureTerminee` ou
+    `PropositionInconnue`."""
+    verifier_en_preparation(depot, dossier)
+    ligne = session.get(ModificationDeContenu, modification_id, with_for_update=True)
+    if ligne is None or ligne.dossier != dossier:
+        raise PropositionInconnue(f"aucune modification {modification_id} pour {dossier}")
+    return ligne
+
+
+def _verifier_relecture_en_cours(session: Session, dossier: str) -> None:
+    """Lève `DossierInconnu`, ou `PropositionRefusee` (Dossier pas prêt à relire, ou régénération
+    en cours : l'agent réécrit les brouillons)."""
+    lu = lire_dossier(session, dossier)
+    if lu is None:
+        raise DossierInconnu(dossier)
+    if lu.statut != "pret_a_relire":
+        raise PropositionRefusee(f"le Dossier {dossier} n'est pas prêt à relire ({lu.statut})")
+    if lu.retour_en_cours is not None:
+        raise PropositionRefusee("une régénération est en cours : l'agent réécrit la lettre")
+
+
 def decider_modification(
     session: Session,
     depot: Depot,
@@ -295,18 +322,20 @@ def decider_modification(
     modification_id: int,
     decision: DecisionSurProposition,
 ) -> None:
-    """Accepte ou refuse une modification de fichier de contenu proposée, une seule fois :
-    acceptée, le Dépôt l'écrit dans le fichier de contenu, en un commit (les brouillons sont
-    alors à recompiler et revérifier, ce que l'appelant met en file). Le Dépôt écrit avant la
-    base : si la base échoue ensuite, la modification reste proposée, et l'accepter de nouveau
-    la marque acceptée (le Dépôt ne réécrit pas une modification déjà appliquée). Lève
-    `RelectureTerminee`, `PropositionInconnue`, `PropositionRefusee` (déjà décidée, ou sans
-    diff), ou les erreurs d'écriture du Dépôt. L'appelant valide la session."""
-    verifier_en_preparation(depot, dossier)
-    ligne = session.get(ModificationDeContenu, modification_id, with_for_update=True)
-    if ligne is None or ligne.dossier != dossier:
-        raise PropositionInconnue(f"aucune modification {modification_id} pour {dossier}")
-    if ligne.statut != "proposee":
+    """Accepte ou refuse une modification de fichier de contenu proposée : une fois, ou, après
+    une annulation (`annuler_modification`), l'accepter de nouveau. Acceptée, le Dépôt l'écrit
+    dans le fichier de contenu, en un commit (les brouillons sont alors à recompiler et
+    revérifier, ce que l'appelant met en file). Le Dépôt écrit avant la base : si la base
+    échoue ensuite, la modification reste proposée, et l'accepter de nouveau la marque
+    acceptée (le Dépôt ne réécrit pas une modification déjà appliquée). Lève `RelectureTerminee`,
+    `PropositionInconnue`, `PropositionRefusee` (déjà décidée, sans diff, ou refus d'une
+    modification annulée), ou les erreurs d'écriture du Dépôt. L'appelant valide la session."""
+    ligne = _modification_a_decider(session, depot, dossier, modification_id)
+    if ligne.statut == "annulee":
+        _verifier_relecture_en_cours(session, dossier)
+        if decision == "refusee":
+            raise PropositionRefusee(f"la modification {modification_id} est annulée")
+    elif ligne.statut != "proposee":
         raise PropositionRefusee(f"la modification {modification_id} est déjà {ligne.statut}")
     if decision == "acceptee":
         if ligne.diff is None:
@@ -319,6 +348,31 @@ def decider_modification(
     ligne.statut = decision
 
 
+def annuler_modification(
+    session: Session, depot: Depot, dossier: str, modification_id: int
+) -> None:
+    """Annule une modification de contenu acceptée, en Relecture en cours seulement : le Dépôt
+    remet le fichier de contenu dans son état d'avant par un nouveau commit (l'historique n'est
+    jamais réécrit), puis la modification passe à `annulee` ; elle peut être acceptée de
+    nouveau. Les brouillons sont alors à recompiler et revérifier, ce que l'appelant met en
+    file. Refusée (`EcritureRefusee`) si le fichier a changé depuis au même endroit. Le Dépôt
+    écrit avant la base : une annulation reprise après un échec de la base ne le réécrit pas.
+    Lève `RelectureTerminee`, `DossierInconnu`, `PropositionInconnue`, `PropositionRefusee`
+    (pas acceptée, Dossier hors Relecture ou en régénération) ou les erreurs d'écriture du
+    Dépôt. L'appelant valide la session."""
+    ligne = _modification_a_decider(session, depot, dossier, modification_id)
+    _verifier_relecture_en_cours(session, dossier)
+    if ligne.statut != "acceptee":
+        raise PropositionRefusee(
+            f"la modification {modification_id} n'est pas acceptée ({ligne.statut}) : "
+            "rien à annuler"
+        )
+    depot.annuler_modification_de_contenu(
+        dossier, fichier=ligne.fichier, avant=ligne.avant, apres=ligne.apres
+    )
+    ligne.statut = "annulee"
+
+
 def decider_surcharge(
     session: Session,
     depot: Depot,
@@ -329,11 +383,13 @@ def decider_surcharge(
     """Accepte ou refuse une surcharge de la lettre, justifiée ou non par l'agent. Refusée, elle
     est retirée du brouillon de la lettre, qui reprend le paragraphe du template. Acceptée sans
     justification de l'agent, le geste de Théo la justifie. Rend vrai quand les brouillons sont
-    à recompiler et revérifier, ce que l'appelant met en file : un refus, ou une acceptation
-    que le rapport signale encore comme non justifiée. Une surcharge retirée ne se rétablit
-    pas : seul un refus la décide encore (refus repris après un échec de la base).
+    à recompiler et a_reverifier, ce que l'appelant met en file : un refus, ou une acceptation
+    que le rapport signale encore comme non justifiée. Une surcharge refusée se rétablit en
+    l'acceptant : sa valeur, gardée au refus (`valeurs_surcharges_refusees`), est réécrite dans la
+    lettre ; caduque après une génération ou un Tour de relecture, elle ne se rétablit plus.
     Lève `RelectureTerminee`, `DossierInconnu`, `PropositionInconnue`, `PropositionRefusee`
-    (Dossier hors Relecture, régénération en cours, ou surcharge retirée que l'on accepte), ou
+    (Dossier hors Relecture, régénération en cours, ou surcharge retirée dont la valeur n'est plus
+    gardée), ou
     les erreurs d'écriture du Dépôt. L'appelant valide la session."""
     verifier_en_preparation(depot, dossier)
     lu = lire_dossier(session, dossier)
@@ -347,15 +403,29 @@ def decider_surcharge(
     surcharge = next((s for s in _surcharges(lu, lettre) if s.macro == macro), None)
     if surcharge is None:
         raise PropositionInconnue(f"aucune surcharge de \\{macro} dans la lettre de {dossier}")
-    if decision == "acceptee" and surcharge.valeur is None:
-        raise PropositionRefusee(f"la surcharge de \\{macro} est retirée de la lettre de {dossier}")
-    if decision == "refusee" and lettre is not None:
-        macros = macros_de(lettre.tex)
-        if macros.pop(macro, None) is not None:
-            depot.ecrire_lettre(dossier, macros=macros)
     ligne = session.get_one(DossierEnBase, dossier, with_for_update=True)
+    gardees = dict(ligne.valeurs_surcharges_refusees or {})
+    macros = macros_de(lettre.tex) if lettre is not None else {}
+    if decision == "acceptee" and surcharge.valeur is None:
+        if surcharge.valeur_retiree is None:
+            raise PropositionRefusee(
+                f"la surcharge de \\{macro} est retirée de la lettre de {dossier} et sa valeur "
+                "n'est plus gardée (la lettre a été réécrite)"
+            )
+        depot.ecrire_lettre(dossier, macros={**macros, macro: surcharge.valeur_retiree})
+        del gardees[macro]
+        a_reverifier = True
+    elif decision == "refusee":
+        retiree = macros.pop(macro, None)
+        if retiree is not None:
+            depot.ecrire_lettre(dossier, macros=macros)
+            gardees[macro] = retiree
+        a_reverifier = True
+    else:
+        a_reverifier = _signalee_non_justifiee(lu, macro)
+    ligne.valeurs_surcharges_refusees = gardees
     ligne.decisions_surcharges = {**(ligne.decisions_surcharges or {}), macro: decision}
-    return decision == "refusee" or _signalee_non_justifiee(lu, macro)
+    return a_reverifier
 
 
 def _signalee_non_justifiee(lu: DossierLu, macro: str) -> bool:
@@ -535,6 +605,7 @@ def _surcharges(lu: DossierLu, lettre: Brouillon | None) -> list[Surcharge]:
         Surcharge(
             macro=nom,
             valeur=macros.get(nom),
+            valeur_retiree=lu.valeurs_surcharges_refusees.get(nom) if nom not in macros else None,
             justification=lu.justifications.get(nom),
             decision=lu.decisions_surcharges.get(nom),
         )

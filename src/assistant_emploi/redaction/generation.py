@@ -504,6 +504,7 @@ class GenerateurDossier:
         _noter_la_passe(ligne, brouillons, passe)
         ligne.justifications = redaction.sortie.justifications
         ligne.decisions_surcharges = None
+        ligne.valeurs_surcharges_refusees = None
         ligne.citations = [c.model_dump() for c in redaction.sortie.citations]
         ligne.version_prompt = self._prompt.version
         ligne.modele = self._socle.nom_du_modele(self._prompt, etage=Etage.REDACTION)

@@ -482,6 +482,100 @@ def test_une_modification_de_contenu_refusee_ne_touche_pas_au_depot(
     assert _travaux(file_de_travaux) == []
 
 
+def _decider_modification(client, dossier: str, id_: int, decision: str):
+    return client.post(
+        f"/api/candidatures/{dossier}/modifications/{id_}", json={"decision": decision}
+    )
+
+
+def _annuler_modification(client, dossier: str, id_: int):
+    return client.post(f"/api/candidatures/{dossier}/modifications/{id_}/annulation")
+
+
+def test_une_modification_acceptee_puis_annulee_remet_le_fichier_par_un_commit(
+    client, preparer, engine, clone, file_de_travaux
+):
+    dossier = preparer()
+    avant = (clone / "cv" / "fr_content.tex").read_text()
+    id_ = _modification(engine, dossier, avant.splitlines()[0], "% Passage réécrit")
+    assert _decider_modification(client, dossier, id_, "acceptee").status_code == 204
+    commit_de_la_modification = _tete(clone).strip()
+    file_de_travaux.jobs.clear()
+
+    reponse = _annuler_modification(client, dossier, id_)
+
+    assert reponse.status_code == 204, reponse.text
+    assert (clone / "cv" / "fr_content.tex").read_text() == avant
+    assert (
+        subprocess.run(
+            ["git", "-C", str(clone), "rev-parse", "HEAD~1"], capture_output=True, text=True
+        ).stdout.strip()
+        == commit_de_la_modification
+    )
+    [modification] = _relecture(client, dossier)["modifications_de_contenu"]
+    assert modification["statut"] == "annulee"
+    assert _travaux(file_de_travaux) == [("redaction.verifier_dossier", {"dossier": dossier})]
+
+
+def test_une_modification_annulee_peut_etre_acceptee_de_nouveau(client, preparer, engine, clone):
+    dossier = preparer()
+    avant = (clone / "cv" / "fr_content.tex").read_text()
+    id_ = _modification(engine, dossier, avant.splitlines()[0], "% Passage réécrit")
+    _decider_modification(client, dossier, id_, "acceptee")
+    _annuler_modification(client, dossier, id_)
+
+    reponse = _decider_modification(client, dossier, id_, "acceptee")
+
+    assert reponse.status_code == 204, reponse.text
+    assert (clone / "cv" / "fr_content.tex").read_text().startswith("% Passage réécrit")
+    assert _relecture(client, dossier)["modifications_de_contenu"][0]["statut"] == "acceptee"
+
+
+def test_l_annulation_est_refusee_si_le_fichier_a_change_depuis(
+    client, preparer, engine, clone, file_de_travaux
+):
+    dossier = preparer()
+    avant = (clone / "cv" / "fr_content.tex").read_text()
+    premiere = _modification(engine, dossier, avant.splitlines()[0], "% Passage réécrit")
+    seconde = _modification(engine, dossier, "% Passage réécrit", "% Encore réécrit")
+    _decider_modification(client, dossier, premiere, "acceptee")
+    _decider_modification(client, dossier, seconde, "acceptee")
+    tete = _tete(clone)
+    file_de_travaux.jobs.clear()
+
+    reponse = _annuler_modification(client, dossier, premiere)
+
+    assert reponse.status_code == 409
+    assert "le fichier a changé depuis" in reponse.json()["detail"]
+    assert _tete(clone) == tete
+    assert _relecture(client, dossier)["modifications_de_contenu"][0]["statut"] == "acceptee"
+    assert _travaux(file_de_travaux) == []
+
+
+def test_seule_une_modification_acceptee_s_annule(client, preparer, engine, clone):
+    dossier = preparer()
+    id_ = _modification(engine, dossier, (clone / "cv" / "fr_content.tex").read_text()[:5], "x")
+
+    assert _annuler_modification(client, dossier, id_).status_code == 409
+    assert _annuler_modification(client, dossier, 9999).status_code == 404
+
+
+def test_une_modification_ne_s_annule_pas_hors_relecture_en_cours(
+    client, preparer, engine, clone, file_de_travaux
+):
+    dossier = preparer()
+    avant = (clone / "cv" / "fr_content.tex").read_text()
+    id_ = _modification(engine, dossier, avant.splitlines()[0], "% Passage réécrit")
+    _decider_modification(client, dossier, id_, "acceptee")
+    with Session(engine) as session, session.begin():
+        session.get_one(DossierEnBase, dossier).statut = "en_attente"
+    file_de_travaux.jobs.clear()
+
+    assert _annuler_modification(client, dossier, id_).status_code == 409
+    assert (clone / "cv" / "fr_content.tex").read_text().startswith("% Passage réécrit")
+    assert _travaux(file_de_travaux) == []
+
+
 def test_une_modification_sans_diff_ne_peut_pas_etre_acceptee(client, preparer, engine):
     dossier = preparer()
     id_ = _modification(engine, dossier, "introuvable", "x", diff=None)
@@ -512,6 +606,7 @@ def test_une_surcharge_justifiee_se_presente_avec_sa_justification(client, prepa
             "valeur": "Je mesure avant d'optimiser.",
             "justification": "L'Offre insiste sur la mesure.",
             "decision": None,
+            "valeur_retiree": None,
         }
     ]
 
@@ -575,18 +670,41 @@ def test_une_surcharge_acceptee_sans_justification_remet_la_verification_en_file
     assert _travaux(file_de_travaux) == [("redaction.verifier_dossier", {"dossier": dossier})]
 
 
-def test_une_surcharge_refusee_ne_peut_plus_etre_acceptee(client, preparer, depot):
+def test_une_surcharge_refusee_puis_acceptee_retrouve_sa_valeur_et_la_verification_repart(
+    client, preparer, depot, file_de_travaux
+):
     dossier = preparer(
         macros={"valeur": "Je mesure avant d'optimiser."},
         justifications={"valeur": "L'Offre insiste sur la mesure."},
     )
     assert _surcharge(client, dossier, "valeur", "refusee").status_code == 204
+    file_de_travaux.jobs.clear()
 
     reponse = _surcharge(client, dossier, "valeur", "acceptee")
 
-    assert reponse.status_code == 409
-    assert _relecture(client, dossier)["surcharges"][0]["decision"] == "refusee"
-    assert "\\def\\valeur" not in depot.brouillons(dossier).lettre.tex
+    assert reponse.status_code == 204, reponse.text
+    assert "\\def\\valeur{Je mesure avant d'optimiser.}" in depot.brouillons(dossier).lettre.tex
+    surcharge = _relecture(client, dossier)["surcharges"][0]
+    assert (surcharge["decision"], surcharge["valeur"]) == (
+        "acceptee",
+        "Je mesure avant d'optimiser.",
+    )
+    assert _travaux(file_de_travaux) == [("redaction.verifier_dossier", {"dossier": dossier})]
+
+
+def test_une_surcharge_refusee_se_presente_avec_la_valeur_qu_on_retablirait(client, preparer):
+    dossier = preparer(
+        macros={"valeur": "Je mesure avant d'optimiser."},
+        justifications={"valeur": "L'Offre insiste sur la mesure."},
+    )
+
+    _surcharge(client, dossier, "valeur", "refusee")
+
+    surcharge = _relecture(client, dossier)["surcharges"][0]
+    assert (surcharge["valeur"], surcharge["valeur_retiree"]) == (
+        None,
+        "Je mesure avant d'optimiser.",
+    )
 
 
 def test_une_surcharge_ne_se_decide_pas_hors_relecture_en_cours(client, preparer, file_de_travaux):

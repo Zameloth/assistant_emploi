@@ -99,6 +99,8 @@ class DossierLu(BaseModel):
     decisions_surcharges: dict[str, DecisionSurProposition]
     """La décision de Théo sur chaque surcharge de la lettre, par macro ; acceptée, elle la
     justifie."""
+    valeurs_surcharges_refusees: dict[str, str]
+    """La valeur gardée de chaque surcharge refusée, par macro, que son acceptation rétablit."""
     tours: list[TourLu]
     """Les Tours de relecture, du premier au dernier : leur nombre est le compteur de tours."""
     retour_en_cours: str | None
@@ -191,6 +193,7 @@ def lire_dossier(session: Session, dossier: str) -> DossierLu | None:
         ],
         variante_cv_de_base=ligne.variante_cv_de_base,
         decisions_surcharges=ligne.decisions_surcharges or {},
+        valeurs_surcharges_refusees=ligne.valeurs_surcharges_refusees or {},
         tours=[
             TourLu(
                 numero=t.numero,

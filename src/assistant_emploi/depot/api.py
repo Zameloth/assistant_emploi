@@ -198,6 +198,10 @@ def create_app(service: ServiceDepot) -> FastAPI:
     def appliquer_modification_de_contenu(dossier: str, modification: ModificationAcceptee) -> None:
         service.appliquer_modification_de_contenu(dossier, **modification.model_dump())
 
+    @app.post("/candidatures/{dossier}/modifications-de-contenu/annulation", status_code=204)
+    def annuler_modification_de_contenu(dossier: str, modification: ModificationAcceptee) -> None:
+        service.annuler_modification_de_contenu(dossier, **modification.model_dump())
+
     @app.post("/candidatures/{dossier}/brouillons/cv")
     def ecrire_variante_cv(dossier: str, variante: VarianteCv) -> dict[str, str]:
         return {"chemin": service.ecrire_variante_cv(dossier, **variante.model_dump())}

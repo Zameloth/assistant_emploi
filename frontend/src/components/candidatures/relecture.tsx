@@ -28,7 +28,9 @@ function useAction<T>(
       const { response, error } = await appel(variables);
       if (!response.ok) {
         const detail = (error as { detail?: unknown } | undefined)?.detail;
-        throw new Error(typeof detail === "string" ? detail : `Échec (${response.status})`);
+        throw new Error(
+          typeof detail === "string" ? detail : `Échec (${response.status})`,
+        );
       }
     },
     onMutate: () => setErreur(null),
@@ -103,10 +105,19 @@ function Pdf({
   );
 }
 
-function Rapport({ relecture, modifiable }: { relecture: RelectureLue; modifiable: boolean }) {
+function Rapport({
+  relecture,
+  modifiable,
+}: {
+  relecture: RelectureLue;
+  modifiable: boolean;
+}) {
   const queryClient = useQueryClient();
   return (
-    <section aria-label="Rapport de vérification" className="flex flex-col gap-3">
+    <section
+      aria-label="Rapport de vérification"
+      className="flex flex-col gap-3"
+    >
       <h3 className="font-semibold">Rapport de vérification</h3>
       {relecture.erreur_passe && (
         <p className="text-sm text-destructive">
@@ -121,14 +132,24 @@ function Rapport({ relecture, modifiable }: { relecture: RelectureLue; modifiabl
               signalement={s}
               modifiable={modifiable}
               enregistrer={(geste) =>
-                api.PUT("/api/candidatures/{dossier}/signalements/{affirmation_id}", {
-                  params: { path: { dossier: relecture.dossier, affirmation_id: s.id } },
-                  body: { geste },
-                })
+                api.PUT(
+                  "/api/candidatures/{dossier}/signalements/{affirmation_id}",
+                  {
+                    params: {
+                      path: {
+                        dossier: relecture.dossier,
+                        affirmation_id: s.id,
+                      },
+                    },
+                    body: { geste },
+                  },
+                )
               }
               apres={() =>
                 Promise.all([
-                  queryClient.invalidateQueries({ queryKey: ["relecture", relecture.dossier] }),
+                  queryClient.invalidateQueries({
+                    queryKey: ["relecture", relecture.dossier],
+                  }),
                   queryClient.invalidateQueries({ queryKey: ["candidatures"] }),
                 ])
               }
@@ -194,7 +215,9 @@ function Accroche({ accroche }: { accroche: RelectureLue["accroche"] }) {
     <section aria-label="Accroche du CV">
       <h3 className="font-semibold">Accroche du CV</h3>
       <p className="text-xs text-muted-foreground">
-        {accroche.base ? `Par rapport à ${accroche.base}` : "Aucune Variante CV de base"}
+        {accroche.base
+          ? `Par rapport à ${accroche.base}`
+          : "Aucune Variante CV de base"}
       </p>
       <p className="mt-1">
         <Segments segments={accroche.segments} />
@@ -284,7 +307,10 @@ function PropositionsDInterdit({ relecture }: { relecture: RelectureLue }) {
           <BoutonsDeDecision
             decision={p.decision ?? null}
             desactive={interdit.action.isPending}
-            onDecide={(decision) => interdit.action.mutate({ numero: p.numero, decision })}
+            onDecide={(decision) =>
+              decision !== "annulee" &&
+              interdit.action.mutate({ numero: p.numero, decision })
+            }
           />
         </div>
       ))}
@@ -301,8 +327,12 @@ function VersionPrecedente({
 }) {
   return (
     <section aria-label="Version précédente" className="flex flex-col gap-1">
-      <h4 className="text-sm font-semibold">Version précédente (tour {precedente.numero})</h4>
-      <p className="text-xs text-muted-foreground">Retour : « {precedente.retour} »</p>
+      <h4 className="text-sm font-semibold">
+        Version précédente (tour {precedente.numero})
+      </h4>
+      <p className="text-xs text-muted-foreground">
+        Retour : « {precedente.retour} »
+      </p>
       {precedente.textes.map((t) => (
         <p key={t.macro} className="text-sm">
           <span className="block text-xs text-muted-foreground">
@@ -340,10 +370,13 @@ function TourDeRelecture({
       )}
       {relecture.retour_en_cours !== null ? (
         <p className="text-sm">
-          Régénération en cours, avec le retour : « {relecture.retour_en_cours} »
+          Régénération en cours, avec le retour : « {relecture.retour_en_cours}{" "}
+          »
         </p>
       ) : (
-        modifiable && <FormulaireDeRetour key={relecture.tours} relecture={relecture} />
+        modifiable && (
+          <FormulaireDeRetour key={relecture.tours} relecture={relecture} />
+        )
       )}
       <PropositionsDInterdit relecture={relecture} />
       {relecture.version_precedente && (
@@ -353,37 +386,43 @@ function TourDeRelecture({
   );
 }
 
-/** Les décisions que le serveur sait changer : une surcharge acceptée peut être refusée (la
- * macro est alors retirée de la lettre) ; une surcharge refusée ne peut pas être rétablie (la
- * macro n'est plus dans la lettre), ni une modification de contenu décidée (le serveur répond
- * 409). */
+/** Un retour en arrière que le serveur accepte sur une décision déjà prise (#116) : le bouton
+ * qui le demande. Sans lui, la décision est définitive (refus d'une modification, surcharge
+ * refusée dont la valeur n'est plus gardée). */
+type Retour = { libelle: string; decision: Decision | "annulee" };
+
+const DECIDEES = {
+  acceptee: "Acceptée",
+  refusee: "Refusée",
+  annulee: "Annulée",
+} as const;
+
 function BoutonsDeDecision({
   decision,
   onDecide,
   desactive,
-  revisable = false,
+  retours = [],
 }: {
-  decision: Decision | "proposee" | null;
-  onDecide: (d: Decision) => void;
+  decision: Decision | "annulee" | "proposee" | null;
+  onDecide: (d: Decision | "annulee") => void;
   desactive: boolean;
-  revisable?: boolean;
+  retours?: Retour[];
 }) {
-  if (decision === "acceptee" || decision === "refusee")
+  if (decision !== null && decision !== "proposee")
     return (
       <div className="flex items-center gap-2">
-        <span className="text-sm font-medium">
-          {decision === "acceptee" ? "Acceptée" : "Refusée"}
-        </span>
-        {revisable && decision === "acceptee" && (
+        <span className="text-sm font-medium">{DECIDEES[decision]}</span>
+        {retours.map((r) => (
           <button
+            key={r.libelle}
             type="button"
             className={BOUTON}
             disabled={desactive}
-            onClick={() => onDecide("refusee")}
+            onClick={() => onDecide(r.decision)}
           >
-            Refuser
+            {r.libelle}
           </button>
-        )}
+        ))}
       </div>
     );
   return (
@@ -408,21 +447,63 @@ function BoutonsDeDecision({
   );
 }
 
-function Propositions({ relecture, modifiable }: { relecture: RelectureLue; modifiable: boolean }) {
+/** Une surcharge acceptée se refuse ; une surcharge refusée se rétablit tant que sa valeur est
+ * gardée (elle devient caduque quand une génération ou un Tour de relecture réécrit la lettre). */
+function retoursDeSurcharge(s: RelectureLue["surcharges"][number]): Retour[] {
+  if (s.decision === "acceptee")
+    return [{ libelle: "Refuser", decision: "refusee" }];
+  if (s.decision === "refusee" && s.valeur_retiree)
+    return [{ libelle: "Accepter", decision: "acceptee" }];
+  return [];
+}
+
+/** Une modification acceptée s'annule ; une modification annulée peut être acceptée de nouveau. */
+function retoursDeModification(statut: string): Retour[] {
+  if (statut === "acceptee")
+    return [{ libelle: "Annuler", decision: "annulee" }];
+  if (statut === "annulee")
+    return [{ libelle: "Accepter", decision: "acceptee" }];
+  return [];
+}
+
+function Propositions({
+  relecture,
+  modifiable,
+}: {
+  relecture: RelectureLue;
+  modifiable: boolean;
+}) {
   const dossier = relecture.dossier;
-  const modification = useAction(dossier, ({ id, decision }: { id: number; decision: Decision }) =>
-    api.POST("/api/candidatures/{dossier}/modifications/{modification_id}", {
-      params: { path: { dossier, modification_id: id } },
-      body: { decision },
-    }),
+  const modification = useAction(
+    dossier,
+    ({ id, decision }: { id: number; decision: Decision | "annulee" }) =>
+      decision === "annulee"
+        ? api.POST(
+            "/api/candidatures/{dossier}/modifications/{modification_id}/annulation",
+            {
+              params: { path: { dossier, modification_id: id } },
+            },
+          )
+        : api.POST(
+            "/api/candidatures/{dossier}/modifications/{modification_id}",
+            {
+              params: { path: { dossier, modification_id: id } },
+              body: { decision },
+            },
+          ),
   );
-  const surcharge = useAction(dossier, ({ macro, decision }: { macro: string; decision: Decision }) =>
-    api.POST("/api/candidatures/{dossier}/surcharges/{macro}", {
-      params: { path: { dossier, macro } },
-      body: { decision },
-    }),
+  const surcharge = useAction(
+    dossier,
+    ({ macro, decision }: { macro: string; decision: Decision }) =>
+      api.POST("/api/candidatures/{dossier}/surcharges/{macro}", {
+        params: { path: { dossier, macro } },
+        body: { decision },
+      }),
   );
-  if (relecture.modifications_de_contenu.length === 0 && relecture.surcharges.length === 0)
+  if (
+    relecture.modifications_de_contenu.length === 0 &&
+    relecture.surcharges.length === 0
+  )
     return null;
   return (
     <section aria-label="Propositions" className="flex flex-col gap-2">
@@ -436,14 +517,20 @@ function Propositions({ relecture, modifiable }: { relecture: RelectureLue; modi
             className="rounded-md border border-border p-2"
           >
             <span className="text-sm font-medium">{m.fichier}</span>
-            <span className="block text-sm text-muted-foreground">{m.justification}</span>
+            <span className="block text-sm text-muted-foreground">
+              {m.justification}
+            </span>
             <pre className="my-2 overflow-x-auto rounded bg-muted/40 p-2 text-xs">
-              {m.diff ?? "Le passage à remplacer ne figure plus dans le fichier."}
+              {m.diff ??
+                "Le passage à remplacer ne figure plus dans le fichier."}
             </pre>
             <BoutonsDeDecision
               decision={m.statut}
+              retours={retoursDeModification(m.statut)}
               desactive={!modifiable || modification.action.isPending}
-              onDecide={(decision) => modification.action.mutate({ id: m.id, decision })}
+              onDecide={(decision) =>
+                modification.action.mutate({ id: m.id, decision })
+              }
             />
           </li>
         ))}
@@ -456,14 +543,21 @@ function Propositions({ relecture, modifiable }: { relecture: RelectureLue; modi
           >
             <span className="text-sm font-medium">Surcharge de \{s.macro}</span>
             {s.justification && (
-              <span className="block text-sm text-muted-foreground">{s.justification}</span>
+              <span className="block text-sm text-muted-foreground">
+                {s.justification}
+              </span>
             )}
-            {s.valeur && <p className="my-2 text-sm">{s.valeur}</p>}
+            {(s.valeur ?? s.valeur_retiree) && (
+              <p className="my-2 text-sm">{s.valeur ?? s.valeur_retiree}</p>
+            )}
             <BoutonsDeDecision
               decision={s.decision}
-              revisable
+              retours={retoursDeSurcharge(s)}
               desactive={!modifiable || surcharge.action.isPending}
-              onDecide={(decision) => surcharge.action.mutate({ macro: s.macro, decision })}
+              onDecide={(decision) =>
+                decision !== "annulee" &&
+                surcharge.action.mutate({ macro: s.macro, decision })
+              }
             />
           </li>
         ))}
@@ -479,23 +573,34 @@ function Actions({ relecture }: { relecture: RelectureLue }) {
   const [confirmerAbandon, setConfirmerAbandon] = useState(false);
   const retour = () => navigate({ to: "/candidatures", search: { dossier } });
   const prete = useAction(dossier, () =>
-    api.POST("/api/candidatures/{dossier}/prete", { params: { path: { dossier } } }),
+    api.POST("/api/candidatures/{dossier}/prete", {
+      params: { path: { dossier } },
+    }),
   );
   const abandon = useAction(dossier, () =>
-    api.POST("/api/candidatures/{dossier}/abandon", { params: { path: { dossier } } }),
+    api.POST("/api/candidatures/{dossier}/abandon", {
+      params: { path: { dossier } },
+    }),
   );
   const verification = useAction(dossier, () =>
-    api.POST("/api/candidatures/{dossier}/verification", { params: { path: { dossier } } }),
+    api.POST("/api/candidatures/{dossier}/verification", {
+      params: { path: { dossier } },
+    }),
   );
   // `reussi` compte aussi les vérifications non évaluées, qui bloquent « Marquer prête ».
-  const verificationEnEchec = relecture.rapport ? !relecture.rapport.reussi : false;
+  const verificationEnEchec = relecture.rapport
+    ? !relecture.rapport.reussi
+    : false;
   const verificationARelancer =
     relecture.etat === "en_preparation" &&
     relecture.statut === "pret_a_relire" &&
     (!relecture.passe_a_jour || verificationEnEchec) &&
     !verification.action.isSuccess;
   return (
-    <section aria-label="Marquer prête" className="flex flex-col gap-2 border-t border-border pt-3">
+    <section
+      aria-label="Marquer prête"
+      className="flex flex-col gap-2 border-t border-border pt-3"
+    >
       {relecture.motifs_de_refus.length > 0 && (
         <ul className="text-sm text-muted-foreground">
           {relecture.motifs_de_refus.map((m) => (
@@ -504,14 +609,18 @@ function Actions({ relecture }: { relecture: RelectureLue }) {
         </ul>
       )}
       {verification.action.isSuccess && (
-        <p className="text-sm">Vérification relancée : le rapport se mettra à jour.</p>
+        <p className="text-sm">
+          Vérification relancée : le rapport se mettra à jour.
+        </p>
       )}
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
           className={BOUTON_PRINCIPAL}
           disabled={!relecture.prete_possible || prete.action.isPending}
-          onClick={() => prete.action.mutate(undefined, { onSuccess: () => retour() })}
+          onClick={() =>
+            prete.action.mutate(undefined, { onSuccess: () => retour() })
+          }
         >
           Marquer prête
         </button>
@@ -531,28 +640,43 @@ function Actions({ relecture }: { relecture: RelectureLue }) {
               type="button"
               className={cn(BOUTON, "border-destructive text-destructive")}
               disabled={abandon.action.isPending}
-              onClick={() => abandon.action.mutate(undefined, { onSuccess: () => retour() })}
+              onClick={() =>
+                abandon.action.mutate(undefined, { onSuccess: () => retour() })
+              }
             >
               Confirmer l'abandon (brouillons supprimés)
             </button>
           ) : (
-            <button type="button" className={BOUTON} onClick={() => setConfirmerAbandon(true)}>
+            <button
+              type="button"
+              className={BOUTON}
+              onClick={() => setConfirmerAbandon(true)}
+            >
               Abandonner
             </button>
           ))}
       </div>
-      <MessageDErreur message={prete.erreur ?? abandon.erreur ?? verification.erreur} />
+      <MessageDErreur
+        message={prete.erreur ?? abandon.erreur ?? verification.erreur}
+      />
     </section>
   );
 }
 
 /** L'écran de Relecture du Dossier : le panneau de la Candidature élargi en plein écran. Sur PC,
  * les PDF à gauche et le rapport à droite ; sur téléphone, le même contenu empilé. */
-export function Relecture({ dossier, surPc }: { dossier: string; surPc: boolean }) {
+export function Relecture({
+  dossier,
+  surPc,
+}: {
+  dossier: string;
+  surPc: boolean;
+}) {
   const relecture = useQuery({
     queryKey: ["relecture", dossier],
     // Pendant une régénération, l'écran se relit jusqu'à la nouvelle version.
-    refetchInterval: (requete) => (requete.state.data?.retour_en_cours ? 5000 : false),
+    refetchInterval: (requete) =>
+      requete.state.data?.retour_en_cours ? 5000 : false,
     queryFn: async () =>
       (
         await api.GET("/api/candidatures/{dossier}/relecture", {
@@ -591,12 +715,17 @@ export function Relecture({ dossier, surPc }: { dossier: string; surPc: boolean 
         <p className="mt-4 text-sm">Le Dossier est en cours de génération.</p>
       )}
       {r && r.statut === "echec" && (
-        <p className="mt-4 text-sm text-destructive">La génération a échoué : {r.erreur}</p>
+        <p className="mt-4 text-sm text-destructive">
+          La génération a échoué : {r.erreur}
+        </p>
       )}
       {r && r.statut === "pret_a_relire" && (
         <div
           data-disposition={surPc ? "cote" : "empilee"}
-          className={cn("mt-4 gap-6", surPc ? "grid grid-cols-2" : "flex flex-col")}
+          className={cn(
+            "mt-4 gap-6",
+            surPc ? "grid grid-cols-2" : "flex flex-col",
+          )}
         >
           <Pdf dossier={dossier} pdf={r.pdf} empreinte={r.empreinte} />
           <div className="flex flex-col gap-6">

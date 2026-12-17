@@ -758,20 +758,10 @@ class ServiceDepot:
         en un commit : la modification que l'agent a proposée pour la Candidature et que Théo
         accepte. Lève `EcritureRefusee` hors d'un fichier de contenu suivi, ou si `avant` n'y
         figure pas mot pour mot."""
-        chemin = Path(fichier)
-        if (
-            chemin.parent.as_posix() != REPERTOIRES["cv"]
-            or chemin.suffix != ".tex"
-            or fichiers_brouillons.langue_du_contenu(chemin.stem) is None
-        ):
-            raise EcritureRefusee(f"{fichier} n'est pas un fichier de contenu du CV")
         entreprise = self._entreprise(dossier)
 
         def modifier(racine: Path) -> list[str]:
-            self._verifier_en_preparation(dossier)
-            if not self._est_suivi(fichier):
-                raise EcritureRefusee(f"fichier de contenu absent du Dépôt : {fichier}")
-            texte = (racine / fichier).read_text(encoding="utf-8")
+            texte = self._texte_de_contenu(racine, dossier, fichier)
             if avant and avant in texte:
                 (racine / fichier).write_text(texte.replace(avant, apres, 1), encoding="utf-8")
                 return [fichier]
@@ -780,6 +770,44 @@ class ServiceDepot:
             raise EcritureRefusee(f"le passage à remplacer ne figure plus dans {fichier}")
 
         self.ecrire(f"Candidature {entreprise} : proposition acceptée sur {fichier}", modifier)
+
+    def annuler_modification_de_contenu(
+        self, dossier: str, *, fichier: str, avant: str, apres: str
+    ) -> None:
+        """Remet `avant` à la place de `apres` dans le fichier de contenu du CV, en un nouveau
+        commit : l'annulation d'une modification acceptée, sans toucher à l'historique. Lève
+        `EcritureRefusee` hors d'un fichier de contenu suivi ou de « en préparation », ou si
+        `apres` n'y figure plus mot pour mot (le fichier a changé depuis)."""
+        entreprise = self._entreprise(dossier)
+
+        def modifier(racine: Path) -> list[str]:
+            texte = self._texte_de_contenu(racine, dossier, fichier)
+            if apres and apres in texte:
+                (racine / fichier).write_text(texte.replace(apres, avant, 1), encoding="utf-8")
+                return [fichier]
+            if avant and avant in texte:
+                return []  # déjà annulée : une annulation reprise après une panne
+            raise EcritureRefusee(
+                f"le passage accepté ne figure plus dans {fichier} : le fichier a changé depuis, "
+                "l'annulation est refusée"
+            )
+
+        self.ecrire(f"Candidature {entreprise} : proposition annulée sur {fichier}", modifier)
+
+    def _texte_de_contenu(self, racine: Path, dossier: str, fichier: str) -> str:
+        """Le texte du fichier de contenu du CV, sous le verrou d'écriture : lève
+        `EcritureRefusee` hors d'un fichier de contenu suivi ou de « en préparation »."""
+        chemin = Path(fichier)
+        if (
+            chemin.parent.as_posix() != REPERTOIRES["cv"]
+            or chemin.suffix != ".tex"
+            or fichiers_brouillons.langue_du_contenu(chemin.stem) is None
+        ):
+            raise EcritureRefusee(f"{fichier} n'est pas un fichier de contenu du CV")
+        self._verifier_en_preparation(dossier)
+        if not self._est_suivi(fichier):
+            raise EcritureRefusee(f"fichier de contenu absent du Dépôt : {fichier}")
+        return (racine / fichier).read_text(encoding="utf-8")
 
     def ecrire_reponse(self, dossier: str, reponse: ReponseEnregistree) -> None:
         """Remplace ou ajoute la Réponse dans `reponses.md` de la Candidature, en un commit.

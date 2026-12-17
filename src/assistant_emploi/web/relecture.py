@@ -27,6 +27,7 @@ from assistant_emploi.redaction.relecture import (
     TourRefuse,
     abandonner,
     annuler_le_tour,
+    annuler_modification,
     decider_interdit,
     decider_modification,
     decider_surcharge,
@@ -175,12 +176,45 @@ async def decider_d_une_modification(
         await run_in_threadpool(
             decider_modification, session, depot, dossier, modification_id, body.decision
         )
-    except (RelectureTerminee, PropositionInconnue, PropositionRefusee, *ERREURS_DU_DEPOT) as e:
+    except (
+        RelectureTerminee,
+        DossierInconnu,
+        PropositionInconnue,
+        PropositionRefusee,
+        *ERREURS_DU_DEPOT,
+    ) as e:
         session.rollback()
         raise erreur_http(e, _STATUTS) from e
     session.commit()
     if body.decision == "acceptee":
         await mettre_en_file_verification_dossier(job_queue, dossier)
+
+
+@router.post("/candidatures/{dossier}/modifications/{modification_id}/annulation", status_code=204)
+async def annuler_une_modification(
+    dossier: str,
+    modification_id: int,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+    job_queue: Annotated[App, Depends(get_job_queue)],
+) -> None:
+    """Annule une modification de contenu acceptée : le fichier de contenu est remis dans son
+    état d'avant par un nouveau commit du Dépôt emploi, puis le Dossier est recompilé et
+    revérifié. Refusée (409) hors Relecture en cours, ou si le fichier a changé depuis."""
+
+    try:
+        await run_in_threadpool(annuler_modification, session, depot, dossier, modification_id)
+    except (
+        RelectureTerminee,
+        DossierInconnu,
+        PropositionInconnue,
+        PropositionRefusee,
+        *ERREURS_DU_DEPOT,
+    ) as erreur:
+        session.rollback()
+        raise erreur_http(erreur, _STATUTS) from erreur
+    session.commit()
+    await mettre_en_file_verification_dossier(job_queue, dossier)
 
 
 @router.post("/candidatures/{dossier}/surcharges/{macro}", status_code=204)

@@ -196,6 +196,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/candidatures/{dossier}/modifications/{modification_id}/annulation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Annuler Une Modification
+         * @description Annule une modification de contenu acceptée : le fichier de contenu est remis dans son
+         *     état d'avant par un nouveau commit du Dépôt emploi, puis le Dossier est recompilé et
+         *     revérifié. Refusée (409) hors Relecture en cours, ou si le fichier a changé depuis.
+         */
+        post: operations["annuler_une_modification_api_candidatures__dossier__modifications__modification_id__annulation_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/candidatures/{dossier}/pdf/{document}": {
         parameters: {
             query?: never;
@@ -1411,7 +1433,7 @@ export interface components {
              */
             proposee_le: string;
             /** Statut */
-            statut: "proposee" | ("acceptee" | "refusee");
+            statut: ("proposee" | "annulee") | ("acceptee" | "refusee");
         };
         /**
          * MotifPasInteresse
@@ -1854,6 +1876,8 @@ export interface components {
             macro: string;
             /** Valeur */
             valeur: string | null;
+            /** Valeur Retiree */
+            valeur_retiree?: string | null;
         };
         /**
          * TexteDuTour
@@ -2246,6 +2270,36 @@ export interface operations {
                 "application/json": components["schemas"]["Decision"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    annuler_une_modification_api_candidatures__dossier__modifications__modification_id__annulation_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+                modification_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             204: {

@@ -328,6 +328,16 @@ class Depot(Protocol):
         figurent mot pour mot."""
         ...
 
+    def annuler_modification_de_contenu(
+        self, dossier: str, *, fichier: str, avant: str, apres: str
+    ) -> None:
+        """Remet `avant` à la place de `apres` dans un fichier de contenu du CV, en un nouveau
+        commit (jamais de réécriture d'historique) : l'annulation d'une modification acceptée.
+        Idempotente : déjà annulée (`avant` présent, `apres` absent), elle ne change rien. Lève
+        `EcritureRefusee` hors d'un fichier de contenu ou de « en préparation », ou si `apres`
+        n'y figure plus mot pour mot (le fichier a changé depuis)."""
+        ...
+
     def pdf_brouillon(self, dossier: str, document: DocumentCompile) -> bytes | None:
         """Le PDF compilé du brouillon de la Variante CV (`cv`) ou de la lettre, ou `None` tant
         que ce brouillon n'est pas écrit ou compilé."""

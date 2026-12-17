@@ -212,6 +212,44 @@ def test_une_modification_de_contenu_acceptee_est_commitee_sur_son_fichier(depot
     assert _git(clone, "log", "-1", "--format=%s").startswith("Candidature Pixelia : ")
 
 
+def test_une_modification_acceptee_s_annule_par_un_nouveau_commit(depot, clone):
+    dossier = _candidature(depot)
+    avant = (PERSONA / "cv" / "fr_content.tex").read_text()
+    passage = avant.splitlines()[0]
+    depot.appliquer_modification_de_contenu(
+        dossier, fichier="cv/fr_content.tex", avant=passage, apres="% Passage réécrit"
+    )
+    commit_de_la_modification = _git(clone, "rev-parse", "HEAD")
+
+    depot.annuler_modification_de_contenu(
+        dossier, fichier="cv/fr_content.tex", avant=passage, apres="% Passage réécrit"
+    )
+
+    assert (clone / "cv" / "fr_content.tex").read_text() == avant
+    assert _git(clone, "rev-parse", "HEAD~1") == commit_de_la_modification
+    assert _git(clone, "status", "--porcelain", "--", "cv/fr_content.tex") == ""
+    assert "annulée" in _git(clone, "log", "-1", "--format=%s")
+
+
+def test_une_modification_ne_s_annule_pas_si_le_fichier_a_change_depuis(depot, clone):
+    dossier = _candidature(depot)
+    passage = (PERSONA / "cv" / "fr_content.tex").read_text().splitlines()[0]
+    depot.appliquer_modification_de_contenu(
+        dossier, fichier="cv/fr_content.tex", avant=passage, apres="% Passage réécrit"
+    )
+    depot.appliquer_modification_de_contenu(
+        dossier, fichier="cv/fr_content.tex", avant="% Passage réécrit", apres="% Encore réécrit"
+    )
+    tete = _git(clone, "rev-parse", "HEAD")
+
+    with pytest.raises(EcritureRefusee, match="a changé depuis"):
+        depot.annuler_modification_de_contenu(
+            dossier, fichier="cv/fr_content.tex", avant=passage, apres="% Passage réécrit"
+        )
+
+    assert _git(clone, "rev-parse", "HEAD") == tete
+
+
 def test_une_modification_deja_appliquee_se_reapplique_sans_rien_changer(depot, clone):
     dossier = _candidature(depot)
     passage = (PERSONA / "cv" / "fr_content.tex").read_text().splitlines()[0]
