@@ -78,7 +78,8 @@ class DossierLu(BaseModel):
     variante_cv_de_base: str | None
     """La Variante CV de base de l'accroche, fixée à la génération."""
     decisions_surcharges: dict[str, DecisionSurProposition]
-    """La décision de Théo sur chaque surcharge justifiée de la lettre, par macro."""
+    """La décision de Théo sur chaque surcharge de la lettre, par macro ; acceptée, elle la
+    justifie."""
 
     def passe_a_jour(self, brouillons: Brouillons) -> bool:
         """Vrai si `passe` porte sur ces brouillons, tels qu'ils sont dans le Dépôt : après

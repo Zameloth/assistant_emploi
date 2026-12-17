@@ -23,14 +23,11 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from assistant_emploi.db import Base
-from assistant_emploi.redaction.rapport import StatutAffirmation
+from assistant_emploi.redaction.rapport import DecisionSurProposition, StatutAffirmation
 
 StatutGeneration = Literal["en_attente", "pret_a_relire", "echec"]
 """`en_attente` : « Je postule » est enregistré, la génération reste à faire ; `echec` : elle a
 échoué après l'appel au LLM, sa cause est dans `erreur`."""
-
-DecisionSurProposition = Literal["acceptee", "refusee"]
-"""La décision de Théo sur une proposition de l'agent (modification de contenu, surcharge)."""
 
 StatutModification = Literal["proposee"] | DecisionSurProposition
 
@@ -82,8 +79,9 @@ class DossierEnBase(Base):
     """La Variante CV de base de l'accroche (son chemin), fixée à la génération ; absente pour
     un Dossier généré avant, ou sans Variante CV commitée."""
     decisions_surcharges: Mapped[dict[str, DecisionSurProposition] | None] = mapped_column(JSON)
-    """La décision de Théo sur chaque surcharge justifiée (`accroche`, `valeur`,
-    `conclusion`), par macro ; une surcharge refusée est retirée de la lettre."""
+    """La décision de Théo sur chaque surcharge de la lettre (`accroche`, `valeur`,
+    `conclusion`), par macro ; une surcharge acceptée est justifiée, une surcharge refusée est
+    retirée de la lettre. Remise à zéro quand une génération réécrit la lettre."""
     pretentions: Mapped[int | None] = mapped_column(Integer)
     """Les prétentions que Théo a retenues à la place de la proposition (#62), en euros bruts
     annuels ; vide, la proposition vaut."""

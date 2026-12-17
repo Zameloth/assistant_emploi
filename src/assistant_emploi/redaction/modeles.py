@@ -5,8 +5,7 @@ from pydantic import BaseModel
 from assistant_emploi.collecte.vocabulaire import Contrat
 from assistant_emploi.depot.compilation import ResultatCompilation
 from assistant_emploi.depot.fichiers import FicheProjet, TemplateLettre
-from assistant_emploi.redaction.models import DecisionSurProposition
-from assistant_emploi.redaction.rapport import Document
+from assistant_emploi.redaction.rapport import DecisionSurProposition, Document
 from assistant_emploi.texte import Langue
 
 

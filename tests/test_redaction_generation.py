@@ -54,6 +54,7 @@ from assistant_emploi.redaction.generation import (
 )
 from assistant_emploi.redaction.models import DossierEnBase
 from assistant_emploi.redaction.outils import toolset_redaction
+from assistant_emploi.redaction.relecture import decider_surcharge
 from assistant_emploi.suivi.candidatures import creer_candidature
 from assistant_emploi.travaux import (
     mettre_en_file_generation_dossier,
@@ -392,10 +393,25 @@ def test_une_surcharge_acceptee_en_relecture_est_justifiee_a_la_reverification(
 
     assert macros_autorisees().status == "echec"
     with Session(engine) as session, session.begin():
-        ligne = session.get_one(DossierEnBase, dossier)
-        ligne.decisions_surcharges = {"valeur": "acceptee"}
+        decider_surcharge(session, service, dossier, "valeur", "acceptee")
 
     assert macros_autorisees().status == "ok"
+
+
+def test_une_nouvelle_generation_remet_a_zero_les_decisions_sur_les_surcharges(
+    engine, service, generateur
+):
+    dossier = _je_postule(engine, service)
+    asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE)).generer(dossier))
+    with Session(engine) as session, session.begin():
+        ligne = session.get_one(DossierEnBase, dossier)
+        ligne.statut = "en_attente"
+        ligne.decisions_surcharges = {"conclusion": "acceptee"}
+
+    lu = asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE)).generer(dossier))
+
+    assert lu.statut == "pret_a_relire"
+    assert lu.decisions_surcharges == {}
 
 
 def _editer(service, dossier: str, motivation: str) -> None:

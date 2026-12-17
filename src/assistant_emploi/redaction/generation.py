@@ -203,6 +203,7 @@ class GenerateurDossier:
                 redaction.brouillons,
                 redaction.sortie.citations,
                 redaction.sortie.justifications,
+                {},
             )
         except ERREURS_TRANSITOIRES as erreur:
             if deja.reprises < REPRISES_DU_FOURNISSEUR:
@@ -291,7 +292,7 @@ class GenerateurDossier:
         brouillons: Brouillons,
         citations: list[Citation],
         justifications: dict[str, str],
-        decisions_surcharges: dict[str, DecisionSurProposition] | None = None,
+        decisions_surcharges: dict[str, DecisionSurProposition],
     ) -> RapportVerification:
         """Les vérifications déterministes, après compilation des brouillons."""
         compilations = await asyncio.to_thread(self._depot.compiler_brouillons, dossier)
@@ -304,7 +305,7 @@ class GenerateurDossier:
                 fiches=contexte.fiches_projet,
                 termes_interdits=termes_pas_d_experience(contexte.claude_md),
                 justifications=justifications,
-                decisions_surcharges=decisions_surcharges or {},
+                decisions_surcharges=decisions_surcharges,
                 compilations=compilations,
                 template_lettre=contexte.template_lettre,
             )
@@ -352,6 +353,7 @@ class GenerateurDossier:
             ligne.rapport = rapport.model_dump(mode="json")
             _noter_la_passe(ligne, brouillons, passe)
             ligne.justifications = redaction.sortie.justifications
+            ligne.decisions_surcharges = None
             ligne.citations = [c.model_dump() for c in redaction.sortie.citations]
             ligne.version_prompt = self._prompt.version
             ligne.modele = self._socle.nom_du_modele(self._prompt, etage=Etage.REDACTION)

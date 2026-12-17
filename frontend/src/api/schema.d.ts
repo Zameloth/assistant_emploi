@@ -464,7 +464,8 @@ export interface paths {
         /**
          * Relancer La Verification
          * @description Remet en file les vérifications et la Passe de vérification du Dossier, sur ses
-         *     brouillons tels qu'ils sont (après un échec de la passe, ou une passe périmée).
+         *     brouillons tels qu'ils sont (après un échec de la passe, une passe périmée ou une
+         *     vérification en échec). 409 si la Candidature n'est plus en préparation.
          */
         post: operations["relancer_la_verification_api_candidatures__dossier__verification_post"];
         delete?: never;
@@ -1766,8 +1767,8 @@ export interface components {
         };
         /**
          * Surcharge
-         * @description Une surcharge justifiée de la lettre (`\accroche`, `\valeur`, `\conclusion`) : une
-         *     proposition de l'agent, que Théo accepte ou refuse.
+         * @description Une surcharge de la lettre (`\accroche`, `\valeur`, `\conclusion`), justifiée ou non
+         *     par l'agent : une proposition que Théo accepte ou refuse ; son acceptation la justifie.
          */
         Surcharge: {
             /** Decision */

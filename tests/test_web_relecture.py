@@ -149,6 +149,7 @@ def preparer(engine, depot, clone, evaluer):
         justifications: dict[str, str] | None = None,
         macros: dict[str, str] | None = None,
         variante_cv_de_base: str | None = None,
+        statut: str = "pret_a_relire",
     ) -> str:
         offre_id = evaluer(entreprise)
         dossier = depot.creer_candidature(
@@ -183,7 +184,7 @@ def preparer(engine, depot, clone, evaluer):
                 DossierEnBase(
                     dossier=dossier,
                     offre_id=offre_id,
-                    statut="pret_a_relire",
+                    statut=statut,
                     je_postule_le=HORLOGE.maintenant(),
                     pret_a_relire_le=HORLOGE.maintenant(),
                     langue="fr",
@@ -548,12 +549,62 @@ def test_une_surcharge_acceptee_reste_dans_la_lettre(client, preparer, depot, fi
 def test_une_surcharge_acceptee_sans_justification_remet_la_verification_en_file(
     client, preparer, depot, file_de_travaux
 ):
-    dossier = preparer(macros={"conclusion": "Au plaisir d'échanger."})
+    non_justifiee = Detail(
+        code="justification_manquante",
+        message="La macro \\conclusion est surchargée sans justification.",
+        document="lettre",
+        macro="conclusion",
+    )
+    dossier = preparer(
+        macros={"conclusion": "Au plaisir d'échanger."},
+        rapport=RapportVerification(
+            checks=[
+                Check(
+                    id=CheckId.MACROS_AUTORISEES, status=CheckStatus.ECHEC, details=[non_justifiee]
+                )
+            ]
+        ),
+    )
 
     assert _surcharge(client, dossier, "conclusion", "acceptee").status_code == 204
 
     assert "\\def\\conclusion" in depot.brouillons(dossier).lettre.tex
     assert _travaux(file_de_travaux) == [("redaction.verifier_dossier", {"dossier": dossier})]
+
+
+def test_une_surcharge_refusee_ne_peut_plus_etre_acceptee(client, preparer, depot):
+    dossier = preparer(
+        macros={"valeur": "Je mesure avant d'optimiser."},
+        justifications={"valeur": "L'Offre insiste sur la mesure."},
+    )
+    assert _surcharge(client, dossier, "valeur", "refusee").status_code == 204
+
+    reponse = _surcharge(client, dossier, "valeur", "acceptee")
+
+    assert reponse.status_code == 409
+    assert _relecture(client, dossier)["surcharges"][0]["decision"] == "refusee"
+    assert "\\def\\valeur" not in depot.brouillons(dossier).lettre.tex
+
+
+def test_une_surcharge_ne_se_decide_pas_hors_relecture_en_cours(client, preparer, file_de_travaux):
+    dossier = preparer(macros={"conclusion": "Au plaisir d'échanger."}, statut="en_attente")
+
+    reponse = _surcharge(client, dossier, "conclusion", "acceptee")
+
+    assert reponse.status_code == 409
+    assert _travaux(file_de_travaux) == []
+
+
+def test_la_verification_ne_se_relance_pas_sur_une_candidature_abandonnee(
+    client, preparer, file_de_travaux
+):
+    dossier = preparer()
+    assert client.post(f"/api/candidatures/{dossier}/abandon").status_code == 204
+
+    reponse = client.post(f"/api/candidatures/{dossier}/verification")
+
+    assert reponse.status_code == 409
+    assert _travaux(file_de_travaux) == []
 
 
 def test_la_verification_se_relance_depuis_la_relecture(client, preparer, file_de_travaux):

@@ -316,8 +316,10 @@ function Actions({ relecture }: { relecture: RelectureLue }) {
   const verification = useAction(dossier, () =>
     api.POST("/api/candidatures/{dossier}/verification", { params: { path: { dossier } } }),
   );
-  const verificationEnEchec = relecture.rapport?.checks.some((c) => c.status === "echec") ?? false;
-  const passeARelancer =
+  // `reussi` compte aussi les vérifications non évaluées, qui bloquent « Marquer prête ».
+  const verificationEnEchec = relecture.rapport ? !relecture.rapport.reussi : false;
+  const verificationARelancer =
+    relecture.etat === "en_preparation" &&
     relecture.statut === "pret_a_relire" &&
     (!relecture.passe_a_jour || verificationEnEchec) &&
     !verification.action.isSuccess;
@@ -342,7 +344,7 @@ function Actions({ relecture }: { relecture: RelectureLue }) {
         >
           Marquer prête
         </button>
-        {passeARelancer && (
+        {verificationARelancer && (
           <button
             type="button"
             className={BOUTON}

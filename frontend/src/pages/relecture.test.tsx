@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import type { components } from "@/api/schema";
@@ -266,7 +266,7 @@ describe("écran de Relecture", () => {
     );
   });
 
-  it("une modification de contenu déjà décidée n'est plus modifiable", async () => {
+  it("une modification de contenu déjà décidée reste non révisable, contrairement à une surcharge", async () => {
     faux.relecture = {
       ...relecture(),
       modifications_de_contenu: [
@@ -290,26 +290,43 @@ describe("écran de Relecture", () => {
     expect(within(groupe).queryByRole("button")).toBeNull();
   });
 
-  it("« Relancer la vérification » est proposé quand une vérification déterministe échoue, même passe à jour", async () => {
+  const RELANCER = { name: "Relancer la vérification" };
+
+  it("pas de « Relancer la vérification » quand tout passe et que la passe est à jour", async () => {
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
     await screen.findByRole("region", { name: "Rapport de vérification" });
-    expect(screen.queryByRole("button", { name: "Relancer la vérification" })).toBeNull();
-    cleanup();
 
+    expect(screen.queryByRole("button", RELANCER)).toBeNull();
+  });
+
+  it.each(["echec", "non_evalue"] as const)(
+    "« Relancer la vérification » est proposé quand une vérification est %s, passe à jour",
+    async (status) => {
+      faux.relecture = {
+        ...relecture(),
+        rapport: { checks: [{ id: "compilation", status, details: [] }], avertissements: [], reussi: false },
+      };
+      await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+
+      await userEvent.click(await screen.findByRole("button", RELANCER));
+
+      await waitFor(() =>
+        expect(faux.appels.map((a) => a.chemin)).toContain(
+          `/api/candidatures/${DOSSIER}/verification`,
+        ),
+      );
+    },
+  );
+
+  it("« Relancer la vérification » n'est pas proposé une fois la Candidature abandonnée", async () => {
     faux.relecture = {
       ...relecture(),
-      rapport: {
-        checks: [{ id: "macros_autorisees", status: "echec", details: [] }],
-        avertissements: [],
-        reussi: false,
-      },
+      etat: "abandonnee",
+      rapport: { checks: [{ id: "compilation", status: "echec", details: [] }], avertissements: [], reussi: false },
     };
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+    await screen.findByRole("region", { name: "Rapport de vérification" });
 
-    await userEvent.click(await screen.findByRole("button", { name: "Relancer la vérification" }));
-
-    await waitFor(() =>
-      expect(faux.appels.map((a) => a.chemin)).toContain(`/api/candidatures/${DOSSIER}/verification`),
-    );
+    expect(screen.queryByRole("button", RELANCER)).toBeNull();
   });
 });

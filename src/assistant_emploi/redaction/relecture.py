@@ -90,8 +90,8 @@ class Segment(BaseModel):
 
 
 class Surcharge(BaseModel):
-    """Une surcharge justifiée de la lettre (`\\accroche`, `\\valeur`, `\\conclusion`) : une
-    proposition de l'agent, que Théo accepte ou refuse."""
+    """Une surcharge de la lettre (`\\accroche`, `\\valeur`, `\\conclusion`), justifiée ou non
+    par l'agent : une proposition que Théo accepte ou refuse ; son acceptation la justifie."""
 
     macro: str
     valeur: str | None
@@ -260,26 +260,44 @@ def decider_surcharge(
     dossier: str,
     macro: str,
     decision: DecisionSurProposition,
-) -> None:
-    """Accepte ou refuse une surcharge justifiée de la lettre. Refusée, elle est retirée du
-    brouillon de la lettre, qui reprend le paragraphe du template (les brouillons sont alors à
-    recompiler et revérifier, ce que l'appelant met en file). Une surcharge déjà retirée
-    (refus repris après un échec de la base) reste proposée tant qu'elle a sa justification.
-    Lève `RelectureTerminee`, `DossierInconnu`, `PropositionInconnue`, ou les erreurs
-    d'écriture du Dépôt. L'appelant valide la session."""
+) -> bool:
+    """Accepte ou refuse une surcharge de la lettre, justifiée ou non par l'agent. Refusée, elle
+    est retirée du brouillon de la lettre, qui reprend le paragraphe du template. Acceptée sans
+    justification de l'agent, le geste de Théo la justifie. Rend vrai quand les brouillons sont
+    à recompiler et revérifier, ce que l'appelant met en file : un refus, ou une acceptation
+    que le rapport signale encore comme non justifiée. Une surcharge retirée ne se rétablit
+    pas : seul un refus la décide encore (refus repris après un échec de la base).
+    Lève `RelectureTerminee`, `DossierInconnu`, `PropositionInconnue`, `PropositionRefusee`
+    (Dossier hors Relecture, ou surcharge retirée que l'on accepte), ou les erreurs d'écriture
+    du Dépôt. L'appelant valide la session."""
     verifier_en_preparation(depot, dossier)
     lu = lire_dossier(session, dossier)
     if lu is None:
         raise DossierInconnu(dossier)
+    if lu.statut != "pret_a_relire":
+        raise PropositionRefusee(f"le Dossier {dossier} n'est pas prêt à relire ({lu.statut})")
     lettre = depot.brouillons(dossier).lettre
-    if macro not in {s.macro for s in _surcharges(lu, lettre)}:
+    surcharge = next((s for s in _surcharges(lu, lettre) if s.macro == macro), None)
+    if surcharge is None:
         raise PropositionInconnue(f"aucune surcharge de \\{macro} dans la lettre de {dossier}")
+    if decision == "acceptee" and surcharge.valeur is None:
+        raise PropositionRefusee(f"la surcharge de \\{macro} est retirée de la lettre de {dossier}")
     if decision == "refusee" and lettre is not None:
         macros = _macros(lettre.tex)
         if macros.pop(macro, None) is not None:
             depot.ecrire_lettre(dossier, macros=macros)
     ligne = session.get_one(DossierEnBase, dossier, with_for_update=True)
     ligne.decisions_surcharges = {**(ligne.decisions_surcharges or {}), macro: decision}
+    return decision == "refusee" or _signalee_non_justifiee(lu, macro)
+
+
+def _signalee_non_justifiee(lu: DossierLu, macro: str) -> bool:
+    """Vrai si le rapport enregistré reproche à cette macro de n'être pas justifiée."""
+    return lu.rapport is not None and any(
+        d.code == "justification_manquante" and d.macro == macro
+        for check in lu.rapport.checks
+        for d in check.details
+    )
 
 
 def abandonner(session: Session, depot: Depot, dossier: str, horloge: Horloge) -> None:
@@ -347,7 +365,7 @@ def _macros(tex: str) -> dict[str, str]:
 
 
 def _surcharges(lu: DossierLu, lettre: Brouillon | None) -> list[Surcharge]:
-    """Les surcharges justifiées de la lettre, et celles déjà retirées (refusées, ou dont le
+    """Les surcharges de la lettre, justifiées ou non, et celles déjà retirées (refusées, ou dont le
     refus reste à enregistrer)."""
     macros = _macros(lettre.tex) if lettre else {}
     noms = (
