@@ -3,7 +3,7 @@
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from procrastinate import App
@@ -14,27 +14,35 @@ from assistant_emploi.db import get_session
 from assistant_emploi.depot.compilation import DocumentCompile
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge
+from assistant_emploi.llm.ports import Notation
 from assistant_emploi.redaction.dossier import lire_dossier
 from assistant_emploi.redaction.models import DecisionSurProposition, Geste
 from assistant_emploi.redaction.relecture import (
     DossierInconnu,
+    MacroRetouchable,
     PreteRefusee,
     PropositionInconnue,
     PropositionRefusee,
     Relecture,
     RelectureTerminee,
+    RetoucheRefusee,
     SignalementInconnu,
+    TexteInvalide,
     TourRefuse,
     abandonner,
     annuler_le_tour,
     annuler_modification,
+    apercu_fait_nouveau,
+    confirmer_fait_nouveau,
     decider_interdit,
     decider_modification,
     decider_surcharge,
     demander_un_tour,
     enregistrer_geste,
+    envoyer_les_scores,
     marquer_prete,
     relire_dans_le_depot,
+    retoucher_un_texte,
     verifier_en_preparation,
 )
 from assistant_emploi.travaux import (
@@ -50,6 +58,11 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
+
+def get_notation(request: Request) -> Notation | None:
+    return request.app.state.notation
+
+
 _STATUTS: dict[type[Exception], int] = {
     DossierInconnu: 404,
     SignalementInconnu: 404,
@@ -58,6 +71,8 @@ _STATUTS: dict[type[Exception], int] = {
     PropositionRefusee: 409,
     RelectureTerminee: 409,
     TourRefuse: 409,
+    RetoucheRefusee: 409,
+    TexteInvalide: 422,
     **STATUTS_DU_DEPOT,
 }
 
@@ -99,7 +114,13 @@ async def faire_un_geste(
                 session, depot, dossier, affirmation_id, body.geste, moment=horloge.maintenant()
             )
         )
-    except (DossierInconnu, SignalementInconnu, RelectureTerminee, *ERREURS_DU_DEPOT) as erreur:
+    except (
+        DossierInconnu,
+        SignalementInconnu,
+        RelectureTerminee,
+        PropositionRefusee,
+        *ERREURS_DU_DEPOT,
+    ) as erreur:
         session.rollback()
         raise erreur_http(erreur, _STATUTS) from erreur
     session.commit()
@@ -111,15 +132,27 @@ async def prete(
     session: Annotated[Session, Depends(get_session)],
     depot: Annotated[Depot, Depends(get_depot)],
     horloge: Annotated[Horloge, Depends(get_horloge)],
+    notation: Annotated[Notation | None, Depends(get_notation)],
+    apres_la_reponse: BackgroundTasks,
 ) -> None:
     """« Marquer prête » : refusé (409, avec ses motifs) tant qu'un signalement n'a pas de geste,
-    qu'une vérification déterministe échoue ou que la Passe de vérification n'est pas à jour."""
+    qu'une vérification déterministe échoue ou que la Passe de vérification n'est pas à jour.
+    Accepté, la distance d'édition et le nombre de Tours de relecture partent en scores à
+    Langfuse. L'envoi se fait une fois la session validée et la réponse rendue (tâche de fond) :
+    ni transaction ouverte pendant un appel externe, ni attente de Théo sur un Langfuse lent, et
+    son échec, journalisé, ne bloque pas « prête »."""
     try:
-        await run_in_threadpool(marquer_prete, session, depot, dossier, horloge)
+        scores = await run_in_threadpool(
+            lambda: marquer_prete(
+                session, depot, dossier, horloge, avec_scores=notation is not None
+            )
+        )
     except (DossierInconnu, PreteRefusee, *ERREURS_DU_DEPOT) as erreur:
         session.rollback()
         raise erreur_http(erreur, _STATUTS) from erreur
     session.commit()
+    if notation is not None and scores:
+        apres_la_reponse.add_task(envoyer_les_scores, notation, dossier, scores)
 
 
 @router.post("/candidatures/{dossier}/abandon", status_code=204)
@@ -319,6 +352,41 @@ async def donner_un_retour(
         raise HTTPException(503, "file de travaux indisponible : redonner le retour") from erreur
 
 
+class TexteRetouche(BaseModel):
+    texte: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+@router.put("/candidatures/{dossier}/textes/{macro}", status_code=204)
+async def retoucher_un_texte_du_dossier(
+    dossier: str,
+    macro: MacroRetouchable,
+    body: TexteRetouche,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+    job_queue: Annotated[App, Depends(get_job_queue)],
+) -> None:
+    """Retouche de `\\motivation` ou de `\\cvaccroche` : le brouillon est réécrit dans le
+    Dépôt, puis le Dossier est recompilé et revérifié (vérifications déterministes et Passe de
+    vérification sur le texte modifié). Ce n'est pas un Tour de relecture. Refusé (409) pendant
+    une régénération, hors « prêt à relire » ou une fois la Relecture terminée."""
+    try:
+        a_reverifier = await run_in_threadpool(
+            retoucher_un_texte, session, depot, dossier, macro, body.texte
+        )
+    except (
+        RelectureTerminee,
+        DossierInconnu,
+        RetoucheRefusee,
+        TexteInvalide,
+        *ERREURS_DU_DEPOT,
+    ) as erreur:
+        session.rollback()
+        raise erreur_http(erreur, _STATUTS) from erreur
+    session.commit()
+    if a_reverifier:
+        await mettre_en_file_verification_dossier(job_queue, dossier)
+
+
 @router.post("/candidatures/{dossier}/tours/{numero}/interdit", status_code=204)
 async def decider_d_un_interdit(
     dossier: str,
@@ -336,3 +404,66 @@ async def decider_d_un_interdit(
         session.rollback()
         raise erreur_http(e, _STATUTS) from e
     session.commit()
+
+
+class FaitNouveauDemande(BaseModel):
+    """La Fiche projet choisie et le texte, tels que Théo les a retouchés."""
+
+    fiche_id: str
+    texte: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class ApercuFaitNouveau(BaseModel):
+    diff: str
+    """Le diff unifié de la Fiche projet ; vide si le fait y figure déjà."""
+
+
+@router.post("/candidatures/{dossier}/signalements/{affirmation_id}/fait-nouveau/apercu")
+async def apercu_d_un_fait_nouveau(
+    dossier: str,
+    affirmation_id: str,
+    body: FaitNouveauDemande,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+) -> ApercuFaitNouveau:
+    """Le diff que la confirmation du Fait nouveau ferait à la Fiche projet : rien n'est
+    écrit."""
+    try:
+        diff = await run_in_threadpool(
+            apercu_fait_nouveau, session, depot, dossier, affirmation_id, body.fiche_id, body.texte
+        )
+    except (PropositionInconnue, PropositionRefusee, *ERREURS_DU_DEPOT) as erreur:
+        raise erreur_http(erreur, _STATUTS) from erreur
+    return ApercuFaitNouveau(diff=diff)
+
+
+@router.post("/candidatures/{dossier}/signalements/{affirmation_id}/fait-nouveau", status_code=204)
+async def confirmer_un_fait_nouveau(
+    dossier: str,
+    affirmation_id: str,
+    body: FaitNouveauDemande,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+    horloge: Annotated[Horloge, Depends(get_horloge)],
+    job_queue: Annotated[App, Depends(get_job_queue)],
+) -> None:
+    """Confirme l'ajout du Fait nouveau à la Fiche projet choisie : il est commité dans le Dépôt
+    emploi, puis la Passe de vérification du Dossier est remise en file, forcée. Une seule
+    confirmation par proposition (409 ensuite) ; sans confirmation, rien n'est écrit."""
+    try:
+        await run_in_threadpool(
+            lambda: confirmer_fait_nouveau(
+                session,
+                depot,
+                dossier,
+                affirmation_id,
+                body.fiche_id,
+                body.texte,
+                moment=horloge.maintenant(),
+            )
+        )
+    except (PropositionInconnue, PropositionRefusee, *ERREURS_DU_DEPOT) as erreur:
+        session.rollback()
+        raise erreur_http(erreur, _STATUTS) from erreur
+    session.commit()
+    await mettre_en_file_verification_dossier(job_queue, dossier)

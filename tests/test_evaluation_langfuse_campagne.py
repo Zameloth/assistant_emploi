@@ -15,10 +15,10 @@ from assistant_emploi.depot.fichiers import Label, OffreLabellisee
 from assistant_emploi.evaluation.langfuse_campagne import (
     DatasetCree,
     DatasetLangfuse,
-    ScoresRefuses,
     scores_langfuse,
 )
 from assistant_emploi.evaluation.metriques import ResultatOffre
+from assistant_emploi.llm.notation_langfuse import ScoresRefuses
 
 
 def offre(id: str, label: str) -> OffreLabellisee:

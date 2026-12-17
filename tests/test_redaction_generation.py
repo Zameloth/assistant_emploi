@@ -63,6 +63,7 @@ from assistant_emploi.redaction.relecture import (
     decider_modification,
     decider_surcharge,
     demander_un_tour,
+    retoucher_un_texte,
 )
 from assistant_emploi.suivi.candidatures import creer_candidature
 from assistant_emploi.travaux import (
@@ -494,6 +495,65 @@ def test_une_reverification_sans_changement_des_brouillons_ne_relance_pas_la_pas
     assert lu.passe == avant.passe
     assert lu.passe_a_jour(service.brouillons(dossier))
     assert lu.rapport is not None
+
+
+def test_une_reverification_forcee_relance_la_passe_meme_si_les_brouillons_sont_inchanges(
+    engine, service, generateur
+):
+    dossier = _je_postule(engine, service)
+    asyncio.run(
+        generateur(AgentJoue(_ecritures(dossier), SORTIE, affirmations=[INVENTEE])).generer(dossier)
+    )
+    agent = AgentJoue([], SORTIE, affirmations=[])
+
+    lu = asyncio.run(generateur(agent).reverifier(dossier, forcer_la_passe=True))
+
+    assert len(agent.verifie) == 1
+    assert lu.passe.signalements == []
+    assert lu.passe_a_jour(service.brouillons(dossier))
+
+
+def _confirmer_un_fait_nouveau(engine, dossier: str) -> None:
+    """Ce que la confirmation d'un Fait nouveau change sur le Dossier : les Fiches ont bougé."""
+    with Session(engine) as session, session.begin():
+        session.get_one(DossierEnBase, dossier).version_fiches += 1
+
+
+def test_une_passe_forcee_par_un_fait_nouveau_confirme_tourne_une_fois_puis_se_leve(
+    engine, service, generateur
+):
+    dossier = _je_postule(engine, service)
+    asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE)).generer(dossier))
+    _confirmer_un_fait_nouveau(engine, dossier)
+    agent = AgentJoue([], SORTIE, affirmations=[INVENTEE])
+
+    forcee = asyncio.run(generateur(agent).reverifier(dossier))
+    suivante = asyncio.run(generateur(agent).reverifier(dossier))
+
+    assert len(agent.verifie) == 1
+    assert [a.affirmation for a in forcee.passe.signalements] == [INVENTEE["affirmation"]]
+    assert not forcee.passe_forcee
+    assert suivante.passe == forcee.passe
+
+
+def test_un_fait_nouveau_confirme_pendant_une_passe_en_cours_force_la_suivante(
+    engine, service, generateur
+):
+    dossier = _je_postule(engine, service)
+    asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE)).generer(dossier))
+    _editer(service, dossier, MOTIVATION + " Éditée.")
+    en_cours = AgentJoue(
+        [], SORTIE, pendant_passe=lambda: _confirmer_un_fait_nouveau(engine, dossier)
+    )
+
+    lu = asyncio.run(generateur(en_cours).reverifier(dossier))
+
+    assert lu.passe_forcee
+    suivant = AgentJoue([], SORTIE, affirmations=[INVENTEE])
+    relu = asyncio.run(generateur(suivant).reverifier(dossier))
+    assert len(suivant.verifie) == 1
+    assert [a.affirmation for a in relu.passe.signalements] == [INVENTEE["affirmation"]]
+    assert not relu.passe_forcee
 
 
 def test_une_reverification_relance_la_passe_quand_la_precedente_a_echoue(
@@ -1602,3 +1662,19 @@ def test_la_derniere_tentative_du_worker_clot_toujours_le_tour(engine):
     assert travail["status"] == "succeeded"
     assert permises[-1] is False and all(permises[:-1])
     assert len(permises) == REPRISE_GENERATION_DOSSIER.max_attempts + 1
+
+
+def test_une_retouche_fait_tourner_la_passe_sur_le_texte_retouche(engine, service, generateur):
+    dossier = _je_postule(engine, service)
+    asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE)).generer(dossier))
+    with Session(engine) as session, session.begin():
+        retoucher_un_texte(session, service, dossier, "motivation", "Un texte retouché à la main.")
+    agent = AgentJoue([], SORTIE)
+
+    lu = asyncio.run(generateur(agent).reverifier(dossier))
+
+    [verifie] = agent.verifie
+    assert "Un texte retouché à la main." in verifie
+    assert lu.passe_a_jour(service.brouillons(dossier))
+    assert lu.premier_jet.motivation == MOTIVATION
+    assert lu.tours == []

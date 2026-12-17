@@ -9,7 +9,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.collecte.service import en_utc
-from assistant_emploi.depot.fichiers import Brouillons
+from assistant_emploi.depot.fichiers import Brouillon, Brouillons
+from assistant_emploi.depot.port import Depot
+from assistant_emploi.redaction.latex import macros_de
 from assistant_emploi.redaction.modeles import Citation
 from assistant_emploi.redaction.models import (
     DecisionSurProposition,
@@ -117,6 +119,16 @@ class DossierLu(BaseModel):
     retour_en_echec: str | None
     """Le retour de la dernière régénération en échec, à redonner."""
 
+    version_fiches: int
+    version_fiches_passe: int
+
+    @property
+    def passe_forcee(self) -> bool:
+        """Un Fait nouveau a été confirmé depuis la fin de lecture des Fiches de la dernière
+        Passe réussie : la prochaine revérification la relance, même sur des brouillons
+        inchangés (#115)."""
+        return self.version_fiches > self.version_fiches_passe
+
     def passe_a_jour(self, brouillons: Brouillons) -> bool:
         """Vrai si `passe` porte sur ces brouillons, tels qu'ils sont dans le Dépôt : après
         une édition, ou un échec de la passe qui a suivi, l'ancien rapport est périmé et ne
@@ -222,6 +234,8 @@ def lire_dossier(session: Session, dossier: str) -> DossierLu | None:
         ),
         erreur_tour=ligne.erreur_tour,
         retour_en_echec=ligne.retour_en_echec,
+        version_fiches=ligne.version_fiches,
+        version_fiches_passe=ligne.version_fiches_passe,
     )
 
 
@@ -249,4 +263,20 @@ def dossiers_prets_a_relire(session: Session) -> set[str]:
         session.scalars(
             select(DossierEnBase.dossier).where(DossierEnBase.statut == "pret_a_relire")
         )
+    )
+
+
+def reecrire_variante_cv(
+    depot: Depot, dossier: str, cv: Brouillon, langue: str | None, **remplacements: str
+) -> str:
+    """Réécrit la Variante CV du brouillon `cv` dans le Dépôt, macro pour macro (`contentfile`,
+    `jobtitle`, `cvaccroche`), `remplacements` prenant la place de ce qu'il contient. Lève les
+    erreurs d'écriture du Dépôt."""
+    macros = {**macros_de(cv.tex), **remplacements}
+    return depot.ecrire_variante_cv(
+        dossier,
+        langue=langue or "fr",
+        contenu=macros.get("contentfile", ""),
+        jobtitle=macros.get("jobtitle", ""),
+        cvaccroche=macros.get("cvaccroche", ""),
     )

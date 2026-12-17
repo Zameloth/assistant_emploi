@@ -34,6 +34,7 @@ from assistant_emploi.depot.port import (
     CommitInconnu,
     EcritureRefusee,
     EcrituresBloquees,
+    FaitNouveau,
     InterditStylistique,
     InversionDeModification,
     ModificationAcceptee,
@@ -72,6 +73,11 @@ class ClientDepot:
     def ajouter_interdit_stylistique(self, interdit: str) -> bool:
         corps = InterditStylistique(interdit=interdit).model_dump()
         reponse = self._http.post("/claude-md/interdits-stylistiques", json=corps)
+        return self._valider(dict[str, bool], reponse)["ajoute"]
+
+    def ajouter_fait_nouveau(self, fiche_id: str, fait: str) -> bool:
+        corps = FaitNouveau(fiche_id=fiche_id, fait=fait).model_dump()
+        reponse = self._http.post("/fiches-projet/faits-nouveaux", json=corps)
         return self._valider(dict[str, bool], reponse)["ajoute"]
 
     def coordonnees(self) -> Coordonnees:

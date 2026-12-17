@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
@@ -39,3 +40,21 @@ class SourceModeles(Protocol):
     """
 
     def modele(self, etage: Etage, prompt: Prompt) -> Model: ...
+
+
+@dataclass(frozen=True)
+class Score:
+    """Un score numérique sur une trace de run (identifiant OTel, 32 hexadécimaux)."""
+
+    trace: str
+    nom: str
+    valeur: float
+
+
+class Notation(Protocol):
+    """Port `Notation` : attache des scores aux traces Langfuse de runs déjà faits, en lot.
+
+    Adaptateurs : `NotationLangfuse` (réel, `llm.notation_langfuse`), faux en test. Lève quand
+    Langfuse refuse tout ou partie du lot : l'appelant décide de ce que cela coûte."""
+
+    def noter(self, scores: Sequence[Score]) -> None: ...

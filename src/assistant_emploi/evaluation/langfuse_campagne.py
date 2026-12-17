@@ -23,7 +23,6 @@ les traces, comme celui de toute Adéquation).
 
 import hashlib
 import json
-from base64 import b64encode
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -39,6 +38,10 @@ from assistant_emploi.evaluation.metriques import (
     SEUIL_ALERTE,
     ResultatOffre,
     calculer_metriques,
+)
+from assistant_emploi.llm.notation_langfuse import (
+    client_langfuse,
+    poster_les_scores,
 )
 
 DATASET_PAR_DEFAUT = "golden-set"
@@ -227,10 +230,6 @@ def scores_langfuse(resultats: Sequence[ResultatOffre], experience_id: str | Non
     return scores
 
 
-class ScoresRefuses(Exception):
-    """Langfuse a refusé une partie d'un lot de scores (réponse 207)."""
-
-
 class DatasetLangfuse:
     def __init__(self, client: httpx.Client, *, dataset: str = DATASET_PAR_DEFAUT):
         self._client = client
@@ -241,21 +240,8 @@ class DatasetLangfuse:
         cls, reglages: Settings, transport: httpx.BaseTransport | None = None
     ) -> "DatasetLangfuse | None":
         """Le dataset de l'instance Langfuse des réglages, ou `None` sans Langfuse configuré."""
-        if not (
-            reglages.langfuse_host and reglages.langfuse_public_key and reglages.langfuse_secret_key
-        ):
-            return None
-        identifiants = (
-            f"{reglages.langfuse_public_key}:{reglages.langfuse_secret_key.get_secret_value()}"
-        )
-        jeton = b64encode(identifiants.encode()).decode()
-        client = httpx.Client(
-            base_url=reglages.langfuse_host.rstrip("/"),
-            headers={"Authorization": f"Basic {jeton}"},
-            timeout=30,
-            transport=transport,
-        )
-        return cls(client)
+        client = client_langfuse(reglages, transport=transport)
+        return cls(client) if client else None
 
     def _poster(self, chemin: str, corps: dict) -> dict:
         reponse = self._client.post(f"/api/public/{chemin}", json=corps)
@@ -289,11 +275,4 @@ class DatasetLangfuse:
     def noter(self, scores: Sequence[dict]) -> None:
         """Envoie un lot de scores (`scores_langfuse`) ; lève `ScoresRefuses` si Langfuse en
         refuse une partie, une erreur HTTP s'il refuse le lot."""
-        if not scores:
-            return
-        reponse = self._client.post("/api/public/scores", json=list(scores))
-        reponse.raise_for_status()
-        if reponse.status_code == 207:
-            corps = reponse.json()
-            messages = "; ".join(e.get("message", "?") for e in corps.get("errors", []))
-            raise ScoresRefuses(f"{corps.get('rejected', '?')} scores refusés : {messages}")
+        poster_les_scores(self._client, scores)

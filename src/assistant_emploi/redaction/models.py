@@ -103,6 +103,13 @@ class DossierEnBase(Base):
     """La cause de l'échec de la dernière régénération ; le Dossier d'avant est resté."""
     retour_en_echec: Mapped[str | None] = mapped_column(Text)
     """Le retour de la dernière régénération en échec, gardé pour que Théo le redonne."""
+    version_fiches: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    """Le nombre de Faits nouveaux confirmés sur les Fiches projet depuis le Dossier : l'empreinte
+    des brouillons ne couvre pas les Fiches, que la Passe de vérification lit (#115)."""
+    version_fiches_passe: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    """La `version_fiches` que la dernière Passe réussie a lue, relevée avant de lire les
+    Fiches : une confirmation arrivée pendant la passe laisse `version_fiches` au-dessus, et la
+    Passe suivante est forcée."""
 
 
 class TourDeRelecture(Base):
@@ -189,6 +196,12 @@ class GesteSurSignalement(Base):
     trace: Mapped[str | None] = mapped_column(String(32))
     """La trace Langfuse de la passe qui a fait le signalement."""
     fait_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ajout_fiche_id: Mapped[str | None] = mapped_column(String)
+    """Pour un Fait nouveau confirmé (#115) : la Fiche projet où le fait a été ajouté."""
+    ajout_texte: Mapped[str | None] = mapped_column(Text)
+    """Le texte ajouté à la Fiche projet, tel que Théo l'a confirmé."""
+    ajout_confirme_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """L'instant de la confirmation : une proposition ne se confirme qu'une fois."""
 
 
 NatureQuestion = Literal["question", "lettre_longue"]

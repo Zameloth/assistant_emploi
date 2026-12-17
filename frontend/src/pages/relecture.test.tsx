@@ -14,6 +14,7 @@ const DOSSIER = "Pixelia_2026-12-03";
 const faux = vi.hoisted(() => ({
   relecture: null as null | Relecture,
   echecImmediat: false,
+  refusEdition: false,
   appels: [] as { methode: string; chemin: string; corps: unknown }[],
 }));
 
@@ -35,11 +36,41 @@ vi.mock("@/api/client", async (original) => {
         s.id === geste[1] ? { ...s, geste: (corps as { geste: never }).geste } : s,
       );
       const sansGeste = signalements.filter((s) => !s.geste).length;
+      const nouveau = signalements.find((s) => s.id === geste[1])!;
       faux.relecture = {
         ...relecture,
         signalements,
+        faits_nouveaux:
+          nouveau.geste === "fait_nouveau" &&
+          !relecture.faits_nouveaux.some((f) => f.affirmation_id === nouveau.id)
+            ? [
+                ...relecture.faits_nouveaux,
+                {
+                  affirmation_id: nouveau.id,
+                  texte: nouveau.affirmation,
+                  fiche_id: nouveau.fiche_id ?? null,
+                  confirme: false,
+                },
+              ]
+            : relecture.faits_nouveaux,
         motifs_de_refus: sansGeste ? [`${sansGeste} signalement(s) sans geste`] : [],
         prete_possible: sansGeste === 0,
+      };
+      return new Response(null, { status: 204 });
+    }
+    const fait = /\/signalements\/([^/]+)\/fait-nouveau(\/apercu)?$/.exec(chemin);
+    if (fait && fait[2]) {
+      const { fiche_id, texte } = corps as { fiche_id: string; texte: string };
+      return Response.json({ diff: `--- projets/${fiche_id}.md\n+- ${texte}\n` });
+    }
+    if (fait) {
+      faux.relecture = {
+        ...relecture,
+        faits_nouveaux: relecture.faits_nouveaux.map((f) =>
+          f.affirmation_id === fait[1]
+            ? { ...f, confirme: true, ...(corps as { fiche_id: string; texte: string }) }
+            : f,
+        ),
       };
       return new Response(null, { status: 204 });
     }
@@ -70,6 +101,18 @@ vi.mock("@/api/client", async (original) => {
             ? { ...p, decision: (corps as { decision: "acceptee" | "refusee" }).decision }
             : p,
         ),
+      };
+      return new Response(null, { status: 204 });
+    }
+    const texte = /\/textes\/(motivation|cvaccroche)$/.exec(chemin);
+    if (texte) {
+      if (faux.refusEdition) return Response.json({ detail: "une régénération est en cours" }, { status: 409 });
+      faux.relecture = {
+        ...relecture,
+        [texte[1]]: (corps as { texte: string }).texte,
+        passe_a_jour: false,
+        prete_possible: false,
+        motifs_de_refus: ["la Passe de vérification ne porte pas sur les brouillons actuels : la relancer"],
       };
       return new Response(null, { status: 204 });
     }
@@ -125,6 +168,7 @@ function relecture(): Relecture {
     affirmations_etayees: [],
     rapport: { checks: [{ id: "compilation", status: "ok", details: [] }], avertissements: [], reussi: true },
     passe_a_jour: true,
+    passe_forcee: false,
     erreur_passe: null,
     accroche: {
       base: "cv/cv_fr_ml.tex",
@@ -140,9 +184,16 @@ function relecture(): Relecture {
     retour_en_cours: null,
     erreur_tour: null,
     retour_en_echec: null,
+    motivation: "J'ai construit un jeu de 60 questions.",
+    cvaccroche: "Ingénieure ML junior, je les livre en production.",
     empreinte: "e1",
     version_precedente: null,
     interdits_proposes: [],
+    faits_nouveaux: [],
+    fiches_projet: [
+      { id: "assistant_documentaire", titre: "Assistant documentaire" },
+      { id: "detection_capteurs", titre: "Détection d'anomalies" },
+    ],
     motifs_de_refus: ["2 signalement(s) sans geste"],
     prete_possible: false,
   };
@@ -152,7 +203,17 @@ beforeEach(() => {
   faux.relecture = relecture();
   faux.appels = [];
   faux.echecImmediat = false;
+  faux.refusEdition = false;
 });
+
+function avecFaitNouveau(): Relecture {
+  const affirmation = "j'ai déployé un modèle en production";
+  return {
+    ...relecture(),
+    signalements: [{ ...signalement("a1", affirmation), geste: "fait_nouveau" }],
+    faits_nouveaux: [{ affirmation_id: "a1", texte: affirmation, fiche_id: null, confirme: false }],
+  };
+}
 
 describe("écran de Relecture", () => {
   it("la carte « en préparation » porte un badge qui ouvre la Relecture", async () => {
@@ -298,6 +359,62 @@ describe("écran de Relecture", () => {
     expect(screen.getByRole("button", { name: "Marquer prête" })).toBeDisabled();
   });
 
+  it("la motivation et l'accroche se retouchent, sans devenir un tour", async () => {
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+
+    const edition = await screen.findByRole("region", { name: "Retouche" });
+    const motivation = within(edition).getByRole("textbox", { name: "Motivation" });
+    expect(motivation).toHaveValue("J'ai construit un jeu de 60 questions.");
+    expect(within(edition).getByRole("textbox", { name: "Accroche du CV" })).toHaveValue(
+      "Ingénieure ML junior, je les livre en production.",
+    );
+    expect(within(edition).getByRole("button", { name: "Enregistrer la motivation" })).toBeDisabled();
+
+    await userEvent.clear(motivation);
+    await userEvent.type(motivation, "Texte retouché.");
+    await userEvent.click(within(edition).getByRole("button", { name: "Enregistrer la motivation" }));
+
+    expect(faux.appels).toContainEqual({
+      methode: "PUT",
+      chemin: `/api/candidatures/${DOSSIER}/textes/motivation`,
+      corps: { texte: "Texte retouché." },
+    });
+    await screen.findByText(/Vérification en cours/);
+    expect(screen.getByText("Aucun tour de relecture")).toBeInTheDocument();
+  });
+
+  it("l'accroche s'enregistre à part et une édition refusée affiche sa cause", async () => {
+    faux.refusEdition = true;
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+    const edition = await screen.findByRole("region", { name: "Retouche" });
+    const accroche = within(edition).getByRole("textbox", { name: "Accroche du CV" });
+
+    await userEvent.type(accroche, " Ajout.");
+    await userEvent.click(within(edition).getByRole("button", { name: "Enregistrer l'accroche" }));
+
+    await within(edition).findByText("une régénération est en cours");
+    expect(faux.appels.map((a) => a.chemin)).toContain(
+      `/api/candidatures/${DOSSIER}/textes/cvaccroche`,
+    );
+  });
+
+  it("une Passe périmée sans retouche de l'écran n'annonce pas de vérification en cours", async () => {
+    faux.relecture = { ...relecture(), passe_a_jour: false };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+
+    await screen.findByRole("region", { name: "Retouche" });
+    expect(screen.queryByText(/Vérification en cours/)).toBeNull();
+    screen.getByRole("button", { name: "Relancer la vérification" });
+  });
+
+  it("pas de retouche pendant une régénération", async () => {
+    faux.relecture = { ...relecture(), retour_en_cours: "Plus court." };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+
+    await screen.findByRole("region", { name: "Tour de relecture" });
+    expect(screen.queryByRole("region", { name: "Retouche" })).toBeNull();
+  });
+
   it("montre le compteur de tours et la version précédente en diff, sans PDF", async () => {
     faux.relecture = {
       ...relecture(),
@@ -347,6 +464,87 @@ describe("écran de Relecture", () => {
       chemin: `/api/candidatures/${DOSSIER}/tours/1/interdit`,
       corps: { decision: "acceptee" },
     });
+  });
+
+  it("le geste Fait nouveau propose un ajout à la Fiche de la citation, confirmé après retouche", async () => {
+    faux.relecture = {
+      ...relecture(),
+      signalements: [
+        { ...signalement("a1", "j'ai déployé un modèle en production"), fiche_id: "assistant_documentaire" },
+      ],
+    };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+    const rapport = await screen.findByRole("region", { name: "Rapport de vérification" });
+    expect(screen.queryByRole("form", { name: /Fait nouveau/ })).toBeNull();
+
+    await userEvent.click(within(rapport).getByRole("button", { name: "Fait nouveau" }));
+
+    const formulaire = await screen.findByRole("form", { name: /Fait nouveau/ });
+    const texte = within(formulaire).getByRole("textbox", { name: "Fait à ajouter" });
+    expect(texte).toHaveValue("j'ai déployé un modèle en production");
+    const fiche = within(formulaire).getByRole("combobox", { name: "Fiche projet" });
+    expect(fiche).toHaveValue("assistant_documentaire");
+    await userEvent.selectOptions(fiche, "detection_capteurs");
+    await userEvent.clear(texte);
+    await userEvent.type(texte, "Un modèle tourne en production");
+    await within(formulaire).findByText(/\+- Un modèle tourne en production/);
+    expect(within(formulaire).getByText(/projets\/detection_capteurs\.md/)).toBeInTheDocument();
+
+    await userEvent.click(within(formulaire).getByRole("button", { name: "Confirmer" }));
+
+    await screen.findByText(/Ajouté à la Fiche projet « Détection d'anomalies »/);
+    expect(screen.getByText(/Un modèle tourne en production/)).toBeInTheDocument();
+    expect(faux.appels).toContainEqual({
+      methode: "POST",
+      chemin: `/api/candidatures/${DOSSIER}/signalements/a1/fait-nouveau`,
+      corps: { fiche_id: "detection_capteurs", texte: "Un modèle tourne en production" },
+    });
+  });
+
+  it("sans Fiche dans la citation, aucune n'est pré-choisie et Confirmer attend un choix ; abandonner n'écrit rien", async () => {
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+    const rapport = await screen.findByRole("region", { name: "Rapport de vérification" });
+    const premier = within(rapport).getByRole("group", { name: /déployé un modèle/ });
+    await userEvent.click(within(premier).getByRole("button", { name: "Fait nouveau" }));
+
+    const formulaire = await screen.findByRole("form", { name: /Fait nouveau/ });
+    expect(within(formulaire).getByRole("combobox", { name: "Fiche projet" })).toHaveValue("");
+    expect(within(formulaire).getByRole("button", { name: "Confirmer" })).toBeDisabled();
+    await userEvent.click(within(formulaire).getByRole("button", { name: "Abandonner" }));
+
+    expect(screen.queryByRole("form", { name: /Fait nouveau/ })).toBeNull();
+    expect(faux.appels.filter((a) => a.chemin.includes("/fait-nouveau") && !a.chemin.endsWith("/apercu"))).toEqual([]);
+  });
+
+  it("un Fait nouveau abandonné se repropose sans recharger l'écran", async () => {
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+    const rapport = await screen.findByRole("region", { name: "Rapport de vérification" });
+    const premier = within(rapport).getByRole("group", { name: /déployé un modèle/ });
+    await userEvent.click(within(premier).getByRole("button", { name: "Fait nouveau" }));
+    const formulaire = await screen.findByRole("form", { name: /Fait nouveau/ });
+    await userEvent.click(within(formulaire).getByRole("button", { name: "Abandonner" }));
+    expect(screen.queryByRole("form", { name: /Fait nouveau/ })).toBeNull();
+
+    await userEvent.click(
+      within(premier).getByRole("button", { name: "Proposer l'ajout à une Fiche projet" }),
+    );
+
+    await screen.findByRole("form", { name: /Fait nouveau/ });
+  });
+
+  it("le formulaire Fait nouveau est masqué pendant un Tour de relecture", async () => {
+    faux.relecture = { ...avecFaitNouveau(), retour_en_cours: "Plus court." };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+
+    await screen.findByRole("region", { name: "Rapport de vérification" });
+    expect(screen.queryByRole("form", { name: /Fait nouveau/ })).toBeNull();
+  });
+
+  it("une proposition reste confirmable une fois la Candidature prête", async () => {
+    faux.relecture = { ...avecFaitNouveau(), etat: "prete" };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+
+    await screen.findByRole("form", { name: /Fait nouveau/ });
   });
 
   it("après une régénération en échec, le retour est proposé de nouveau", async () => {
@@ -513,6 +711,17 @@ describe("écran de Relecture", () => {
       );
     },
   );
+
+  it("« Relancer la vérification » est proposé quand un Fait nouveau confirmé force la Passe", async () => {
+    faux.relecture = { ...relecture(), passe_forcee: true, erreur_passe: "ModelAPIError : panne" };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+    await screen.findByRole("region", { name: "Rapport de vérification" });
+
+    await userEvent.click(screen.getByRole("button", RELANCER));
+
+    await screen.findByText(/Vérification relancée/);
+    expect(screen.getByRole("button", RELANCER)).toBeInTheDocument();
+  });
 
   it("« Relancer la vérification » n'est pas proposé une fois la Candidature abandonnée", async () => {
     faux.relecture = {

@@ -1,54 +1,17 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "@/api/client";
-import type { components } from "@/api/schema";
+import type { components, paths } from "@/api/schema";
 import { cn } from "@/lib/utils";
+import { BOUTON, BOUTON_PRINCIPAL, MessageDErreur, useAction } from "./actions";
+import { PropositionDeFaitNouveau } from "./fait-nouveau";
 import { ChecksDuRapport, LigneDeSignalement } from "./verification";
 import { VueLaterale } from "./vue-laterale";
 
 type RelectureLue = components["schemas"]["Relecture"];
 type Decision = "acceptee" | "refusee";
-
-const BOUTON =
-  "rounded-md border border-border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50";
-const BOUTON_PRINCIPAL = `${BOUTON} bg-primary text-primary-foreground hover:bg-primary/90`;
-
-/** Une action de la Relecture : son erreur s'affiche, puis la Relecture et le pipeline se
- * relisent. */
-function useAction<T>(
-  dossier: string,
-  appel: (variables: T) => Promise<{ response: Response; error?: unknown }>,
-) {
-  const queryClient = useQueryClient();
-  const [erreur, setErreur] = useState<string | null>(null);
-  const action = useMutation({
-    mutationFn: async (variables: T) => {
-      const { response, error } = await appel(variables);
-      if (!response.ok) {
-        const detail = (error as { detail?: unknown } | undefined)?.detail;
-        throw new Error(typeof detail === "string" ? detail : `Échec (${response.status})`);
-      }
-    },
-    onMutate: () => setErreur(null),
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["relecture", dossier] }),
-        queryClient.invalidateQueries({ queryKey: ["candidatures"] }),
-      ]),
-    onError: (e: Error) => setErreur(e.message),
-  });
-  return { action, erreur };
-}
-
-function MessageDErreur({ message }: { message: string | null }) {
-  return message ? (
-    <p role="alert" className="mt-2 text-sm text-destructive">
-      {message}
-    </p>
-  ) : null;
-}
 
 /** Les PDF compilés : leur URL porte l'empreinte des brouillons, pour que l'écran les recharge
  * quand ils sont réécrits (Tour de relecture, surcharge retirée). */
@@ -119,6 +82,7 @@ function Rapport({ relecture, modifiable }: { relecture: RelectureLue; modifiabl
             <LigneDeSignalement
               key={s.id}
               signalement={s}
+              suite={<PropositionDeFaitNouveau relecture={relecture} signalement={s} />}
               modifiable={modifiable}
               enregistrer={(geste) =>
                 api.PUT("/api/candidatures/{dossier}/signalements/{affirmation_id}", {
@@ -253,6 +217,133 @@ function FormulaireDeRetour({ relecture }: { relecture: RelectureLue }) {
       </button>
       <MessageDErreur message={regeneration.erreur} />
     </form>
+  );
+}
+
+type MacroRetouchable =
+  paths["/api/candidatures/{dossier}/textes/{macro}"]["put"]["parameters"]["path"]["macro"];
+
+/** Au-delà, une vérification qui ne revient pas n'est plus attendue : l'écran cesse de se
+ * relire et laisse « Relancer la vérification ». */
+const DELAI_DE_VERIFICATION = 5 * 60 * 1000;
+
+/** La Passe attend de revenir sur le texte que Théo vient de retoucher : seulement depuis une
+ * retouche de cet écran, tant que la Passe n'est ni à jour ni en échec. */
+function verificationAttendue(lue: RelectureLue | null | undefined, depuis: number | null) {
+  return (
+    depuis !== null &&
+    Date.now() - depuis < DELAI_DE_VERIFICATION &&
+    lue?.etat === "en_preparation" &&
+    lue.statut === "pret_a_relire" &&
+    !lue.passe_a_jour &&
+    !lue.erreur_passe
+  );
+}
+
+/** Un texte édité à la main. Le brouillon de saisie repart du texte du serveur à chaque
+ * changement de celui-ci (`key` du parent), si bien qu'une régénération ou une autre édition le
+ * remplace. */
+function ChampEdite({
+  dossier,
+  macro,
+  libelle,
+  bouton,
+  valeur,
+  apres,
+}: {
+  dossier: string;
+  macro: MacroRetouchable;
+  libelle: string;
+  bouton: string;
+  valeur: string;
+  apres: () => void;
+}) {
+  const [texte, setTexte] = useState(valeur);
+  const edition = useAction(dossier, (nouveau: string) =>
+    api.PUT("/api/candidatures/{dossier}/textes/{macro}", {
+      params: { path: { dossier, macro } },
+      body: { texte: nouveau },
+    }),
+  );
+  const id = `edition-${macro}`;
+  return (
+    <form
+      className="flex flex-col gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        edition.action.mutate(texte.trim(), { onSuccess: apres });
+      }}
+    >
+      <label className="text-sm" htmlFor={id}>
+        {libelle}
+      </label>
+      <p className="text-xs text-muted-foreground">
+        Source LaTeX, comme celle de l'agent : écrire \\% pour un pour cent.
+      </p>
+      <textarea
+        id={id}
+        value={texte}
+        onChange={(e) => setTexte(e.target.value)}
+        rows={macro === "motivation" ? 8 : 3}
+        className="rounded-md border border-border p-2 text-sm"
+      />
+      <button
+        type="submit"
+        className={BOUTON}
+        disabled={!texte.trim() || texte.trim() === valeur.trim() || edition.action.isPending}
+      >
+        {bouton}
+      </button>
+      <MessageDErreur message={edition.erreur} />
+    </form>
+  );
+}
+
+/** La retouche de `\\motivation` et de `\\cvaccroche` : le brouillon est réécrit et
+ * recompilé, puis les vérifications et la Passe de vérification repartent sur le texte modifié.
+ * Ce n'est pas un Tour de relecture. Masquée pendant une régénération, qui réécrit les mêmes
+ * brouillons. */
+function Retouche({
+  relecture,
+  enAttente,
+  apres,
+}: {
+  relecture: RelectureLue;
+  enAttente: boolean;
+  apres: () => void;
+}) {
+  const dossier = relecture.dossier;
+  return (
+    <section aria-label="Retouche" className="flex flex-col gap-3">
+      <h3 className="font-semibold">Retouche</h3>
+      {enAttente && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Vérification en cours sur le texte modifié…
+        </p>
+      )}
+      {relecture.motivation !== null && (
+        <ChampEdite
+          key={`motivation-${relecture.motivation}`}
+          dossier={dossier}
+          macro="motivation"
+          libelle="Motivation"
+          bouton="Enregistrer la motivation"
+          valeur={relecture.motivation}
+          apres={apres}
+        />
+      )}
+      {relecture.cvaccroche !== null && (
+        <ChampEdite
+          key={`cvaccroche-${relecture.cvaccroche}`}
+          dossier={dossier}
+          macro="cvaccroche"
+          libelle="Accroche du CV"
+          bouton="Enregistrer l'accroche"
+          valeur={relecture.cvaccroche}
+          apres={apres}
+        />
+      )}
+    </section>
   );
 }
 
@@ -544,8 +635,11 @@ function Actions({ relecture }: { relecture: RelectureLue }) {
   const verificationARelancer =
     relecture.etat === "en_preparation" &&
     relecture.statut === "pret_a_relire" &&
-    (!relecture.passe_a_jour || verificationEnEchec) &&
-    !verification.action.isSuccess;
+    (!relecture.passe_a_jour ||
+      relecture.passe_forcee ||
+      relecture.erreur_passe !== null ||
+      verificationEnEchec) &&
+    !verification.action.isPending;
   return (
     <section aria-label="Marquer prête" className="flex flex-col gap-2 border-t border-border pt-3">
       {relecture.motifs_de_refus.length > 0 && (
@@ -601,10 +695,15 @@ function Actions({ relecture }: { relecture: RelectureLue }) {
 /** L'écran de Relecture du Dossier : le panneau de la Candidature élargi en plein écran. Sur PC,
  * les PDF à gauche et le rapport à droite ; sur téléphone, le même contenu empilé. */
 export function Relecture({ dossier, surPc }: { dossier: string; surPc: boolean }) {
+  const [retoucheLe, setRetoucheLe] = useState<number | null>(null);
   const relecture = useQuery({
     queryKey: ["relecture", dossier],
-    // Pendant une régénération, l'écran se relit jusqu'à la nouvelle version.
-    refetchInterval: (requete) => (requete.state.data?.retour_en_cours ? 5000 : false),
+    // Pendant une régénération, l'écran se relit jusqu'à la nouvelle version ; après une
+    // retouche, jusqu'au rapport de la Passe sur le texte modifié (ou son échec).
+    refetchInterval: (requete) => {
+      const lue = requete.state.data;
+      return lue?.retour_en_cours || verificationAttendue(lue, retoucheLe) ? 5000 : false;
+    },
     queryFn: async () =>
       (
         await api.GET("/api/candidatures/{dossier}/relecture", {
@@ -655,6 +754,13 @@ export function Relecture({ dossier, surPc }: { dossier: string; surPc: boolean 
             <Rapport relecture={r} modifiable={modifiable} />
             <Accroche accroche={r.accroche} />
             <Propositions relecture={r} modifiable={modifiable} />
+            {modifiable && r.retour_en_cours === null && (
+              <Retouche
+                relecture={r}
+                enAttente={verificationAttendue(r, retoucheLe)}
+                apres={() => setRetoucheLe(Date.now())}
+              />
+            )}
             <TourDeRelecture relecture={r} modifiable={modifiable} />
             <Actions relecture={r} />
           </div>

@@ -13,6 +13,8 @@ from assistant_emploi.config import Settings
 from assistant_emploi.depot.client import client_depot
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge, HorlogeReelle
+from assistant_emploi.llm.notation_langfuse import NotationLangfuse
+from assistant_emploi.llm.ports import Notation
 from assistant_emploi.llm.traces import traces_du_processus
 from assistant_emploi.notifications.port import Push
 from assistant_emploi.notifications.reglages import depuis_reglages
@@ -40,6 +42,7 @@ def create_app(
     depot: Depot | None = None,
     horloge: Horloge | None = None,
     push: Push | None = None,
+    notation: Notation | None = None,
     extracteur: Extracteur | None = None,
     pages: Pages | None = None,
     registre_ats: Mapping[str, Ats] | None = None,
@@ -49,6 +52,8 @@ def create_app(
     `depot` : le port du Dépôt emploi, par défaut le client du service Dépôt des réglages.
     `push` : le port Web Push, par défaut l'adaptateur VAPID si les clés sont configurées, sinon
     aucun (les routes de push répondent 503).
+    `notation` : le port d'envoi de scores à Langfuse (scores de relecture), par défaut celui des
+    réglages, ou aucun sans Langfuse configuré.
     `extracteur`, `pages` et `registre_ats` : les ports d'extraction d'une Offre depuis un texte ou
     une URL ; par défaut, le Socle LLM des réglages (construit à la première utilisation),
     `httpx` et les API publiques des ATS."""
@@ -63,6 +68,10 @@ def create_app(
         else registre_des_ats(ClientRegule(TransportHttpx())),
     )
 
+    notation_du_processus = (
+        notation if notation is not None else NotationLangfuse.depuis_reglages(settings)
+    )
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         with traces_du_processus(settings):
@@ -70,6 +79,8 @@ def create_app(
                 async with queue.open_async():
                     yield
             finally:
+                if isinstance(notation_du_processus, NotationLangfuse):
+                    notation_du_processus.fermer()
                 if pages_httpx:
                     await pages_httpx.aclose()
 
@@ -79,6 +90,7 @@ def create_app(
     app.state.horloge = horloge or HorlogeReelle()
     app.state.job_queue = queue
     app.state.push = push or depuis_reglages(settings)
+    app.state.notation = notation_du_processus
     app.state.extraction = extraction
     app.include_router(travaux.router(queue), prefix="/api")
 

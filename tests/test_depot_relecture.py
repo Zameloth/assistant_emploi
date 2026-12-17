@@ -484,3 +484,80 @@ def test_un_titre_dans_un_bloc_de_code_ne_coupe_pas_la_section(tmp_path):
 
     ecrit = (tmp_path / "depot" / "clone" / "CLAUDE.md").read_text()
     assert ecrit.endswith(f"- une puce\n- {INTERDIT}\n")
+
+
+FICHE = "assistant_recherche_documentaire"
+FAIT = "Le jeu d'évaluation compte aussi 20 questions pièges"
+
+
+def test_un_fait_nouveau_confirme_est_commite_dans_une_section_a_la_fin_de_la_fiche_projet(
+    depot, clone
+):
+    avant = (PERSONA / "projets" / f"{FICHE}.md").read_text()
+    autre = (PERSONA / "projets" / "detection_anomalies_capteurs.md").read_text()
+
+    assert depot.ajouter_fait_nouveau(FICHE, FAIT)
+
+    assert (clone / "projets" / f"{FICHE}.md").read_text() == (
+        avant.rstrip("\n") + f"\n\n## Faits ajoutés en Relecture\n\n- {FAIT}\n"
+    )
+    assert (clone / "projets" / "detection_anomalies_capteurs.md").read_text() == autre
+    assert _git(clone, "status", "--porcelain") == ""
+    assert _git(clone, "log", "-1", "--format=%s").startswith(f"Fiche projet {FICHE} : fait")
+    assert _git(clone, "show", "--stat", "--format=", "HEAD").count("projets/") == 1
+
+
+def test_un_second_fait_va_en_derniere_puce_de_la_section_existante(depot, clone):
+    depot.ajouter_fait_nouveau(FICHE, FAIT)
+
+    depot.ajouter_fait_nouveau(FICHE, "Le jeu est versionné")
+
+    ecrit = (clone / "projets" / f"{FICHE}.md").read_text()
+    assert ecrit.endswith(f"## Faits ajoutés en Relecture\n\n- {FAIT}\n- Le jeu est versionné\n")
+    assert ecrit.count("## Faits ajoutés en Relecture") == 1
+
+
+def test_un_fait_deja_present_ne_fait_aucun_commit(depot, clone):
+    depot.ajouter_fait_nouveau(FICHE, FAIT)
+    tete = _git(clone, "rev-parse", "HEAD")
+
+    assert not depot.ajouter_fait_nouveau(FICHE, f"  {FAIT} ")
+
+    assert _git(clone, "rev-parse", "HEAD") == tete
+
+
+def test_un_fait_vide_est_refuse(depot, clone):
+    tete = _git(clone, "rev-parse", "HEAD")
+
+    for fait in ("", "   "):
+        with pytest.raises((EcritureRefusee, ValueError)):
+            depot.ajouter_fait_nouveau(FICHE, fait)
+
+    assert _git(clone, "rev-parse", "HEAD") == tete
+
+
+@pytest.mark.parametrize("fiche", ["inconnue", "../CLAUDE"])
+def test_un_fait_pour_une_fiche_inexistante_est_refuse(depot, clone, fiche):
+    tete = _git(clone, "rev-parse", "HEAD")
+
+    with pytest.raises(EcritureRefusee):
+        depot.ajouter_fait_nouveau(fiche, FAIT)
+
+    assert _git(clone, "rev-parse", "HEAD") == tete
+
+
+def test_une_fiche_supprimee_sur_le_distant_est_refusee_apres_la_synchronisation(
+    depot, clone, tmp_path
+):
+    """Théo a supprimé la Fiche depuis son PC : le clone ne le sait pas encore, il l'apprend en
+    tirant le distant au moment d'écrire."""
+    ailleurs = tmp_path / "ailleurs"
+    _git(tmp_path, "clone", str(tmp_path / "depot" / "distant.git"), str(ailleurs))
+    _git(ailleurs, "rm", f"projets/{FICHE}.md")
+    _git(ailleurs, "commit", "-m", "Fiche supprimée")
+    _git(ailleurs, "push", "origin", "HEAD:main")
+
+    with pytest.raises(EcritureRefusee):
+        depot.ajouter_fait_nouveau(FICHE, FAIT)
+
+    assert not (clone / "projets" / f"{FICHE}.md").exists()

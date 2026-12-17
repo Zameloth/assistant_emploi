@@ -246,14 +246,29 @@ def _definitions(macros: Mapping[str, str], autorisees: frozenset[str]) -> str:
             raise EcritureRefusee(
                 f"macro \\{nom} refusée : seules {', '.join(sorted(autorisees))} sont permises"
             )
-        if not accolades_equilibrees(valeur):
-            raise EcritureRefusee(f"\\{nom} : accolades non équilibrées")
+        if refus := refus_de_valeur(valeur):
+            raise EcritureRefusee(f"\\{nom} : {refus}")
         if interdite := _COMMANDE_INTERDITE.search(valeur):
             raise EcritureRefusee(
                 f"\\{nom} : {interdite.group()} refusé, une valeur ne lit ni n'écrit aucun fichier"
             )
         lignes.append(f"\\def\\{nom}{{{valeur.strip()}}}\n")
     return "".join(lignes)
+
+
+def refus_de_valeur(valeur: str) -> str | None:
+    """Pourquoi cette valeur de macro ne s'écrit pas, ou `None` : elle doit se relire telle
+    quelle d'un `\\def` (`macros_de`). Un `%` non échappé commente la fin de la ligne, accolade
+    fermante comprise ; une barre oblique finale échappe l'accolade fermante : dans les deux
+    cas la définition avalerait la suite du fichier."""
+    from assistant_emploi.redaction.latex import macros_de  # redaction importe le Dépôt
+
+    valeur = valeur.strip()
+    if not accolades_equilibrees(valeur):
+        return "accolades non équilibrées"
+    if macros_de(f"\\def\\x{{{valeur}}}\n").get("x") != valeur:
+        return "écrire \\% pour un pour cent, et pas de barre oblique finale"
+    return None
 
 
 def accolades_equilibrees(valeur: str) -> bool:

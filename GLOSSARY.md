@@ -168,8 +168,8 @@ Une version développée de la lettre, demandée par Théo quand un formulaire l
 _Avoid_: lettre étendue
 
 **Relecture**:
-L'examen du Dossier de candidature par Théo avant « prête » : PDF compilés, rapport de vérification, diff de l'accroche par rapport à la Variante CV de base, propositions de l'agent à accepter ou refuser, et à défaire tant que le Dossier n'a pas été réécrit : une modification de contenu acceptée s'annule, une Surcharge refusée se rétablit. « Marquer prête » exige un geste sur chaque Signalement et la réussite des vérifications déterministes.
-_Avoid_: validation, revue
+L'examen du Dossier de candidature par Théo avant « prête » : PDF compilés, rapport de vérification, diff de l'accroche par rapport à la Variante CV de base, propositions de l'agent à accepter ou refuser, et à défaire tant que le Dossier n'a pas été réécrit : une modification de contenu acceptée s'annule, une Surcharge refusée se rétablit. Théo y retouche à la main la motivation et l'accroche (une retouche n'est pas un Tour de relecture : elle repasse les vérifications et la Passe, et ne change pas le premier jet). « Marquer prête » exige un geste sur chaque Signalement et la réussite des vérifications déterministes, puis envoie à Langfuse, en scores, la distance d'édition du Dossier (texte final contre le premier jet de l'agent) et le nombre de Tours de relecture.
+_Avoid_: validation, revue, édition directe
 
 **Surcharge**:
 Un paragraphe de la lettre (`accroche`, `valeur` ou `conclusion`) que l'agent réécrit à la place du texte par défaut du template. Elle est justifiée par l'agent, d'office (conclusion hors CDI, lettre d'une autre langue que le template) ou par Théo qui l'accepte en Relecture ; refusée, elle est retirée de la lettre, mais Théo peut la rétablir tant qu'une génération ou un Tour de relecture n'a pas réécrit la lettre.
@@ -178,6 +178,10 @@ _Avoid_: override, réécriture
 **Signalement**:
 Une affirmation que la Passe de vérification juge non étayée ou interdite ; en Relecture, Théo lui donne un geste : À corriger, Faux signalement ou Fait nouveau, enregistré pour l'évaluation de la passe.
 _Avoid_: alerte, warning
+
+**Fait nouveau**:
+Le geste de Théo sur un signalement dont le fait est vrai mais manque à la Fiche projet. Il mène à une proposition d'ajout à une Fiche projet (le texte est l'affirmation signalée, la Fiche est celle de la citation, tous deux modifiables), que Théo confirme pour qu'elle soit commitée dans le Dépôt emploi, et qui fait relancer la Passe de vérification du Dossier.
+_Avoid_: correction de la Fiche
 
 **Tour de relecture**:
 Un retour libre de Théo sur la Variante CV et la lettre du Dossier de candidature, suivi d'une régénération ; la version relue reste consultable, et le nombre de tours mesure la qualité de la rédaction. Le retour sur une Réponse n'en est pas un.

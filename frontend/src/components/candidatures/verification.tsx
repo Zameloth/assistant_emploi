@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { components } from "@/api/schema";
 import { cn } from "@/lib/utils";
 
@@ -67,10 +67,13 @@ export function LigneDeSignalement({
   enregistrer,
   apres,
   lieuTexteLibre,
+  suite,
 }: {
   signalement: Signalement;
   modifiable: boolean;
   lieuTexteLibre?: string;
+  /** Ce qui suit le signalement, sous ses gestes (la proposition d'un Fait nouveau). */
+  suite?: ReactNode;
   enregistrer: (geste: Geste) => Promise<{ response: Response; error?: unknown }>;
   apres: () => Promise<unknown>;
 }) {
@@ -131,6 +134,7 @@ export function LigneDeSignalement({
           {erreur}
         </p>
       )}
+      {suite}
     </li>
   );
 }
