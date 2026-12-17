@@ -27,24 +27,18 @@ vi.mock("@/api/client", async (original) => {
     faux.appels.push({ methode: requete.method, chemin, corps });
     const relecture = faux.relecture!;
     if (chemin === "/api/candidatures") return Response.json([carte()]);
-    if (chemin === `/api/candidatures/${DOSSIER}`)
-      return Response.json({ ...carte(), journal: [] });
-    if (chemin === `/api/candidatures/${DOSSIER}/relecture`)
-      return Response.json(relecture);
+    if (chemin === `/api/candidatures/${DOSSIER}`) return Response.json({ ...carte(), journal: [] });
+    if (chemin === `/api/candidatures/${DOSSIER}/relecture`) return Response.json(relecture);
     const geste = /\/signalements\/([^/]+)$/.exec(chemin);
     if (geste) {
       const signalements = relecture.signalements.map((s) =>
-        s.id === geste[1]
-          ? { ...s, geste: (corps as { geste: never }).geste }
-          : s,
+        s.id === geste[1] ? { ...s, geste: (corps as { geste: never }).geste } : s,
       );
       const sansGeste = signalements.filter((s) => !s.geste).length;
       faux.relecture = {
         ...relecture,
         signalements,
-        motifs_de_refus: sansGeste
-          ? [`${sansGeste} signalement(s) sans geste`]
-          : [],
+        motifs_de_refus: sansGeste ? [`${sansGeste} signalement(s) sans geste`] : [],
         prete_possible: sansGeste === 0,
       };
       return new Response(null, { status: 204 });
@@ -73,21 +67,13 @@ vi.mock("@/api/client", async (original) => {
         ...relecture,
         interdits_proposes: relecture.interdits_proposes.map((p) =>
           p.numero === Number(interdit[1])
-            ? {
-                ...p,
-                decision: (corps as { decision: "acceptee" | "refusee" })
-                  .decision,
-              }
+            ? { ...p, decision: (corps as { decision: "acceptee" | "refusee" }).decision }
             : p,
         ),
       };
       return new Response(null, { status: 204 });
     }
-    if (
-      /\/(surcharges\/[^/]+|modifications\/\d+\/annulation|verification)$/.test(
-        chemin,
-      )
-    )
+    if (/\/(surcharges\/[^/]+|modifications\/\d+(\/annulation)?|verification)$/.test(chemin))
       return new Response(null, { status: 204 });
     return Response.json({ detail: "inconnu" }, { status: 404 });
   };
@@ -109,10 +95,7 @@ function carte(): Candidature {
   };
 }
 
-function signalement(
-  id: string,
-  affirmation: string,
-): Relecture["signalements"][number] {
+function signalement(id: string, affirmation: string): Relecture["signalements"][number] {
   return {
     id,
     affirmation,
@@ -140,11 +123,7 @@ function relecture(): Relecture {
       signalement("a2", "une expérience de Kubernetes"),
     ],
     affirmations_etayees: [],
-    rapport: {
-      checks: [{ id: "compilation", status: "ok", details: [] }],
-      avertissements: [],
-      reussi: true,
-    },
+    rapport: { checks: [{ id: "compilation", status: "ok", details: [] }], avertissements: [], reussi: true },
     passe_a_jour: true,
     erreur_passe: null,
     accroche: {
@@ -184,10 +163,7 @@ describe("écran de Relecture", () => {
     await userEvent.click(carteDuDossier);
 
     await waitFor(() =>
-      expect(router.state.location.search).toEqual({
-        dossier: DOSSIER,
-        vue: "relecture",
-      }),
+      expect(router.state.location.search).toEqual({ dossier: DOSSIER, vue: "relecture" }),
     );
     await screen.findByRole("region", { name: "Rapport de vérification" });
   });
@@ -195,28 +171,21 @@ describe("écran de Relecture", () => {
   it("« Marquer prête » attend un geste sur chaque signalement", async () => {
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
 
-    const rapport = await screen.findByRole("region", {
-      name: "Rapport de vérification",
-    });
+    const rapport = await screen.findByRole("region", { name: "Rapport de vérification" });
     const prete = screen.getByRole("button", { name: "Marquer prête" });
     expect(prete).toBeDisabled();
     expect(screen.getByText("2 signalement(s) sans geste")).toBeInTheDocument();
 
-    const premier = within(rapport).getByRole("group", {
-      name: /déployé un modèle/,
-    });
-    await userEvent.click(
-      within(premier).getByRole("button", { name: "À corriger" }),
-    );
+    const premier = within(rapport).getByRole("group", { name: /déployé un modèle/ });
+    await userEvent.click(within(premier).getByRole("button", { name: "À corriger" }));
     const second = within(rapport).getByRole("group", { name: /Kubernetes/ });
-    await userEvent.click(
-      within(second).getByRole("button", { name: "Faux signalement" }),
-    );
+    await userEvent.click(within(second).getByRole("button", { name: "Faux signalement" }));
 
     await waitFor(() => expect(prete).toBeEnabled());
-    expect(
-      within(premier).getByRole("button", { name: "À corriger" }),
-    ).toHaveAttribute("aria-pressed", "true");
+    expect(within(premier).getByRole("button", { name: "À corriger" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     await userEvent.click(prete);
 
     await waitFor(() =>
@@ -241,8 +210,7 @@ describe("écran de Relecture", () => {
           ...signalement("n1", "Je n'ai jamais utilisé Spark"),
           statut: "negation",
           code: "terme_en_negation",
-          motif:
-            "« Spark » figure dans la liste « pas d'expérience », mais dans une négation.",
+          motif: "« Spark » figure dans la liste « pas d'expérience », mais dans une négation.",
         },
       ],
       rapport: {
@@ -250,8 +218,7 @@ describe("écran de Relecture", () => {
         avertissements: [
           {
             code: "terme_en_negation",
-            message:
-              "« Spark » figure dans la liste « pas d'expérience », mais dans une négation.",
+            message: "« Spark » figure dans la liste « pas d'expérience », mais dans une négation.",
             document: "lettre",
             macro: "motivation",
             extrait: "Je n'ai jamais utilisé Spark",
@@ -263,30 +230,16 @@ describe("écran de Relecture", () => {
     };
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
 
-    const rapport = await screen.findByRole("region", {
-      name: "Rapport de vérification",
-    });
-    const negation = within(rapport).getByRole("group", {
-      name: /jamais utilisé Spark/,
-    });
+    const rapport = await screen.findByRole("region", { name: "Rapport de vérification" });
+    const negation = within(rapport).getByRole("group", { name: /jamais utilisé Spark/ });
     within(negation).getByText("Négation honnête");
     within(negation).getByText("lettre / motivation");
     within(rapport).getByRole("heading", { name: "Avertissements" });
     expect(within(rapport).getAllByText("lettre / motivation")).toHaveLength(2);
-    expect(
-      within(negation).queryByRole("button", { name: "À corriger" }),
-    ).toBeNull();
-    expect(within(negation).getByText("Négation honnête")).not.toHaveClass(
-      "text-destructive",
-    );
-    await userEvent.click(
-      within(negation).getByRole("button", { name: "J'assume cette négation" }),
-    );
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Marquer prête" }),
-      ).toBeEnabled(),
-    );
+    expect(within(negation).queryByRole("button", { name: "À corriger" })).toBeNull();
+    expect(within(negation).getByText("Négation honnête")).not.toHaveClass("text-destructive");
+    await userEvent.click(within(negation).getByRole("button", { name: "J'assume cette négation" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Marquer prête" })).toBeEnabled());
     expect(faux.appels).toContainEqual({
       methode: "PUT",
       chemin: `/api/candidatures/${DOSSIER}/signalements/n1`,
@@ -298,30 +251,20 @@ describe("écran de Relecture", () => {
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
 
     const pdf = await screen.findByTitle("PDF du CV");
-    expect(pdf).toHaveAttribute(
-      "src",
-      `/api/candidatures/${DOSSIER}/pdf/cv?v=e1`,
-    );
+    expect(pdf).toHaveAttribute("src", `/api/candidatures/${DOSSIER}/pdf/cv?v=e1`);
     await userEvent.click(screen.getByRole("tab", { name: "Lettre" }));
     expect(screen.getByTitle("PDF de la lettre")).toHaveAttribute(
       "src",
       `/api/candidatures/${DOSSIER}/pdf/lettre?v=e1`,
     );
     const accroche = screen.getByRole("region", { name: "Accroche du CV" });
-    expect(
-      within(accroche).getByText("sous forme de services testés.").tagName,
-    ).toBe("DEL");
+    expect(within(accroche).getByText("sous forme de services testés.").tagName).toBe("DEL");
     expect(within(accroche).getByText("en production.").tagName).toBe("INS");
   });
 
   it("sur téléphone, le même contenu s'empile ; sur PC, PDF et rapport côte à côte", async () => {
-    const { unmount } = await afficher(
-      `/candidatures?dossier=${DOSSIER}&vue=relecture`,
-      390,
-    );
-    const telephone = await screen.findByRole("complementary", {
-      name: /Relecture du Dossier/,
-    });
+    const { unmount } = await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 390);
+    const telephone = await screen.findByRole("complementary", { name: /Relecture du Dossier/ });
     await screen.findByRole("region", { name: "Rapport de vérification" });
     expect(telephone.querySelector("[data-disposition]")).toHaveAttribute(
       "data-disposition",
@@ -330,29 +273,20 @@ describe("écran de Relecture", () => {
     unmount();
 
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
-    const pc = await screen.findByRole("complementary", {
-      name: /Relecture du Dossier/,
-    });
+    const pc = await screen.findByRole("complementary", { name: /Relecture du Dossier/ });
     await screen.findByRole("region", { name: "Rapport de vérification" });
-    expect(pc.querySelector("[data-disposition]")).toHaveAttribute(
-      "data-disposition",
-      "cote",
-    );
+    expect(pc.querySelector("[data-disposition]")).toHaveAttribute("data-disposition", "cote");
   });
 
   it("un retour libre lance une régénération, que l'écran dit en cours", async () => {
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
 
-    const tour = await screen.findByRole("region", {
-      name: "Tour de relecture",
-    });
+    const tour = await screen.findByRole("region", { name: "Tour de relecture" });
     await userEvent.type(
       within(tour).getByRole("textbox", { name: "Retour libre" }),
       "La motivation est trop vague.",
     );
-    await userEvent.click(
-      within(tour).getByRole("button", { name: "Régénérer" }),
-    );
+    await userEvent.click(within(tour).getByRole("button", { name: "Régénérer" }));
 
     await within(tour).findByText(/Régénération en cours/);
     expect(faux.appels).toContainEqual({
@@ -360,12 +294,8 @@ describe("écran de Relecture", () => {
       chemin: `/api/candidatures/${DOSSIER}/retour`,
       corps: { retour: "La motivation est trop vague." },
     });
-    expect(
-      within(tour).queryByRole("button", { name: "Régénérer" }),
-    ).toBeNull();
-    expect(
-      screen.getByRole("button", { name: "Marquer prête" }),
-    ).toBeDisabled();
+    expect(within(tour).queryByRole("button", { name: "Régénérer" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Marquer prête" })).toBeDisabled();
   });
 
   it("montre le compteur de tours et la version précédente en diff, sans PDF", async () => {
@@ -389,17 +319,11 @@ describe("écran de Relecture", () => {
     };
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
 
-    const tour = await screen.findByRole("region", {
-      name: "Tour de relecture",
-    });
+    const tour = await screen.findByRole("region", { name: "Tour de relecture" });
     within(tour).getByText("2 tours de relecture");
-    const precedente = within(tour).getByRole("region", {
-      name: "Version précédente",
-    });
+    const precedente = within(tour).getByRole("region", { name: "Version précédente" });
     within(precedente).getByText(/Raccourcis l'accroche\./);
-    expect(
-      within(precedente).getByText("passionnée et rigoureuse.").tagName,
-    ).toBe("DEL");
+    expect(within(precedente).getByText("passionnée et rigoureuse.").tagName).toBe("DEL");
     expect(within(precedente).getByText("junior.").tagName).toBe("INS");
   });
 
@@ -413,13 +337,9 @@ describe("écran de Relecture", () => {
     };
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
 
-    const proposition = await screen.findByRole("group", {
-      name: /Interdit stylistique proposé/,
-    });
+    const proposition = await screen.findByRole("group", { name: /Interdit stylistique proposé/ });
     within(proposition).getByText("« je suis convaincue que »");
-    await userEvent.click(
-      within(proposition).getByRole("button", { name: "Accepter" }),
-    );
+    await userEvent.click(within(proposition).getByRole("button", { name: "Accepter" }));
 
     await within(proposition).findByText("Acceptée");
     expect(faux.appels).toContainEqual({
@@ -437,13 +357,11 @@ describe("écran de Relecture", () => {
     };
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
 
-    const tour = await screen.findByRole("region", {
-      name: "Tour de relecture",
-    });
+    const tour = await screen.findByRole("region", { name: "Tour de relecture" });
     within(tour).getByText(/ModelAPIError : 503/);
-    expect(
-      within(tour).getByRole("textbox", { name: "Retour libre" }),
-    ).toHaveValue("La motivation est trop vague.");
+    expect(within(tour).getByRole("textbox", { name: "Retour libre" })).toHaveValue(
+      "La motivation est trop vague.",
+    );
   });
 
   it("un tour en échec avant même la relecture de l'écran garde le retour à redonner", async () => {
@@ -455,32 +373,21 @@ describe("écran de Relecture", () => {
     faux.echecImmediat = true;
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
 
-    const tour = await screen.findByRole("region", {
-      name: "Tour de relecture",
-    });
-    await userEvent.click(
-      within(tour).getByRole("button", { name: "Régénérer" }),
-    );
+    const tour = await screen.findByRole("region", { name: "Tour de relecture" });
+    await userEvent.click(within(tour).getByRole("button", { name: "Régénérer" }));
 
-    await waitFor(() =>
-      expect(faux.appels.some((a) => a.chemin.endsWith("/retour"))).toBe(true),
-    );
+    await waitFor(() => expect(faux.appels.some((a) => a.chemin.endsWith("/retour"))).toBe(true));
     await new Promise((fin) => setTimeout(fin, 50));
-    expect(
-      within(tour).getByRole("textbox", { name: "Retour libre" }),
-    ).toHaveValue("La motivation est trop vague.");
+    expect(within(tour).getByRole("textbox", { name: "Retour libre" })).toHaveValue(
+      "La motivation est trop vague.",
+    );
   });
 
-  it("une surcharge acceptée peut être refusée, une surcharge refusée rétablie si sa valeur est gardée", async () => {
+  it("une surcharge acceptée peut être refusée, une refusée rétablie si sa valeur est gardée", async () => {
     faux.relecture = {
       ...relecture(),
       surcharges: [
-        {
-          macro: "conclusion",
-          valeur: "Au plaisir.",
-          justification: null,
-          decision: "acceptee",
-        },
+        { macro: "conclusion", valeur: "Au plaisir.", justification: null, decision: "acceptee" },
         {
           macro: "valeur",
           valeur: null,
@@ -488,38 +395,22 @@ describe("écran de Relecture", () => {
           justification: null,
           decision: "refusee",
         },
-        {
-          macro: "accroche",
-          valeur: null,
-          justification: null,
-          decision: "refusee",
-        },
+        { macro: "accroche", valeur: null, justification: null, decision: "refusee" },
       ],
     };
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
 
-    const acceptee = await screen.findByRole("group", {
-      name: "Surcharge de \\conclusion",
-    });
-    const refusee = screen.getByRole("group", {
-      name: "Surcharge de \\valeur",
-    });
-    const caduque = screen.getByRole("group", {
-      name: "Surcharge de \\accroche",
-    });
+    const acceptee = await screen.findByRole("group", { name: "Surcharge de \\conclusion" });
+    const refusee = screen.getByRole("group", { name: "Surcharge de \\valeur" });
+    const perdue = screen.getByRole("group", { name: "Surcharge de \\accroche" });
     within(acceptee).getByText("Acceptée");
-    expect(
-      within(acceptee).queryByRole("button", { name: "Accepter" }),
-    ).toBeNull();
-    within(refusee).getByText("Je mesure avant d'optimiser.");
-    expect(within(caduque).queryByRole("button")).toBeNull();
+    expect(within(acceptee).queryByRole("button", { name: "Accepter" })).toBeNull();
+    expect(within(refusee).getByText("Je mesure avant d'optimiser.")).toBeInTheDocument();
+    expect(within(perdue).getByText(/Valeur non gardée, non rétablissable/)).toBeInTheDocument();
+    expect(within(perdue).queryByRole("button")).toBeNull();
 
-    await userEvent.click(
-      within(acceptee).getByRole("button", { name: "Refuser" }),
-    );
-    await userEvent.click(
-      within(refusee).getByRole("button", { name: "Accepter" }),
-    );
+    await userEvent.click(within(acceptee).getByRole("button", { name: "Refuser" }));
+    await userEvent.click(within(refusee).getByRole("button", { name: "Accepter" }));
 
     await waitFor(() => {
       expect(faux.appels).toContainEqual({
@@ -535,7 +426,7 @@ describe("écran de Relecture", () => {
     });
   });
 
-  const modification = (statut: "acceptee" | "refusee" | "annulee") => ({
+  const modification = (statut: "acceptee" | "refusee" | "annulee", autres: string[] = []) => ({
     id: 1,
     fichier: "cv/cv_fr_ml.tex",
     justification: "Plus précis.",
@@ -544,25 +435,21 @@ describe("écran de Relecture", () => {
     apres: "b",
     proposee_le: "2026-12-04T09:00:00Z",
     statut,
+    autres_dossiers: autres,
   });
 
-  it("une modification de contenu acceptée s'annule", async () => {
+  it("une modification de contenu acceptée s'annule, après avoir prévenu des autres Dossiers", async () => {
     faux.relecture = {
       ...relecture(),
-      modifications_de_contenu: [modification("acceptee")],
+      modifications_de_contenu: [modification("acceptee", ["Cobaltix_2026-12-03"])],
     };
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
 
-    const groupe = await screen.findByRole("group", {
-      name: "Modification de cv/cv_fr_ml.tex",
-    });
+    const groupe = await screen.findByRole("group", { name: "Modification de cv/cv_fr_ml.tex" });
     within(groupe).getByText("Acceptée");
-    expect(
-      within(groupe).queryByRole("button", { name: "Refuser" }),
-    ).toBeNull();
-    await userEvent.click(
-      within(groupe).getByRole("button", { name: "Annuler" }),
-    );
+    expect(within(groupe).getByText(/aussi celui du CV de Cobaltix_2026-12-03/)).toBeInTheDocument();
+    expect(within(groupe).queryByRole("button", { name: "Refuser" })).toBeNull();
+    await userEvent.click(within(groupe).getByRole("button", { name: "Annuler" }));
 
     await waitFor(() =>
       expect(faux.appels).toContainEqual({
@@ -573,7 +460,7 @@ describe("écran de Relecture", () => {
     );
   });
 
-  it("une modification de contenu annulée peut être acceptée de nouveau, une refusée reste définitive", async () => {
+  it("une modification annulée peut être acceptée de nouveau, une refusée reste définitive", async () => {
     faux.relecture = {
       ...relecture(),
       modifications_de_contenu: [
@@ -583,20 +470,12 @@ describe("écran de Relecture", () => {
     };
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
 
-    const annulee = await screen.findByRole("group", {
-      name: "Modification de cv/cv_fr_ml.tex",
-    });
-    const refusee = screen.getByRole("group", {
-      name: "Modification de cv/cv_fr_data.tex",
-    });
+    const annulee = await screen.findByRole("group", { name: "Modification de cv/cv_fr_ml.tex" });
+    const refusee = screen.getByRole("group", { name: "Modification de cv/cv_fr_data.tex" });
     within(annulee).getByText("Annulée");
-    expect(
-      within(annulee).queryByRole("button", { name: "Refuser" }),
-    ).toBeNull();
+    expect(within(annulee).queryByRole("button", { name: "Refuser" })).toBeNull();
     expect(within(refusee).queryByRole("button")).toBeNull();
-    await userEvent.click(
-      within(annulee).getByRole("button", { name: "Accepter" }),
-    );
+    await userEvent.click(within(annulee).getByRole("button", { name: "Accepter" }));
 
     await waitFor(() =>
       expect(faux.appels).toContainEqual({
@@ -621,11 +500,7 @@ describe("écran de Relecture", () => {
     async (status) => {
       faux.relecture = {
         ...relecture(),
-        rapport: {
-          checks: [{ id: "compilation", status, details: [] }],
-          avertissements: [],
-          reussi: false,
-        },
+        rapport: { checks: [{ id: "compilation", status, details: [] }], avertissements: [], reussi: false },
       };
       await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
 
@@ -643,11 +518,7 @@ describe("écran de Relecture", () => {
     faux.relecture = {
       ...relecture(),
       etat: "abandonnee",
-      rapport: {
-        checks: [{ id: "compilation", status: "echec", details: [] }],
-        avertissements: [],
-        reussi: false,
-      },
+      rapport: { checks: [{ id: "compilation", status: "echec", details: [] }], avertissements: [], reussi: false },
     };
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
     await screen.findByRole("region", { name: "Rapport de vérification" });

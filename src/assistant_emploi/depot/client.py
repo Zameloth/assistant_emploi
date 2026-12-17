@@ -35,6 +35,7 @@ from assistant_emploi.depot.port import (
     EcritureRefusee,
     EcrituresBloquees,
     InterditStylistique,
+    InversionDeModification,
     ModificationAcceptee,
     Modifications,
     NouvelleCandidature,
@@ -153,17 +154,19 @@ class ClientDepot:
 
     def appliquer_modification_de_contenu(
         self, dossier: str, *, fichier: str, avant: str, apres: str
-    ) -> None:
+    ) -> str | None:
         modification = ModificationAcceptee(fichier=fichier, avant=avant, apres=apres)
         chemin = f"{_candidature(dossier)}/modifications-de-contenu"
-        self._verifier(self._http.post(chemin, json=modification.model_dump()))
+        reponse = self._http.post(chemin, json=modification.model_dump())
+        return self._valider(dict[str, str | None], reponse)["commit"]
 
-    def annuler_modification_de_contenu(
-        self, dossier: str, *, fichier: str, avant: str, apres: str
-    ) -> None:
-        modification = ModificationAcceptee(fichier=fichier, avant=avant, apres=apres)
-        chemin = f"{_candidature(dossier)}/modifications-de-contenu/annulation"
-        self._verifier(self._http.post(chemin, json=modification.model_dump()))
+    def inverser_modification_de_contenu(
+        self, dossier: str, *, fichier: str, commit: str
+    ) -> str | None:
+        inversion = InversionDeModification(fichier=fichier, commit=commit)
+        chemin = f"{_candidature(dossier)}/modifications-de-contenu/inversion"
+        reponse = self._http.post(chemin, json=inversion.model_dump())
+        return self._valider(dict[str, str | None], reponse)["commit"]
 
     def pdf_brouillon(self, dossier: str, document: DocumentCompile) -> bytes | None:
         return self._pdf(f"{_candidature(dossier)}/brouillons/{document}/pdf")

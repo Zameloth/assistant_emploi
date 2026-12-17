@@ -505,6 +505,12 @@ class GenerateurDossier:
         ligne.justifications = redaction.sortie.justifications
         ligne.decisions_surcharges = None
         ligne.valeurs_surcharges_refusees = None
+        session.execute(
+            delete(ModificationDeContenu).where(
+                ModificationDeContenu.dossier == ligne.dossier,
+                ModificationDeContenu.statut == "annulee",
+            )
+        )
         ligne.citations = [c.model_dump() for c in redaction.sortie.citations]
         ligne.version_prompt = self._prompt.version
         ligne.modele = self._socle.nom_du_modele(self._prompt, etage=Etage.REDACTION)

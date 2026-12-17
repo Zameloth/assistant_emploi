@@ -104,6 +104,16 @@ class VarianteCv(BaseModel):
     cvaccroche: str
 
 
+class InversionDeModification(BaseModel):
+    """Le diff d'un commit d'une modification d'un fichier de contenu du CV, à appliquer à
+    l'envers."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    fichier: str
+    commit: str
+
+
 class ModificationAcceptee(BaseModel):
     """Une modification d'un fichier de contenu du CV à écrire : `avant` devient `apres`."""
 
@@ -320,22 +330,23 @@ class Depot(Protocol):
 
     def appliquer_modification_de_contenu(
         self, dossier: str, *, fichier: str, avant: str, apres: str
-    ) -> None:
+    ) -> str | None:
         """Remplace `avant` par `apres` dans un fichier de contenu du CV, en un commit : la
-        proposition de l'agent pour la Candidature, acceptée par Théo. Idempotente : déjà
-        appliquée (`apres` présent, `avant` absent), elle ne change rien. Lève `EcritureRefusee`
-        hors d'un fichier de contenu ou de « en préparation », ou si ni `avant` ni `apres` n'y
-        figurent mot pour mot."""
+        proposition de l'agent pour la Candidature, acceptée par Théo. Rend le commit. Idempotente :
+        déjà appliquée (`apres` présent, `avant` absent), elle ne change rien et rend `None`. Lève
+        `EcritureRefusee` hors d'un fichier de contenu ou de « en préparation », ou si ni `avant`
+        ni `apres` n'y figurent mot pour mot."""
         ...
 
-    def annuler_modification_de_contenu(
-        self, dossier: str, *, fichier: str, avant: str, apres: str
-    ) -> None:
-        """Remet `avant` à la place de `apres` dans un fichier de contenu du CV, en un nouveau
-        commit (jamais de réécriture d'historique) : l'annulation d'une modification acceptée.
-        Idempotente : déjà annulée (`avant` présent, `apres` absent), elle ne change rien. Lève
-        `EcritureRefusee` hors d'un fichier de contenu ou de « en préparation », ou si `apres`
-        n'y figure plus mot pour mot (le fichier a changé depuis)."""
+    def inverser_modification_de_contenu(
+        self, dossier: str, *, fichier: str, commit: str
+    ) -> str | None:
+        """Applique à l'envers le diff de `commit` sur un fichier de contenu du CV, en un nouveau
+        commit (jamais de `git revert` du commit entier ni de réécriture d'historique) : annuler
+        une modification acceptée, ou rétablir une annulation. Rend le nouveau commit. Idempotente :
+        diff inverse déjà appliqué, elle ne change rien et rend `None`. Lève `EcritureRefusee` hors
+        d'un fichier de contenu ou de « en préparation », si `commit` est inconnu, ou si le fichier
+        a changé depuis à l'endroit de la modification (diff inverse inapplicable)."""
         ...
 
     def pdf_brouillon(self, dossier: str, document: DocumentCompile) -> bytes | None:

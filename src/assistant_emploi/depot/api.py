@@ -35,6 +35,7 @@ from assistant_emploi.depot.port import (
     EcritureRefusee,
     EcrituresBloquees,
     InterditStylistique,
+    InversionDeModification,
     ModificationAcceptee,
     Modifications,
     NouvelleCandidature,
@@ -194,13 +195,19 @@ def create_app(service: ServiceDepot) -> FastAPI:
     def marquer_envoyee(dossier: str, envoi: Envoi) -> None:
         service.marquer_envoyee(dossier, envoi)
 
-    @app.post("/candidatures/{dossier}/modifications-de-contenu", status_code=204)
-    def appliquer_modification_de_contenu(dossier: str, modification: ModificationAcceptee) -> None:
-        service.appliquer_modification_de_contenu(dossier, **modification.model_dump())
+    @app.post("/candidatures/{dossier}/modifications-de-contenu")
+    def appliquer_modification_de_contenu(
+        dossier: str, modification: ModificationAcceptee
+    ) -> dict[str, str | None]:
+        commit = service.appliquer_modification_de_contenu(dossier, **modification.model_dump())
+        return {"commit": commit}
 
-    @app.post("/candidatures/{dossier}/modifications-de-contenu/annulation", status_code=204)
-    def annuler_modification_de_contenu(dossier: str, modification: ModificationAcceptee) -> None:
-        service.annuler_modification_de_contenu(dossier, **modification.model_dump())
+    @app.post("/candidatures/{dossier}/modifications-de-contenu/inversion")
+    def inverser_modification_de_contenu(
+        dossier: str, inversion: InversionDeModification
+    ) -> dict[str, str | None]:
+        commit = service.inverser_modification_de_contenu(dossier, **inversion.model_dump())
+        return {"commit": commit}
 
     @app.post("/candidatures/{dossier}/brouillons/cv")
     def ecrire_variante_cv(dossier: str, variante: VarianteCv) -> dict[str, str]:

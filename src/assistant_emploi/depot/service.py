@@ -5,6 +5,7 @@ import os
 import re
 import signal
 import subprocess
+import tempfile
 import threading
 import unicodedata
 from collections.abc import Callable, Iterable, Iterator, Mapping
@@ -753,46 +754,88 @@ class ServiceDepot:
 
     def appliquer_modification_de_contenu(
         self, dossier: str, *, fichier: str, avant: str, apres: str
-    ) -> None:
+    ) -> str | None:
         """Remplace `avant` par `apres` dans le fichier de contenu du CV (`cv/fr_content.tex`…),
         en un commit : la modification que l'agent a proposée pour la Candidature et que Théo
-        accepte. Lève `EcritureRefusee` hors d'un fichier de contenu suivi, ou si `avant` n'y
-        figure pas mot pour mot."""
-        entreprise = self._entreprise(dossier)
+        accepte. Rend le commit, `None` si elle était déjà appliquée. Lève `EcritureRefusee`
+        hors d'un fichier de contenu suivi, ou si `avant` n'y figure pas mot pour mot."""
 
-        def modifier(racine: Path) -> list[str]:
-            texte = self._texte_de_contenu(racine, dossier, fichier)
+        def changer(racine: Path, texte: str) -> bool:
             if avant and avant in texte:
                 (racine / fichier).write_text(texte.replace(avant, apres, 1), encoding="utf-8")
-                return [fichier]
+                return True
             if apres and apres in texte:
-                return []  # déjà appliquée : une acceptation reprise après une panne
+                return False  # déjà appliquée : une acceptation reprise après une panne
             raise EcritureRefusee(f"le passage à remplacer ne figure plus dans {fichier}")
 
-        self.ecrire(f"Candidature {entreprise} : proposition acceptée sur {fichier}", modifier)
+        return self._changer_le_contenu(dossier, fichier, "proposition acceptée", changer)
 
-    def annuler_modification_de_contenu(
-        self, dossier: str, *, fichier: str, avant: str, apres: str
-    ) -> None:
-        """Remet `avant` à la place de `apres` dans le fichier de contenu du CV, en un nouveau
-        commit : l'annulation d'une modification acceptée, sans toucher à l'historique. Lève
-        `EcritureRefusee` hors d'un fichier de contenu suivi ou de « en préparation », ou si
-        `apres` n'y figure plus mot pour mot (le fichier a changé depuis)."""
-        entreprise = self._entreprise(dossier)
+    def inverser_modification_de_contenu(
+        self, dossier: str, *, fichier: str, commit: str
+    ) -> str | None:
+        """Applique à l'envers, en un nouveau commit, le diff de `commit` sur le fichier de
+        contenu du CV : l'annulation d'une modification acceptée, ou le rétablissement d'une
+        annulation. Seul le diff de ce commit est inversé, à l'endroit exact qu'il avait changé
+        (jamais de `git revert` du commit entier, ni de réécriture d'historique). Rend le nouveau
+        commit, `None` si le diff inverse était déjà appliqué. Lève `EcritureRefusee` hors d'un
+        fichier de contenu suivi ou de « en préparation », si le commit est inconnu, ou si le
+        fichier a changé depuis à cet endroit (diff inverse inapplicable)."""
 
-        def modifier(racine: Path) -> list[str]:
-            texte = self._texte_de_contenu(racine, dossier, fichier)
-            if apres and apres in texte:
-                (racine / fichier).write_text(texte.replace(apres, avant, 1), encoding="utf-8")
-                return [fichier]
-            if avant and avant in texte:
-                return []  # déjà annulée : une annulation reprise après une panne
+        def changer(racine: Path, _texte: str) -> bool:
+            try:
+                diff = self._git(
+                    "diff", "--no-color", "--no-ext-diff", f"{commit}^", commit, "--", fichier
+                )
+            except CommandeGitEchouee as erreur:
+                raise EcritureRefusee(
+                    f"le commit {commit} est introuvable dans le Dépôt"
+                ) from erreur
+            if not diff:
+                raise EcritureRefusee(f"le commit {commit} ne change pas {fichier}")
+            with tempfile.NamedTemporaryFile("w", encoding="utf-8", newline="") as patch:
+                patch.write(diff)
+                patch.flush()
+                if self._applicable(patch.name, "--reverse"):
+                    self._git("apply", "--reverse", patch.name)
+                    return True
+                if self._applicable(patch.name):
+                    return False  # déjà inversée : une reprise après une panne
             raise EcritureRefusee(
-                f"le passage accepté ne figure plus dans {fichier} : le fichier a changé depuis, "
+                f"le fichier {fichier} a changé depuis, à l'endroit de la modification "
+                "(une modification plus récente ou un autre changement) : "
                 "l'annulation est refusée"
             )
 
-        self.ecrire(f"Candidature {entreprise} : proposition annulée sur {fichier}", modifier)
+        return self._changer_le_contenu(dossier, fichier, "proposition annulée", changer)
+
+    def _applicable(self, patch: str, *options: str) -> bool:
+        try:
+            self._git("apply", "--check", *options, patch)
+        except CommandeGitEchouee:
+            return False
+        return True
+
+    def _changer_le_contenu(
+        self,
+        dossier: str,
+        fichier: str,
+        libelle: str,
+        changer: Callable[[Path, str], bool],
+    ) -> str | None:
+        """Change le fichier de contenu du CV en un commit « Candidature X : <libelle> sur
+        <fichier> » : `changer(racine, texte)` l'écrit et rend vrai, ou rend faux si rien n'est à
+        changer. Rend le commit, `None` s'il n'y en a pas."""
+        entreprise = self._entreprise(dossier)
+        ecrit = []
+
+        def modifier(racine: Path) -> list[str]:
+            if not changer(racine, self._texte_de_contenu(racine, dossier, fichier)):
+                return []
+            ecrit.append(fichier)
+            return ecrit
+
+        ecriture = self.ecrire(f"Candidature {entreprise} : {libelle} sur {fichier}", modifier)
+        return ecriture.commit if ecrit else None
 
     def _texte_de_contenu(self, racine: Path, dossier: str, fichier: str) -> str:
         """Le texte du fichier de contenu du CV, sous le verrou d'écriture : lève

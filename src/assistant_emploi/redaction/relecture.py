@@ -8,7 +8,9 @@ signalement est regardé et les données d'évaluation sont produites.
 """
 
 import difflib
+from collections.abc import Mapping
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, computed_field
@@ -20,7 +22,7 @@ from assistant_emploi.collecte.service import en_utc
 from assistant_emploi.depot.brouillons import MACROS_LETTRE_JUSTIFIEES
 from assistant_emploi.depot.compilation import LIBELLES
 from assistant_emploi.depot.fichiers import Brouillon, Brouillons, VarianteCvCommitee
-from assistant_emploi.depot.port import Depot, Transition
+from assistant_emploi.depot.port import CandidatureInconnue, Depot, Transition
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.redaction.dossier import (
     DossierLu,
@@ -205,9 +207,12 @@ def lire_relecture(
     etat: EtatCandidature,
     brouillons: Brouillons,
     variantes_cv: list[VarianteCvCommitee],
+    dossiers_par_contenu: Mapping[str, list[str]] | None = None,
 ) -> Relecture:
     """La Relecture du Dossier, d'après la base, l'état de la Candidature et ses brouillons tels
-    qu'ils sont dans le Dépôt emploi. Lève `DossierInconnu`."""
+    qu'ils sont dans le Dépôt emploi. `dossiers_par_contenu` donne les autres Dossiers en
+    préparation par fichier de contenu : une modification acceptée ou annulée les nomme, son
+    retour en arrière changeant aussi leur CV. Lève `DossierInconnu`."""
     lu = lire_dossier(session, dossier)
     if lu is None:
         raise DossierInconnu(dossier)
@@ -229,7 +234,16 @@ def lire_relecture(
         passe_a_jour=passe_a_jour,
         erreur_passe=lu.erreur_passe,
         accroche=diff_accroche(brouillons.cv, variantes_cv, base=lu.variante_cv_de_base),
-        modifications_de_contenu=lu.modifications_de_contenu,
+        modifications_de_contenu=[
+            m.model_copy(
+                update={
+                    "autres_dossiers": (dossiers_par_contenu or {}).get(Path(m.fichier).stem, [])
+                }
+            )
+            if m.statut in ("acceptee", "annulee")
+            else m
+            for m in lu.modifications_de_contenu
+        ],
         surcharges=_surcharges(lu, brouillons.lettre),
         tours=len(lu.tours),
         retour_en_cours=lu.retour_en_cours,
@@ -258,9 +272,10 @@ def _a_regarder(lu: DossierLu) -> list[Affirmation]:
 
 
 def verifier_en_preparation(depot: Depot, dossier: str) -> None:
-    """La seule garde de la Relecture : lève `RelectureTerminee` si la Candidature n'est plus
-    « en préparation ». Les écritures du Dépôt (brouillons, fichiers de contenu, « prête »)
-    la refont sous le verrou du Service Dépôt ; un geste enregistré pendant un passage à
+    """La garde commune de la Relecture : lève `RelectureTerminee` si la Candidature n'est plus
+    « en préparation » (les retours en arrière y ajoutent `_relecture_en_cours`). Les écritures
+    du Dépôt (brouillons, fichiers de contenu, « prête ») la refont sous le verrou du Service
+    Dépôt ; un geste enregistré pendant un passage à
     « prête » concurrent n'est qu'une donnée d'évaluation de plus."""
     etat = depot.suivi(dossier).etat
     if etat != "en_preparation":
@@ -270,12 +285,19 @@ def verifier_en_preparation(depot: Depot, dossier: str) -> None:
 def relire_dans_le_depot(session: Session, depot: Depot, dossier: str) -> Relecture:
     """La Relecture du Dossier, avec l'état et les brouillons lus dans le Dépôt emploi."""
     suivi = depot.suivi(dossier)
+    lu = lire_dossier(session, dossier)
+    partages = (
+        _dossiers_par_contenu(session, depot, dossier)
+        if lu and any(m.statut in ("acceptee", "annulee") for m in lu.modifications_de_contenu)
+        else {}
+    )
     return lire_relecture(
         session,
         dossier,
         etat=suivi.etat,
         brouillons=depot.brouillons(dossier),
         variantes_cv=depot.contexte_redaction(dossier).variantes_cv,
+        dossiers_par_contenu=partages,
     )
 
 
@@ -291,7 +313,7 @@ def marquer_prete(session: Session, depot: Depot, dossier: str, horloge: Horloge
     inscrire(session, dossier, depot.suivi(dossier))
 
 
-def _modification_a_decider(
+def _modification_verrouillee(
     session: Session, depot: Depot, dossier: str, modification_id: int
 ) -> ModificationDeContenu:
     """La ligne verrouillée d'une modification de ce Dossier : lève `RelectureTerminee` ou
@@ -303,9 +325,10 @@ def _modification_a_decider(
     return ligne
 
 
-def _verifier_relecture_en_cours(session: Session, dossier: str) -> None:
-    """Lève `DossierInconnu`, ou `PropositionRefusee` (Dossier pas prêt à relire, ou régénération
-    en cours : l'agent réécrit les brouillons)."""
+def _relecture_en_cours(session: Session, dossier: str) -> DossierLu:
+    """Le Dossier en Relecture en cours (`pret_a_relire`, sans régénération) : les retours en
+    arrière n'ont lieu que là. Lève `DossierInconnu`, ou `PropositionRefusee` (pas prêt à relire,
+    ou régénération en cours : l'agent réécrit les brouillons)."""
     lu = lire_dossier(session, dossier)
     if lu is None:
         raise DossierInconnu(dossier)
@@ -313,6 +336,39 @@ def _verifier_relecture_en_cours(session: Session, dossier: str) -> None:
         raise PropositionRefusee(f"le Dossier {dossier} n'est pas prêt à relire ({lu.statut})")
     if lu.retour_en_cours is not None:
         raise PropositionRefusee("une régénération est en cours : l'agent réécrit la lettre")
+    return lu
+
+
+def _dossiers_par_contenu(session: Session, depot: Depot, dossier: str) -> dict[str, list[str]]:
+    """Les autres Dossiers en préparation à relire, par fichier de contenu du CV (son nom sans
+    extension, la macro `\\contentfile` de leur Variante CV) : un fichier de contenu est partagé
+    par toutes les Variantes CV qui le chargent. Les Candidatures prêtes, envoyées ou abandonnées
+    n'en font pas partie : leurs PDF sont déjà compilés."""
+    par_contenu: dict[str, list[str]] = {}
+    autres = session.scalars(
+        select(DossierEnBase.dossier)
+        .where(
+            DossierEnBase.dossier != dossier,
+            DossierEnBase.statut == "pret_a_relire",
+            DossierEnBase.retour_en_cours.is_(None),
+        )
+        .order_by(DossierEnBase.dossier)
+    )
+    for autre in autres:
+        try:
+            if depot.suivi(autre).etat != "en_preparation":
+                continue
+            cv = depot.brouillons(autre).cv
+        except CandidatureInconnue:
+            continue
+        contenu = macros_de(cv.tex).get("contentfile") if cv else None
+        if contenu:
+            par_contenu.setdefault(contenu, []).append(autre)
+    return par_contenu
+
+
+def _autres_dossiers(session: Session, depot: Depot, dossier: str, fichier: str) -> list[str]:
+    return _dossiers_par_contenu(session, depot, dossier).get(Path(fichier).stem, [])
 
 
 def decider_modification(
@@ -321,56 +377,85 @@ def decider_modification(
     dossier: str,
     modification_id: int,
     decision: DecisionSurProposition,
-) -> None:
+) -> list[str]:
     """Accepte ou refuse une modification de fichier de contenu proposée : une fois, ou, après
-    une annulation (`annuler_modification`), l'accepter de nouveau. Acceptée, le Dépôt l'écrit
-    dans le fichier de contenu, en un commit (les brouillons sont alors à recompiler et
-    revérifier, ce que l'appelant met en file). Le Dépôt écrit avant la base : si la base
-    échoue ensuite, la modification reste proposée, et l'accepter de nouveau la marque
-    acceptée (le Dépôt ne réécrit pas une modification déjà appliquée). Lève `RelectureTerminee`,
-    `PropositionInconnue`, `PropositionRefusee` (déjà décidée, sans diff, ou refus d'une
-    modification annulée), ou les erreurs d'écriture du Dépôt. L'appelant valide la session."""
-    ligne = _modification_a_decider(session, depot, dossier, modification_id)
+    une annulation (`annuler_modification`), l'accepter de nouveau (jamais la refuser). Acceptée
+    pour la première fois, le Dépôt l'écrit dans le fichier de contenu, en un commit dont la base
+    garde le SHA ; ré-acceptée, il applique à l'envers le diff du commit d'annulation. Le Dépôt
+    écrit avant la base : si la base échoue ensuite, la modification reste proposée, et
+    l'accepter de nouveau la marque acceptée (le Dépôt ne réécrit pas une modification déjà
+    appliquée ; son commit n'est alors plus connu, et elle ne s'annulera plus).
+
+    Rend les autres Dossiers en préparation qui chargent le même fichier de contenu, dont le CV
+    change aussi : l'appelant met leur vérification en file, comme celle du Dossier (les
+    brouillons sont à recompiler et revérifier). Lève `RelectureTerminee`, `PropositionInconnue`,
+    `PropositionRefusee` (déjà décidée, sans diff, refus d'une modification annulée, ou
+    ré-acceptation hors Relecture en cours ou sans commit d'annulation connu), ou les erreurs
+    d'écriture du Dépôt. L'appelant valide la session."""
+    ligne = _modification_verrouillee(session, depot, dossier, modification_id)
     if ligne.statut == "annulee":
-        _verifier_relecture_en_cours(session, dossier)
+        _relecture_en_cours(session, dossier)
         if decision == "refusee":
             raise PropositionRefusee(f"la modification {modification_id} est annulée")
+        if ligne.commit_du_depot is None:
+            raise PropositionRefusee(
+                f"le commit de l'annulation de la modification {modification_id} n'est pas gardé "
+                ": elle ne peut plus être acceptée de nouveau"
+            )
+        ligne.commit_du_depot = depot.inverser_modification_de_contenu(
+            dossier, fichier=ligne.fichier, commit=ligne.commit_du_depot
+        )
     elif ligne.statut != "proposee":
         raise PropositionRefusee(f"la modification {modification_id} est déjà {ligne.statut}")
-    if decision == "acceptee":
+    elif decision == "acceptee":
         if ligne.diff is None:
             raise PropositionRefusee(
                 f"le passage à remplacer ne figure pas dans {ligne.fichier} : rien à appliquer"
             )
-        depot.appliquer_modification_de_contenu(
+        ligne.commit_du_depot = depot.appliquer_modification_de_contenu(
             dossier, fichier=ligne.fichier, avant=ligne.avant, apres=ligne.apres
         )
     ligne.statut = decision
+    return (
+        _autres_dossiers(session, depot, dossier, ligne.fichier) if decision == "acceptee" else []
+    )
 
 
 def annuler_modification(
     session: Session, depot: Depot, dossier: str, modification_id: int
-) -> None:
+) -> list[str]:
     """Annule une modification de contenu acceptée, en Relecture en cours seulement : le Dépôt
-    remet le fichier de contenu dans son état d'avant par un nouveau commit (l'historique n'est
-    jamais réécrit), puis la modification passe à `annulee` ; elle peut être acceptée de
-    nouveau. Les brouillons sont alors à recompiler et revérifier, ce que l'appelant met en
-    file. Refusée (`EcritureRefusee`) si le fichier a changé depuis au même endroit. Le Dépôt
-    écrit avant la base : une annulation reprise après un échec de la base ne le réécrit pas.
-    Lève `RelectureTerminee`, `DossierInconnu`, `PropositionInconnue`, `PropositionRefusee`
-    (pas acceptée, Dossier hors Relecture ou en régénération) ou les erreurs d'écriture du
-    Dépôt. L'appelant valide la session."""
-    ligne = _modification_a_decider(session, depot, dossier, modification_id)
-    _verifier_relecture_en_cours(session, dossier)
+    applique à l'envers le diff du commit qui l'avait écrite (le SHA gardé à l'acceptation), en
+    un nouveau commit, dont la base garde le SHA : l'historique n'est jamais réécrit, et rien
+    d'autre que ce diff n'est défait. La modification passe à `annulee` ; elle peut être
+    acceptée de nouveau, jusqu'au prochain Tour de relecture ou à la prochaine génération.
+
+    Refusée par `EcritureRefusee` si le fichier a changé depuis à cet endroit (une modification
+    plus récente qui le chevauche, par exemple), et par `PropositionRefusee` si le commit n'est
+    pas gardé (acceptée avant que la base le garde, ou reprise après une panne). Le Dépôt écrit
+    avant la base : une annulation reprise après un échec de la base ne réécrit rien.
+
+    Rend les autres Dossiers en préparation qui chargent le même fichier de contenu, à
+    revérifier (voir `decider_modification`). Lève aussi `RelectureTerminee`, `DossierInconnu`,
+    `PropositionInconnue` et `PropositionRefusee` (pas acceptée, Dossier hors Relecture ou en
+    régénération). L'appelant valide la session."""
+    ligne = _modification_verrouillee(session, depot, dossier, modification_id)
+    _relecture_en_cours(session, dossier)
     if ligne.statut != "acceptee":
         raise PropositionRefusee(
             f"la modification {modification_id} n'est pas acceptée ({ligne.statut}) : "
             "rien à annuler"
         )
-    depot.annuler_modification_de_contenu(
-        dossier, fichier=ligne.fichier, avant=ligne.avant, apres=ligne.apres
+    if ligne.commit_du_depot is None:
+        raise PropositionRefusee(
+            f"le commit de la modification {modification_id} n'est pas gardé (acceptée avant "
+            "cette version, ou reprise après une panne) : elle ne peut pas être annulée"
+        )
+    ligne.commit_du_depot = depot.inverser_modification_de_contenu(
+        dossier, fichier=ligne.fichier, commit=ligne.commit_du_depot
     )
     ligne.statut = "annulee"
+    return _autres_dossiers(session, depot, dossier, ligne.fichier)
 
 
 def decider_surcharge(
@@ -383,22 +468,17 @@ def decider_surcharge(
     """Accepte ou refuse une surcharge de la lettre, justifiée ou non par l'agent. Refusée, elle
     est retirée du brouillon de la lettre, qui reprend le paragraphe du template. Acceptée sans
     justification de l'agent, le geste de Théo la justifie. Rend vrai quand les brouillons sont
-    à recompiler et a_reverifier, ce que l'appelant met en file : un refus, ou une acceptation
-    que le rapport signale encore comme non justifiée. Une surcharge refusée se rétablit en
-    l'acceptant : sa valeur, gardée au refus (`valeurs_surcharges_refusees`), est réécrite dans la
-    lettre ; caduque après une génération ou un Tour de relecture, elle ne se rétablit plus.
+    à recompiler et revérifier, ce que l'appelant met en file : un refus, un rétablissement, ou
+    une acceptation que le rapport signale encore comme non justifiée. Une surcharge refusée se
+    rétablit en l'acceptant : sa valeur, gardée au refus (`valeurs_surcharges_refusees`), est
+    réécrite dans la lettre ; caduque après une génération ou un Tour de relecture, elle ne se
+    rétablit plus. Le Dépôt écrit avant la base : un refus repris après un échec de la base ne
+    retrouve plus la macro dans la lettre, sa valeur n'est pas gardée.
     Lève `RelectureTerminee`, `DossierInconnu`, `PropositionInconnue`, `PropositionRefusee`
-    (Dossier hors Relecture, régénération en cours, ou surcharge retirée dont la valeur n'est plus
-    gardée), ou
-    les erreurs d'écriture du Dépôt. L'appelant valide la session."""
+    (Dossier hors Relecture, régénération en cours, ou surcharge retirée dont la valeur n'est pas
+    gardée), ou les erreurs d'écriture du Dépôt. L'appelant valide la session."""
     verifier_en_preparation(depot, dossier)
-    lu = lire_dossier(session, dossier)
-    if lu is None:
-        raise DossierInconnu(dossier)
-    if lu.statut != "pret_a_relire":
-        raise PropositionRefusee(f"le Dossier {dossier} n'est pas prêt à relire ({lu.statut})")
-    if lu.retour_en_cours is not None:
-        raise PropositionRefusee("une régénération est en cours : l'agent réécrit la lettre")
+    lu = _relecture_en_cours(session, dossier)
     lettre = depot.brouillons(dossier).lettre
     surcharge = next((s for s in _surcharges(lu, lettre) if s.macro == macro), None)
     if surcharge is None:
@@ -410,7 +490,8 @@ def decider_surcharge(
         if surcharge.valeur_retiree is None:
             raise PropositionRefusee(
                 f"la surcharge de \\{macro} est retirée de la lettre de {dossier} et sa valeur "
-                "n'est plus gardée (la lettre a été réécrite)"
+                "n'a pas été gardée : le refus a été repris après une erreur, elle ne se "
+                "rétablit pas"
             )
         depot.ecrire_lettre(dossier, macros={**macros, macro: surcharge.valeur_retiree})
         del gardees[macro]

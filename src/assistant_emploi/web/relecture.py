@@ -170,10 +170,12 @@ async def decider_d_une_modification(
     job_queue: Annotated[App, Depends(get_job_queue)],
 ) -> None:
     """Accepte ou refuse une modification de fichier de contenu proposée par l'agent. Acceptée,
-    elle est commitée dans le Dépôt emploi, puis le Dossier est recompilé et revérifié."""
+    elle est commitée dans le Dépôt emploi, puis le Dossier est recompilé et revérifié, comme les
+    autres Dossiers en préparation qui chargent le même fichier. Une modification annulée peut
+    être acceptée de nouveau (409 en Relecture hors cours), mais pas refusée."""
 
     try:
-        await run_in_threadpool(
+        autres = await run_in_threadpool(
             decider_modification, session, depot, dossier, modification_id, body.decision
         )
     except (
@@ -187,7 +189,8 @@ async def decider_d_une_modification(
         raise erreur_http(e, _STATUTS) from e
     session.commit()
     if body.decision == "acceptee":
-        await mettre_en_file_verification_dossier(job_queue, dossier)
+        for a_verifier in (dossier, *autres):
+            await mettre_en_file_verification_dossier(job_queue, a_verifier)
 
 
 @router.post("/candidatures/{dossier}/modifications/{modification_id}/annulation", status_code=204)
@@ -198,12 +201,15 @@ async def annuler_une_modification(
     depot: Annotated[Depot, Depends(get_depot)],
     job_queue: Annotated[App, Depends(get_job_queue)],
 ) -> None:
-    """Annule une modification de contenu acceptée : le fichier de contenu est remis dans son
-    état d'avant par un nouveau commit du Dépôt emploi, puis le Dossier est recompilé et
-    revérifié. Refusée (409) hors Relecture en cours, ou si le fichier a changé depuis."""
+    """Annule une modification de contenu acceptée : le diff de son commit est appliqué à
+    l'envers, par un nouveau commit du Dépôt emploi, puis le Dossier est recompilé et revérifié,
+    comme les autres Dossiers en préparation qui chargent le même fichier. Refusée (409) hors
+    Relecture en cours, sans commit gardé, ou si le fichier a changé depuis à cet endroit."""
 
     try:
-        await run_in_threadpool(annuler_modification, session, depot, dossier, modification_id)
+        autres = await run_in_threadpool(
+            annuler_modification, session, depot, dossier, modification_id
+        )
     except (
         RelectureTerminee,
         DossierInconnu,
@@ -214,7 +220,8 @@ async def annuler_une_modification(
         session.rollback()
         raise erreur_http(erreur, _STATUTS) from erreur
     session.commit()
-    await mettre_en_file_verification_dossier(job_queue, dossier)
+    for a_verifier in (dossier, *autres):
+        await mettre_en_file_verification_dossier(job_queue, a_verifier)
 
 
 @router.post("/candidatures/{dossier}/surcharges/{macro}", status_code=204)
@@ -227,8 +234,10 @@ async def decider_d_une_surcharge(
     job_queue: Annotated[App, Depends(get_job_queue)],
 ) -> None:
     """Accepte ou refuse une surcharge de la lettre (`accroche`, `valeur`, `conclusion`).
-    Refusée, elle est retirée de la lettre, puis le Dossier est recompilé et revérifié.
-    Acceptée sans justification de l'agent, son geste la justifie : le Dossier est revérifié."""
+    Refusée, elle est retirée de la lettre, sa valeur gardée, puis le Dossier est recompilé et
+    revérifié. Acceptée après un refus, elle rétablit cette valeur dans la lettre (409 si elle
+    n'est plus gardée), puis le Dossier est revérifié. Acceptée sans justification de l'agent,
+    son geste la justifie : le Dossier est revérifié."""
 
     try:
         a_reverifier = await run_in_threadpool(

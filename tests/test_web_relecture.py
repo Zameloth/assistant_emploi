@@ -546,10 +546,86 @@ def test_l_annulation_est_refusee_si_le_fichier_a_change_depuis(
     reponse = _annuler_modification(client, dossier, premiere)
 
     assert reponse.status_code == 409
-    assert "le fichier a changé depuis" in reponse.json()["detail"]
+    assert "a changé depuis" in reponse.json()["detail"]
     assert _tete(clone) == tete
     assert _relecture(client, dossier)["modifications_de_contenu"][0]["statut"] == "acceptee"
     assert _travaux(file_de_travaux) == []
+
+
+def test_une_modification_acceptee_avant_que_son_commit_soit_garde_ne_s_annule_pas(
+    client, preparer, engine, clone, file_de_travaux
+):
+    dossier = preparer()
+    avant = (clone / "cv" / "fr_content.tex").read_text()
+    id_ = _modification(engine, dossier, avant.splitlines()[0], "% Passage réécrit")
+    _decider_modification(client, dossier, id_, "acceptee")
+    with Session(engine) as session, session.begin():
+        session.get_one(ModificationDeContenu, id_).commit_du_depot = None
+    file_de_travaux.jobs.clear()
+
+    reponse = _annuler_modification(client, dossier, id_)
+
+    assert reponse.status_code == 409
+    assert "n'est pas gardé" in reponse.json()["detail"]
+    assert (clone / "cv" / "fr_content.tex").read_text().startswith("% Passage réécrit")
+    assert _travaux(file_de_travaux) == []
+
+
+def test_une_modification_annulee_a_un_endroit_qui_se_chevauche_n_est_pas_annulee_en_desordre(
+    client, preparer, engine, clone
+):
+    dossier = preparer()
+    premiere = _modification(engine, dossier, "Python, SQL", "Python, SQL, Go")
+    seconde = _modification(engine, dossier, "SQL, Go", "SQL, Go, Rust")
+    _decider_modification(client, dossier, premiere, "acceptee")
+    _decider_modification(client, dossier, seconde, "acceptee")
+    modifie = (clone / "cv" / "fr_content.tex").read_text()
+
+    reponse = _annuler_modification(client, dossier, premiere)
+
+    assert reponse.status_code == 409
+    assert (clone / "cv" / "fr_content.tex").read_text() == modifie
+    assert _annuler_modification(client, dossier, seconde).status_code == 204
+    assert _annuler_modification(client, dossier, premiere).status_code == 204
+
+
+def test_un_retour_en_arriere_previent_et_reverifie_les_autres_dossiers_du_meme_contenu(
+    client, preparer, engine, clone, file_de_travaux
+):
+    dossier = preparer()
+    autre = preparer("Cobaltix")
+    pret = preparer("Zephyrix")
+    _tous_les_gestes(client, pret)
+    assert client.post(f"/api/candidatures/{pret}/prete").status_code == 204
+    avant = (clone / "cv" / "fr_content.tex").read_text()
+    id_ = _modification(engine, dossier, avant.splitlines()[0], "% Passage réécrit")
+    _decider_modification(client, dossier, id_, "acceptee")
+    assert _relecture(client, dossier)["modifications_de_contenu"][0]["autres_dossiers"] == [autre]
+    file_de_travaux.jobs.clear()
+
+    assert _annuler_modification(client, dossier, id_).status_code == 204
+
+    verifies = {args["dossier"] for _, args in _travaux(file_de_travaux)}
+    assert verifies == {dossier, autre}
+    file_de_travaux.jobs.clear()
+    assert _decider_modification(client, dossier, id_, "acceptee").status_code == 204
+    assert {args["dossier"] for _, args in _travaux(file_de_travaux)} == {dossier, autre}
+
+
+def test_un_dossier_qui_n_est_plus_en_preparation_n_est_pas_reverifie_avec_le_contenu_partage(
+    client, preparer, engine, clone, file_de_travaux
+):
+    dossier = preparer()
+    abandonne = preparer("Cobaltix")
+    assert client.post(f"/api/candidatures/{abandonne}/abandon").status_code == 204
+    avant = (clone / "cv" / "fr_content.tex").read_text()
+    id_ = _modification(engine, dossier, avant.splitlines()[0], "% Passage réécrit")
+    file_de_travaux.jobs.clear()
+
+    _decider_modification(client, dossier, id_, "acceptee")
+
+    assert _relecture(client, dossier)["modifications_de_contenu"][0]["autres_dossiers"] == []
+    assert [args["dossier"] for _, args in _travaux(file_de_travaux)] == [dossier]
 
 
 def test_seule_une_modification_acceptee_s_annule(client, preparer, engine, clone):
@@ -705,6 +781,27 @@ def test_une_surcharge_refusee_se_presente_avec_la_valeur_qu_on_retablirait(clie
         None,
         "Je mesure avant d'optimiser.",
     )
+
+
+def test_un_refus_repris_apres_une_erreur_ne_garde_pas_la_valeur_et_le_dit(
+    client, preparer, engine, depot
+):
+    dossier = preparer(
+        macros={"valeur": "Je mesure avant d'optimiser."},
+        justifications={"valeur": "L'Offre insiste sur la mesure."},
+    )
+    assert _surcharge(client, dossier, "valeur", "refusee").status_code == 204
+    with Session(engine) as session, session.begin():
+        session.get_one(DossierEnBase, dossier).valeurs_surcharges_refusees = None
+
+    reponse = _surcharge(client, dossier, "valeur", "acceptee")
+
+    assert reponse.status_code == 409
+    assert "n'a pas été gardée" in reponse.json()["detail"]
+    assert "réécrite" not in reponse.json()["detail"]
+    surcharge = _relecture(client, dossier)["surcharges"][0]
+    assert (surcharge["decision"], surcharge["valeur_retiree"]) == ("refusee", None)
+    assert "\\def\\valeur" not in depot.brouillons(dossier).lettre.tex
 
 
 def test_une_surcharge_ne_se_decide_pas_hors_relecture_en_cours(client, preparer, file_de_travaux):

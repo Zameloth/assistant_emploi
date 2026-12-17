@@ -54,10 +54,10 @@ from assistant_emploi.redaction.generation import (
     RedactionAReprendre,
     exemples_de_style,
 )
-from assistant_emploi.redaction.models import DossierEnBase
+from assistant_emploi.redaction.models import DossierEnBase, ModificationDeContenu
 from assistant_emploi.redaction.outils import toolset_redaction
 from assistant_emploi.redaction.relecture import (
-    PropositionInconnue,
+    PropositionRefusee,
     abandonner,
     annuler_le_tour,
     decider_modification,
@@ -436,21 +436,46 @@ def test_une_nouvelle_generation_remet_a_zero_les_decisions_sur_les_surcharges(
     assert lu.decisions_surcharges == {}
 
 
-def test_la_valeur_gardee_d_une_surcharge_refusee_est_caduque_apres_une_nouvelle_generation(
-    engine, service, generateur
+@pytest.mark.parametrize("reecriture", ["generation", "tour_de_relecture"])
+def test_les_retours_en_arriere_sont_caducs_apres_une_generation_ou_un_tour_de_relecture(
+    engine, service, generateur, reecriture
 ):
+    """La valeur gardée d'une surcharge refusée et une modification annulée portaient sur la
+    lettre et le fichier d'avant. La sortie justifie encore `valeur` : la surcharge reste
+    listée, et seule la valeur gardée la ferait rétablir."""
     dossier = _je_postule(engine, service)
-    asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE)).generer(dossier))
+    sortie = {**SORTIE, "justifications": {"valeur": "L'Offre insiste sur la mesure."}}
+    asyncio.run(generateur(AgentJoue(_ecritures(dossier), sortie)).generer(dossier))
     service.ecrire_lettre(
         dossier,
         macros={"entreprise": "Pixelia", "motivation": MOTIVATION, "valeur": "Je mesure."},
     )
     with Session(engine) as session, session.begin():
         decider_surcharge(session, service, dossier, "valeur", "refusee")
-        session.get_one(DossierEnBase, dossier).statut = "en_attente"
-    asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE)).generer(dossier))
+        session.add(
+            ModificationDeContenu(
+                dossier=dossier,
+                fichier="cv/fr_content.tex",
+                avant="a",
+                apres="b",
+                diff="d",
+                justification="Plus précis.",
+                statut="annulee",
+                commit_du_depot="0" * 40,
+                proposee_le=PRET,
+            )
+        )
+    if reecriture == "generation":
+        with Session(engine) as session, session.begin():
+            session.get_one(DossierEnBase, dossier).statut = "en_attente"
+        lu = asyncio.run(generateur(AgentJoue(_ecritures(dossier), sortie)).generer(dossier))
+    else:
+        _retour(engine, service, dossier)
+        lu = asyncio.run(generateur(AgentJoue(_ecritures(dossier), sortie)).regenerer(dossier))
 
-    with Session(engine) as session, pytest.raises(PropositionInconnue):
+    assert lu.valeurs_surcharges_refusees == {}
+    assert [m.statut for m in lu.modifications_de_contenu] == []
+    with Session(engine) as session, pytest.raises(PropositionRefusee, match="pas été gardée"):
         decider_surcharge(session, service, dossier, "valeur", "acceptee")
 
 

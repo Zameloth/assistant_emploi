@@ -152,6 +152,10 @@ class ModificationDeContenu(Base):
     justification: Mapped[str] = mapped_column(Text)
     statut: Mapped[StatutModification] = mapped_column(String(16), default="proposee")
     proposee_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    commit_du_depot: Mapped[str | None] = mapped_column(String)
+    """Le SHA du commit du Dépôt emploi qui a appliqué la modification (acceptée), ou qui l'a
+    annulée (annulée) : un retour en arrière applique son diff à l'envers. Vide pour une
+    modification acceptée avant #116, ou dont l'écriture a été reprise après une panne."""
 
 
 class GesteSurSignalement(Base):

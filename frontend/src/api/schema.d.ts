@@ -187,7 +187,9 @@ export interface paths {
         /**
          * Decider D Une Modification
          * @description Accepte ou refuse une modification de fichier de contenu proposée par l'agent. Acceptée,
-         *     elle est commitée dans le Dépôt emploi, puis le Dossier est recompilé et revérifié.
+         *     elle est commitée dans le Dépôt emploi, puis le Dossier est recompilé et revérifié, comme les
+         *     autres Dossiers en préparation qui chargent le même fichier. Une modification annulée peut
+         *     être acceptée de nouveau (409 en Relecture hors cours), mais pas refusée.
          */
         post: operations["decider_d_une_modification_api_candidatures__dossier__modifications__modification_id__post"];
         delete?: never;
@@ -207,9 +209,10 @@ export interface paths {
         put?: never;
         /**
          * Annuler Une Modification
-         * @description Annule une modification de contenu acceptée : le fichier de contenu est remis dans son
-         *     état d'avant par un nouveau commit du Dépôt emploi, puis le Dossier est recompilé et
-         *     revérifié. Refusée (409) hors Relecture en cours, ou si le fichier a changé depuis.
+         * @description Annule une modification de contenu acceptée : le diff de son commit est appliqué à
+         *     l'envers, par un nouveau commit du Dépôt emploi, puis le Dossier est recompilé et revérifié,
+         *     comme les autres Dossiers en préparation qui chargent le même fichier. Refusée (409) hors
+         *     Relecture en cours, sans commit gardé, ou si le fichier a changé depuis à cet endroit.
          */
         post: operations["annuler_une_modification_api_candidatures__dossier__modifications__modification_id__annulation_post"];
         delete?: never;
@@ -486,8 +489,10 @@ export interface paths {
         /**
          * Decider D Une Surcharge
          * @description Accepte ou refuse une surcharge de la lettre (`accroche`, `valeur`, `conclusion`).
-         *     Refusée, elle est retirée de la lettre, puis le Dossier est recompilé et revérifié.
-         *     Acceptée sans justification de l'agent, son geste la justifie : le Dossier est revérifié.
+         *     Refusée, elle est retirée de la lettre, sa valeur gardée, puis le Dossier est recompilé et
+         *     revérifié. Acceptée après un refus, elle rétablit cette valeur dans la lettre (409 si elle
+         *     n'est plus gardée), puis le Dossier est revérifié. Acceptée sans justification de l'agent,
+         *     son geste la justifie : le Dossier est revérifié.
          */
         post: operations["decider_d_une_surcharge_api_candidatures__dossier__surcharges__macro__post"];
         delete?: never;
@@ -1417,6 +1422,11 @@ export interface components {
         ModificationLue: {
             /** Apres */
             apres: string;
+            /**
+             * Autres Dossiers
+             * @default []
+             */
+            autres_dossiers: string[];
             /** Avant */
             avant: string;
             /** Diff */

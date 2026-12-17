@@ -34,6 +34,9 @@ class ModificationLue(BaseModel):
     justification: str
     statut: StatutModification
     proposee_le: datetime
+    autres_dossiers: list[str] = []
+    """Pour une modification acceptée ou annulée : les autres Dossiers en préparation qui
+    chargent le même fichier de contenu, dont le CV change avec son retour en arrière."""
 
 
 class PremierJet(BaseModel):

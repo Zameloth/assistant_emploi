@@ -212,40 +212,130 @@ def test_une_modification_de_contenu_acceptee_est_commitee_sur_son_fichier(depot
     assert _git(clone, "log", "-1", "--format=%s").startswith("Candidature Pixelia : ")
 
 
+CONTENU = "cv/fr_content.tex"
+
+
+def _accepter(depot, dossier: str, avant: str, apres: str) -> str:
+    commit = depot.appliquer_modification_de_contenu(
+        dossier, fichier=CONTENU, avant=avant, apres=apres
+    )
+    assert commit
+    return commit
+
+
+def _inverser(depot, dossier: str, commit: str) -> str | None:
+    return depot.inverser_modification_de_contenu(dossier, fichier=CONTENU, commit=commit)
+
+
 def test_une_modification_acceptee_s_annule_par_un_nouveau_commit(depot, clone):
     dossier = _candidature(depot)
     avant = (PERSONA / "cv" / "fr_content.tex").read_text()
-    passage = avant.splitlines()[0]
-    depot.appliquer_modification_de_contenu(
-        dossier, fichier="cv/fr_content.tex", avant=passage, apres="% Passage réécrit"
-    )
-    commit_de_la_modification = _git(clone, "rev-parse", "HEAD")
+    commit = _accepter(depot, dossier, avant.splitlines()[0], "% Passage réécrit")
+    assert commit == _git(clone, "rev-parse", "HEAD").strip()
 
-    depot.annuler_modification_de_contenu(
-        dossier, fichier="cv/fr_content.tex", avant=passage, apres="% Passage réécrit"
-    )
+    annulation = _inverser(depot, dossier, commit)
 
-    assert (clone / "cv" / "fr_content.tex").read_text() == avant
-    assert _git(clone, "rev-parse", "HEAD~1") == commit_de_la_modification
-    assert _git(clone, "status", "--porcelain", "--", "cv/fr_content.tex") == ""
+    assert (clone / CONTENU).read_text() == avant
+    assert annulation == _git(clone, "rev-parse", "HEAD").strip()
+    assert _git(clone, "rev-parse", "HEAD~1").strip() == commit
+    assert _git(clone, "status", "--porcelain", "--", CONTENU) == ""
     assert "annulée" in _git(clone, "log", "-1", "--format=%s")
 
 
-def test_une_modification_ne_s_annule_pas_si_le_fichier_a_change_depuis(depot, clone):
+def test_l_annulation_vise_l_endroit_modifie_et_non_la_premiere_occurrence_du_texte(depot, clone):
+    """`Docker` figure déjà dans la liste des compétences : seule la puce du stage a changé."""
+    dossier = _candidature(depot)
+    avant = (PERSONA / "cv" / "fr_content.tex").read_text()
+    commit = _accepter(depot, dossier, "Docker, tâche planifiée", "Docker")
+
+    _inverser(depot, dossier, commit)
+
+    assert (clone / CONTENU).read_text() == avant
+
+
+def test_une_suppression_s_annule(depot, clone):
+    dossier = _candidature(depot)
+    avant = (PERSONA / "cv" / "fr_content.tex").read_text()
+    puce = "  \\item Français (natif), anglais (B2)\n"
+    assert puce in avant
+    commit = _accepter(depot, dossier, puce, "")
+    assert puce not in (clone / CONTENU).read_text()
+
+    _inverser(depot, dossier, commit)
+
+    assert (clone / CONTENU).read_text() == avant
+
+
+def test_une_annulation_deja_ecrite_se_reprend_sans_rien_changer(depot, clone):
+    """`apres` ⊂ `avant` : une recherche de texte réécrirait « pytest, pytest »."""
+    dossier = _candidature(depot)
+    avant = (PERSONA / "cv" / "fr_content.tex").read_text()
+    commit = _accepter(depot, dossier, "Docker, FastAPI, pytest", "Docker, FastAPI")
+    _inverser(depot, dossier, commit)
+    tete = _git(clone, "rev-parse", "HEAD")
+
+    assert _inverser(depot, dossier, commit) is None
+
+    assert _git(clone, "rev-parse", "HEAD") == tete
+    assert (clone / CONTENU).read_text() == avant
+
+
+def test_une_annulation_s_inverse_de_nouveau_pour_reaccepter(depot, clone):
+    dossier = _candidature(depot)
+    texte = (PERSONA / "cv" / "fr_content.tex").read_text()
+    accepte = _accepter(depot, dossier, "Docker, FastAPI", "Docker, FastAPI, pytest, Go")
+    accepte_texte = (clone / CONTENU).read_text()
+    annulation = _inverser(depot, dossier, accepte)
+    assert (clone / CONTENU).read_text() == texte
+
+    reacceptation = _inverser(depot, dossier, annulation)
+
+    assert reacceptation and (clone / CONTENU).read_text() == accepte_texte
+
+
+@pytest.mark.parametrize(
+    "ensuite",
+    [
+        ("% Passage réécrit", "% Encore réécrit"),
+        ("réécrit", "retouché"),
+    ],
+)
+def test_une_modification_ne_s_annule_pas_si_le_fichier_a_change_depuis_au_meme_endroit(
+    depot, clone, ensuite
+):
     dossier = _candidature(depot)
     passage = (PERSONA / "cv" / "fr_content.tex").read_text().splitlines()[0]
-    depot.appliquer_modification_de_contenu(
-        dossier, fichier="cv/fr_content.tex", avant=passage, apres="% Passage réécrit"
-    )
-    depot.appliquer_modification_de_contenu(
-        dossier, fichier="cv/fr_content.tex", avant="% Passage réécrit", apres="% Encore réécrit"
-    )
+    commit = _accepter(depot, dossier, passage, "% Passage réécrit")
+    _accepter(depot, dossier, *ensuite)
     tete = _git(clone, "rev-parse", "HEAD")
 
     with pytest.raises(EcritureRefusee, match="a changé depuis"):
-        depot.annuler_modification_de_contenu(
-            dossier, fichier="cv/fr_content.tex", avant=passage, apres="% Passage réécrit"
-        )
+        _inverser(depot, dossier, commit)
+
+    assert _git(clone, "rev-parse", "HEAD") == tete
+
+
+def test_deux_modifications_qui_se_chevauchent_s_annulent_dans_l_ordre_ou_pas_du_tout(depot, clone):
+    dossier = _candidature(depot)
+    premiere = _accepter(depot, dossier, "Python, SQL", "Python, SQL, Go")
+    seconde = _accepter(depot, dossier, "SQL, Go", "SQL, Go, Rust")
+    modifie = (clone / CONTENU).read_text()
+
+    with pytest.raises(EcritureRefusee, match="a changé depuis"):
+        _inverser(depot, dossier, premiere)
+
+    assert (clone / CONTENU).read_text() == modifie
+    _inverser(depot, dossier, seconde)
+    _inverser(depot, dossier, premiere)
+    assert (clone / CONTENU).read_text() == (PERSONA / "cv" / "fr_content.tex").read_text()
+
+
+def test_un_commit_inconnu_ne_s_annule_pas(depot, clone):
+    dossier = _candidature(depot)
+    tete = _git(clone, "rev-parse", "HEAD")
+
+    with pytest.raises(EcritureRefusee, match="introuvable"):
+        _inverser(depot, dossier, "0" * 40)
 
     assert _git(clone, "rev-parse", "HEAD") == tete
 

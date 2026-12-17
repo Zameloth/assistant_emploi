@@ -168,11 +168,11 @@ Une version développée de la lettre, demandée par Théo quand un formulaire l
 _Avoid_: lettre étendue
 
 **Relecture**:
-L'examen du Dossier de candidature par Théo avant « prête » : PDF compilés, rapport de vérification, diff de l'accroche par rapport à la Variante CV de base, propositions de l'agent à accepter ou refuser. « Marquer prête » exige un geste sur chaque Signalement et la réussite des vérifications déterministes.
+L'examen du Dossier de candidature par Théo avant « prête » : PDF compilés, rapport de vérification, diff de l'accroche par rapport à la Variante CV de base, propositions de l'agent à accepter ou refuser, et à défaire tant que le Dossier n'a pas été réécrit : une modification de contenu acceptée s'annule, une Surcharge refusée se rétablit. « Marquer prête » exige un geste sur chaque Signalement et la réussite des vérifications déterministes.
 _Avoid_: validation, revue
 
 **Surcharge**:
-Un paragraphe de la lettre (`accroche`, `valeur` ou `conclusion`) que l'agent réécrit à la place du texte par défaut du template. Elle est justifiée par l'agent, d'office (conclusion hors CDI, lettre d'une autre langue que le template) ou par Théo qui l'accepte en Relecture ; refusée, elle est retirée de la lettre.
+Un paragraphe de la lettre (`accroche`, `valeur` ou `conclusion`) que l'agent réécrit à la place du texte par défaut du template. Elle est justifiée par l'agent, d'office (conclusion hors CDI, lettre d'une autre langue que le template) ou par Théo qui l'accepte en Relecture ; refusée, elle est retirée de la lettre, mais Théo peut la rétablir tant qu'une génération ou un Tour de relecture n'a pas réécrit la lettre.
 _Avoid_: override, réécriture
 
 **Signalement**:
