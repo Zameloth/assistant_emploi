@@ -19,7 +19,10 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     with op.batch_alter_table("dossier_candidature") as lot:
         lot.add_column(
-            sa.Column("passe_forcee", sa.Boolean(), server_default=sa.false(), nullable=False)
+            sa.Column("version_fiches", sa.Integer(), server_default="0", nullable=False)
+        )
+        lot.add_column(
+            sa.Column("version_fiches_passe", sa.Integer(), server_default="0", nullable=False)
         )
     with op.batch_alter_table("geste_sur_signalement") as lot:
         lot.add_column(sa.Column("ajout_fiche_id", sa.String(), nullable=True))
@@ -33,4 +36,5 @@ def downgrade() -> None:
         lot.drop_column("ajout_texte")
         lot.drop_column("ajout_fiche_id")
     with op.batch_alter_table("dossier_candidature") as lot:
-        lot.drop_column("passe_forcee")
+        lot.drop_column("version_fiches_passe")
+        lot.drop_column("version_fiches")

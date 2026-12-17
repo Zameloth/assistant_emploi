@@ -19,7 +19,6 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
-    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -99,12 +98,14 @@ class DossierEnBase(Base):
     erreur_tour: Mapped[str | None] = mapped_column(Text)
     """La cause de l'échec de la dernière régénération ; le Dossier d'avant est resté."""
     retour_en_echec: Mapped[str | None] = mapped_column(Text)
-    passe_forcee: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
-    """Vrai quand la prochaine revérification doit relancer la Passe de vérification même si
-    les brouillons n'ont pas changé : un Fait nouveau confirmé a changé les Fiches projet,
-    que l'empreinte des brouillons ne couvre pas (#115). Posé à la confirmation, levé quand
-    une passe réussit."""
     """Le retour de la dernière régénération en échec, gardé pour que Théo le redonne."""
+    version_fiches: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    """Le nombre de Faits nouveaux confirmés sur les Fiches projet depuis le Dossier : l'empreinte
+    des brouillons ne couvre pas les Fiches, que la Passe de vérification lit (#115)."""
+    version_fiches_passe: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    """La `version_fiches` que la dernière Passe réussie a lue, relevée avant de lire les
+    Fiches : une confirmation arrivée pendant la passe laisse `version_fiches` au-dessus, et la
+    Passe suivante est forcée."""
 
 
 class TourDeRelecture(Base):

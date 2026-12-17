@@ -414,15 +414,16 @@ class ServiceDepot:
 
     def ajouter_fait_nouveau(self, fiche_id: str, fait: str) -> bool:
         """Ajoute le fait à la Fiche projet, en un commit ; Faux (sans commit) s'il y figure
-        déjà. Lève `EcritureRefusee` s'il est vide ou si la Fiche n'existe pas."""
+        déjà. Lève `EcritureRefusee` s'il est vide ou si la Fiche n'existe pas : l'existence est
+        contrôlée sous le verrou, après la synchronisation, car Théo a pu la supprimer ailleurs."""
         if not fait.strip():
             raise EcritureRefusee("fait nouveau vide")
-        if fiche_id not in {fiche.id for fiche in self.fiches_projet()}:
-            raise EcritureRefusee(f"aucune Fiche projet {fiche_id!r}")
         ajoute: list[bool] = []
 
         def ajouter(racine: Path) -> list[str]:
             chemin = racine / "projets" / f"{fiche_id}.md"
+            if fiche_id not in {f.stem for f in (racine / "projets").glob("*.md")}:
+                raise EcritureRefusee(f"aucune Fiche projet {fiche_id!r}")
             nouveau = ajouter_fait_nouveau(chemin.read_text(encoding="utf-8"), fait)
             ajoute.append(nouveau is not None)
             if nouveau is None:

@@ -100,7 +100,13 @@ async def faire_un_geste(
                 session, depot, dossier, affirmation_id, body.geste, moment=horloge.maintenant()
             )
         )
-    except (DossierInconnu, SignalementInconnu, RelectureTerminee, *ERREURS_DU_DEPOT) as erreur:
+    except (
+        DossierInconnu,
+        SignalementInconnu,
+        RelectureTerminee,
+        PropositionRefusee,
+        *ERREURS_DU_DEPOT,
+    ) as erreur:
         session.rollback()
         raise erreur_http(erreur, _STATUTS) from erreur
     session.commit()
@@ -323,10 +329,8 @@ async def apercu_d_un_fait_nouveau(
         diff = await run_in_threadpool(
             apercu_fait_nouveau, session, depot, dossier, affirmation_id, body.fiche_id, body.texte
         )
-    except (PropositionInconnue, *ERREURS_DU_DEPOT) as erreur:
-        session.rollback()
+    except (PropositionInconnue, PropositionRefusee, *ERREURS_DU_DEPOT) as erreur:
         raise erreur_http(erreur, _STATUTS) from erreur
-    session.rollback()
     return ApercuFaitNouveau(diff=diff)
 
 

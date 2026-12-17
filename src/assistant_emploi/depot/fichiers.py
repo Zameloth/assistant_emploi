@@ -591,7 +591,12 @@ def load_claude_md(chemin: Path) -> str:
     return _lire_texte(chemin)
 
 
-_TITRE_INTERDITS = re.compile(r"^#+\s*interdits stylistiques\s*$", re.IGNORECASE)
+TITRE_DES_INTERDITS = "Interdits stylistiques"
+"""La section du `CLAUDE.md` où la Relecture ajoute les interdits (#61)."""
+
+TITRE_DES_FAITS_AJOUTES = "Faits ajoutés en Relecture"
+"""La section d'une Fiche projet où la Relecture ajoute les Faits nouveaux (#115)."""
+
 _TITRE_DE_SECTION = re.compile(r"^#+\s")
 
 
@@ -599,28 +604,7 @@ def ajouter_interdit_stylistique(texte: str, interdit: str) -> str | None:
     """Le texte du `CLAUDE.md` avec `interdit` en dernière puce de sa section « Interdits
     stylistiques » (à tout niveau de titre), ou `None` s'il y figure déjà. Sans cette section,
     elle est créée à la fin. L'ajout est textuel : le reste du fichier ne change pas."""
-    interdit = " ".join(interdit.split())
-    puce = f"- {interdit}\n"
-    lignes = texte.splitlines(keepends=True)
-    if lignes and not lignes[-1].endswith("\n"):
-        lignes[-1] += "\n"
-    titres = _lignes_de_titre(lignes)
-    debut = next((i for i in titres if _TITRE_INTERDITS.match(lignes[i])), None)
-    if debut is None:
-        fin_du_texte = "".join(lignes).rstrip("\n")
-        return f"{fin_du_texte}\n\n## Interdits stylistiques\n\n{puce}"
-    fin = next((i for i in titres if i > debut), len(lignes))
-    if any(ligne.strip() == puce.strip() for ligne in lignes[debut:fin]):
-        return None
-    while fin > debut + 1 and not lignes[fin - 1].strip():
-        fin -= 1
-    return "".join([*lignes[:fin], puce, *lignes[fin:]])
-
-
-TITRE_DES_FAITS_AJOUTES = "Faits ajoutés en Relecture"
-"""La section d'une Fiche projet où la Relecture ajoute les Faits nouveaux (#115)."""
-
-_TITRE_FAITS = re.compile(rf"^#+\s*{re.escape(TITRE_DES_FAITS_AJOUTES)}\s*$", re.IGNORECASE)
+    return _ajouter_une_puce(texte, TITRE_DES_INTERDITS, interdit)
 
 
 def ajouter_fait_nouveau(texte: str, fait: str) -> str | None:
@@ -628,16 +612,24 @@ def ajouter_fait_nouveau(texte: str, fait: str) -> str | None:
     en Relecture », ou `None` s'il y figure déjà. Sans cette section, elle est créée à la fin
     de la Fiche : les sections de Théo, dont la forme varie d'une Fiche à l'autre, ne sont
     jamais retouchées. L'ajout est textuel : le reste de la Fiche ne change pas."""
-    fait = " ".join(fait.split())
-    puce = f"- {fait}\n"
+    return _ajouter_une_puce(texte, TITRE_DES_FAITS_AJOUTES, fait)
+
+
+def _ajouter_une_puce(texte: str, titre: str, element: str) -> str | None:
+    """`element` en dernière puce de la section `titre` (à tout niveau de titre, hors blocs de
+    code, sans tenir compte de la casse), créée à la fin du texte si elle manque ; `None` si la
+    puce y figure déjà."""
+    element = " ".join(element.split())
+    puce = f"- {element}\n"
+    titre_de_la_section = re.compile(rf"^#+\s*{re.escape(titre)}\s*$", re.IGNORECASE)
     lignes = texte.splitlines(keepends=True)
     if lignes and not lignes[-1].endswith("\n"):
         lignes[-1] += "\n"
     titres = _lignes_de_titre(lignes)
-    debut = next((i for i in titres if _TITRE_FAITS.match(lignes[i])), None)
+    debut = next((i for i in titres if titre_de_la_section.match(lignes[i])), None)
     if debut is None:
         fin_du_texte = "".join(lignes).rstrip("\n")
-        return f"{fin_du_texte}\n\n## {TITRE_DES_FAITS_AJOUTES}\n\n{puce}"
+        return f"{fin_du_texte}\n\n## {titre}\n\n{puce}"
     fin = next((i for i in titres if i > debut), len(lignes))
     if any(ligne.strip() == puce.strip() for ligne in lignes[debut:fin]):
         return None

@@ -398,14 +398,38 @@ def test_un_fait_deja_present_ne_fait_aucun_commit(depot, clone):
     assert _git(clone, "rev-parse", "HEAD") == tete
 
 
-@pytest.mark.parametrize(
-    ("fiche", "fait"),
-    [(FICHE, ""), (FICHE, "   "), ("inconnue", FAIT), ("../CLAUDE", FAIT)],
-)
-def test_un_fait_vide_ou_pour_une_fiche_inexistante_est_refuse(depot, clone, fiche, fait):
+def test_un_fait_vide_est_refuse(depot, clone):
     tete = _git(clone, "rev-parse", "HEAD")
 
-    with pytest.raises((EcritureRefusee, ValueError)):
-        depot.ajouter_fait_nouveau(fiche, fait)
+    for fait in ("", "   "):
+        with pytest.raises((EcritureRefusee, ValueError)):
+            depot.ajouter_fait_nouveau(FICHE, fait)
 
     assert _git(clone, "rev-parse", "HEAD") == tete
+
+
+@pytest.mark.parametrize("fiche", ["inconnue", "../CLAUDE"])
+def test_un_fait_pour_une_fiche_inexistante_est_refuse(depot, clone, fiche):
+    tete = _git(clone, "rev-parse", "HEAD")
+
+    with pytest.raises(EcritureRefusee):
+        depot.ajouter_fait_nouveau(fiche, FAIT)
+
+    assert _git(clone, "rev-parse", "HEAD") == tete
+
+
+def test_une_fiche_supprimee_sur_le_distant_est_refusee_apres_la_synchronisation(
+    depot, clone, tmp_path
+):
+    """Théo a supprimé la Fiche depuis son PC : le clone ne le sait pas encore, il l'apprend en
+    tirant le distant au moment d'écrire."""
+    ailleurs = tmp_path / "ailleurs"
+    _git(tmp_path, "clone", str(tmp_path / "depot" / "distant.git"), str(ailleurs))
+    _git(ailleurs, "rm", f"projets/{FICHE}.md")
+    _git(ailleurs, "commit", "-m", "Fiche supprimée")
+    _git(ailleurs, "push", "origin", "HEAD:main")
+
+    with pytest.raises(EcritureRefusee):
+        depot.ajouter_fait_nouveau(FICHE, FAIT)
+
+    assert not (clone / "projets" / f"{FICHE}.md").exists()

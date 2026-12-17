@@ -66,7 +66,9 @@ vi.mock("@/api/client", async (original) => {
       faux.relecture = {
         ...relecture,
         faits_nouveaux: relecture.faits_nouveaux.map((f) =>
-          f.affirmation_id === fait[1] ? { ...f, confirme: true } : f,
+          f.affirmation_id === fait[1]
+            ? { ...f, confirme: true, ...(corps as { fiche_id: string; texte: string }) }
+            : f,
         ),
       };
       return new Response(null, { status: 204 });
@@ -185,6 +187,15 @@ beforeEach(() => {
   faux.appels = [];
   faux.echecImmediat = false;
 });
+
+function avecFaitNouveau(): Relecture {
+  const affirmation = "j'ai déployé un modèle en production";
+  return {
+    ...relecture(),
+    signalements: [{ ...signalement("a1", affirmation), geste: "fait_nouveau" }],
+    faits_nouveaux: [{ affirmation_id: "a1", texte: affirmation, fiche_id: null, confirme: false }],
+  };
+}
 
 describe("écran de Relecture", () => {
   it("la carte « en préparation » porte un badge qui ouvre la Relecture", async () => {
@@ -407,7 +418,8 @@ describe("écran de Relecture", () => {
 
     await userEvent.click(within(formulaire).getByRole("button", { name: "Confirmer" }));
 
-    await screen.findByText(/Ajouté à la Fiche projet/);
+    await screen.findByText(/Ajouté à la Fiche projet « Détection d'anomalies »/);
+    expect(screen.getByText(/Un modèle tourne en production/)).toBeInTheDocument();
     expect(faux.appels).toContainEqual({
       methode: "POST",
       chemin: `/api/candidatures/${DOSSIER}/signalements/a1/fait-nouveau`,
@@ -428,6 +440,37 @@ describe("écran de Relecture", () => {
 
     expect(screen.queryByRole("form", { name: /Fait nouveau/ })).toBeNull();
     expect(faux.appels.filter((a) => a.chemin.includes("/fait-nouveau") && !a.chemin.endsWith("/apercu"))).toEqual([]);
+  });
+
+  it("un Fait nouveau abandonné se repropose sans recharger l'écran", async () => {
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+    const rapport = await screen.findByRole("region", { name: "Rapport de vérification" });
+    const premier = within(rapport).getByRole("group", { name: /déployé un modèle/ });
+    await userEvent.click(within(premier).getByRole("button", { name: "Fait nouveau" }));
+    const formulaire = await screen.findByRole("form", { name: /Fait nouveau/ });
+    await userEvent.click(within(formulaire).getByRole("button", { name: "Abandonner" }));
+    expect(screen.queryByRole("form", { name: /Fait nouveau/ })).toBeNull();
+
+    await userEvent.click(
+      within(premier).getByRole("button", { name: "Proposer l'ajout à une Fiche projet" }),
+    );
+
+    await screen.findByRole("form", { name: /Fait nouveau/ });
+  });
+
+  it("le formulaire Fait nouveau est masqué pendant un Tour de relecture", async () => {
+    faux.relecture = { ...avecFaitNouveau(), retour_en_cours: "Plus court." };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+
+    await screen.findByRole("region", { name: "Rapport de vérification" });
+    expect(screen.queryByRole("form", { name: /Fait nouveau/ })).toBeNull();
+  });
+
+  it("une proposition reste confirmable une fois la Candidature prête", async () => {
+    faux.relecture = { ...avecFaitNouveau(), etat: "prete" };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
+
+    await screen.findByRole("form", { name: /Fait nouveau/ });
   });
 
   it("après une régénération en échec, le retour est proposé de nouveau", async () => {

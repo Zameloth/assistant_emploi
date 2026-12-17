@@ -26,7 +26,7 @@ from assistant_emploi.depot.fichiers import (
     VarianteCvCommitee,
     ajouter_fait_nouveau,
 )
-from assistant_emploi.depot.port import Depot, EcritureRefusee, Transition
+from assistant_emploi.depot.port import Depot, Transition
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.redaction.dossier import (
     DossierLu,
@@ -282,25 +282,41 @@ def lire_relecture(
 def _faits_nouveaux(
     session: Session, dossier: str, signalements: list[Signalement], fiches: list[FicheProjet]
 ) -> list[PropositionFaitNouveau]:
-    confirmes = set(
-        session.scalars(
-            select(GesteSurSignalement.affirmation_id).where(
+    """Une proposition par signalement au geste Fait nouveau, et par Fait nouveau déjà commité :
+    celle-ci porte le texte et la Fiche tels que Théo les a confirmés."""
+    confirmes = {
+        affirmation_id: (fiche_id, texte)
+        for affirmation_id, fiche_id, texte in session.execute(
+            select(
+                GesteSurSignalement.affirmation_id,
+                GesteSurSignalement.ajout_fiche_id,
+                GesteSurSignalement.ajout_texte,
+            ).where(
                 GesteSurSignalement.dossier == dossier,
                 GesteSurSignalement.ajout_confirme_le.is_not(None),
             )
         )
-    )
+    }
     ids = {f.id for f in fiches}
-    return [
-        PropositionFaitNouveau(
-            affirmation_id=s.id,
-            texte=s.affirmation,
-            fiche_id=s.fiche_id if s.fiche_id in ids else None,
-            confirme=s.id in confirmes,
-        )
-        for s in signalements
-        if s.geste == "fait_nouveau" or s.id in confirmes
-    ]
+    propositions = []
+    for s in signalements:
+        if s.id in confirmes:
+            fiche_id, texte = confirmes[s.id]
+            propositions.append(
+                PropositionFaitNouveau(
+                    affirmation_id=s.id, texte=texte, fiche_id=fiche_id, confirme=True
+                )
+            )
+        elif s.geste == "fait_nouveau":
+            propositions.append(
+                PropositionFaitNouveau(
+                    affirmation_id=s.id,
+                    texte=s.affirmation,
+                    fiche_id=s.fiche_id if s.fiche_id in ids else None,
+                    confirme=False,
+                )
+            )
+    return propositions
 
 
 def _a_regarder(lu: DossierLu) -> list[Affirmation]:
@@ -495,18 +511,15 @@ def decider_interdit(
 
 
 def _proposition_de_fait_nouveau(
-    session: Session, dossier: str, affirmation_id: str
+    session: Session, dossier: str, affirmation_id: str, *, verrouiller: bool = True
 ) -> GesteSurSignalement:
-    """Le geste Fait nouveau d'un signalement, verrouillé : la proposition d'ajout à une Fiche
-    projet. Lève `PropositionInconnue` sans ce geste."""
-    geste = session.scalars(
-        select(GesteSurSignalement)
-        .where(
-            GesteSurSignalement.dossier == dossier,
-            GesteSurSignalement.affirmation_id == affirmation_id,
-        )
-        .with_for_update()
-    ).one_or_none()
+    """Le geste Fait nouveau d'un signalement : la proposition d'ajout à une Fiche projet,
+    verrouillée pour la confirmer. Lève `PropositionInconnue` sans ce geste."""
+    requete = select(GesteSurSignalement).where(
+        GesteSurSignalement.dossier == dossier,
+        GesteSurSignalement.affirmation_id == affirmation_id,
+    )
+    geste = session.scalars(requete.with_for_update() if verrouiller else requete).one_or_none()
     if geste is None or geste.geste != "fait_nouveau":
         raise PropositionInconnue(f"aucun Fait nouveau sur le signalement {affirmation_id}")
     return geste
@@ -516,14 +529,13 @@ def apercu_fait_nouveau(
     session: Session, depot: Depot, dossier: str, affirmation_id: str, fiche_id: str, texte: str
 ) -> str:
     """Le diff unifié que la confirmation ferait à la Fiche projet ; vide si le fait y figure
-    déjà. Ne lit que le Dépôt : rien n'est écrit. Lève `PropositionInconnue` (pas de geste Fait
-    nouveau sur ce signalement) ou `EcritureRefusee` (texte vide, Fiche inexistante)."""
-    _proposition_de_fait_nouveau(session, dossier, affirmation_id)
-    if not texte.strip():
-        raise EcritureRefusee("fait nouveau vide")
+    déjà. Ne lit que le Dépôt, sans verrou : rien n'est écrit. Les contrôles d'écriture
+    (texte vide…) restent ceux du Dépôt, à la confirmation. Lève `PropositionInconnue` (pas de
+    geste Fait nouveau sur ce signalement) ou `PropositionRefusee` (Fiche inexistante)."""
+    _proposition_de_fait_nouveau(session, dossier, affirmation_id, verrouiller=False)
     fiche = next((f for f in depot.fiches_projet() if f.id == fiche_id), None)
     if fiche is None:
-        raise EcritureRefusee(f"aucune Fiche projet {fiche_id!r}")
+        raise PropositionRefusee(f"aucune Fiche projet {fiche_id!r}")
     nouvelle = ajouter_fait_nouveau(fiche.texte, texte)
     chemin = f"projets/{fiche.id}.md"
     return "".join(
@@ -550,23 +562,21 @@ def confirmer_fait_nouveau(
     ajoute le texte retouché à la Fiche projet choisie, en un commit, avant la base (une
     confirmation reprise après un échec de la base ne le réécrit pas). La Passe de vérification
     du Dossier est ensuite à relancer, forcée : les Fiches projet ont changé sous des
-    brouillons inchangés (`DossierEnBase.passe_forcee`) ; l'appelant la met en file. La Fiche
+    brouillons inchangés (`DossierEnBase.version_fiches`) ; l'appelant la met en file. La Fiche
     est celle du Dépôt, pas forcément celle de la citation. Lève `PropositionInconnue` (pas de
-    geste Fait nouveau), `PropositionRefusee` (déjà confirmée, texte vide) ou les erreurs
+    geste Fait nouveau), `PropositionRefusee` (déjà confirmée) ou les erreurs
     d'écriture du Dépôt (`EcritureRefusee` : Fiche inexistante). L'appelant valide la session."""
     geste = _proposition_de_fait_nouveau(session, dossier, affirmation_id)
     if geste.ajout_confirme_le is not None:
         raise PropositionRefusee(f"le Fait nouveau de {affirmation_id} est déjà confirmé")
     texte = texte.strip()
-    if not texte:
-        raise PropositionRefusee("le texte du Fait nouveau est vide")
     depot.ajouter_fait_nouveau(fiche_id, texte)
     geste.ajout_fiche_id = fiche_id
     geste.ajout_texte = texte
     geste.ajout_confirme_le = moment.astimezone(UTC)
     ligne = session.get(DossierEnBase, dossier, with_for_update=True)
     if ligne is not None:
-        ligne.passe_forcee = True
+        ligne.version_fiches += 1
 
 
 def abandonner(session: Session, depot: Depot, dossier: str, horloge: Horloge) -> None:
@@ -702,6 +712,8 @@ def _motifs_de_refus(
         motifs.append(
             "la Passe de vérification ne porte pas sur les brouillons actuels : la relancer"
         )
+    elif lu.passe_forcee:
+        motifs.append("Passe de vérification à relancer : une Fiche projet a changé")
     for document, libelle in LIBELLES.items():
         if not getattr(pdf, document):
             motifs.append(f"PDF non compilé : {libelle}")
@@ -753,7 +765,8 @@ def enregistrer_geste(
 ) -> None:
     """Enregistre (ou remplace) le geste de Théo sur un signalement de la dernière passe, tant
     que la Candidature est en préparation, en un upsert : deux premiers gestes simultanés ne
-    se heurtent pas. Lève `RelectureTerminee`, `DossierInconnu` ou `SignalementInconnu`.
+    se heurtent pas. Lève `RelectureTerminee`, `DossierInconnu`, `SignalementInconnu` ou
+    `PropositionRefusee` (le Fait nouveau est déjà commité : son geste ne change plus).
     L'appelant valide la session."""
     verifier_en_preparation(depot, dossier)
     lu = lire_dossier(session, dossier)
@@ -763,7 +776,25 @@ def enregistrer_geste(
     signalement = next((a for a in _a_regarder(lu) if a.id == affirmation_id), None)
     if signalement is None or (passe is None and signalement.statut != StatutAffirmation.NEGATION):
         raise SignalementInconnu(f"aucun signalement {affirmation_id} dans la passe de {dossier}")
+    if geste != "fait_nouveau" and _fait_nouveau_commite(session, dossier, affirmation_id):
+        raise PropositionRefusee(
+            f"le Fait nouveau de {affirmation_id} est déjà dans une Fiche projet : "
+            "son geste ne change plus"
+        )
     inscrire_geste(session, dossier, passe, signalement, geste, moment=moment)
+
+
+def _fait_nouveau_commite(session: Session, dossier: str, affirmation_id: str) -> bool:
+    return (
+        session.scalar(
+            select(GesteSurSignalement.id).where(
+                GesteSurSignalement.dossier == dossier,
+                GesteSurSignalement.affirmation_id == affirmation_id,
+                GesteSurSignalement.ajout_confirme_le.is_not(None),
+            )
+        )
+        is not None
+    )
 
 
 def inscrire_geste(

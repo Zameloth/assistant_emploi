@@ -906,6 +906,12 @@ def test_un_tour_sans_proposition_d_interdit_n_a_rien_a_decider(client, preparer
     assert _relecture(client, dossier)["interdits_proposes"] == []
 
 
+def _tete_message(clone: Path) -> str:
+    return subprocess.run(
+        ["git", "log", "-1", "--format=%s"], cwd=clone, check=True, capture_output=True, text=True
+    ).stdout
+
+
 def _tete(clone: Path) -> str:
     return subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=clone, check=True, capture_output=True, text=True
@@ -1069,10 +1075,12 @@ def test_un_fait_nouveau_confirme_est_commite_sur_la_fiche_choisie_et_remet_la_p
     )
     assert (clone / "projets" / f"{FICHE}.md").read_text() == prechoisie
     assert _tete_message(clone).startswith(f"Fiche projet {AUTRE_FICHE} : fait")
-    assert _faits_nouveaux(client, dossier)[0]["confirme"] is True
+    assert _faits_nouveaux(client, dossier) == [
+        {"affirmation_id": "a1", "texte": FAIT, "fiche_id": AUTRE_FICHE, "confirme": True}
+    ]
     assert _travaux(file_de_travaux) == [("redaction.verifier_dossier", {"dossier": dossier})]
     with Session(engine) as session:
-        assert session.get_one(DossierEnBase, dossier).passe_forcee is True
+        assert session.get_one(DossierEnBase, dossier).version_fiches == 1
         [geste] = session.query(GesteSurSignalement).all()
         assert (geste.geste, geste.ajout_fiche_id, geste.ajout_texte) == (
             "fait_nouveau",
@@ -1123,8 +1131,8 @@ def test_un_fait_nouveau_pour_une_fiche_inexistante_est_refuse(
     _geste(client, dossier, "a1", "fait_nouveau")
     tete = _tete(clone)
 
-    assert _confirmer(client, dossier, "inconnue", FAIT).status_code in (409, 422)
-    assert _apercu(client, dossier, "inconnue", FAIT).status_code in (409, 422)
+    assert _confirmer(client, dossier, "inconnue", FAIT).status_code == 409
+    assert _apercu(client, dossier, "inconnue", FAIT).status_code == 409
 
     assert _tete(clone) == tete
     assert _travaux(file_de_travaux) == []
@@ -1146,7 +1154,40 @@ def test_sans_geste_fait_nouveau_il_n_y_a_pas_de_proposition_a_confirmer(
     assert _tete(clone) == tete
 
 
-def _tete_message(clone: Path) -> str:
-    return subprocess.run(
-        ["git", "log", "-1", "--format=%s"], cwd=clone, check=True, capture_output=True, text=True
-    ).stdout
+def test_le_geste_d_un_fait_nouveau_deja_commite_ne_se_change_plus(client, preparer):
+    dossier = preparer(affirmations=(CITEE,))
+    _geste(client, dossier, "a1", "fait_nouveau")
+    _confirmer(client, dossier, FICHE, FAIT)
+
+    assert _geste(client, dossier, "a1", "faux_signalement").status_code == 409
+    assert _geste(client, dossier, "a1", "fait_nouveau").status_code == 204
+
+    [signalement] = _relecture(client, dossier)["signalements"]
+    assert signalement["geste"] == "fait_nouveau"
+
+
+def test_apres_un_fait_nouveau_confirme_prete_attend_la_passe_forcee(client, preparer):
+    dossier = preparer(affirmations=(CITEE,))
+    _geste(client, dossier, "a1", "fait_nouveau")
+    assert _relecture(client, dossier)["prete_possible"] is True
+
+    _confirmer(client, dossier, FICHE, FAIT)
+
+    relecture = _relecture(client, dossier)
+    assert relecture["prete_possible"] is False
+    assert relecture["motifs_de_refus"] == [
+        "Passe de vérification à relancer : une Fiche projet a changé"
+    ]
+    assert client.post(f"/api/candidatures/{dossier}/prete").status_code == 409
+
+
+def test_une_proposition_reste_confirmable_apres_marquer_prete(client, preparer, depot, clone):
+    dossier = preparer(affirmations=(CITEE,))
+    _geste(client, dossier, "a1", "fait_nouveau")
+    assert client.post(f"/api/candidatures/{dossier}/prete").status_code == 204
+    assert [f["confirme"] for f in _faits_nouveaux(client, dossier)] == [False]
+
+    assert _confirmer(client, dossier, FICHE, FAIT).status_code == 204
+
+    assert f"- {FAIT}\n" in (clone / "projets" / f"{FICHE}.md").read_text()
+    assert [f["confirme"] for f in _faits_nouveaux(client, dossier)] == [True]

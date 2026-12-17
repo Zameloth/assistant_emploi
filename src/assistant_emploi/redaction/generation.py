@@ -220,6 +220,7 @@ class GenerateurDossier:
         if deja.statut == "pret_a_relire":
             return deja
         offre_id, offre = await asyncio.to_thread(self._offre, dossier)
+        version = deja.version_fiches
         try:
             contexte, redaction, rapport = await self._rediger_et_verifier(dossier, offre_id, offre)
         except ERREURS_TRANSITOIRES as erreur:
@@ -232,7 +233,7 @@ class GenerateurDossier:
             return await asyncio.to_thread(self._echouer, dossier, erreur)
         passe = await self._passer(dossier, contexte, redaction.brouillons)
         lu = await asyncio.to_thread(
-            self._enregistrer, dossier, offre, contexte, redaction, rapport, passe
+            self._enregistrer, dossier, offre, contexte, redaction, rapport, passe, version
         )
         await asyncio.to_thread(self._notifier, lu, offre, "Dossier prêt à relire")
         return lu
@@ -245,7 +246,7 @@ class GenerateurDossier:
         La Passe (un appel LLM) ne tourne pas si elle a réussi sur ces mêmes brouillons
         (`DossierLu.passe_a_jour`, sans échec depuis) : son rapport est gardé. Seuls les
         brouillons en décident : un changement des Fiches projet ou du CLAUDE.md ne la relance pas.
-        `forcer_la_passe` (ou `DossierLu.passe_forcee`, que pose un Fait nouveau confirmé, #115)
+        `forcer_la_passe` (ou `DossierLu.passe_forcee`, due à un Fait nouveau confirmé, #115)
         la relance quand même : les Fiches projet ont changé sous des brouillons inchangés.
 
         Ne fait rien, et rend le Dossier tel quel, hors d'un Dossier « prêt à relire » dont
@@ -259,6 +260,7 @@ class GenerateurDossier:
         lu = await asyncio.to_thread(self._lire, dossier)
         if lu.statut != "pret_a_relire":
             return lu
+        version = lu.version_fiches  # lue avant les Fiches : voir `version_fiches_passe`
         suivi = await asyncio.to_thread(self._depot.suivi, dossier)
         if suivi.etat != "en_preparation":
             return lu
@@ -285,7 +287,7 @@ class GenerateurDossier:
         else:
             passe = await self._passer(dossier, contexte, brouillons)
         lu = await asyncio.to_thread(
-            self._enregistrer_les_rapports, dossier, brouillons, rapport, passe
+            self._enregistrer_les_rapports, dossier, brouillons, rapport, passe, version
         )
         if isinstance(passe, ERREURS_TRANSITOIRES):
             raise PasseAReprendre(dossier) from passe
@@ -356,7 +358,15 @@ class GenerateurDossier:
                 self._clore_le_tour, dossier, demande, cause(erreur), remise
             )
         resultat = await asyncio.to_thread(
-            self._enregistrer_le_tour, dossier, demande, tour, contexte, redaction, rapport, passe
+            self._enregistrer_le_tour,
+            dossier,
+            demande,
+            tour,
+            contexte,
+            redaction,
+            rapport,
+            passe,
+            lu.version_fiches,
         )
         if resultat is None:
             await asyncio.to_thread(self._restaurer, dossier, avant, lu.langue)
@@ -476,6 +486,7 @@ class GenerateurDossier:
         redaction: _Redaction,
         rapport: RapportVerification,
         passe: RapportPasse | BaseException,
+        version_fiches: int,
     ) -> DossierLu:
         maintenant = self._horloge.maintenant().astimezone(UTC)
         with Session(self._engine) as session, session.begin():
@@ -486,7 +497,9 @@ class GenerateurDossier:
             ligne.langue = offre.langue
             base = variante_cv_de_base(redaction.brouillons.cv, contexte.variantes_cv)
             ligne.variante_cv_de_base = base.chemin if base else None
-            self._noter_la_redaction(session, ligne, contexte, redaction, rapport, passe)
+            self._noter_la_redaction(
+                session, ligne, contexte, redaction, rapport, passe, version_fiches
+            )
         return self._lire(dossier)
 
     def _noter_la_redaction(
@@ -497,6 +510,7 @@ class GenerateurDossier:
         redaction: _Redaction,
         rapport: RapportVerification,
         passe: RapportPasse | BaseException,
+        version_fiches: int,
     ) -> None:
         """Ce que la génération et le Tour de relecture enregistrent de la même façon : les
         brouillons, le premier jet, la trace, les rapports, la sortie de l'agent (les décisions
@@ -509,7 +523,7 @@ class GenerateurDossier:
         ligne.premier_jet = premier_jet(brouillons).model_dump()
         ligne.trace = redaction.trace
         ligne.rapport = rapport.model_dump(mode="json")
-        _noter_la_passe(ligne, brouillons, passe)
+        _noter_la_passe(ligne, brouillons, passe, version_fiches)
         ligne.justifications = redaction.sortie.justifications
         ligne.decisions_surcharges = None
         ligne.citations = [c.model_dump() for c in redaction.sortie.citations]
@@ -527,6 +541,7 @@ class GenerateurDossier:
         redaction: _Redaction,
         rapport: RapportVerification,
         passe: RapportPasse | BaseException,
+        version_fiches: int,
     ) -> tuple[DossierLu, bool] | None:
         """Enregistre le Tour de relecture et la nouvelle version, si la demande est toujours
         la dernière ; sinon rien, et `None`. Le booléen dit si un tour a été compté : une
@@ -578,7 +593,9 @@ class GenerateurDossier:
             ligne.version_relue = None
             ligne.erreur_tour = None
             ligne.retour_en_echec = None
-            self._noter_la_redaction(session, ligne, contexte, redaction, rapport, passe)
+            self._noter_la_redaction(
+                session, ligne, contexte, redaction, rapport, passe, version_fiches
+            )
         return self._lire(dossier), True
 
     def _clore_le_tour(
@@ -631,11 +648,12 @@ class GenerateurDossier:
         brouillons: Brouillons,
         rapport: RapportVerification,
         passe: RapportPasse | BaseException,
+        version_fiches: int,
     ) -> DossierLu:
         with Session(self._engine) as session, session.begin():
             ligne = session.get_one(DossierEnBase, dossier)
             ligne.rapport = rapport.model_dump(mode="json")
-            _noter_la_passe(ligne, brouillons, passe)
+            _noter_la_passe(ligne, brouillons, passe, version_fiches)
         return self._lire(dossier)
 
     def _notifier(self, lu: DossierLu, offre: OffreVisee, titre: str) -> None:
@@ -711,17 +729,22 @@ class GenerateurDossier:
 
 
 def _noter_la_passe(
-    ligne: DossierEnBase, brouillons: Brouillons, passe: RapportPasse | BaseException
+    ligne: DossierEnBase,
+    brouillons: Brouillons,
+    passe: RapportPasse | BaseException,
+    version_fiches: int,
 ) -> None:
-    """Un rapport remplace le précédent, avec l'empreinte des brouillons vérifiés ; un échec
-    garde le précédent, et son empreinte qui le dit périmé, et note sa cause."""
+    """Un rapport remplace le précédent, avec l'empreinte des brouillons vérifiés et la
+    `version_fiches` lue avant ses Fiches (un Fait nouveau confirmé pendant la passe la
+    laisse forcée) ; un échec garde le précédent, et son empreinte qui le dit périmé, et note
+    sa cause."""
     if isinstance(passe, BaseException):
         ligne.erreur_passe = cause(passe)
     else:
         ligne.passe = passe.model_dump(mode="json")
         ligne.empreinte_passe = empreinte_des_brouillons(brouillons)
         ligne.erreur_passe = None
-        ligne.passe_forcee = False
+        ligne.version_fiches_passe = max(ligne.version_fiches_passe, version_fiches)
 
 
 def cause(erreur: BaseException) -> str:
