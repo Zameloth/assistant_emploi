@@ -6,6 +6,7 @@ import { api } from "@/api/client";
 import { QUERY_PC } from "@/components/onglets";
 import {
   AdequationDepliee,
+  couleurDuVerdict,
   EnTeteOffre,
   type Offre,
   TexteDeLOffre,
@@ -277,7 +278,12 @@ export function PageTri() {
               detail={(o) => (
                 <>
                   {o.titre}
-                  {o.adequation?.score != null && ` · ${Math.round(o.adequation.score)}`}
+                  {o.adequation?.score != null && (
+                    <>
+                      {" · "}
+                      <span className={couleurDuVerdict(o)}>{Math.round(o.adequation.score)}</span>
+                    </>
+                  )}
                 </>
               )}
             />

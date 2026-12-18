@@ -113,6 +113,87 @@ describe("pile de Tri", () => {
   });
 });
 
+describe("couleur du Verdict", () => {
+  it("le score et le Verdict de la carte prennent la couleur du Verdict, le libellé restant écrit", async () => {
+    faux.pile = [offre(1, "Pixelia", { verdict: "postuler" })];
+    await afficher("/tri");
+
+    const carte = await screen.findByRole("article", { name: /Pixelia/ });
+
+    expect(within(carte).getByLabelText("Score")).toHaveClass("text-verdict-postuler");
+    expect(within(carte).getByText("Postuler")).toHaveClass("text-verdict-postuler");
+  });
+
+  it.each([
+    ["postuler_sous_condition", "Postuler à condition que…", "text-verdict-condition"],
+    ["passer", "Passer", "text-verdict-passer"],
+  ] as const)("le Verdict « %s » est ambre ou rouge", async (verdict, libelle, classe) => {
+    faux.pile = [offre(1, "Pixelia", { verdict })];
+    await afficher("/tri");
+
+    const carte = await screen.findByRole("article", { name: /Pixelia/ });
+
+    expect(within(carte).getByLabelText("Score")).toHaveClass(classe);
+    expect(within(carte).getByText(libelle)).toHaveClass(classe);
+  });
+
+  it("chaque Critère pondéré est coloré selon son Appréciation, libellé écrit", async () => {
+    const critere = (nom: "stack" | "ambition" | "trajet", appreciation: "colle" | "inconnu" | "coince") => ({
+      critere: nom,
+      appreciation,
+      justification: "…",
+      citations_offre: [],
+      citations_fiches_projet: [],
+    });
+    faux.pile = [
+      offre(1, "Pixelia", {
+        criteres: [critere("stack", "colle"), critere("ambition", "inconnu"), critere("trajet", "coince")],
+      }),
+    ];
+    await afficher("/tri");
+
+    const carte = await screen.findByRole("article", { name: /Pixelia/ });
+
+    expect(within(carte).getByText("Colle")).toHaveClass("text-appreciation-colle");
+    expect(within(carte).getByText("Inconnu")).toHaveClass("text-appreciation-inconnu");
+    expect(within(carte).getByText("Coince")).toHaveClass("text-appreciation-coince");
+  });
+});
+
+describe("couleur du Verdict dans la liste de la pile", () => {
+  it("le score de chaque Offre y prend la couleur de son Verdict", async () => {
+    faux.pile = [
+      offre(1, "Pixelia", { verdict: "postuler", score: 81 }),
+      offre(2, "Cobaltix", { verdict: "passer", score: 12 }),
+    ];
+    await afficher("/tri", 1280);
+
+    const liste = await screen.findByRole("list", { name: "Pile" });
+
+    expect(within(liste).getByText("81")).toHaveClass("text-verdict-postuler");
+    expect(within(liste).getByText("12")).toHaveClass("text-verdict-passer");
+  });
+
+  it("une Offre à l'aveugle n'a aucune couleur, ni sur la carte ni dans la liste", async () => {
+    faux.pile = [
+      { ...offre(1, "Pixelia", { verdict: "passer", score: 12 }), a_l_aveugle: true, adequation: null },
+      // Même si une Adéquation filtrait jusqu'ici, l'Offre à l'aveugle reste neutre.
+      { ...offre(2, "Cobaltix", { verdict: "passer", score: 12 }), a_l_aveugle: true },
+    ];
+    await afficher("/tri", 1280);
+
+    await screen.findByRole("article", { name: /Pixelia/ });
+    const surfaces = [screen.getByRole("list", { name: "Pile" }), screen.getByRole("article")];
+    for (const surface of surfaces) {
+      for (const el of [surface, ...surface.querySelectorAll("*")]) {
+        expect(el.getAttribute("class") ?? "").not.toMatch(/verdict|appreciation/);
+        expect(el.getAttribute("style") ?? "").not.toMatch(/color|background|oklch|rgb|hsl/);
+        expect(el.getAttributeNames().filter((n) => /verdict|couleur|color/i.test(n))).toEqual([]);
+      }
+    }
+  });
+});
+
 describe("gestes et annulation", () => {
   it("« Pas intéressé » passe à l'Offre suivante et n'écrit qu'après les 5 s du toast", async () => {
     const user = horlogeFactice();
@@ -462,7 +543,7 @@ describe("Offre d'alerte à l'aveugle", () => {
     expect(ecrits()).toEqual([]);
     await act(() => vi.advanceTimersByTimeAsync(5100));
 
-    expect(await screen.findByText("31")).toBeInTheDocument();
+    expect(await within(screen.getByRole("article")).findByText("31")).toBeInTheDocument();
     expect(ecrits()).toEqual([{ methode: "POST", chemin: "/api/labels/1", corps: { valeur: "no_go" } }]);
   });
 

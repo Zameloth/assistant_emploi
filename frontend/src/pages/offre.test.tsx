@@ -101,6 +101,40 @@ describe("fiche de l'Offre", () => {
     expect(screen.getByRole("link", { name: "Donner mon Label au Tri" })).toBeInTheDocument();
   });
 
+  it("le Verdict, le score et les Appréciations de la fiche sont colorés", async () => {
+    faux.fiche = fiche({
+      adequation: {
+        ...fiche().adequation!,
+        criteres: [
+          {
+            critere: "stack",
+            appreciation: "coince",
+            justification: "Rien en commun.",
+            citations_offre: [],
+            citations_fiches_projet: [],
+          },
+        ],
+      },
+    });
+    await afficher("/offres/4");
+
+    expect(await screen.findByLabelText("Score")).toHaveClass("text-verdict-condition");
+    expect(screen.getByText("Postuler à condition que…")).toHaveClass("text-verdict-condition");
+    expect(screen.getByText("Coince")).toHaveClass("text-appreciation-coince");
+  });
+
+  it("une Offre à l'aveugle non dévoilée n'a aucune couleur sur sa fiche", async () => {
+    faux.fiche = fiche({ a_l_aveugle: true, adequation: null });
+    const { container } = await afficher("/offres/4");
+
+    await screen.findByRole("heading", { name: "Pixelia" });
+
+    for (const el of container.querySelectorAll("*")) {
+      expect(el.getAttribute("class") ?? "").not.toMatch(/verdict|appreciation/);
+      expect(el.getAttribute("style") ?? "").not.toMatch(/color|background|oklch|rgb|hsl/);
+    }
+  });
+
   it("une Offre écartée montre son Label et son motif, sans les gestes", async () => {
     faux.fiche = fiche({
       decision: "ecartee",

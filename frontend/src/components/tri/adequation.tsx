@@ -12,6 +12,27 @@ const VERDICTS: Record<NonNullable<Adequation["verdict"]>, string> = {
   passer: "Passer",
 };
 
+/** La couleur du Verdict ; la classe est écrite en entier pour que Tailwind la voie. */
+const COULEURS_VERDICT: Record<NonNullable<Adequation["verdict"]>, string> = {
+  postuler: "text-verdict-postuler",
+  postuler_sous_condition: "text-verdict-condition",
+  passer: "text-verdict-passer",
+};
+
+const COULEURS_APPRECIATION = {
+  colle: "text-appreciation-colle",
+  inconnu: "text-appreciation-inconnu",
+  coince: "text-appreciation-coince",
+} as const;
+
+/** La couleur du Verdict d'une Offre ; aucune pour une Offre à l'aveugle, que la couleur trahirait. */
+export function couleurDuVerdict(
+  offre: { a_l_aveugle: boolean; adequation?: Pick<Adequation, "verdict"> | null },
+): string | undefined {
+  const verdict = offre.adequation?.verdict;
+  return offre.a_l_aveugle || !verdict ? undefined : COULEURS_VERDICT[verdict];
+}
+
 const CRITERES: Record<string, string> = {
   nature_technique: "Nature technique",
   ambition: "Ambition",
@@ -49,14 +70,15 @@ export function EnTeteOffre({ offre, alerte }: { offre: OffreResumee; alerte: bo
 
 /** L'Adéquation dépliée : score, Verdict, synthèse, critères et leurs citations. */
 export function AdequationDepliee({ adequation }: { adequation: Adequation }) {
+  const couleur = adequation.verdict ? COULEURS_VERDICT[adequation.verdict] : undefined;
   return (
     <div className="mt-3 flex flex-col gap-3">
       {adequation.verdict && (
         <p className="flex items-baseline gap-3">
-          <span className="text-3xl font-bold" aria-label="Score">
+          <span className={cn("text-3xl font-bold", couleur)} aria-label="Score">
             {adequation.score === null ? "–" : Math.round(adequation.score)}
           </span>
-          <span className="font-medium">{VERDICTS[adequation.verdict]}</span>
+          <span className={cn("font-medium", couleur)}>{VERDICTS[adequation.verdict]}</span>
         </p>
       )}
       {adequation.condition && <p className="text-sm">Condition : {adequation.condition}</p>}
@@ -71,7 +93,9 @@ export function AdequationDepliee({ adequation }: { adequation: Adequation }) {
             <span
               className={cn(
                 "ml-2 text-xs",
-                c.appreciation === "coince" ? "text-destructive" : "text-muted-foreground",
+                typeof c.appreciation === "number"
+                  ? "text-muted-foreground"
+                  : COULEURS_APPRECIATION[c.appreciation],
               )}
             >
               {appreciation(c.appreciation)}
