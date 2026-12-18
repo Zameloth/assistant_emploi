@@ -40,6 +40,13 @@ const COLONNE_DE: Record<Etat, Colonne> = {
   sans_reponse: "Issues",
 };
 
+const ETATS_A_ACTION: Etat[] = ["prete", "en_entretien", "offre_recue"];
+
+/** Une carte demande une action : un Dossier à relire, une Suggestion en attente, ou un état
+ * qui attend Théo (« prête » à envoyer, « en entretien », « offre reçue »). */
+const demandeUneAction = (c: Candidature) =>
+  c.a_relire || c.suggestions_en_attente.length > 0 || ETATS_A_ACTION.includes(c.etat);
+
 function Carte({ candidature }: { candidature: Candidature }) {
   const estUneIssue = COLONNE_DE[candidature.etat] === "Issues";
   return (
@@ -93,6 +100,63 @@ function Carte({ candidature }: { candidature: Candidature }) {
   );
 }
 
+/** Un repli dépliable : son bouton (« N sans action », « Refusée (2) »…) et, ouvert, ses cartes. */
+function Repli({ libelle, cartes }: { libelle: string; cartes: Candidature[] }) {
+  const [depliee, setDepliee] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={depliee}
+        onClick={() => setDepliee(!depliee)}
+        className="mt-2 w-full rounded-md px-2 py-1 text-left text-sm text-muted-foreground hover:bg-muted"
+      >
+        {libelle}
+      </button>
+      {depliee && (
+        <ul className="mt-2 flex flex-col gap-2">
+          {cartes.map((c) => (
+            <Carte key={c.dossier} candidature={c} />
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+/** Les Issues sans action, regroupées par issue, la plus nombreuse d'abord (à égalité, dans
+ * l'ordre de `COLONNE_DE`). */
+function parIssue(cartes: Candidature[]): [Etat, Candidature[]][] {
+  const ordre = Object.keys(COLONNE_DE) as Etat[];
+  return ordre
+    .map((etat): [Etat, Candidature[]] => [etat, cartes.filter((c) => c.etat === etat)])
+    .filter(([, groupe]) => groupe.length > 0)
+    .sort((a, b) => b[1].length - a[1].length);
+}
+
+/** Les cartes d'une colonne : celles qui demandent une action restent affichées ; les autres se
+ * replient en « N sans action » (dans Issues : un compte par issue). */
+function CartesDeColonne({ nom, cartes }: { nom: Colonne; cartes: Candidature[] }) {
+  const aAction = cartes.filter(demandeUneAction);
+  const sansAction = cartes.filter((c) => !demandeUneAction(c));
+  return (
+    <>
+      <ul className="flex flex-col gap-2">
+        {aAction.map((c) => (
+          <Carte key={c.dossier} candidature={c} />
+        ))}
+      </ul>
+      {nom === "Issues"
+        ? parIssue(sansAction).map(([etat, groupe]) => (
+            <Repli key={etat} libelle={`${LIBELLES_ETAT[etat]} (${groupe.length})`} cartes={groupe} />
+          ))
+        : sansAction.length > 0 && (
+            <Repli libelle={`${sansAction.length} sans action`} cartes={sansAction} />
+          )}
+    </>
+  );
+}
+
 export function PageCandidatures() {
   const candidatures = useQuery({
     queryKey: ["candidatures"],
@@ -116,7 +180,9 @@ export function PageCandidatures() {
         </div>
         {nouvelle && <NouvelleCandidature onFerme={() => setNouvelle(false)} />}
         <div className="mt-4 flex gap-3 overflow-x-auto" data-pipeline>
-          {COLONNES.map((nom) => (
+          {COLONNES.map((nom) => {
+            const cartes = (candidatures.data ?? []).filter((c) => COLONNE_DE[c.etat] === nom);
+            return (
             <section
               key={nom}
               aria-label={nom}
@@ -126,16 +192,11 @@ export function PageCandidatures() {
                 surPc ? "min-w-44 flex-1" : "w-72 shrink-0",
               )}
             >
-              <h2 className="mb-2 text-sm font-semibold">{nom}</h2>
-              <ul className="flex flex-col gap-2">
-                {candidatures.data
-                  ?.filter((c) => COLONNE_DE[c.etat] === nom)
-                  .map((c) => (
-                    <Carte key={c.dossier} candidature={c} />
-                  ))}
-              </ul>
+              <h2 className="mb-2 text-sm font-semibold">{`${nom} (${cartes.length})`}</h2>
+              <CartesDeColonne nom={nom} cartes={cartes} />
             </section>
-          ))}
+            );
+          })}
         </div>
       </section>
       {dossier &&
