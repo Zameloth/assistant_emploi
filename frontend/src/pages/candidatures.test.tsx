@@ -70,11 +70,13 @@ beforeEach(() => {
 
 describe("onglet Candidatures", () => {
   it("range chaque Candidature dans la colonne de son état, les Issues dans une seule", async () => {
+    // Une Suggestion en attente garde chaque carte affichée, hors des replis.
+    const suggestions_en_attente = [{ id: 1, type: "relance" as const }];
     faux.candidatures = [
-      candidature("A_1", "en_preparation", "Brumeval"),
-      candidature("B_1", "envoyee", "Cobaltix"),
-      candidature("C_1", "refusee", "Dunalis"),
-      candidature("D_1", "sans_reponse", "Embrun"),
+      candidature("A_1", "en_preparation", "Brumeval", { suggestions_en_attente }),
+      candidature("B_1", "envoyee", "Cobaltix", { suggestions_en_attente }),
+      candidature("C_1", "refusee", "Dunalis", { suggestions_en_attente }),
+      candidature("D_1", "sans_reponse", "Embrun", { suggestions_en_attente }),
     ];
     await afficher("/candidatures");
 
@@ -85,6 +87,100 @@ describe("onglet Candidatures", () => {
     expect(within(colonne("Issues")).getByText("Dunalis")).toBeInTheDocument();
     expect(within(colonne("Issues")).getByText("Embrun")).toBeInTheDocument();
     expect(within(colonne("Prête")).queryByRole("listitem")).not.toBeInTheDocument();
+  });
+
+  it("chaque colonne affiche son compte dans son en-tête", async () => {
+    faux.candidatures = [
+      candidature("A_1", "envoyee", "Brumeval"),
+      candidature("B_1", "envoyee", "Cobaltix"),
+      candidature("C_1", "refusee", "Dunalis"),
+    ];
+    await afficher("/candidatures");
+
+    await screen.findByRole("heading", { name: "Envoyée (2)" });
+    const colonne = (nom: string) => screen.getByRole("region", { name: nom });
+    expect(within(colonne("En préparation")).getByRole("heading")).toHaveTextContent(
+      "En préparation (0)",
+    );
+    expect(within(colonne("Issues")).getByRole("heading")).toHaveTextContent("Issues (1)");
+  });
+
+  it("les cartes qui demandent une action restent affichées, les autres se replient et se déplient", async () => {
+    faux.candidatures = [
+      candidature("A_1", "en_preparation", "Brumeval", { a_relire: true }),
+      candidature("B_1", "en_preparation", "Cobaltix"),
+      candidature("C_1", "en_preparation", "Dunalis"),
+      candidature("D_1", "prete", "Embrun"),
+      candidature("E_1", "envoyee", "Fluvia", { suggestions_en_attente: [{ id: 1, type: "relance" }] }),
+      candidature("F_1", "envoyee", "Gaudrix"),
+      candidature("G_1", "en_entretien", "Hexalis"),
+      candidature("H_1", "offre_recue", "Ivoria"),
+    ];
+    await afficher("/candidatures");
+
+    await screen.findByText("Brumeval");
+    const colonne = (nom: string) => screen.getByRole("region", { name: nom });
+    for (const [nom, entreprise] of [
+      ["En préparation", "Brumeval"],
+      ["Prête", "Embrun"],
+      ["Envoyée", "Fluvia"],
+      ["En entretien", "Hexalis"],
+      ["Offre reçue", "Ivoria"],
+    ]) {
+      expect(within(colonne(nom)).getByText(entreprise)).toBeInTheDocument();
+    }
+    expect(screen.queryByText("Cobaltix")).not.toBeInTheDocument();
+    expect(screen.queryByText("Gaudrix")).not.toBeInTheDocument();
+    // Le compte de l'en-tête reste celui de toute la colonne.
+    expect(screen.getByRole("heading", { name: "En préparation (3)" })).toBeInTheDocument();
+
+    const replie = within(colonne("En préparation")).getByRole("button", { name: "2 sans action" });
+    expect(replie).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(replie);
+
+    expect(replie).toHaveAttribute("aria-expanded", "true");
+    expect(within(colonne("En préparation")).getByText("Cobaltix")).toBeInTheDocument();
+    expect(within(colonne("En préparation")).getByText("Dunalis")).toBeInTheDocument();
+    expect(screen.queryByText("Gaudrix")).not.toBeInTheDocument();
+    await userEvent.click(replie);
+    expect(screen.queryByText("Cobaltix")).not.toBeInTheDocument();
+    expect(within(colonne("Prête")).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("la colonne Issues n'affiche que ses comptes par issue, chacun dépliable", async () => {
+    faux.candidatures = [
+      candidature("A_1", "refusee", "Brumeval"),
+      candidature("B_1", "refusee", "Cobaltix"),
+      candidature("C_1", "sans_reponse", "Dunalis"),
+      candidature("D_1", "abandonnee", "Embrun"),
+      candidature("E_1", "refusee", "Fluvia", {
+        suggestions_en_attente: [{ id: 3, type: "reouverture" }],
+      }),
+    ];
+    await afficher("/candidatures");
+
+    const issues = await screen.findByRole("region", { name: "Issues" });
+    expect(within(issues).getByRole("heading")).toHaveTextContent("Issues (5)");
+    // Une Issue avec une Suggestion en attente (réouverture…) reste affichée.
+    expect(within(issues).getByText("Fluvia")).toBeInTheDocument();
+    for (const replie of ["Brumeval", "Cobaltix", "Dunalis", "Embrun"]) {
+      expect(screen.queryByText(replie)).not.toBeInTheDocument();
+    }
+    // Les comptes par issue, du plus nombreux au moins nombreux.
+    expect(within(issues).getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Refusée (2)",
+      "Abandonnée (1)",
+      "Sans réponse (1)",
+    ]);
+
+    const refusee = within(issues).getByRole("button", { name: "Refusée (2)" });
+    expect(refusee).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(refusee);
+
+    expect(refusee).toHaveAttribute("aria-expanded", "true");
+    expect(within(issues).getByText("Brumeval")).toBeInTheDocument();
+    expect(within(issues).getByText("Cobaltix")).toBeInTheDocument();
+    expect(screen.queryByText("Dunalis")).not.toBeInTheDocument();
   });
 
   it("affiche en badge les Suggestions en attente sur la carte", async () => {
@@ -108,6 +204,7 @@ describe("onglet Candidatures", () => {
         name: "Suggestion en attente : Passer à « sans réponse »",
       }),
     ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "1 sans action" }));
     const autre = screen.getByText("Cobaltix").closest("li") as HTMLElement;
     expect(within(autre).queryByRole("note")).not.toBeInTheDocument();
   });
@@ -160,7 +257,10 @@ describe("onglet Candidatures", () => {
     await userEvent.click(screen.getByRole("button", { name: "Créer" }));
 
     const colonne = screen.getByRole("region", { name: "En préparation" });
-    expect(await within(colonne).findByText("Nouvelle")).toBeInTheDocument();
+    // Sans action, la nouvelle carte est repliée : le compte de la colonne la compte déjà.
+    await userEvent.click(await within(colonne).findByRole("button", { name: "1 sans action" }));
+    expect(within(colonne).getByText("Nouvelle")).toBeInTheDocument();
+    expect(within(colonne).getByRole("heading")).toHaveTextContent("En préparation (1)");
     expect(faux.appels).toContainEqual({
       methode: "POST",
       chemin: "/api/candidatures",
@@ -307,9 +407,10 @@ describe("onglet Candidatures", () => {
   });
 
   it("la carte d'une Issue dit laquelle", async () => {
+    const suggestions_en_attente = [{ id: 1, type: "reouverture" as const }];
     faux.candidatures = [
-      candidature("A_1", "refusee", "Brumeval"),
-      candidature("B_1", "sans_reponse", "Cobaltix"),
+      candidature("A_1", "refusee", "Brumeval", { suggestions_en_attente }),
+      candidature("B_1", "sans_reponse", "Cobaltix", { suggestions_en_attente }),
       candidature("C_1", "envoyee", "Dunalis"),
     ];
     await afficher("/candidatures");

@@ -74,6 +74,26 @@ test("ouvrir une carte affiche son journal et son action en attente", async ({ p
   await expect(panneau).toHaveCount(0);
 });
 
+test("les cartes sans action se replient, les Issues se comptent et se déplient", async ({
+  page,
+}) => {
+  await simulerApi(page);
+  await page.goto("/candidatures");
+
+  await expect(page.getByRole("heading", { name: "Envoyée (1)" })).toBeVisible();
+  // Brumeval a une Suggestion en attente : affichée. Cobaltix et Dunalis, sans action : repliées.
+  await expect(page.getByRole("link", { name: /Brumeval/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Cobaltix/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /Dunalis/ })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "1 sans action" }).click();
+  await expect(page.getByRole("link", { name: /Cobaltix/ })).toBeVisible();
+
+  const issues = page.getByRole("region", { name: "Issues" });
+  await issues.getByRole("button", { name: "Refusée (1)" }).click();
+  await expect(issues.getByRole("link", { name: /Dunalis/ })).toBeVisible();
+});
+
 test("créer une Candidature à la main depuis une URL l'ajoute au pipeline", async ({ page }) => {
   const creations = await simulerApi(page);
   await page.goto("/candidatures");
@@ -82,9 +102,11 @@ test("créer une Candidature à la main depuis une URL l'ajoute au pipeline", as
   await page.getByLabel("URL de l'Offre").fill("https://example.com/pixelia/1");
   await page.getByRole("button", { name: "Créer" }).click();
 
-  await expect(
-    page.getByRole("region", { name: "En préparation" }).getByText("Pixelia"),
-  ).toBeVisible();
+  // Sans action, la nouvelle carte est repliée avec Cobaltix : le compte la compte déjà.
+  const colonne = page.getByRole("region", { name: "En préparation" });
+  await expect(colonne.getByRole("heading", { name: "En préparation (2)" })).toBeVisible();
+  await colonne.getByRole("button", { name: "2 sans action" }).click();
+  await expect(colonne.getByText("Pixelia")).toBeVisible();
   expect(creations).toEqual([
     { url: "https://example.com/pixelia/1", entreprise: "", titre: "", ville: "" },
   ]);
@@ -96,6 +118,7 @@ test("les badges des actions en attente s'affichent sur les cartes", async ({ pa
 
   const brumeval = page.getByRole("link", { name: /Brumeval/ });
   await expect(brumeval.getByRole("note", { name: "Suggestion en attente : Relance" })).toBeVisible();
+  await page.getByRole("button", { name: "1 sans action" }).click();
   await expect(page.getByRole("link", { name: /Cobaltix/ }).getByRole("note")).toHaveCount(0);
 });
 

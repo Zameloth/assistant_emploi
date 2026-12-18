@@ -21,7 +21,7 @@ import {
   LIBELLES_LABEL,
   RACCOURCIS_LABEL,
 } from "@/components/tri/labels";
-import { Jauge, ListeDePile, useClavierDePile } from "@/components/tri/pile";
+import { dispositionDePile, Jauge, ListeDePile, useClavierDePile } from "@/components/tri/pile";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 
@@ -100,6 +100,7 @@ function Labellisation({
   setFaits: Dispatch<SetStateAction<Faits>>;
 }) {
   const surPc = useMediaQuery(QUERY_PC);
+  const disposition = dispositionDePile(surPc);
   const queryClient = useQueryClient();
   const [choisie, setChoisie] = useState<number | null>(null);
   const [motifPour, setMotifPour] = useState<{
@@ -177,7 +178,7 @@ function Labellisation({
         </p>
       )}
       {courante ? (
-        <div className={cn(surPc && "grid grid-cols-[16rem_1fr] items-start gap-4")}>
+        <div className={disposition.grille}>
           {surPc && (
             <ListeDePile
               pile={pile}
@@ -186,7 +187,7 @@ function Labellisation({
               detail={(o) => o.titre}
             />
           )}
-          <div className="flex flex-col gap-3">
+          <div data-defilement="carte" className={disposition.carte}>
             <AnimatePresence mode="popLayout" initial={false}>
               <Carte
                 key={courante.id}
@@ -308,7 +309,10 @@ type Mode = "labellisation" | "coherence";
 
 /** Le chargement de la page : une seule lecture, dont la pile est figée pour la séance. */
 export function PageLabels() {
+  const surPc = useMediaQuery(QUERY_PC);
   const [mode, setMode] = useState<Mode>("labellisation");
+  // Seule la Labellisation a une pile : la Cohérence reste une page qui défile d'un bloc.
+  const disposition = dispositionDePile(surPc && mode === "labellisation");
   const [faits, setFaits] = useState<Faits>([]);
   // Sans cache : revenir sur la page relit le golden set, donc la pile à jour.
   const labels = useQuery({
@@ -323,7 +327,7 @@ export function PageLabels() {
   if (pile === null && labels.data) setPile(labels.data.pile);
 
   return (
-    <section className="flex flex-col gap-4 p-4">
+    <section className={disposition.cadre}>
       <h1 className="text-2xl font-semibold">Labels</h1>
       <div role="group" aria-label="Mode" className="flex gap-2">
         {(

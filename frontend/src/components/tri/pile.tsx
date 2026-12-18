@@ -34,9 +34,24 @@ export function Jauge({
   );
 }
 
+/**
+ * Les classes d'une page à pile. Avec `defilementSepare` (sur PC), l'en-tête reste fixe et la pile
+ * et la carte défilent chacune dans leur zone, à hauteur d'écran ; sinon (téléphone), la page
+ * défile d'un bloc.
+ */
+export const dispositionDePile = (defilementSepare: boolean) => ({
+  cadre: cn("flex flex-col gap-4 p-4", defilementSepare && "h-dvh"),
+  grille: cn(
+    defilementSepare &&
+      "grid min-h-48 flex-1 grid-cols-[16rem_1fr] grid-rows-[minmax(0,1fr)] gap-4",
+  ),
+  carte: cn("flex flex-col gap-3", defilementSepare && "min-h-0 overflow-y-auto"),
+});
+
 type OffreDeLaListe = { id: number; entreprise: string };
 
-/** La liste de la pile, sur PC : l'Offre courante en gras, `detail` sous son entreprise. */
+/** La liste de la pile, sur PC : l'Offre courante en gras, `detail` sous son entreprise. Elle défile
+ * dans sa propre zone. */
 export function ListeDePile<O extends OffreDeLaListe>({
   pile,
   courante,
@@ -52,6 +67,7 @@ export function ListeDePile<O extends OffreDeLaListe>({
   avant?: (offre: O) => ReactNode;
 }) {
   return (
+    <div data-defilement="pile" className="min-h-0 overflow-y-auto">
     <ul aria-label="Pile" className="flex flex-col gap-1">
       {pile.map((o) => (
         <li key={o.id}>
@@ -71,6 +87,7 @@ export function ListeDePile<O extends OffreDeLaListe>({
         </li>
       ))}
     </ul>
+    </div>
   );
 }
 

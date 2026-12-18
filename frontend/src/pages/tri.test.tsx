@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import type { components } from "@/api/schema";
-import { afficher } from "@/test-utils";
+import { afficher, expectSansCouleur } from "@/test-utils";
 
 type Offre = components["schemas"]["OffreDuTri"];
 
@@ -110,6 +110,120 @@ describe("pile de Tri", () => {
     expect(screen.queryByRole("article", { name: /Cobaltix/ })).not.toBeInTheDocument();
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "0 sur 2");
     expect(screen.getByText("0/2")).toBeVisible();
+  });
+});
+
+describe("couleur du Verdict", () => {
+  it("le score et le Verdict de la carte prennent la couleur du Verdict, le libellé restant écrit", async () => {
+    faux.pile = [offre(1, "Pixelia", { verdict: "postuler" })];
+    await afficher("/tri");
+
+    const carte = await screen.findByRole("article", { name: /Pixelia/ });
+
+    expect(within(carte).getByLabelText("Score")).toHaveClass("text-verdict-postuler");
+    expect(within(carte).getByText("Postuler")).toHaveClass("text-verdict-postuler");
+  });
+
+  it.each([
+    ["postuler_sous_condition", "Postuler à condition que…", "text-verdict-condition"],
+    ["passer", "Passer", "text-verdict-passer"],
+  ] as const)("le Verdict « %s » est ambre ou rouge", async (verdict, libelle, classe) => {
+    faux.pile = [offre(1, "Pixelia", { verdict })];
+    await afficher("/tri");
+
+    const carte = await screen.findByRole("article", { name: /Pixelia/ });
+
+    expect(within(carte).getByLabelText("Score")).toHaveClass(classe);
+    expect(within(carte).getByText(libelle)).toHaveClass(classe);
+  });
+
+  it("chaque Critère pondéré est coloré selon son Appréciation, libellé écrit", async () => {
+    const critere = (nom: "stack" | "ambition" | "trajet", appreciation: "colle" | "inconnu" | "coince") => ({
+      critere: nom,
+      appreciation,
+      justification: "…",
+      citations_offre: [],
+      citations_fiches_projet: [],
+    });
+    faux.pile = [
+      offre(1, "Pixelia", {
+        criteres: [critere("stack", "colle"), critere("ambition", "inconnu"), critere("trajet", "coince")],
+      }),
+    ];
+    await afficher("/tri");
+
+    const carte = await screen.findByRole("article", { name: /Pixelia/ });
+
+    expect(within(carte).getByText("Colle")).toHaveClass("text-appreciation-colle");
+    expect(within(carte).getByText("Inconnu")).toHaveClass("text-appreciation-inconnu");
+    expect(within(carte).getByText("Coince")).toHaveClass("text-appreciation-coince");
+  });
+});
+
+describe("couleur du Verdict dans la liste de la pile", () => {
+  it("le score de chaque Offre y prend la couleur de son Verdict", async () => {
+    faux.pile = [
+      offre(1, "Pixelia", { verdict: "postuler", score: 81 }),
+      offre(2, "Cobaltix", { verdict: "passer", score: 12 }),
+    ];
+    await afficher("/tri", 1280);
+
+    const liste = await screen.findByRole("list", { name: "Pile" });
+
+    expect(within(liste).getByText("81")).toHaveClass("text-verdict-postuler");
+    expect(within(liste).getByText("12")).toHaveClass("text-verdict-passer");
+  });
+
+  it("une Offre à l'aveugle n'a ni score, ni Verdict, ni couleur, même munie d'une Adéquation", async () => {
+    // Le backend ne l'envoie pas ; l'interface se garde elle-même de la montrer.
+    faux.pile = [
+      { ...offre(1, "Pixelia", { verdict: "passer", score: 12 }), a_l_aveugle: true },
+      offre(2, "Cobaltix", { verdict: "postuler", score: 81 }),
+    ];
+    await afficher("/tri", 1280);
+
+    const carte = await screen.findByRole("article", { name: /Pixelia/ });
+    const liste = screen.getByRole("list", { name: "Pile" });
+
+    expect(within(carte).queryByLabelText("Score")).not.toBeInTheDocument();
+    expect(within(carte).queryByText("Passer")).not.toBeInTheDocument();
+    expect(within(liste).queryByText("12")).not.toBeInTheDocument();
+    expectSansCouleur(carte);
+    expectSansCouleur(within(liste).getByRole("button", { name: /Pixelia/ }));
+    // Les autres Offres de la liste gardent leur couleur.
+    expect(within(liste).getByText("81")).toHaveClass("text-verdict-postuler");
+  });
+
+  it("une fois dévoilée, l'Offre à l'aveugle prend la couleur de son Verdict", async () => {
+    const user = horlogeFactice();
+    faux.pile = [{ ...offre(1, "Pixelia", { verdict: "passer", score: 12 }), a_l_aveugle: true }];
+    faux.fiches[1] = { adequation: offre(1, "Pixelia", { verdict: "passer", score: 12 }).adequation };
+    await afficher("/tri", 1280);
+
+    await user.click(await screen.findByRole("button", { name: "Go" }));
+    await act(() => vi.advanceTimersByTimeAsync(5100));
+
+    const carte = await screen.findByRole("article", { name: /Pixelia/ });
+    expect(await within(carte).findByLabelText("Score")).toHaveClass("text-verdict-passer");
+    expect(within(carte).getByText("Passer")).toHaveClass("text-verdict-passer");
+    expect(within(screen.getByRole("list", { name: "Pile" })).getByText("12")).toHaveClass(
+      "text-verdict-passer",
+    );
+  });
+
+  it("une pastille donne le Verdict d'une Offre sans score, avec son libellé", async () => {
+    faux.pile = [
+      offre(1, "Pixelia", { verdict: "passer", score: null }),
+      { ...offre(2, "Cobaltix", { verdict: "passer", score: null }), a_l_aveugle: true },
+    ];
+    await afficher("/tri", 1280);
+
+    const liste = await screen.findByRole("list", { name: "Pile" });
+
+    expect(within(liste).getByRole("img", { name: "Verdict : Passer" })).toHaveClass(
+      "bg-verdict-passer",
+    );
+    expect(within(liste).getAllByRole("img")).toHaveLength(1);
   });
 });
 
@@ -462,7 +576,7 @@ describe("Offre d'alerte à l'aveugle", () => {
     expect(ecrits()).toEqual([]);
     await act(() => vi.advanceTimersByTimeAsync(5100));
 
-    expect(await screen.findByText("31")).toBeInTheDocument();
+    expect(await within(screen.getByRole("article")).findByText("31")).toBeInTheDocument();
     expect(ecrits()).toEqual([{ methode: "POST", chemin: "/api/labels/1", corps: { valeur: "no_go" } }]);
   });
 

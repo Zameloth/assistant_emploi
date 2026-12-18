@@ -7,10 +7,10 @@ test("le pipeline réel range la Candidature en préparation et ouvre son journa
 }) => {
   await page.goto("/candidatures");
 
-  await page
-    .getByRole("region", { name: "En préparation" })
-    .getByRole("link", { name: /Cobaltix/ })
-    .click();
+  // Sans action, Cobaltix est replié dans « N sans action » : on déplie la colonne.
+  const colonne = page.getByRole("region", { name: "En préparation" });
+  await colonne.getByRole("button", { name: /sans action/ }).click();
+  await colonne.getByRole("link", { name: /Cobaltix/ }).click();
 
   const panneau = page.getByRole("complementary", { name: "Candidature Cobaltix" });
   await expect(panneau.getByRole("region", { name: "Journal" })).toContainText(

@@ -2,7 +2,7 @@ import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import type { components } from "@/api/schema";
-import { afficher } from "@/test-utils";
+import { afficher, expectSansCouleur } from "@/test-utils";
 
 type Fiche = components["schemas"]["FicheAffichee"];
 
@@ -99,6 +99,51 @@ describe("fiche de l'Offre", () => {
     expect(screen.queryByLabelText("Score")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Je postule" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Donner mon Label au Tri" })).toBeInTheDocument();
+  });
+
+  it("le Verdict, le score et les Appréciations de la fiche sont colorés", async () => {
+    faux.fiche = fiche({
+      adequation: {
+        ...fiche().adequation!,
+        criteres: [
+          {
+            critere: "stack",
+            appreciation: "coince",
+            justification: "Rien en commun.",
+            citations_offre: [],
+            citations_fiches_projet: [],
+          },
+        ],
+      },
+    });
+    await afficher("/offres/4");
+
+    expect(await screen.findByLabelText("Score")).toHaveClass("text-verdict-condition");
+    expect(screen.getByText("Postuler à condition que…")).toHaveClass("text-verdict-condition");
+    expect(screen.getByText("Coince")).toHaveClass("text-appreciation-coince");
+  });
+
+  it("une Offre à l'aveugle non dévoilée n'a aucune couleur sur sa fiche", async () => {
+    faux.fiche = fiche({ a_l_aveugle: true, adequation: null });
+    const { container } = await afficher("/offres/4");
+
+    await screen.findByRole("heading", { name: "Pixelia" });
+
+    expectSansCouleur(container);
+  });
+
+  it("une Offre à l'aveugle munie d'une Adéquation n'en montre rien : ni alerte, ni score, ni Verdict", async () => {
+    // Le backend ne l'envoie pas ; la fiche se garde elle-même de la montrer.
+    faux.fiche = fiche({ a_l_aveugle: true });
+    const { container } = await afficher("/offres/4");
+
+    await screen.findByRole("heading", { name: "Pixelia" });
+
+    expect(screen.queryByText("Alerte immédiate")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Score")).not.toBeInTheDocument();
+    expect(screen.queryByText("Postuler à condition que…")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Un poste qui colle/)).not.toBeInTheDocument();
+    expectSansCouleur(container);
   });
 
   it("une Offre écartée montre son Label et son motif, sans les gestes", async () => {

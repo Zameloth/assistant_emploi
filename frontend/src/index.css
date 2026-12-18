@@ -10,6 +10,14 @@
   --border: oklch(0.9 0.005 90);
   --primary: oklch(0.45 0.13 255);
   --primary-foreground: oklch(0.985 0 0);
+  /* Le Verdict (vert, ambre, rouge) et l'Appréciation d'un Critère pondéré (colle, inconnu,
+   * coince) : toujours doublés du libellé écrit. */
+  --verdict-postuler: oklch(0.45 0.13 150);
+  --verdict-condition: oklch(0.5 0.12 70);
+  --verdict-passer: oklch(0.5 0.19 27);
+  --appreciation-colle: oklch(0.45 0.13 150);
+  --appreciation-inconnu: oklch(0.5 0.01 60);
+  --appreciation-coince: oklch(0.5 0.19 27);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -21,6 +29,12 @@
     --border: oklch(0.3 0.008 60);
     --primary: oklch(0.72 0.12 255);
     --primary-foreground: oklch(0.16 0.005 60);
+    --verdict-postuler: oklch(0.78 0.15 150);
+    --verdict-condition: oklch(0.82 0.14 85);
+    --verdict-passer: oklch(0.72 0.17 25);
+    --appreciation-colle: oklch(0.78 0.15 150);
+    --appreciation-inconnu: oklch(0.7 0.01 60);
+    --appreciation-coince: oklch(0.72 0.17 25);
   }
 }
 
@@ -32,6 +46,12 @@
   --color-border: var(--border);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-verdict-postuler: var(--verdict-postuler);
+  --color-verdict-condition: var(--verdict-condition);
+  --color-verdict-passer: var(--verdict-passer);
+  --color-appreciation-colle: var(--appreciation-colle);
+  --color-appreciation-inconnu: var(--appreciation-inconnu);
+  --color-appreciation-coince: var(--appreciation-coince);
 }
 
 body {

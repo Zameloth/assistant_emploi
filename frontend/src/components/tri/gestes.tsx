@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
+import { QUERY_PC } from "@/components/onglets";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 
 export type Geste = "ecarter" | "plus_tard" | "postuler";
@@ -132,12 +134,20 @@ export function ToastAnnuler({
    * aux Labels). */
   gesteSansMotif?: string | readonly string[];
 }) {
+  const surPc = useMediaQuery(QUERY_PC);
   if (!attente) return null;
   const sansMotif = [gesteSansMotif].flat().includes(attente.geste) && !attente.motif;
   return (
     <div
       role="status"
-      className="fixed inset-x-4 bottom-24 z-10 mx-auto flex max-w-md items-center justify-between gap-3 rounded-lg bg-foreground px-4 py-3 text-sm text-background shadow-lg"
+      className={cn(
+        "fixed z-10 flex gap-3 rounded-lg bg-foreground px-4 py-3 text-sm text-background shadow-lg",
+        // Sur téléphone, au-dessus de la barre d'onglets. Sur PC, dans le bas de la barre d'onglets
+        // (`w-56`, `p-3`) : une zone vide, hors des boutons de gestes de la carte et de la fiche.
+        surPc
+          ? "bottom-3 left-3 w-50 flex-col items-start"
+          : "inset-x-4 bottom-24 mx-auto max-w-md items-center justify-between",
+      )}
     >
       <span>
         {libelles[attente.geste]} · {attente.offre.entreprise}
