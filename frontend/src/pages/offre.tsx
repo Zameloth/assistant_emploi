@@ -112,7 +112,10 @@ export function PageOffre({ id }: { id: string }) {
   return (
     <section className="flex max-w-3xl flex-col gap-4 p-6">
       {titre}
-      <EnTeteOffre offre={fiche} alerte={fiche.adequation?.alerte_immediate ?? false} />
+      <EnTeteOffre
+        offre={fiche}
+        alerte={(!fiche.a_l_aveugle && fiche.adequation?.alerte_immediate) || false}
+      />
       {decision(fiche) && <p className="text-sm font-medium">{decision(fiche)}</p>}
       {fiche.dossier ? (
         <Link
@@ -139,7 +142,7 @@ export function PageOffre({ id }: { id: string }) {
           {erreur}
         </p>
       )}
-      {fiche.adequation ? (
+      {fiche.adequation && !fiche.a_l_aveugle ? (
         <AdequationDepliee adequation={fiche.adequation} />
       ) : (
         !fiche.a_l_aveugle &&

@@ -24,11 +24,11 @@ const COLONNES = [
   "Issues",
 ] as const;
 type Colonne = (typeof COLONNES)[number];
-const COLONNE_DES_ISSUES: Colonne = "Issues";
+const COLONNE_DES_ISSUES = "Issues" satisfies Colonne;
 
 /** La colonne de chaque état, dans l'ordre du cycle de vie ; toutes les Issues se rangent
  * ensemble. Un état oublié est une erreur de type. */
-const COLONNE_DE: Record<Etat, Colonne> = {
+const COLONNE_DE = {
   en_preparation: "En préparation",
   prete: "Prête",
   envoyee: "Envoyée",
@@ -39,7 +39,10 @@ const COLONNE_DE: Record<Etat, Colonne> = {
   refusee: COLONNE_DES_ISSUES,
   declinee: COLONNE_DES_ISSUES,
   sans_reponse: COLONNE_DES_ISSUES,
-};
+} as const satisfies Record<Etat, Colonne>;
+
+/** Les états qui rangent leur Candidature dans la colonne des Issues. */
+type Issue = { [E in Etat]: (typeof COLONNE_DE)[E] extends typeof COLONNE_DES_ISSUES ? E : never }[Etat];
 
 const ETATS_A_ACTION: Etat[] = ["prete", "en_entretien", "offre_recue"];
 
@@ -48,9 +51,19 @@ const ETATS_A_ACTION: Etat[] = ["prete", "en_entretien", "offre_recue"];
 const demandeUneAction = (c: Candidature) =>
   c.a_relire || c.suggestions_en_attente.length > 0 || ETATS_A_ACTION.includes(c.etat);
 
-/** Les Issues, dans l'ordre où leurs comptes se départagent à égalité. */
-const ISSUES: Etat[] = ["abandonnee", "acceptee", "refusee", "declinee", "sans_reponse"];
-const estUneIssue = (etat: Etat) => COLONNE_DE[etat] === COLONNE_DES_ISSUES;
+/** Le rang de chaque Issue, qui départage leurs comptes à égalité. Une Issue oubliée est une
+ * erreur de type. */
+const RANG_DES_ISSUES = {
+  abandonnee: 0,
+  acceptee: 1,
+  refusee: 2,
+  declinee: 3,
+  sans_reponse: 4,
+} satisfies Record<Issue, number>;
+const ISSUES = (Object.keys(RANG_DES_ISSUES) as Issue[]).sort(
+  (a, b) => RANG_DES_ISSUES[a] - RANG_DES_ISSUES[b],
+);
+const estUneIssue = (etat: Etat): etat is Issue => COLONNE_DE[etat] === COLONNE_DES_ISSUES;
 
 function Carte({ candidature }: { candidature: Candidature }) {
   return (

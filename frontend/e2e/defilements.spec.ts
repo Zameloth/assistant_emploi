@@ -139,31 +139,68 @@ for (const { nom, chemin, titre } of PAGES) {
   });
 }
 
-for (const { nom, chemin, geste } of PAGES) {
-  test(`${nom}, sur PC : le toast « Annuler » ne recouvre pas les boutons de la carte suivante`, async ({
+// Sur PC, le toast « Annuler » se pose dans le bas de la barre d'onglets : une zone vide, hors de
+// toute page, donc hors des boutons de gestes de la carte et de l'en-tête de la fiche de l'Offre.
+const FICHE = {
+  id: 4,
+  entreprise: "Pixelia 4",
+  titre: "Ingénieur data",
+  ville: "Paris",
+  url: null,
+  texte: "Python, SQL.",
+  etat_adequation: "terminee",
+  a_l_aveugle: false,
+  adequation: null,
+  decision: null,
+  label: null,
+  dossier: null,
+  entreprise_cible: null,
+} satisfies components["schemas"]["FicheAffichee"];
+
+const SURFACES = [
+  { nom: "Tri", chemin: "/tri", geste: "Je vois plus tard", largeur: 1440 },
+  { nom: "Labels", chemin: "/labels", geste: "Go", largeur: 1440 },
+  { nom: "fiche de l'Offre", chemin: "/offres/4", geste: "Je vois plus tard", largeur: 1100 },
+] as const;
+
+const separes = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
+  a.y + a.height <= b.y || b.y + b.height <= a.y || a.x + a.width <= b.x || b.x + b.width <= a.x;
+
+for (const { nom, chemin, geste, largeur } of SURFACES) {
+  test(`${nom}, sur PC : le toast « Annuler » se pose dans la barre d'onglets, hors de la page`, async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 1440, height: 800 });
+    await page.setViewportSize({ width: largeur, height: 800 });
     await simulerApi(page);
+    await page.route("**/api/offres/4", (route) => route.fulfill({ json: FICHE }));
     await page.goto(chemin);
     const carte = page.locator("[data-defilement=carte]");
 
-    await carte.getByRole("button", { name: geste, exact: true }).click();
-    await expect(page.getByRole("status")).toBeVisible();
-    await expect(page.getByRole("article", { name: /Pixelia 2 ·/ })).toBeVisible();
-    await carte.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+    if (nom !== "fiche de l'Offre") await carte.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+    await page.getByRole("button", { name: geste, exact: true }).click();
+    const toast = page.getByRole("status");
+    await expect(toast).toBeVisible();
+    if (nom !== "fiche de l'Offre") {
+      await expect(page.getByRole("article", { name: /Pixelia 2 ·/ })).toBeVisible();
+      await carte.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+    }
 
-    // Le toast ne chevauche aucun bouton de la carte.
-    const toast = (await page.getByRole("status").boundingBox())!;
-    for (const bouton of await carte.getByRole("button").all()) {
-      await expect(bouton).toBeInViewport();
-      const boite = (await bouton.boundingBox())!;
-      const separes =
-        toast.y + toast.height <= boite.y ||
-        boite.y + boite.height <= toast.y ||
-        toast.x + toast.width <= boite.x ||
-        boite.x + boite.width <= toast.x;
-      expect(separes).toBe(true);
+    // Le toast est dans la barre d'onglets…
+    const boiteToast = (await toast.boundingBox())!;
+    const barre = (await page.getByRole("navigation", { name: "Onglets" }).boundingBox())!;
+    expect(boiteToast.x).toBeGreaterThanOrEqual(barre.x);
+    expect(boiteToast.x + boiteToast.width).toBeLessThanOrEqual(barre.x + barre.width);
+    // … donc il ne chevauche ni les boutons de la carte, ni l'en-tête de la fiche, ni l'onglet qu'il quitte.
+    const boutons = page.locator("main button:not([role=status] *)");
+    for (const bouton of await boutons.all()) {
+      expect(separes(boiteToast, (await bouton.boundingBox())!)).toBe(true);
+    }
+    for (const onglet of await page.getByRole("navigation", { name: "Onglets" }).getByRole("link").all()) {
+      expect(separes(boiteToast, (await onglet.boundingBox())!)).toBe(true);
+    }
+    if (nom === "fiche de l'Offre") {
+      const entete = (await page.getByRole("heading", { name: "Pixelia 4" }).boundingBox())!;
+      expect(separes(boiteToast, entete)).toBe(true);
     }
   });
 }

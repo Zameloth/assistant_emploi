@@ -141,10 +141,12 @@ export function ToastAnnuler({
     <div
       role="status"
       className={cn(
-        "fixed z-10 flex items-center justify-between gap-3 rounded-lg bg-foreground px-4 py-3 text-sm text-background shadow-lg",
-        // Sur téléphone, au-dessus de la barre d'onglets ; sur PC, en haut à droite, hors des
-        // boutons de gestes que la carte garde au bas de son écran.
-        surPc ? "right-4 top-4 w-md max-w-[calc(100%-2rem)]" : "inset-x-4 bottom-24 mx-auto max-w-md",
+        "fixed z-10 flex gap-3 rounded-lg bg-foreground px-4 py-3 text-sm text-background shadow-lg",
+        // Sur téléphone, au-dessus de la barre d'onglets. Sur PC, dans le bas de la barre d'onglets
+        // (`w-56`, `p-3`) : une zone vide, hors des boutons de gestes de la carte et de la fiche.
+        surPc
+          ? "bottom-3 left-3 w-50 flex-col items-start"
+          : "inset-x-4 bottom-24 mx-auto max-w-md items-center justify-between",
       )}
     >
       <span>

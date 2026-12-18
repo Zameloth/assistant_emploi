@@ -132,6 +132,20 @@ describe("fiche de l'Offre", () => {
     expectSansCouleur(container);
   });
 
+  it("une Offre à l'aveugle munie d'une Adéquation n'en montre rien : ni alerte, ni score, ni Verdict", async () => {
+    // Le backend ne l'envoie pas ; la fiche se garde elle-même de la montrer.
+    faux.fiche = fiche({ a_l_aveugle: true });
+    const { container } = await afficher("/offres/4");
+
+    await screen.findByRole("heading", { name: "Pixelia" });
+
+    expect(screen.queryByText("Alerte immédiate")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Score")).not.toBeInTheDocument();
+    expect(screen.queryByText("Postuler à condition que…")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Un poste qui colle/)).not.toBeInTheDocument();
+    expectSansCouleur(container);
+  });
+
   it("une Offre écartée montre son Label et son motif, sans les gestes", async () => {
     faux.fiche = fiche({
       decision: "ecartee",
