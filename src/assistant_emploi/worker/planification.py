@@ -5,7 +5,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
-from functools import lru_cache
+from functools import lru_cache, partial
 
 from croniter import croniter
 from procrastinate import App
@@ -37,7 +37,10 @@ from assistant_emploi.travaux import (
     mettre_en_file_lecture_alertes,
 )
 from assistant_emploi.worker import processus
-from assistant_emploi.worker.rattrapage import remettre_en_file_sans_adequation
+from assistant_emploi.worker.rattrapage import (
+    remettre_en_file_les_offres_jugees_sur_un_extrait,
+    remettre_en_file_sans_adequation,
+)
 from assistant_emploi.worker.reprise import reprendre_travaux_abandonnes
 
 logger = logging.getLogger(__name__)
@@ -211,6 +214,29 @@ def tache_rattrapage_linkedin(reglages: Settings) -> TachePlanifiee:
     )
 
 
+async def _reevaluation_extraits(app: App, plafond: int) -> None:
+    """Remet en file la réévaluation des Offres jugées sur un extrait dont le texte complet est
+    arrivé depuis, au plus `plafond` par passage : le budget LLM est borné par nuit. Les travaux
+    passent après la tâche, dans la file `default`."""
+    mises_en_file = await remettre_en_file_les_offres_jugees_sur_un_extrait(
+        app, get_engine(), plafond=plafond
+    )
+    logger.info("Réévaluation des Offres jugées sur un extrait : %s mises en file", mises_en_file)
+
+
+def tache_reevaluation_extraits(reglages: Settings) -> TachePlanifiee:
+    """La réévaluation nocturne des Offres jugées sur un extrait (cron et plafond réglables,
+    #112). La tâche est un travail de la file `default`, que le worker sert à une concurrence de
+    1 : quand elle tourne, aucune Adéquation n'est en cours, et une réévaluation encore en attente
+    (celles du rattrapage LinkedIn, par exemple) refuse la seconde par son verrou de file. Les
+    deux tâches ont chacune leur plafond."""
+    return TachePlanifiee(
+        "reevaluation_extraits",
+        reglages.reevaluation_extraits_cron,
+        partial(_reevaluation_extraits, plafond=reglages.reevaluation_extraits_plafond),
+    )
+
+
 @lru_cache
 def _messagerie() -> Messagerie:
     """La messagerie du processus : IMAP vers Proton Bridge, d'après les réglages."""
@@ -301,4 +327,7 @@ TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (
     # La nuit (LINKEDIN_RATTRAPAGE_CRON) : lit le texte des Offres d'alerte LinkedIn restées sans,
     # au plus LINKEDIN_RATTRAPAGE_PLAFOND par passage.
     tache_rattrapage_linkedin(Settings()),
+    # La nuit (REEVALUATION_EXTRAITS_CRON) : réévalue les Offres jugées sur un extrait dont le
+    # texte complet est arrivé, au plus REEVALUATION_EXTRAITS_PLAFOND par passage.
+    tache_reevaluation_extraits(Settings()),
 )

@@ -134,6 +134,12 @@ class Settings(BaseSettings):
     # attend `linkedin_delai_lectures` ; les suivantes sont reprises la nuit suivante.
     linkedin_rattrapage_plafond: int = Field(default=30, ge=1)
 
+    # Réévaluation des Offres jugées sur un extrait d'alerte dont le texte complet est arrivé
+    # depuis (#112) : cron (Europe/Paris, refusé dans la fenêtre de la sauvegarde), et Offres
+    # mises en file au plus par passage, chacune une Adéquation payée (Pré-tri et complète).
+    reevaluation_extraits_cron: str = "30 4 * * *"
+    reevaluation_extraits_plafond: int = Field(default=20, ge=1)
+
     # Traces OTel vers Langfuse : exportées seulement si les trois sont renseignés.
     # `LANGFUSE_BASE_URL` est le nom actuel des SDK Langfuse ; `LANGFUSE_HOST`, l'ancien.
     langfuse_host: str | None = Field(

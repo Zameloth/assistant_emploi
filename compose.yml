@@ -161,6 +161,10 @@ services:
       # Rattrapage nocturne (tâche `rattrapage_linkedin`, #106) : cron Paris, Offres lues par passage.
       LINKEDIN_RATTRAPAGE_CRON: ${LINKEDIN_RATTRAPAGE_CRON:-15 2 * * *}
       LINKEDIN_RATTRAPAGE_PLAFOND: ${LINKEDIN_RATTRAPAGE_PLAFOND:-30}
+      # Réévaluation nocturne des Offres jugées sur un extrait (tâche `reevaluation_extraits`,
+      # #112) : cron Paris, Offres réévaluées au plus par passage.
+      REEVALUATION_EXTRAITS_CRON: ${REEVALUATION_EXTRAITS_CRON:-30 4 * * *}
+      REEVALUATION_EXTRAITS_PLAFOND: ${REEVALUATION_EXTRAITS_PLAFOND:-20}
       # Web Push (VAPID) : le worker annonce les Dossiers prêts à relire, envoie le Digest et les
       # Alertes immédiates. Vides : pas de push, et la tâche `digest` échoue (pas de heartbeat).
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
