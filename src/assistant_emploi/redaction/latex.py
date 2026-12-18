@@ -82,3 +82,26 @@ def texte_brut(valeur: str) -> str:
     sans_echappements = _CARACTERE_ECHAPPE.sub(r"\1", valeur)
     sans_commandes = re.sub(r"\\[A-Za-z]+\*?|\\[,;:! ]", " ", sans_echappements)
     return " ".join(sans_commandes.replace("~", " ").replace("{", "").replace("}", "").split())
+
+
+def remplacer_macro(source: str, nom: str, valeur: str) -> str | None:
+    """La source dont la seule définition de `\\nom` porte désormais `valeur`, le reste intact
+    (commentaires et mise en page compris) ; `None` si la macro n'y est pas définie une seule
+    fois, hors commentaires."""
+    texte = _masquer_commentaires(source)
+    trouvees = [d for d in _DEFINITION.finditer(texte) if (d.group("def") or d.group("cmd")) == nom]
+    if len(trouvees) != 1:
+        return None
+    debut = _sauter_espaces(texte, _ARGUMENTS.match(texte, trouvees[0].end()).end())
+    if debut >= len(texte) or texte[debut] != "{":
+        return None
+    _, fin = _corps_entre_accolades(texte, debut)
+    return f"{source[:debut]}{{{valeur}}}{source[fin:]}"
+
+
+_COMMENTAIRE = re.compile(r"((?:^|[^\\])(?:\\\\)*)(%[^\n]*)")
+
+
+def _masquer_commentaires(source: str) -> str:
+    """La source dont les commentaires sont remplacés par des espaces : mêmes positions."""
+    return _COMMENTAIRE.sub(lambda m: m.group(1) + " " * len(m.group(2)), source)
