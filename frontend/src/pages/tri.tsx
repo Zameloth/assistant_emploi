@@ -33,9 +33,15 @@ import {
   LIBELLES_LABEL,
   RACCOURCIS_LABEL,
 } from "@/components/tri/labels";
-import { Jauge, ListeDePile, useClavierDePile } from "@/components/tri/pile";
+import {
+  cadreDePile,
+  grilleDePile,
+  Jauge,
+  ListeDePile,
+  useClavierDePile,
+  zoneDeLaCarte,
+} from "@/components/tri/pile";
 import { useMediaQuery } from "@/hooks/use-media-query";
-import { cn } from "@/lib/utils";
 
 /** Un geste du Tri : ceux de l'Offre ordinaire, ou le Label go / no-go d'une Offre d'alerte à
  * l'aveugle (son premier geste). */
@@ -254,7 +260,7 @@ export function PageTri() {
   ];
 
   return (
-    <section className="flex flex-col gap-4 p-4">
+    <section className={cadreDePile(surPc)}>
       <h1 className="text-2xl font-semibold">Tri</h1>
       <Jauge traitees={pileInitiale.length - pile.length} total={pileInitiale.length} />
       {tri.data && (
@@ -268,7 +274,7 @@ export function PageTri() {
         </p>
       )}
       {courante ? (
-        <div className={cn(surPc && "grid grid-cols-[16rem_1fr] items-start gap-4")}>
+        <div className={grilleDePile(surPc)}>
           {surPc && (
             <ListeDePile
               pile={pile}
@@ -288,7 +294,7 @@ export function PageTri() {
               )}
             />
           )}
-          <div className="flex flex-col gap-3">
+          <div data-defilement="carte" className={zoneDeLaCarte(surPc)}>
             <AnimatePresence mode="popLayout" initial={false}>
               <Carte
                 key={courante.id}

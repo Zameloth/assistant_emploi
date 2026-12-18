@@ -21,7 +21,14 @@ import {
   LIBELLES_LABEL,
   RACCOURCIS_LABEL,
 } from "@/components/tri/labels";
-import { Jauge, ListeDePile, useClavierDePile } from "@/components/tri/pile";
+import {
+  cadreDePile,
+  grilleDePile,
+  Jauge,
+  ListeDePile,
+  useClavierDePile,
+  zoneDeLaCarte,
+} from "@/components/tri/pile";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 
@@ -177,7 +184,7 @@ function Labellisation({
         </p>
       )}
       {courante ? (
-        <div className={cn(surPc && "grid grid-cols-[16rem_1fr] items-start gap-4")}>
+        <div className={grilleDePile(surPc)}>
           {surPc && (
             <ListeDePile
               pile={pile}
@@ -186,7 +193,7 @@ function Labellisation({
               detail={(o) => o.titre}
             />
           )}
-          <div className="flex flex-col gap-3">
+          <div data-defilement="carte" className={zoneDeLaCarte(surPc)}>
             <AnimatePresence mode="popLayout" initial={false}>
               <Carte
                 key={courante.id}
@@ -308,6 +315,7 @@ type Mode = "labellisation" | "coherence";
 
 /** Le chargement de la page : une seule lecture, dont la pile est figée pour la séance. */
 export function PageLabels() {
+  const surPc = useMediaQuery(QUERY_PC);
   const [mode, setMode] = useState<Mode>("labellisation");
   const [faits, setFaits] = useState<Faits>([]);
   // Sans cache : revenir sur la page relit le golden set, donc la pile à jour.
@@ -323,7 +331,7 @@ export function PageLabels() {
   if (pile === null && labels.data) setPile(labels.data.pile);
 
   return (
-    <section className="flex flex-col gap-4 p-4">
+    <section className={cadreDePile(surPc && mode === "labellisation")}>
       <h1 className="text-2xl font-semibold">Labels</h1>
       <div role="group" aria-label="Mode" className="flex gap-2">
         {(
