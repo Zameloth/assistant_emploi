@@ -28,3 +28,13 @@ export async function afficher(chemin: string, largeur = 390) {
   await waitFor(() => expect(rendu.container.querySelector("main")).toBeVisible());
   return { router, ...rendu };
 }
+
+/** Aucune couleur, aucun repère de Verdict sous `racine` : ni classe, ni style inline, ni attribut. */
+export function expectSansCouleur(racine: Element) {
+  for (const el of [racine, ...racine.querySelectorAll("*")]) {
+    expect(el.getAttribute("class") ?? "").not.toMatch(/verdict|appreciation/);
+    expect(el.getAttribute("style") ?? "").not.toMatch(/color|background|oklch|rgb|hsl/);
+    expect(el.getAttribute("aria-label") ?? "").not.toMatch(/^Verdict/);
+    expect(el.getAttributeNames().filter((n) => /verdict|couleur|color/i.test(n))).toEqual([]);
+  }
+}

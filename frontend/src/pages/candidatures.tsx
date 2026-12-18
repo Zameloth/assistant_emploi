@@ -24,6 +24,7 @@ const COLONNES = [
   "Issues",
 ] as const;
 type Colonne = (typeof COLONNES)[number];
+const COLONNE_DES_ISSUES: Colonne = "Issues";
 
 /** La colonne de chaque état, dans l'ordre du cycle de vie ; toutes les Issues se rangent
  * ensemble. Un état oublié est une erreur de type. */
@@ -33,11 +34,11 @@ const COLONNE_DE: Record<Etat, Colonne> = {
   envoyee: "Envoyée",
   en_entretien: "En entretien",
   offre_recue: "Offre reçue",
-  abandonnee: "Issues",
-  acceptee: "Issues",
-  refusee: "Issues",
-  declinee: "Issues",
-  sans_reponse: "Issues",
+  abandonnee: COLONNE_DES_ISSUES,
+  acceptee: COLONNE_DES_ISSUES,
+  refusee: COLONNE_DES_ISSUES,
+  declinee: COLONNE_DES_ISSUES,
+  sans_reponse: COLONNE_DES_ISSUES,
 };
 
 const ETATS_A_ACTION: Etat[] = ["prete", "en_entretien", "offre_recue"];
@@ -47,8 +48,11 @@ const ETATS_A_ACTION: Etat[] = ["prete", "en_entretien", "offre_recue"];
 const demandeUneAction = (c: Candidature) =>
   c.a_relire || c.suggestions_en_attente.length > 0 || ETATS_A_ACTION.includes(c.etat);
 
+/** Les Issues, dans l'ordre où leurs comptes se départagent à égalité. */
+const ISSUES: Etat[] = ["abandonnee", "acceptee", "refusee", "declinee", "sans_reponse"];
+const estUneIssue = (etat: Etat) => COLONNE_DE[etat] === COLONNE_DES_ISSUES;
+
 function Carte({ candidature }: { candidature: Candidature }) {
-  const estUneIssue = COLONNE_DE[candidature.etat] === "Issues";
   return (
     <li>
       <Link
@@ -66,7 +70,7 @@ function Carte({ candidature }: { candidature: Candidature }) {
       >
         <span className="font-medium">{candidature.entreprise}</span>
         <span className="block text-sm text-muted-foreground">{candidature.intitule}</span>
-        {estUneIssue && (
+        {estUneIssue(candidature.etat) && (
           <span className="mt-1 block text-xs font-medium">{LIBELLES_ETAT[candidature.etat]}</span>
         )}
         {candidature.a_relire && (
@@ -125,10 +129,9 @@ function Repli({ libelle, cartes }: { libelle: string; cartes: Candidature[] }) 
 }
 
 /** Les Issues sans action, regroupées par issue, la plus nombreuse d'abord (à égalité, dans
- * l'ordre de `COLONNE_DE`). */
+ * l'ordre de `ISSUES`). */
 function parIssue(cartes: Candidature[]): [Etat, Candidature[]][] {
-  const ordre = Object.keys(COLONNE_DE) as Etat[];
-  return ordre
+  return ISSUES
     .map((etat): [Etat, Candidature[]] => [etat, cartes.filter((c) => c.etat === etat)])
     .filter(([, groupe]) => groupe.length > 0)
     .sort((a, b) => b[1].length - a[1].length);
@@ -137,8 +140,9 @@ function parIssue(cartes: Candidature[]): [Etat, Candidature[]][] {
 /** Les cartes d'une colonne : celles qui demandent une action restent affichées ; les autres se
  * replient en « N sans action » (dans Issues : un compte par issue). */
 function CartesDeColonne({ nom, cartes }: { nom: Colonne; cartes: Candidature[] }) {
-  const aAction = cartes.filter(demandeUneAction);
-  const sansAction = cartes.filter((c) => !demandeUneAction(c));
+  const aAction: Candidature[] = [];
+  const sansAction: Candidature[] = [];
+  for (const c of cartes) (demandeUneAction(c) ? aAction : sansAction).push(c);
   return (
     <>
       <ul className="flex flex-col gap-2">
@@ -146,7 +150,7 @@ function CartesDeColonne({ nom, cartes }: { nom: Colonne; cartes: Candidature[] 
           <Carte key={c.dossier} candidature={c} />
         ))}
       </ul>
-      {nom === "Issues"
+      {nom === COLONNE_DES_ISSUES
         ? parIssue(sansAction).map(([etat, groupe]) => (
             <Repli key={etat} libelle={`${LIBELLES_ETAT[etat]} (${groupe.length})`} cartes={groupe} />
           ))

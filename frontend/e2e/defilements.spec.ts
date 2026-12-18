@@ -86,10 +86,13 @@ async function defiler(page: Page, zone: Locator, dy: number) {
   await page.mouse.wheel(0, dy);
 }
 
-for (const [nom, chemin, titre] of [
-  ["Tri", "/tri", "Tri"],
-  ["Labels", "/labels", "Labels"],
-] as const) {
+// Les deux pages à pile : leur chemin, leur titre et un geste sans motif (pour lever le toast).
+const PAGES = [
+  { nom: "Tri", chemin: "/tri", titre: "Tri", geste: "Je vois plus tard" },
+  { nom: "Labels", chemin: "/labels", titre: "Labels", geste: "Go" },
+] as const;
+
+for (const { nom, chemin, titre } of PAGES) {
   test(`${nom}, sur PC : l'en-tête reste fixe, la pile et la carte défilent chacune dans leur zone`, async ({
     page,
   }) => {
@@ -136,10 +139,36 @@ for (const [nom, chemin, titre] of [
   });
 }
 
-for (const [nom, chemin] of [
-  ["Tri", "/tri"],
-  ["Labels", "/labels"],
-] as const) {
+for (const { nom, chemin, geste } of PAGES) {
+  test(`${nom}, sur PC : le toast « Annuler » ne recouvre pas les boutons de la carte suivante`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await simulerApi(page);
+    await page.goto(chemin);
+    const carte = page.locator("[data-defilement=carte]");
+
+    await carte.getByRole("button", { name: geste, exact: true }).click();
+    await expect(page.getByRole("status")).toBeVisible();
+    await expect(page.getByRole("article", { name: /Pixelia 2 ·/ })).toBeVisible();
+    await carte.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+
+    // Le toast ne chevauche aucun bouton de la carte.
+    const toast = (await page.getByRole("status").boundingBox())!;
+    for (const bouton of await carte.getByRole("button").all()) {
+      await expect(bouton).toBeInViewport();
+      const boite = (await bouton.boundingBox())!;
+      const separes =
+        toast.y + toast.height <= boite.y ||
+        boite.y + boite.height <= toast.y ||
+        toast.x + toast.width <= boite.x ||
+        boite.x + boite.width <= toast.x;
+      expect(separes).toBe(true);
+    }
+  });
+}
+
+for (const { nom, chemin } of PAGES) {
   test(`${nom}, sur téléphone : rien ne change, la page défile en entier`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 800 });
     await simulerApi(page);

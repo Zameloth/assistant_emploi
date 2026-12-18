@@ -9,6 +9,7 @@ import {
   couleurDuVerdict,
   EnTeteOffre,
   type Offre,
+  PastilleVerdict,
   TexteDeLOffre,
 } from "@/components/tri/adequation";
 import { CarteGlissante } from "@/components/tri/carte";
@@ -33,14 +34,7 @@ import {
   LIBELLES_LABEL,
   RACCOURCIS_LABEL,
 } from "@/components/tri/labels";
-import {
-  cadreDePile,
-  grilleDePile,
-  Jauge,
-  ListeDePile,
-  useClavierDePile,
-  zoneDeLaCarte,
-} from "@/components/tri/pile";
+import { dispositionDePile, Jauge, ListeDePile, useClavierDePile } from "@/components/tri/pile";
 import { useMediaQuery } from "@/hooks/use-media-query";
 
 /** Un geste du Tri : ceux de l'Offre ordinaire, ou le Label go / no-go d'une Offre d'alerte à
@@ -100,8 +94,8 @@ function Carte({
       onDroite={onSwipe && (() => onSwipe(aLAveugle ? "go" : "postuler"))}
       onGauche={onSwipe && (() => onSwipe(aLAveugle ? "no_go" : "ecarter"))}
     >
-      <EnTeteOffre offre={offre} alerte={adequation?.alerte_immediate ?? false} />
-      {adequation && <AdequationDepliee adequation={adequation} />}
+      <EnTeteOffre offre={offre} alerte={(!aLAveugle && adequation?.alerte_immediate) || false} />
+      {adequation && !aLAveugle && <AdequationDepliee adequation={adequation} />}
       {(avecTexte || aLAveugle) && <TexteDeLOffre offre={offre} />}
       <Link
         to="/offres/$id"
@@ -159,6 +153,7 @@ type DemandeDeMotif = { offre: Offre; suspendu?: GesteEnAttente<Offre, GesteDuTr
 
 export function PageTri() {
   const surPc = useMediaQuery(QUERY_PC);
+  const disposition = dispositionDePile(surPc);
   const tri = useQuery({
     queryKey: ["tri"],
     queryFn: async () => (await api.GET("/api/tri")).data ?? null,
@@ -260,7 +255,7 @@ export function PageTri() {
   ];
 
   return (
-    <section className={cadreDePile(surPc)}>
+    <section className={disposition.cadre}>
       <h1 className="text-2xl font-semibold">Tri</h1>
       <Jauge traitees={pileInitiale.length - pile.length} total={pileInitiale.length} />
       {tri.data && (
@@ -274,17 +269,20 @@ export function PageTri() {
         </p>
       )}
       {courante ? (
-        <div className={grilleDePile(surPc)}>
+        <div className={disposition.grille}>
           {surPc && (
             <ListeDePile
               pile={pile}
               courante={courante}
               onChoisir={(o) => setChoisie(o.id)}
-              avant={(o) => o.adequation?.alerte_immediate && <span aria-hidden>⚡ </span>}
+              avant={(o) =>
+                !o.a_l_aveugle && o.adequation?.alerte_immediate && <span aria-hidden>⚡ </span>
+              }
               detail={(o) => (
                 <>
+                  <PastilleVerdict offre={o} />
                   {o.titre}
-                  {o.adequation?.score != null && (
+                  {!o.a_l_aveugle && o.adequation?.score != null && (
                     <>
                       {" · "}
                       <span className={couleurDuVerdict(o)}>{Math.round(o.adequation.score)}</span>
@@ -294,7 +292,7 @@ export function PageTri() {
               )}
             />
           )}
-          <div data-defilement="carte" className={zoneDeLaCarte(surPc)}>
+          <div data-defilement="carte" className={disposition.carte}>
             <AnimatePresence mode="popLayout" initial={false}>
               <Carte
                 key={courante.id}

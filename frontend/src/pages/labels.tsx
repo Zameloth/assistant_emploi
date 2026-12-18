@@ -21,14 +21,7 @@ import {
   LIBELLES_LABEL,
   RACCOURCIS_LABEL,
 } from "@/components/tri/labels";
-import {
-  cadreDePile,
-  grilleDePile,
-  Jauge,
-  ListeDePile,
-  useClavierDePile,
-  zoneDeLaCarte,
-} from "@/components/tri/pile";
+import { dispositionDePile, Jauge, ListeDePile, useClavierDePile } from "@/components/tri/pile";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 
@@ -107,6 +100,7 @@ function Labellisation({
   setFaits: Dispatch<SetStateAction<Faits>>;
 }) {
   const surPc = useMediaQuery(QUERY_PC);
+  const disposition = dispositionDePile(surPc);
   const queryClient = useQueryClient();
   const [choisie, setChoisie] = useState<number | null>(null);
   const [motifPour, setMotifPour] = useState<{
@@ -184,7 +178,7 @@ function Labellisation({
         </p>
       )}
       {courante ? (
-        <div className={grilleDePile(surPc)}>
+        <div className={disposition.grille}>
           {surPc && (
             <ListeDePile
               pile={pile}
@@ -193,7 +187,7 @@ function Labellisation({
               detail={(o) => o.titre}
             />
           )}
-          <div data-defilement="carte" className={zoneDeLaCarte(surPc)}>
+          <div data-defilement="carte" className={disposition.carte}>
             <AnimatePresence mode="popLayout" initial={false}>
               <Carte
                 key={courante.id}
@@ -317,6 +311,8 @@ type Mode = "labellisation" | "coherence";
 export function PageLabels() {
   const surPc = useMediaQuery(QUERY_PC);
   const [mode, setMode] = useState<Mode>("labellisation");
+  // Seule la Labellisation a une pile : la Cohérence reste une page qui défile d'un bloc.
+  const disposition = dispositionDePile(surPc && mode === "labellisation");
   const [faits, setFaits] = useState<Faits>([]);
   // Sans cache : revenir sur la page relit le golden set, donc la pile à jour.
   const labels = useQuery({
@@ -331,7 +327,7 @@ export function PageLabels() {
   if (pile === null && labels.data) setPile(labels.data.pile);
 
   return (
-    <section className={cadreDePile(surPc && mode === "labellisation")}>
+    <section className={disposition.cadre}>
       <h1 className="text-2xl font-semibold">Labels</h1>
       <div role="group" aria-label="Mode" className="flex gap-2">
         {(

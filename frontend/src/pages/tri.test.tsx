@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import type { components } from "@/api/schema";
-import { afficher } from "@/test-utils";
+import { afficher, expectSansCouleur } from "@/test-utils";
 
 type Offre = components["schemas"]["OffreDuTri"];
 
@@ -174,23 +174,56 @@ describe("couleur du Verdict dans la liste de la pile", () => {
     expect(within(liste).getByText("12")).toHaveClass("text-verdict-passer");
   });
 
-  it("une Offre à l'aveugle n'a aucune couleur, ni sur la carte ni dans la liste", async () => {
+  it("une Offre à l'aveugle n'a ni score, ni Verdict, ni couleur, même munie d'une Adéquation", async () => {
+    // Le backend ne l'envoie pas ; l'interface se garde elle-même de la montrer.
     faux.pile = [
-      { ...offre(1, "Pixelia", { verdict: "passer", score: 12 }), a_l_aveugle: true, adequation: null },
-      // Même si une Adéquation filtrait jusqu'ici, l'Offre à l'aveugle reste neutre.
-      { ...offre(2, "Cobaltix", { verdict: "passer", score: 12 }), a_l_aveugle: true },
+      { ...offre(1, "Pixelia", { verdict: "passer", score: 12 }), a_l_aveugle: true },
+      offre(2, "Cobaltix", { verdict: "postuler", score: 81 }),
     ];
     await afficher("/tri", 1280);
 
-    await screen.findByRole("article", { name: /Pixelia/ });
-    const surfaces = [screen.getByRole("list", { name: "Pile" }), screen.getByRole("article")];
-    for (const surface of surfaces) {
-      for (const el of [surface, ...surface.querySelectorAll("*")]) {
-        expect(el.getAttribute("class") ?? "").not.toMatch(/verdict|appreciation/);
-        expect(el.getAttribute("style") ?? "").not.toMatch(/color|background|oklch|rgb|hsl/);
-        expect(el.getAttributeNames().filter((n) => /verdict|couleur|color/i.test(n))).toEqual([]);
-      }
-    }
+    const carte = await screen.findByRole("article", { name: /Pixelia/ });
+    const liste = screen.getByRole("list", { name: "Pile" });
+
+    expect(within(carte).queryByLabelText("Score")).not.toBeInTheDocument();
+    expect(within(carte).queryByText("Passer")).not.toBeInTheDocument();
+    expect(within(liste).queryByText("12")).not.toBeInTheDocument();
+    expectSansCouleur(carte);
+    expectSansCouleur(within(liste).getByRole("button", { name: /Pixelia/ }));
+    // Les autres Offres de la liste gardent leur couleur.
+    expect(within(liste).getByText("81")).toHaveClass("text-verdict-postuler");
+  });
+
+  it("une fois dévoilée, l'Offre à l'aveugle prend la couleur de son Verdict", async () => {
+    const user = horlogeFactice();
+    faux.pile = [{ ...offre(1, "Pixelia", { verdict: "passer", score: 12 }), a_l_aveugle: true }];
+    faux.fiches[1] = { adequation: offre(1, "Pixelia", { verdict: "passer", score: 12 }).adequation };
+    await afficher("/tri", 1280);
+
+    await user.click(await screen.findByRole("button", { name: "Go" }));
+    await act(() => vi.advanceTimersByTimeAsync(5100));
+
+    const carte = await screen.findByRole("article", { name: /Pixelia/ });
+    expect(await within(carte).findByLabelText("Score")).toHaveClass("text-verdict-passer");
+    expect(within(carte).getByText("Passer")).toHaveClass("text-verdict-passer");
+    expect(within(screen.getByRole("list", { name: "Pile" })).getByText("12")).toHaveClass(
+      "text-verdict-passer",
+    );
+  });
+
+  it("une pastille donne le Verdict d'une Offre sans score, avec son libellé", async () => {
+    faux.pile = [
+      offre(1, "Pixelia", { verdict: "passer", score: null }),
+      { ...offre(2, "Cobaltix", { verdict: "passer", score: null }), a_l_aveugle: true },
+    ];
+    await afficher("/tri", 1280);
+
+    const liste = await screen.findByRole("list", { name: "Pile" });
+
+    expect(within(liste).getByRole("img", { name: "Verdict : Passer" })).toHaveClass(
+      "bg-verdict-passer",
+    );
+    expect(within(liste).getAllByRole("img")).toHaveLength(1);
   });
 });
 

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
+import { QUERY_PC } from "@/components/onglets";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 
 export type Geste = "ecarter" | "plus_tard" | "postuler";
@@ -132,12 +134,18 @@ export function ToastAnnuler({
    * aux Labels). */
   gesteSansMotif?: string | readonly string[];
 }) {
+  const surPc = useMediaQuery(QUERY_PC);
   if (!attente) return null;
   const sansMotif = [gesteSansMotif].flat().includes(attente.geste) && !attente.motif;
   return (
     <div
       role="status"
-      className="fixed inset-x-4 bottom-24 z-10 mx-auto flex max-w-md items-center justify-between gap-3 rounded-lg bg-foreground px-4 py-3 text-sm text-background shadow-lg"
+      className={cn(
+        "fixed z-10 flex items-center justify-between gap-3 rounded-lg bg-foreground px-4 py-3 text-sm text-background shadow-lg",
+        // Sur téléphone, au-dessus de la barre d'onglets ; sur PC, en haut à droite, hors des
+        // boutons de gestes que la carte garde au bas de son écran.
+        surPc ? "right-4 top-4 w-md max-w-[calc(100%-2rem)]" : "inset-x-4 bottom-24 mx-auto max-w-md",
+      )}
     >
       <span>
         {libelles[attente.geste]} · {attente.offre.entreprise}

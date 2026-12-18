@@ -2,7 +2,7 @@ import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import type { components } from "@/api/schema";
-import { afficher } from "@/test-utils";
+import { afficher, expectSansCouleur } from "@/test-utils";
 
 type Fiche = components["schemas"]["FicheAffichee"];
 
@@ -129,10 +129,7 @@ describe("fiche de l'Offre", () => {
 
     await screen.findByRole("heading", { name: "Pixelia" });
 
-    for (const el of container.querySelectorAll("*")) {
-      expect(el.getAttribute("class") ?? "").not.toMatch(/verdict|appreciation/);
-      expect(el.getAttribute("style") ?? "").not.toMatch(/color|background|oklch|rgb|hsl/);
-    }
+    expectSansCouleur(container);
   });
 
   it("une Offre écartée montre son Label et son motif, sans les gestes", async () => {
