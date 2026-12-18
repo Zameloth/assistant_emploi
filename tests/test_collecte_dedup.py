@@ -185,3 +185,126 @@ def test_une_offre_revue_en_continu_reste_la_meme_offre():
     correspondance = dedupliquer(entrante(), [existante], fenetre=timedelta(days=30))
 
     assert correspondance is not None
+
+
+# --- Forme compacte, alias, ville vide (#111) ------------------------------------------------
+
+
+def test_une_entreprise_ecrite_avec_ou_sans_espace_est_la_meme():
+    existante = connue(entreprise="Lumen Analytics")
+
+    correspondance = dedupliquer(entrante(entreprise="LumenAnalytics"), [existante])
+
+    assert correspondance is not None
+    assert correspondance.niveau == Niveau.FLOUE
+
+
+def test_un_alias_se_rapproche_du_nom_de_l_entreprise_cible():
+    existante = connue(entreprise="Nébuleuse Data")
+
+    correspondance = dedupliquer(
+        entrante(entreprise="Nebuleuse"), [existante], alias=[("Nébuleuse", "Nébuleuse Data")]
+    )
+
+    assert correspondance is not None
+    assert correspondance.niveau == Niveau.FLOUE
+
+
+def test_un_alias_vaut_des_deux_cotes():
+    # L'Offre canonique a été créée par une alerte sous l'alias ; le polling la revoit sous le nom.
+    existante = connue(entreprise="Nébuleuse")
+
+    correspondance = dedupliquer(
+        entrante(entreprise="Nébuleuse Data SAS"),
+        [existante],
+        alias=[("Nébuleuse", "Nébuleuse Data")],
+    )
+
+    assert correspondance is not None
+
+
+def test_un_alias_revendique_par_deux_entreprises_est_ignore():
+    existante = connue(entreprise="Nébuleuse Data")
+
+    alias = [("Nébuleuse", "Nébuleuse Data"), ("Nebuleuse", "Nébuleuse Conseil")]
+    assert dedupliquer(entrante(entreprise="Nébuleuse"), [existante], alias=alias) is None
+
+
+def test_sans_alias_un_nom_court_ne_se_rapproche_pas_du_nom_long():
+    existante = connue(entreprise="Nébuleuse Data")
+
+    assert dedupliquer(entrante(entreprise="Nébuleuse"), [existante]) is None
+
+
+def test_une_ville_vide_se_rapproche_de_l_unique_candidat():
+    existante = connue(ville="Lyon")
+
+    correspondance = dedupliquer(entrante(ville=""), [existante])
+
+    assert correspondance is not None
+    assert correspondance.niveau == Niveau.FLOUE
+
+
+def test_une_offre_connue_sans_ville_se_rapproche_si_elle_est_l_unique_candidat():
+    existante = connue(ville="Remote")
+    sans_ville = connue(id=2, ville="", entreprise="Lumen Analytics")
+
+    correspondance = dedupliquer(
+        entrante(entreprise="LumenAnalytics", ville="Lyon"), [existante, sans_ville]
+    )
+
+    assert correspondance is not None
+    assert correspondance.offre_id == 2
+
+
+def test_une_ville_vide_face_a_deux_candidats_ne_fusionne_pas():
+    a_paris = connue(id=1, ville="Paris")
+    a_lyon = connue(id=2, ville="Lyon")
+
+    assert dedupliquer(entrante(ville=""), [a_paris, a_lyon]) is None
+
+
+def test_une_ville_vide_face_a_deux_candidats_dont_un_sans_ville_ne_fusionne_pas():
+    sans_ville = connue(id=1, ville="")
+    a_lyon = connue(id=2, ville="Lyon")
+
+    assert dedupliquer(entrante(ville="Bordeaux"), [sans_ville, a_lyon]) is None
+
+
+def test_le_meme_poste_dans_deux_villes_differentes_ne_fusionne_pas():
+    existante = connue(ville="Lyon")
+
+    assert dedupliquer(entrante(ville="Paris"), [existante]) is None
+
+
+def test_une_ville_vide_ne_contourne_pas_la_garde_meme_source():
+    existante = connue(ville="Lyon", cles_source=frozenset({"indeed:1"}))
+
+    assert dedupliquer(entrante(ville="", cle_source="indeed:2"), [existante]) is None
+
+
+def test_un_candidat_ecarte_par_une_garde_ne_compte_pas():
+    # L'Offre de la même Source n'est pas candidate : l'autre est la seule.
+    meme_source = connue(id=1, ville="Paris", cles_source=frozenset({"indeed:1"}))
+    autre = connue(id=2, ville="Lyon", cles_source=frozenset({"linkedin:9"}))
+
+    correspondance = dedupliquer(entrante(ville="", cle_source="indeed:2"), [meme_source, autre])
+
+    assert correspondance is not None
+    assert correspondance.offre_id == 2
+
+
+def test_la_banlieue_ne_se_rapproche_pas_de_paris():
+    existante = connue(ville="Paris")
+
+    assert dedupliquer(entrante(ville="Puteaux"), [existante]) is None
+
+
+def test_la_correspondance_exacte_prime_sur_la_ville_vide():
+    sans_ville = connue(id=1, ville="")
+    a_lyon = connue(id=2, ville="Lyon")
+
+    correspondance = dedupliquer(entrante(ville="Lyon"), [sans_ville, a_lyon])
+
+    assert correspondance is not None
+    assert correspondance.offre_id == 2

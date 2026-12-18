@@ -914,3 +914,42 @@ def test_un_board_entierement_vide_ne_suggere_aucun_abandon(engine, entreprises,
 
     with Session(engine) as session:
         assert lister_suggestions(session) == []
+
+
+ROBOTIQUE_AVEC_ALIAS = ROBOTIQUE + "  alias: [Robotix, ExRobotique]\n"
+
+
+def _vue_dans_une_alerte(engine, horloge, entreprise: str):
+    with Session(engine) as session, session.begin():
+        return enregistrer_offre(
+            session,
+            vue_le=horloge.maintenant(),
+            source="Welcome to the Jungle",
+            entreprise=entreprise,
+            titre="Responsable Partenariats (H/F)",
+            ville="Paris",
+        )
+
+
+def test_une_offre_d_alerte_sous_un_alias_rejoint_l_offre_du_polling(engine, entreprises, horloge):
+    depot = entreprises(ROBOTIQUE_AVEC_ALIAS)
+    client = ClientEnregistre({GH: Reponse(200, _json("greenhouse_board.json"))})
+    poller_entreprises_cibles(depot, engine, client, horloge)
+
+    assert not _vue_dans_une_alerte(engine, horloge, "Robotix").creee
+
+
+def test_un_alias_retire_du_fichier_est_oublie_au_polling_suivant(engine, entreprises, horloge):
+    depot = entreprises(ROBOTIQUE_AVEC_ALIAS)
+    client = ClientEnregistre({GH: Reponse(200, _json("greenhouse_board.json"))})
+    poller_entreprises_cibles(depot, engine, client, horloge)
+
+    def sans_alias(racine):  # Théo retire les alias, à la main
+        (racine / "entreprises_cibles.yaml").write_text(ROBOTIQUE, encoding="utf-8")
+        return ["entreprises_cibles.yaml"]
+
+    depot.ecrire("Sans alias", sans_alias)
+    horloge.avancer(timedelta(hours=2))
+    poller_entreprises_cibles(depot, engine, client, horloge)
+
+    assert _vue_dans_une_alerte(engine, horloge, "Robotix").creee

@@ -18,7 +18,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import Engine, or_, select, update
+from sqlalchemy import Engine, delete, or_, select, update
 from sqlalchemy.orm import Session
 
 from assistant_emploi.collecte.ats.adaptateurs import Lever, SmartRecruiters, registre_ats
@@ -26,7 +26,12 @@ from assistant_emploi.collecte.ats.client import Client, Reponse
 from assistant_emploi.collecte.ats.port import Ats, BoardInconnu, ErreurAts, OffreAts
 from assistant_emploi.collecte.ats.texte import extraire_ville, lieu_hors_france
 from assistant_emploi.collecte.dedup import FENETRE_PAR_DEFAUT
-from assistant_emploi.collecte.models import Apparition, EtatEntrepriseCible, OffreCanonique
+from assistant_emploi.collecte.models import (
+    AliasEntrepriseCible,
+    Apparition,
+    EtatEntrepriseCible,
+    OffreCanonique,
+)
 from assistant_emploi.collecte.service import en_utc, enregistrer_offre
 from assistant_emploi.depot.fichiers import AccesAts, EntrepriseCible
 from assistant_emploi.depot.port import Depot
@@ -233,14 +238,20 @@ def _synchroniser(
     """Accorde les états au fichier, sans jamais toucher au fichier : une entreprise qui en a
     disparu (retirée à la main, ou renommée) n'est plus présente, ne compte plus comme cassée, et
     est notée retirée pour que l'ajout automatique ne la remette pas ; une entreprise remise à la
-    main redevient présente. Un ajout automatique jamais arrivé au fichier est oublié."""
+    main redevient présente. Un ajout automatique jamais arrivé au fichier est oublié.
+
+    Les alias de toutes les Entreprises cibles (site carrière compris) remplacent ceux de la
+    base : la déduplication voit le fichier tel qu'il était au dernier polling."""
     au_fichier = {
         cle_entreprise(e.acces.ats, e.acces.slug)
         for e in entreprises
         if isinstance(e.acces, AccesAts)
     }
     maintenant = maintenant.astimezone(UTC)
+    alias = {(a, e.nom) for e in entreprises for a in e.alias}
     with Session(engine) as session, session.begin():
+        session.execute(delete(AliasEntrepriseCible))
+        session.add_all(AliasEntrepriseCible(alias=a, nom=nom) for a, nom in sorted(alias))
         for etat in session.scalars(select(EtatEntrepriseCible)):
             if etat.cle in au_fichier:
                 etat.presente, etat.retiree_le = True, None

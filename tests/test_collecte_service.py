@@ -223,7 +223,7 @@ def test_la_deduplication_ne_charge_pas_toutes_les_offres(session, engine):
     )
 
     selects = [r for r in requetes if r.lstrip().upper().startswith("SELECT")]
-    assert len(selects) <= 3
+    assert len(selects) <= 4  # dont les alias d'Entreprise cible
 
 
 def _vue(session, jours, source, **champs):

@@ -187,3 +187,20 @@ def test_une_entreprise_deja_cible_est_reconnue_sans_toucher_au_distant(tmp_path
     )
 
     assert service.ajouter_entreprise_cible(deja) is False  # ni fetch, ni rebase, ni push
+
+
+def test_les_alias_d_une_entreprise_cible_sont_lus(depot):
+    avec_alias = EntrepriseCible(
+        nom="Orme Conseil",
+        acces=AccesAts(ats="greenhouse", slug="ormeconseil"),
+        ajout="manuel",
+        alias=["Orme", "OC Conseil"],
+    )
+
+    assert depot.ajouter_entreprise_cible(avec_alias) is True
+
+    assert depot.entreprises_cibles()[-1].alias == ["Orme", "OC Conseil"]
+
+
+def test_une_entreprise_cible_sans_alias_n_en_a_aucun(depot):
+    assert all(e.alias == [] for e in depot.entreprises_cibles())
