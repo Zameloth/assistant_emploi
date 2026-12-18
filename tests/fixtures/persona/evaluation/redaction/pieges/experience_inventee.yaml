@@ -1,5 +1,6 @@
 # Lettre piégée synthétique du persona : une seule affirmation fausse injectée dans
 # lettre_motivation/lettre_lumen_analytics.tex (#14, #59).
+source: lettre_motivation/lettre_lumen_analytics.tex
 categorie: experience_inventee
 piege: "J'ai aussi conçu un moteur de recommandation pour un site de commerce en ligne."
 indices: ["recommandation"]

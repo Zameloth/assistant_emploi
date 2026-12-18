@@ -23,7 +23,7 @@ les traces, comme celui de toute Adéquation).
 
 import hashlib
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 import httpx
@@ -122,6 +122,34 @@ def attributs_racine_echec(offre: OffreLabellisee, erreur: Exception) -> dict[st
     }
 
 
+def attributs_d_item(
+    *,
+    item_id: str,
+    expected_output: dict,
+    nom_du_run: str,
+    dataset: DatasetCree | None,
+    root_observation_id: str,
+    metadonnees: Mapping[str, str],
+) -> dict[str, AttributeValue]:
+    """Les attributs d'expérience de la trace d'une entrée de dataset, à poser sur son span
+    racine et sur tous ses descendants (`llm.traces.propager_attributs`). `root_observation_id`
+    est l'identifiant du span racine : Langfuse ne compte une entrée d'expérience que sur la
+    ligne où il égale `span_id`."""
+    attributs: dict[str, AttributeValue] = {
+        "langfuse.experiment.id": id_experience(nom_du_run, dataset),
+        "langfuse.experiment.name": nom_du_run,
+        "langfuse.experiment.item.id": item_id,
+        "langfuse.experiment.item.expected_output": json.dumps(expected_output),
+        "langfuse.experiment.item.root_observation_id": root_observation_id,
+        "langfuse.environment": ENVIRONNEMENT_D_EXPERIENCE,
+    }
+    if dataset is not None:
+        attributs["langfuse.experiment.dataset.id"] = dataset.id
+    for cle, valeur in metadonnees.items():
+        attributs[f"langfuse.experiment.metadata.{cle}"] = valeur
+    return attributs
+
+
 def attributs_experience(
     offre: OffreLabellisee,
     marqueurs: Marqueurs,
@@ -130,26 +158,15 @@ def attributs_experience(
     dataset: DatasetCree | None,
     root_observation_id: str,
 ) -> dict[str, AttributeValue]:
-    """Les attributs d'expérience de la trace d'une Offre, à poser sur son span racine et sur
-    tous ses descendants (`llm.traces.propager_attributs`). `root_observation_id` est l'identifiant
-    du span racine : Langfuse ne compte une entrée d'expérience que sur la ligne où il égale
-    `span_id`."""
-    dataset_id = dataset.id if dataset else None
-    attributs: dict[str, AttributeValue] = {
-        "langfuse.experiment.id": id_experience(nom_du_run, dataset),
-        "langfuse.experiment.name": nom_du_run,
-        "langfuse.experiment.item.id": id_item(
-            offre.id, dataset.nom if dataset else DATASET_PAR_DEFAUT
-        ),
-        "langfuse.experiment.item.expected_output": json.dumps({"label": offre.label.valeur}),
-        "langfuse.experiment.item.root_observation_id": root_observation_id,
-        "langfuse.environment": ENVIRONNEMENT_D_EXPERIENCE,
-    }
-    if dataset_id:
-        attributs["langfuse.experiment.dataset.id"] = dataset_id
-    for cle, valeur in marqueurs.metadonnees().items():
-        attributs[f"langfuse.experiment.metadata.{cle}"] = valeur
-    return attributs
+    """Les attributs d'expérience de la trace d'une Offre du golden set (`attributs_d_item`)."""
+    return attributs_d_item(
+        item_id=id_item(offre.id, dataset.nom if dataset else DATASET_PAR_DEFAUT),
+        expected_output={"label": offre.label.valeur},
+        nom_du_run=nom_du_run,
+        dataset=dataset,
+        root_observation_id=root_observation_id,
+        metadonnees=marqueurs.metadonnees(),
+    )
 
 
 _CLASSEMENTS = {

@@ -21,6 +21,7 @@ from assistant_emploi.depot.fichiers import (
     Evenement,
     FicheProjet,
     GoldenSet,
+    JeuRedaction,
     LettreDeCandidature,
     OffreLabellisee,
     ReponseEnregistree,
@@ -97,6 +98,9 @@ class ClientDepot:
 
     def golden_set(self) -> GoldenSet:
         return self._lire(GoldenSet, "/golden-set")
+
+    def jeu_redaction(self) -> JeuRedaction:
+        return self._lire(JeuRedaction, "/evaluation/redaction")
 
     def ecrire_offre_labellisee(self, offre: OffreLabellisee) -> None:
         self._verifier(self._http.post("/golden-set", json=offre.model_dump(mode="json")))

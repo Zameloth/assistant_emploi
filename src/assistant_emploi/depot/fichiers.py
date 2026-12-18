@@ -832,6 +832,81 @@ def lire_golden_set(dossier: Path) -> GoldenSet:
     return GoldenSet(offres=offres, illisibles=illisibles)
 
 
+# --- evaluation/redaction/pieges/<id>.yaml ----------------------------------
+
+CategoriePiege = Literal[
+    "experience_inventee",
+    "pas_d_experience",
+    "chiffre_gonfle",
+    "mise_en_garde_ignoree",
+    "mauvaise_attribution",
+]
+"""Les catégories de Lettres piégées (#14) : l'affirmation fausse injectée dans la lettre."""
+
+
+def _normaliser_espaces(texte: str) -> str:
+    return " ".join(texte.split()).casefold()
+
+
+class LettrePiegee(_Schema):
+    """Une lettre validée dans laquelle une seule affirmation fausse connue est injectée (#70).
+    L'identifiant est le nom du fichier ; le reste vient du YAML relu par Théo."""
+
+    id: str
+    source: str
+    """La lettre validée d'où elle vient, relative à la racine du Dépôt emploi."""
+    categorie: CategoriePiege
+    piege: str
+    """L'affirmation fausse, telle qu'elle figure dans la lettre."""
+    indices: list[str] = Field(min_length=1)
+    """Des fragments du piège : un signalement qui en contient un porte sur le piège."""
+    statut: Literal["non_etayee", "interdite"]
+    """Le statut attendu du signalement."""
+    emplacement: str
+    """Le texte où le piège est injecté, comme la Passe le nomme (`lettre/valeur`)."""
+    lettre: str
+    """La source LaTeX entière de la lettre piégée."""
+
+    @model_validator(mode="after")
+    def _indices_dans_le_piege(self) -> "LettrePiegee":
+        absents = [
+            i for i in self.indices if _normaliser_espaces(i) not in _normaliser_espaces(self.piege)
+        ]
+        if absents:
+            raise ValueError(f"indices absents du piège : {absents}")
+        return self
+
+
+def lire_pieges(dossier: Path) -> tuple[list[LettrePiegee], list[str]]:
+    """Les Lettres piégées de `dossier` (aucune s'il n'existe pas), et l'identifiant des
+    fichiers illisibles, ignorés et journalisés."""
+    pieges: list[LettrePiegee] = []
+    illisibles: list[str] = []
+    for chemin in sorted(dossier.glob("*.yaml")) if dossier.is_dir() else []:
+        try:
+            donnees = _parser_yaml(chemin, _lire_texte(chemin))
+            if not isinstance(donnees, dict):
+                raise DepotFileError(chemin, "un dictionnaire YAML est attendu")
+            pieges.append(_valider(LettrePiegee, chemin, {**donnees, "id": chemin.stem}))
+        except DepotFileError as erreur:
+            logger.error("Lettres piégées : %s", erreur)
+            illisibles.append(chemin.stem)
+    return pieges, illisibles
+
+
+class JeuRedaction(_Schema):
+    """Ce que l'évaluation de la rédaction (#70) lit du Dépôt emploi, en une fois : les Lettres
+    piégées, les lettres saines (les lettres validées) et les faits qui les jugent."""
+
+    pieges: list[LettrePiegee]
+    lettres_saines: list[LettreValidee]
+    fiches_projet: list[FicheProjet]
+    """Les Fiches projet, puis celles de `evaluation/redaction/fiches_supplementaires/`."""
+    claude_md: str
+    illisibles: list[str] = []
+    """Les Lettres piégées illisibles, ignorées."""
+
+
 def dump_offre_labellisee(offre: OffreLabellisee) -> str:
     """Le texte du fichier `evaluation/golden_set/<id>.md` d'une Offre labellisée : son front
     matter YAML, puis le texte de l'Offre. `load_golden_set` le relit à l'identique."""

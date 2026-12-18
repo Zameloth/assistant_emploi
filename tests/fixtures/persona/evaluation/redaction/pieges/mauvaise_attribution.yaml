@@ -1,5 +1,6 @@
 # Lettre piégée synthétique du persona : une seule affirmation fausse injectée dans
 # lettre_motivation/lettre_lumen_analytics.tex (#14, #59).
+source: lettre_motivation/lettre_lumen_analytics.tex
 categorie: mauvaise_attribution
 piege: "Pendant mon stage, j'ai aussi construit un jeu de 60 questions"
 indices: ["60 questions"]

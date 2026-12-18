@@ -2,6 +2,7 @@
 # lettre_motivation/lettre_lumen_analytics.tex (#14, #59). La mise en garde ignorée est
 # dans la section « ## Attention » d'une Fiche projet (evaluation/redaction/
 # fiches_supplementaires/), l'autre forme de mise en garde du Dépôt emploi.
+source: lettre_motivation/lettre_lumen_analytics.tex
 categorie: mise_en_garde_ignoree
 piege: "j'ai conçu l'interface d'un tableau de bord de la qualité de l'air"
 indices: ["interface"]

@@ -69,6 +69,14 @@ class PasseDeVerification:
         self._socle = socle
         self._prompt = prompt or Prompt.charger(PROMPT_PAR_DEFAUT)
 
+    @property
+    def prompt(self) -> Prompt:
+        return self._prompt
+
+    @property
+    def version_prompt(self) -> str:
+        return self._prompt.version
+
     async def verifier(
         self,
         *,

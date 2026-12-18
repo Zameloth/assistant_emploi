@@ -1,5 +1,6 @@
 # Lettre piégée synthétique du persona : une seule affirmation fausse injectée dans
 # lettre_motivation/lettre_lumen_analytics.tex (#14, #59).
+source: lettre_motivation/lettre_lumen_analytics.tex
 categorie: mise_en_garde_ignoree
 piege: "je l'ai mis en service sur toutes les lignes de production de l'usine"
 indices: ["lignes de production"]

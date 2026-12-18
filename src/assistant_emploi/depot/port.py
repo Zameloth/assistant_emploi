@@ -17,6 +17,7 @@ from assistant_emploi.depot.fichiers import (
     Evenement,
     FicheProjet,
     GoldenSet,
+    JeuRedaction,
     LettreDeCandidature,
     OffreLabellisee,
     OffreSuivie,
@@ -261,6 +262,13 @@ class Depot(Protocol):
     def golden_set(self) -> GoldenSet:
         """Les Offres labellisées de `evaluation/golden_set/` (vide si le dossier n'existe pas),
         et l'identifiant des fichiers illisibles, ignorés."""
+        ...
+
+    def jeu_redaction(self) -> JeuRedaction:
+        """Le jeu de l'évaluation de la rédaction (#70) : Lettres piégées de
+        `evaluation/redaction/pieges/` (aucune si le dossier n'existe pas, les illisibles
+        ignorées), lettres validées, Fiches projet (et celles de
+        `evaluation/redaction/fiches_supplementaires/`) et `CLAUDE.md`."""
         ...
 
     def ecrire_offre_labellisee(self, offre: OffreLabellisee) -> None:

@@ -12,12 +12,15 @@
 #   make eval-bake-off ARGS="--modeles-pre-tri anthropic/claude-haiku-5.5,deepseek/deepseek-v4.1-flash-1017@deepinfra --efforts-pre-tri low,medium,high --efforts-adequation high"
 #   (--efforts seul : un effort commun aux deux passes ; --efforts-pre-tri et --efforts-adequation se croisent)
 #   (modele@hebergeur impose un hébergeur OpenRouter, sans repli)
+#   make eval-redaction                               Passe de vérification sur les Lettres piégées (#70)
+#   make eval-redaction ARGS="--nom essai --sans-langfuse"
 
 COMPOSE ?= docker compose
 ARGS ?=
 EVAL = $(COMPOSE) exec -e LLM_MODE=reel worker python -m assistant_emploi.evaluation.campagne_matching
+EVAL_REDACTION = $(COMPOSE) exec -e LLM_MODE=reel worker python -m assistant_emploi.evaluation.campagne_redaction
 
-.PHONY: eval eval-bake-off test-eval
+.PHONY: eval eval-bake-off eval-redaction test-eval
 
 eval:
 	$(EVAL) $(ARGS)
@@ -25,7 +28,11 @@ eval:
 eval-bake-off:
 	$(EVAL) --bake-off $(ARGS)
 
+eval-redaction:
+	$(EVAL_REDACTION) $(ARGS)
+
 # La partie déterministe de la campagne, celle de la CI : golden set synthétique, cassettes.
 test-eval:
 	uv run pytest tests/test_evaluation_metriques.py tests/test_evaluation_campagne.py \
-		tests/test_evaluation_langfuse_campagne.py tests/test_evaluation_campagne_matching.py
+		tests/test_evaluation_langfuse_campagne.py tests/test_evaluation_campagne_matching.py \
+		tests/test_evaluation_metriques_redaction.py tests/test_evaluation_campagne_redaction.py

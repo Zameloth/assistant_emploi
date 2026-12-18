@@ -38,6 +38,7 @@ from assistant_emploi.depot.fichiers import (
     Evenement,
     FicheProjet,
     GoldenSet,
+    JeuRedaction,
     LettreDeCandidature,
     LettreValidee,
     OffreLabellisee,
@@ -52,6 +53,7 @@ from assistant_emploi.depot.fichiers import (
     dump_reponses,
     dump_suivi,
     lire_golden_set,
+    lire_pieges,
     load_attentes,
     load_claude_md,
     load_coordonnees,
@@ -93,6 +95,8 @@ _TEMPLATE_CHARGE = re.compile(r"\\input\s*\{\s*([A-Za-z0-9_-]+?)(?:\.tex)?\s*\}"
 """Le template qu'une lettre charge : `\\input{template_v2}`."""
 
 GOLDEN_SET = "evaluation/golden_set"
+PIEGES = "evaluation/redaction/pieges"
+FICHES_SUPPLEMENTAIRES = "evaluation/redaction/fiches_supplementaires"
 _IDENTIFIANT_GOLDEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 
 DOCUMENTS: tuple[DocumentCompile, ...] = ("cv", "lettre")
@@ -465,6 +469,18 @@ class ServiceDepot:
         n'existe pas), et les fichiers illisibles, ignorés."""
         with self._lecture():
             return lire_golden_set(self._racine / GOLDEN_SET)
+
+    def jeu_redaction(self) -> JeuRedaction:
+        with self._lecture():
+            pieges, illisibles = lire_pieges(self._racine / PIEGES)
+            return JeuRedaction(
+                pieges=pieges,
+                lettres_saines=self._lettres_validees(),
+                fiches_projet=load_fiches_projet(self._racine / "projets")
+                + load_fiches_projet(self._racine / FICHES_SUPPLEMENTAIRES),
+                claude_md=load_claude_md(self._racine / "CLAUDE.md"),
+                illisibles=illisibles,
+            )
 
     def ecrire_offre_labellisee(self, offre: OffreLabellisee) -> None:
         """Écrit `evaluation/golden_set/<id>.md` (le dernier Label de l'Offre l'emporte) en un
