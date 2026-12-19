@@ -15,11 +15,27 @@ l'emporte.
 
 La fenêtre est glissante : elle se mesure depuis la dernière vue de l'Offre canonique, pas
 depuis sa création. Une Offre revue en continu reste donc la même Offre.
+
+Dans la clé floue, l'entreprise est comparée sous sa forme compacte, sans espaces (« Lumen
+Analytics » = « LumenAnalytics »), après traduction de ses alias : un alias d'Entreprise cible
+(`entreprises_cibles.yaml`) vaut son `nom` (« Nébuleuse » → « Nébuleuse Data »), des deux côtés.
+
+Une ville vide d'un côté (ATS multi-sites, alerte sans lieu) ne rapproche que si l'Offre n'a
+qu'**un** candidat : une seule Offre connue, passant les gardes, a la même entreprise et le même
+titre. Deux candidats ou plus, c'est peut-être le même poste dans deux villes : pas de fusion.
+La correspondance exacte (même ville) prime.
+
+La proche banlieue et La Défense ne se rapprochent pas de « Paris » (décision de #111) : une
+même entreprise publie souvent le même intitulé à Paris et à La Défense, et une fusion fausse
+fait perdre une Offre, quand un doublon ne coûte qu'une ligne de plus au Tri.
+
+Les Offres déjà en base ne sont pas refusionnées quand ces règles changent : elles ne
+s'appliquent qu'aux Offres vues ensuite.
 """
 
 import re
 import unicodedata
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -89,6 +105,28 @@ def normaliser_entreprise(entreprise: str) -> str:
     return " ".join(mots)
 
 
+def compacter_entreprise(entreprise: str) -> str:
+    """La forme compacte (sans espaces) de l'entreprise normalisée, celle que compare la clé
+    floue. `normaliser_entreprise` garde les espaces : la messagerie cherche le nom mot pour mot
+    dans l'objet d'un email."""
+    return normaliser_entreprise(entreprise).replace(" ", "")
+
+
+def table_des_alias(alias: Iterable[tuple[str, str]]) -> dict[str, str]:
+    """Les paires (alias, nom de son Entreprise cible), tels qu'écrits dans
+    `entreprises_cibles.yaml`, sous forme compacte. Un alias revendiqué par deux entreprises, ou
+    qui est le nom d'une autre Entreprise cible, est ignoré."""
+    paires = [(compacter_entreprise(a), compacter_entreprise(nom)) for a, nom in alias]
+    paires = [(a, nom) for a, nom in paires if a and nom]
+    noms = {nom for _, nom in paires}
+    table: dict[str, str] = {}
+    ambigus: set[str] = set()
+    for a, nom in paires:
+        if table.setdefault(a, nom) != nom or (a in noms and a != nom):
+            ambigus.add(a)
+    return {a: nom for a, nom in table.items() if a not in ambigus}
+
+
 def normaliser_titre(titre: str) -> str:
     sans_genre = _MENTION_GENRE.sub(" ", _sans_accents(titre).lower())
     return " ".join(_mots(sans_genre))
@@ -101,9 +139,13 @@ def normaliser_ville(ville: str) -> str:
     return " ".join(mots)
 
 
-def cle_floue(entreprise: str, titre: str, ville: str) -> tuple[str, str, str] | None:
-    """Clé floue normalisée ; `None` sans entreprise ou sans titre (trop peu pour comparer)."""
-    e, t = normaliser_entreprise(entreprise), normaliser_titre(titre)
+def cle_floue(
+    entreprise: str, titre: str, ville: str, table_alias: Mapping[str, str] | None = None
+) -> tuple[str, str, str] | None:
+    """Clé floue normalisée (entreprise, titre, ville) ; `None` sans entreprise ou sans titre
+    (trop peu pour comparer). `table_alias` vient de `table_des_alias`."""
+    compacte = compacter_entreprise(entreprise)
+    e, t = (table_alias or {}).get(compacte, compacte), normaliser_titre(titre)
     if not e or not t:
         return None
     return e, t, normaliser_ville(ville)
@@ -125,8 +167,11 @@ def dedupliquer(
     *,
     fenetre: timedelta = FENETRE_PAR_DEFAUT,
     confirmer: Confirmeur | None = None,
+    alias: Iterable[tuple[str, str]] = (),
 ) -> Correspondance | None:
-    """Trouve l'Offre canonique dont l'Offre entrante est une Apparition, ou `None`."""
+    """Trouve l'Offre canonique dont l'Offre entrante est une Apparition, ou `None`.
+
+    `alias` : les paires (alias, nom) des Entreprises cibles (voir le module)."""
     offres = list(offres)
 
     if entrante.cle_ats:
@@ -144,11 +189,14 @@ def dedupliquer(
             if entrante.url in offre.urls:
                 return Correspondance(offre.id, Niveau.URL)
 
-    cle = cle_floue(entrante.entreprise, entrante.titre, entrante.ville)
+    table = table_des_alias(alias)
+    cle = cle_floue(entrante.entreprise, entrante.titre, entrante.ville, table)
     if cle is None:
         return None
+    candidates: list[tuple[OffreConnue, str]] = []  # même entreprise et même titre, gardes passées
     for offre in offres:
-        if cle_floue(offre.entreprise, offre.titre, offre.ville) != cle:
+        cle_connue = cle_floue(offre.entreprise, offre.titre, offre.ville, table)
+        if cle_connue is None or cle_connue[:2] != cle[:2]:
             continue
         if entrante.cle_ats and offre.cle_ats and entrante.cle_ats != offre.cle_ats:
             continue  # deux postes distincts d'un même ATS
@@ -156,7 +204,17 @@ def dedupliquer(
             continue  # deux annonces distinctes d'une même Source (un titre générique partagé)
         if abs(entrante.vue_le - offre.derniere_vue_le) > fenetre:
             continue
-        if confirmer is not None and not confirmer(entrante, offre):
-            continue
-        return Correspondance(offre.id, Niveau.FLOUE)
+        candidates.append((offre, cle_connue[2]))
+
+    def confirmee(offre: OffreConnue) -> bool:
+        return confirmer is None or confirmer(entrante, offre)
+
+    ville = cle[2]
+    for offre, ville_connue in candidates:
+        if ville_connue == ville and confirmee(offre):
+            return Correspondance(offre.id, Niveau.FLOUE)
+    if len(candidates) == 1:
+        offre, ville_connue = candidates[0]
+        if (not ville_connue or not ville) and confirmee(offre):
+            return Correspondance(offre.id, Niveau.FLOUE)  # ville vide d'un côté, seul candidat
     return None

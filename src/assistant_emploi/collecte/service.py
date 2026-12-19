@@ -14,7 +14,7 @@ from assistant_emploi.collecte.dedup import (
     OffreEntrante,
     dedupliquer,
 )
-from assistant_emploi.collecte.models import Apparition, OffreCanonique
+from assistant_emploi.collecte.models import AliasEntrepriseCible, Apparition, OffreCanonique
 from assistant_emploi.collecte.url import analyser_url, normaliser_url
 from assistant_emploi.collecte.vocabulaire import INCONNUS, ChampsCollectes, Mention
 
@@ -79,6 +79,12 @@ def _offres_connues(
         )
         for offre in offres
     ]
+
+
+def _alias(session: Session) -> list[tuple[str, str]]:
+    """Les alias d'Entreprise cible du dernier polling, chacun avec le nom de son entreprise."""
+    lignes = session.execute(select(AliasEntrepriseCible.alias, AliasEntrepriseCible.nom))
+    return [(alias, nom) for alias, nom in lignes]
 
 
 def enregistrer_offre(
@@ -172,13 +178,20 @@ def _enregistrer(
     salaire_affiche: str | None,
 ) -> Result:
     correspondance = dedupliquer(
-        entrante, _offres_connues(session, entrante, fenetre), fenetre=fenetre
+        entrante,
+        _offres_connues(session, entrante, fenetre),
+        fenetre=fenetre,
+        alias=_alias(session),
     )
     with session.begin_nested():  # un conflit n'annule que cette écriture
         if correspondance is not None:
             offre = session.get(OffreCanonique, correspondance.offre_id)
             assert offre is not None
             offre.derniere_vue_le = max(en_utc(offre.derniere_vue_le), entrante.vue_le)
+            if not offre.ville.strip() and entrante.ville.strip():
+                # Rapprochée faute de ville : l'Offre prend la première connue, pour qu'une
+                # Apparition d'une autre ville ne s'y rattache plus (#111).
+                offre.ville = entrante.ville
             if offre.cle_ats is None:
                 offre.cle_ats = entrante.cle_ats
             offre.completer_champs(collectes)

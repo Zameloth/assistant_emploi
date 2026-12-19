@@ -18,7 +18,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import Engine, or_, select, update
+from sqlalchemy import Engine, delete, or_, select, update
 from sqlalchemy.orm import Session
 
 from assistant_emploi.collecte.ats.adaptateurs import Lever, SmartRecruiters, registre_ats
@@ -26,7 +26,12 @@ from assistant_emploi.collecte.ats.client import Client, Reponse
 from assistant_emploi.collecte.ats.port import Ats, BoardInconnu, ErreurAts, OffreAts
 from assistant_emploi.collecte.ats.texte import extraire_ville, lieu_hors_france
 from assistant_emploi.collecte.dedup import FENETRE_PAR_DEFAUT
-from assistant_emploi.collecte.models import Apparition, EtatEntrepriseCible, OffreCanonique
+from assistant_emploi.collecte.models import (
+    AliasEntrepriseCible,
+    Apparition,
+    EtatEntrepriseCible,
+    OffreCanonique,
+)
 from assistant_emploi.collecte.service import en_utc, enregistrer_offre
 from assistant_emploi.depot.fichiers import AccesAts, EntrepriseCible
 from assistant_emploi.depot.port import Depot
@@ -240,6 +245,7 @@ def _synchroniser(
         if isinstance(e.acces, AccesAts)
     }
     maintenant = maintenant.astimezone(UTC)
+    _remplacer_alias(engine, entreprises)
     with Session(engine) as session, session.begin():
         for etat in session.scalars(select(EtatEntrepriseCible)):
             if etat.cle in au_fichier:
@@ -253,6 +259,29 @@ def _synchroniser(
                 and maintenant - en_utc(etat.ajoutee_le) >= DELAI_AJOUT_EN_SUSPENS
             ):
                 session.delete(etat)
+
+
+def actualiser_alias(depot: Depot, engine: Engine) -> None:
+    """Relit `entreprises_cibles.yaml` et en copie les alias en base, pour la déduplication des
+    alertes, qui n'a pas le Dépôt : appelée avant chaque lecture des alertes (le polling les
+    copie aussi). Dépôt injoignable : les alias du dernier chargement restent."""
+    try:
+        entreprises = depot.entreprises_cibles()
+    except Exception:
+        logger.warning("Alias d'Entreprise cible non relus : Dépôt injoignable", exc_info=True)
+        return
+    _remplacer_alias(engine, entreprises)
+
+
+def _remplacer_alias(engine: Engine, entreprises: Sequence[EntrepriseCible]) -> None:
+    """Les alias de toutes les Entreprises cibles (site carrière compris) remplacent ceux de la
+    base : la déduplication voit le fichier tel qu'il était à son dernier chargement. Chaque nom
+    y figure aussi comme son propre alias : un alias qui est le nom d'une autre Entreprise cible
+    se reconnaît, et est ignoré."""
+    alias = {(a, e.nom) for e in entreprises for a in (e.nom, *e.alias)}
+    with Session(engine) as session, session.begin():
+        session.execute(delete(AliasEntrepriseCible))
+        session.add_all(AliasEntrepriseCible(alias=a, nom=nom) for a, nom in sorted(alias))
 
 
 class _BoardInchange(Exception):

@@ -160,6 +160,17 @@ class Apparition(Base):
     offre: Mapped[OffreCanonique] = relationship(back_populates="apparitions")
 
 
+class AliasEntrepriseCible(Base):
+    """Un alias d'Entreprise cible, copié de `entreprises_cibles.yaml` à chaque polling (qui relit
+    le fichier) : la déduplication des alertes, qui n'a pas le Dépôt, le lit ici."""
+
+    __tablename__ = "alias_entreprise_cible"
+
+    alias: Mapped[str] = mapped_column(String, primary_key=True)
+    nom: Mapped[str] = mapped_column(String, primary_key=True)
+    """Le `nom` de l'Entreprise cible."""
+
+
 class EtatEntrepriseCible(Base):
     """L'état technique du polling d'une Entreprise cible à accès ATS. L'Entreprise cible
     elle-même est dans `entreprises_cibles.yaml` (Dépôt emploi) : cette ligne ne la définit pas."""

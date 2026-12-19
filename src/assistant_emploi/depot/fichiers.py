@@ -178,6 +178,9 @@ class EntrepriseCible(_Schema):
     nom: str
     acces: Annotated[AccesAts | AccesSiteCarriere, Field(discriminator="type")]
     ajout: Literal["automatique", "manuel"]
+    alias: list[str] = []
+    """Les autres noms sous lesquels les alertes la publient (« Nébuleuse » pour « Nébuleuse
+    Data ») : la clé floue de la déduplication les lit comme `nom`."""
 
     @model_validator(mode="after")
     def _site_carriere_ajoute_a_la_main(self) -> "EntrepriseCible":
@@ -757,6 +760,8 @@ def ajouter_entreprise_cible(texte: str, entreprise: EntrepriseCible) -> str | N
 
 def _texte_entree(entreprise: EntrepriseCible) -> str:
     donnees = _types_yaml(entreprise.model_dump(mode="python", exclude_none=True))
+    if not donnees["alias"]:
+        del donnees["alias"]
     donnees["nom"] = DoubleQuotedScalarString(donnees["nom"])
     if "slug" in donnees["acces"]:
         donnees["acces"]["slug"] = DoubleQuotedScalarString(donnees["acces"]["slug"])

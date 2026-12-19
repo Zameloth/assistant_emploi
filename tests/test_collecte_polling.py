@@ -19,8 +19,8 @@ from sqlalchemy.orm import Session
 
 from assistant_emploi.adequation.models import Adequation
 from assistant_emploi.collecte.ats import ClientEnregistre, Reponse
-from assistant_emploi.collecte.models import Apparition, OffreCanonique
-from assistant_emploi.collecte.polling import poller_entreprises_cibles
+from assistant_emploi.collecte.models import AliasEntrepriseCible, Apparition, OffreCanonique
+from assistant_emploi.collecte.polling import actualiser_alias, poller_entreprises_cibles
 from assistant_emploi.collecte.service import en_utc, enregistrer_offre
 from assistant_emploi.depot.factice import depot_factice
 from assistant_emploi.depot.fichiers import Envoi
@@ -914,3 +914,66 @@ def test_un_board_entierement_vide_ne_suggere_aucun_abandon(engine, entreprises,
 
     with Session(engine) as session:
         assert lister_suggestions(session) == []
+
+
+ROBOTIQUE_AVEC_ALIAS = ROBOTIQUE + "  alias: [Robotiqa, ExRobotique]\n"
+
+
+def _vue_dans_une_alerte(engine, horloge, entreprise: str):
+    with Session(engine) as session, session.begin():
+        return enregistrer_offre(
+            session,
+            vue_le=horloge.maintenant(),
+            source="Welcome to the Jungle",
+            entreprise=entreprise,
+            titre="Responsable Partenariats (H/F)",
+            ville="Paris",
+        )
+
+
+def test_une_offre_d_alerte_sous_un_alias_rejoint_l_offre_du_polling(engine, entreprises, horloge):
+    depot = entreprises(ROBOTIQUE_AVEC_ALIAS)
+    client = ClientEnregistre({GH: Reponse(200, _json("greenhouse_board.json"))})
+    poller_entreprises_cibles(depot, engine, client, horloge)
+
+    assert not _vue_dans_une_alerte(engine, horloge, "Robotiqa").creee
+
+
+def test_un_alias_retire_du_fichier_est_oublie_au_polling_suivant(engine, entreprises, horloge):
+    depot = entreprises(ROBOTIQUE_AVEC_ALIAS)
+    client = ClientEnregistre({GH: Reponse(200, _json("greenhouse_board.json"))})
+    poller_entreprises_cibles(depot, engine, client, horloge)
+
+    def sans_alias(racine):  # Théo retire les alias, à la main
+        (racine / "entreprises_cibles.yaml").write_text(ROBOTIQUE, encoding="utf-8")
+        return ["entreprises_cibles.yaml"]
+
+    depot.ecrire("Sans alias", sans_alias)
+    horloge.avancer(timedelta(hours=2))
+    poller_entreprises_cibles(depot, engine, client, horloge)
+
+    assert _vue_dans_une_alerte(engine, horloge, "Robotiqa").creee
+
+
+def test_les_alias_sont_relus_sans_attendre_le_polling(engine, entreprises, horloge):
+    actualiser_alias(entreprises(ROBOTIQUE_AVEC_ALIAS), engine)
+
+    with Session(engine) as session:
+        assert sorted(session.scalars(select(AliasEntrepriseCible.alias))) == [
+            "ExRobotique",
+            "Exemple Robotique",
+            "Robotiqa",
+        ]
+
+
+def test_un_depot_injoignable_garde_les_alias_connus(engine, entreprises, horloge):
+    actualiser_alias(entreprises(ROBOTIQUE_AVEC_ALIAS), engine)
+
+    class _DepotInjoignable:
+        def entreprises_cibles(self):
+            raise ConnectionError("Dépôt injoignable")
+
+    actualiser_alias(_DepotInjoignable(), engine)  # type: ignore[arg-type]
+
+    with Session(engine) as session:
+        assert len(session.scalars(select(AliasEntrepriseCible)).all()) == 3
