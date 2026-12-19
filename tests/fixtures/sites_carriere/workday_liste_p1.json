@@ -1,0 +1,53 @@
+{
+  "total": 4,
+  "jobPostings": [
+    {
+      "title": "Data Scientist - Vision embarquée (H/F)",
+      "externalPath": "/job/Lyon/Data-Scientist---Vision-embarque-H-F_R0900001-1",
+      "locationsText": "Lyon",
+      "postedOn": "Posted Today",
+      "bulletFields": [
+        "Regular Employee",
+        "R0900001",
+        "20 - SOFTWARE",
+        "Helios Systèmes SAS"
+      ]
+    },
+    {
+      "title": "STAGE - Ingénieur machine learning - F/H",
+      "externalPath": "/job/Grenoble/STAGE---Ingnieur-machine-learning---F-H_R0900002-2",
+      "locationsText": "Grenoble",
+      "postedOn": "Posted Yesterday",
+      "bulletFields": [
+        "Intern/Trainee (Fixed Term) (Trainee)",
+        "R0900002",
+        "20 - SOFTWARE",
+        "Helios Systèmes SAS"
+      ]
+    }
+  ],
+  "facets": [
+    {
+      "facetParameter": "locationMainGroup",
+      "values": [
+        {
+          "facetParameter": "locationCountry",
+          "descriptor": "Location Country",
+          "values": [
+            {
+              "descriptor": "Belgium",
+              "id": "a04ea128f43a42e59b1e6a19e8f0b374",
+              "count": 72
+            },
+            {
+              "descriptor": "France",
+              "id": "54c5b6971ffb4bf0b116fe7651ec789a",
+              "count": 2237
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "userAuthenticated": false
+}

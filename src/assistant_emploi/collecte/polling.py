@@ -14,9 +14,10 @@ transaction n'est ouverte pendant un appel à l'ATS.
 """
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 
 from sqlalchemy import Engine, or_, select, update
 from sqlalchemy.orm import Session
@@ -28,6 +29,7 @@ from assistant_emploi.collecte.ats.texte import extraire_ville, lieu_hors_france
 from assistant_emploi.collecte.dedup import FENETRE_PAR_DEFAUT
 from assistant_emploi.collecte.models import Apparition, EtatEntrepriseCible, OffreCanonique
 from assistant_emploi.collecte.service import en_utc, enregistrer_offre
+from assistant_emploi.collecte.sites_carriere.port import Board, SiteCarriere
 from assistant_emploi.depot.fichiers import AccesAts, EntrepriseCible
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import PARIS, Horloge
@@ -62,47 +64,77 @@ def poller_entreprises_cibles(
     mettre_en_file: Callable[[list[int]], None] = lambda _: None,
     fenetre: timedelta = FENETRE_PAR_DEFAUT,
     lectures_avant_disparition: int = LECTURES_AVANT_DISPARITION,
+    sites: Mapping[str, SiteCarriere] | None = None,
 ) -> ResultatPolling:
-    """Lit le board de chaque Entreprise cible à accès ATS et enregistre ses nouvelles Offres.
+    """Lit le board de chaque Entreprise cible et enregistre ses nouvelles Offres : par l'API de
+    son ATS (`client`), ou par l'endpoint de son site carrière (`sites`, un lecteur par format ;
+    un format sans lecteur est ignoré).
 
     Une Offre que le board listait et qu'il ne liste plus, lecture après lecture réussie et non
-    vide (jamais un board vide, un ETag inchangé, un board inconnu ni une panne), est déclarée
-    disparue après `lectures_avant_disparition` lectures de suite : voir `_suivre_presence`.
+    vide (jamais un board vide, un ETag inchangé, un board inconnu, une panne ni une liste de site
+    carrière lue en partie), est déclarée disparue après `lectures_avant_disparition` lectures de
+    suite : voir `_suivre_presence`.
 
     `mettre_en_file` reçoit, board par board, les Offres créées dont l'Adéquation est à faire,
     sitôt commitées : une panne plus loin ne les perd pas. Sont enregistrées sans être mises en
     file, avec leur motif (`ecartee_du_pre_tri`), les Offres clairement hors de France et, au
     premier passage d'un board, celles publiées il y a plus de 7 jours ou sans date. Un board en
-    échec (ATS, réponse illisible) est noté en erreur et n'empêche pas de lire les suivants.
+    échec (ATS, réponse illisible, hôte de site carrière bloqué) est noté en erreur et n'empêche pas
+    de lire les suivants.
     """
+    sites = sites or {}
     nouvelles: list[int] = []
     en_file: list[int] = []
     entreprises = depot.entreprises_cibles()
-    _synchroniser(engine, entreprises, horloge.maintenant())
+    _synchroniser(engine, entreprises, horloge.maintenant(), sites)
     deja_lus: set[str] = set()
     for entreprise in entreprises:
         acces = entreprise.acces
-        if not isinstance(acces, AccesAts):
-            continue  # les endpoints de site carrière ne sont pas encore lus
-        if (board := cle_entreprise(acces.ats, acces.slug)) in deja_lus:
+        if isinstance(acces, AccesAts):
+            board = Board(ats=acces.ats, slug=acces.slug)
+        elif acces.format in sites:
+            site = sites[acces.format]
+            try:
+                board = site.board(str(acces.url))
+            except ValueError as erreur:
+                logger.error("Site carrière de %s : %s", entreprise.nom, erreur)
+                continue
+        else:
+            logger.info("Site carrière de %s : pas de lecteur %s", entreprise.nom, acces.format)
+            continue
+        if board.cle in deja_lus:
             continue  # le même board listé deux fois : une seule lecture par tâche
-        deja_lus.add(board)
+        deja_lus.add(board.cle)
         maintenant = horloge.maintenant()
         try:
-            creees, a_evaluer = _poller_un_board(
-                engine,
-                client,
-                entreprise,
-                acces,
-                horloge,
-                maintenant,
-                fenetre,
-                lectures_avant_disparition,
-            )
+            if isinstance(acces, AccesAts):
+                creees, a_evaluer = _poller_un_board(
+                    engine,
+                    client,
+                    entreprise,
+                    acces,
+                    board,
+                    horloge,
+                    maintenant,
+                    fenetre,
+                    lectures_avant_disparition,
+                )
+            else:
+                creees, a_evaluer = _poller_un_site(
+                    engine,
+                    sites[acces.format],
+                    entreprise,
+                    str(acces.url),
+                    board,
+                    horloge,
+                    maintenant,
+                    fenetre,
+                    lectures_avant_disparition,
+                )
         except Exception as erreur:  # réponse illisible, Offre incomplète… : board suivant
             logger.exception("Polling de %s en échec", entreprise.nom)
             _noter(
-                engine, entreprise, acces, maintenant, erreur=f"{type(erreur).__name__} : {erreur}"
+                engine, entreprise, board, maintenant, erreur=f"{type(erreur).__name__} : {erreur}"
             )
             continue
         if a_evaluer:
@@ -117,6 +149,7 @@ def _poller_un_board(
     client: Client,
     entreprise: EntrepriseCible,
     acces: AccesAts,
+    board: Board,
     horloge: Horloge,
     maintenant: datetime,
     fenetre: timedelta,
@@ -124,37 +157,39 @@ def _poller_un_board(
 ) -> tuple[list[int], list[int]]:
     """Lit un board, enregistre ses nouvelles Offres, suit leur présence (disparitions) et note le
     polling ; renvoie les Offres créées et, parmi elles, celles à mettre en file."""
-    premier_passage = _premier_passage(engine, acces)
-    client_du_board = _ClientDuBoard(client, _etag(engine, acces))
+    premier_passage = _premier_passage(engine, board)
+    client_du_board = _ClientDuBoard(client, _etag(engine, board))
     try:
         offres = _adaptateur(acces, client_du_board).lister(acces.slug, entreprise=entreprise.nom)
     except _BoardInchange:
-        _noter(engine, entreprise, acces, maintenant, erreur=None)
+        _noter(engine, entreprise, board, maintenant, erreur=None)
         return [], []
     except BoardInconnu as erreur:
         if acces.ats != "smartrecruiters":
-            _noter(engine, entreprise, acces, maintenant, erreur=str(erreur), cassee=True)
+            _noter(engine, entreprise, board, maintenant, erreur=str(erreur), cassee=True)
             return [], []
         # Chez SmartRecruiters, un board vide répond comme un slug inconnu : l'identité a
         # été vérifiée à l'ajout, c'est donc un board vide (suspect s'il le reste 90 jours).
         # Vide en France seulement, il publie ailleurs : le compte vit, il n'est pas suspect.
         offres = []
         if SmartRecruiters(client).publie(acces.slug):
-            _noter(engine, entreprise, acces, maintenant, erreur=None, cassee=False, vide=False)
+            _noter(engine, entreprise, board, maintenant, erreur=None, cassee=False, vide=False)
             return [], []
     except ErreurAts as erreur:  # panne passagère : l'entreprise n'est pas cassée pour autant
         logger.warning("Polling de %s : %s", entreprise.nom, erreur)
-        _noter(engine, entreprise, acces, maintenant, erreur=str(erreur))
+        _noter(engine, entreprise, board, maintenant, erreur=str(erreur))
         return [], []
     creees = _enregistrer_nouvelles(
         engine, acces.ats, offres, maintenant, fenetre, premier_passage=premier_passage
     )
     if offres:  # un board vide ne compte jamais comme une absence
-        _suivre_presence(engine, acces, offres, horloge, lectures_avant_disparition)
+        _suivre_presence(
+            engine, board, {o.cle_ats for o in offres}, horloge, lectures_avant_disparition
+        )
     _noter(
         engine,
         entreprise,
-        acces,
+        board,
         maintenant,
         erreur=None,
         cassee=False,
@@ -164,10 +199,83 @@ def _poller_un_board(
     return [i for i, _ in creees], [i for i, motif in creees if motif is None]
 
 
+def _poller_un_site(
+    engine: Engine,
+    site: SiteCarriere,
+    entreprise: EntrepriseCible,
+    url: str,
+    board: Board,
+    horloge: Horloge,
+    maintenant: datetime,
+    fenetre: timedelta,
+    lectures_avant_disparition: int,
+) -> tuple[list[int], list[int]]:
+    """Lit l'endpoint d'un site carrière, demande le détail de ses nouvelles Offres seulement, les
+    enregistre et note le polling. Un hôte bloqué (403, 429, challenge), un chemin interdit par le
+    robots.txt ou une panne laissent le board en erreur, jamais « cassé »."""
+    premier_passage = _premier_passage(engine, board)
+    try:
+        liste = site.lister(url, entreprise=entreprise.nom, connues=partial(_connues, engine))
+    except ErreurAts as erreur:
+        logger.warning("Polling de %s : %s", entreprise.nom, erreur)
+        _noter(engine, entreprise, board, maintenant, erreur=str(erreur))
+        return [], []
+    cles = [o.cle_ats for o in liste.offres]
+    deja = _connues(engine, cles)
+    offres: list[OffreAts] = []
+    erreur_detail: str | None = None
+    for listee in liste.offres:
+        if listee.cle_ats in deja or listee.cle_ats in {o.cle_ats for o in offres}:
+            continue
+        try:
+            offre = site.detailler(listee, entreprise=entreprise.nom)
+        except ErreurAts as erreur:  # hôte bloqué en cours de route : on garde ce qui est lu
+            logger.warning("Polling de %s : %s", entreprise.nom, erreur)
+            erreur_detail = str(erreur)
+            break
+        if offre is not None:
+            offres.append(offre)
+    creees = _enregistrer_nouvelles(
+        engine,
+        board.ats,
+        offres,
+        maintenant,
+        fenetre,
+        premier_passage=premier_passage,
+        revues=[c for c in cles if c in deja],
+    )
+    lue_en_entier = liste.complete and erreur_detail is None
+    if lue_en_entier and liste.offres:  # une liste partielle ne compte jamais une absence
+        _suivre_presence(engine, board, set(cles), horloge, lectures_avant_disparition)
+    if erreur_detail is not None:
+        _noter(engine, entreprise, board, maintenant, erreur=erreur_detail)
+    else:
+        _noter(
+            engine,
+            entreprise,
+            board,
+            maintenant,
+            erreur=None,
+            cassee=False,
+            vide=not liste.offres if liste.complete else None,
+        )
+    return [i for i, _ in creees], [i for i, motif in creees if motif is None]
+
+
+def _connues(engine: Engine, cles: Sequence[str]) -> set[str]:
+    """Parmi ces clés ATS, celles des Offres déjà enregistrées."""
+    with Session(engine) as session:
+        return set(
+            session.scalars(
+                select(OffreCanonique.cle_ats).where(OffreCanonique.cle_ats.in_(list(cles)))
+            )
+        )
+
+
 def _suivre_presence(
     engine: Engine,
-    acces: AccesAts,
-    offres: Sequence[OffreAts],
+    board: Board,
+    presentes: set[str],
     horloge: Horloge,
     lectures_avant_disparition: int,
 ) -> None:
@@ -179,12 +287,10 @@ def _suivre_presence(
     Suggestion d'abandon encore en attente de sa disparition. Les Offres disparues du board
     donnent, pour leur Candidature en préparation ou prête, une Suggestion d'abandon."""
     maintenant = horloge.maintenant().astimezone(UTC)
-    board = cle_entreprise(acces.ats, acces.slug)
-    presentes = {o.cle_ats for o in offres}
     with Session(engine) as session, session.begin():
         du_board = session.scalars(
             select(OffreCanonique).where(
-                OffreCanonique.cle_ats.startswith(f"{board}:", autoescape=True),
+                OffreCanonique.cle_ats.startswith(f"{board.cle}:", autoescape=True),
                 or_(
                     OffreCanonique.cle_ats.in_(presentes),
                     OffreCanonique.lectures_sans_offre.is_not(None),
@@ -200,14 +306,14 @@ def _suivre_presence(
             elif offre.disparue_le is None:
                 offre.lectures_sans_offre = (offre.lectures_sans_offre or 0) + 1
                 if offre.lectures_sans_offre >= lectures_avant_disparition:
-                    offre.disparue_le, offre.disparue_de = maintenant, board
+                    offre.disparue_le, offre.disparue_de = maintenant, board.cle
         suggerer_abandons(session, [o.id for o in du_board if o.disparue_le], horloge)
 
 
-def _premier_passage(engine: Engine, acces: AccesAts) -> bool:
+def _premier_passage(engine: Engine, board: Board) -> bool:
     """Vrai si le board n'a jamais été lu avec succès."""
     with Session(engine) as session:
-        etat = session.get(EtatEntrepriseCible, cle_entreprise(acces.ats, acces.slug))
+        etat = session.get(EtatEntrepriseCible, board.cle)
         return etat is None or etat.premiere_lecture_le is None
 
 
@@ -228,17 +334,16 @@ DELAI_AJOUT_EN_SUSPENS = timedelta(hours=1)
 
 
 def _synchroniser(
-    engine: Engine, entreprises: Sequence[EntrepriseCible], maintenant: datetime
+    engine: Engine,
+    entreprises: Sequence[EntrepriseCible],
+    maintenant: datetime,
+    sites: Mapping[str, SiteCarriere],
 ) -> None:
     """Accorde les états au fichier, sans jamais toucher au fichier : une entreprise qui en a
     disparu (retirée à la main, ou renommée) n'est plus présente, ne compte plus comme cassée, et
     est notée retirée pour que l'ajout automatique ne la remette pas ; une entreprise remise à la
     main redevient présente. Un ajout automatique jamais arrivé au fichier est oublié."""
-    au_fichier = {
-        cle_entreprise(e.acces.ats, e.acces.slug)
-        for e in entreprises
-        if isinstance(e.acces, AccesAts)
-    }
+    au_fichier = {cle for e in entreprises if (cle := _cle_du_board(e, sites)) is not None}
     maintenant = maintenant.astimezone(UTC)
     with Session(engine) as session, session.begin():
         for etat in session.scalars(select(EtatEntrepriseCible)):
@@ -253,6 +358,20 @@ def _synchroniser(
                 and maintenant - en_utc(etat.ajoutee_le) >= DELAI_AJOUT_EN_SUSPENS
             ):
                 session.delete(etat)
+
+
+def _cle_du_board(entreprise: EntrepriseCible, sites: Mapping[str, SiteCarriere]) -> str | None:
+    """La clé de l'état technique de l'Entreprise cible ; `None` pour un site carrière sans
+    lecteur ou à l'URL illisible."""
+    acces = entreprise.acces
+    if isinstance(acces, AccesAts):
+        return cle_entreprise(acces.ats, acces.slug)
+    if acces.format not in sites:
+        return None
+    try:
+        return sites[acces.format].board(str(acces.url)).cle
+    except ValueError:
+        return None
 
 
 class _BoardInchange(Exception):
@@ -291,16 +410,16 @@ def cle_entreprise(ats: str, slug: str) -> str:
     return f"{ats}:{slug.lower()}"
 
 
-def _etag(engine: Engine, acces: AccesAts) -> str | None:
+def _etag(engine: Engine, board: Board) -> str | None:
     with Session(engine) as session:
-        etat = session.get(EtatEntrepriseCible, cle_entreprise(acces.ats, acces.slug))
+        etat = session.get(EtatEntrepriseCible, board.cle)
         return etat.etag if etat else None
 
 
 def _noter(
     engine: Engine,
     entreprise: EntrepriseCible,
-    acces: AccesAts,
+    board: Board,
     maintenant: datetime,
     *,
     erreur: str | None,
@@ -312,12 +431,12 @@ def _noter(
     ce qu'ils décrivent tel qu'il était."""
     maintenant = maintenant.astimezone(UTC)  # SQLite garde l'heure sans son fuseau
     with Session(engine) as session, session.begin():
-        etat = session.get(EtatEntrepriseCible, cle_entreprise(acces.ats, acces.slug))
+        etat = session.get(EtatEntrepriseCible, board.cle)
         if etat is None:
             etat = EtatEntrepriseCible(
-                cle=cle_entreprise(acces.ats, acces.slug),
-                ats=acces.ats,
-                slug=acces.slug,
+                cle=board.cle,
+                ats=board.ats,
+                slug=board.slug,
                 cassee=False,
                 presente=True,
                 suivie_depuis=maintenant,
@@ -381,16 +500,18 @@ def _enregistrer_nouvelles(
     fenetre: timedelta,
     *,
     premier_passage: bool,
+    revues: Sequence[str] = (),
 ) -> list[tuple[int, str | None]]:
     """Enregistre les Offres dont la clé ATS est inconnue ; renvoie les Offres canoniques créées
     (une Offre déjà vue ailleurs, rattachée par la déduplication, n'est pas nouvelle), chacune
-    avec son motif d'écart du Pré-tri, ou `None`."""
+    avec son motif d'écart du Pré-tri, ou `None`. `revues` : les clés ATS d'Offres déjà connues
+    que la liste montre sans leur détail (site carrière), dont la dernière vue est repoussée."""
     creees: list[tuple[int, str | None]] = []
     with Session(engine) as session, session.begin():
         connues = set(
             session.scalars(
                 select(OffreCanonique.cle_ats).where(
-                    OffreCanonique.cle_ats.in_([o.cle_ats for o in offres])
+                    OffreCanonique.cle_ats.in_([o.cle_ats for o in offres] + list(revues))
                 )
             )
         )

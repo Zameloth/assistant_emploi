@@ -18,6 +18,7 @@ from assistant_emploi.collecte.alertes.rattrapage_texte import (
 )
 from assistant_emploi.collecte.page import DELAI_PAR_DEFAUT
 from assistant_emploi.collecte.polling import poller_entreprises_cibles
+from assistant_emploi.collecte.sites_carriere import lecteurs_de_sites
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_engine
 from assistant_emploi.evaluation.alerte_aveugle import devoiler_les_labellisees
@@ -259,6 +260,7 @@ async def _polling_entreprises_cibles(app: App) -> None:
         mettre_en_file=adequations_depuis_un_fil(app),
         fenetre=timedelta(days=reglages.fenetre_deduplication_jours),
         lectures_avant_disparition=reglages.lectures_avant_disparition,
+        sites=lecteurs_de_sites(processus.client_site_du_processus()),
     )
 
 

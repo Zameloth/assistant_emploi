@@ -14,6 +14,7 @@ import pytest
 COMMANDES = [
     "assistant_emploi.collecte.alertes.rattrapage_texte",
     "assistant_emploi.collecte.alertes.__main__",
+    "assistant_emploi.collecte.sites_carriere.__main__",
     "assistant_emploi.evaluation.tirage",
     "assistant_emploi.evaluation.importer",
     "assistant_emploi.evaluation.campagne_matching",

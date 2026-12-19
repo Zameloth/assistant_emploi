@@ -1,15 +1,18 @@
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from procrastinate import App
 
-from assistant_emploi.collecte.ats import Ats, ClientRegule, TransportHttpx
+from assistant_emploi.collecte.ats import ClientRegule, TransportHttpx
 from assistant_emploi.collecte.ats import registre_ats as registre_des_ats
+from assistant_emploi.collecte.ats.enrichissement import RegistreAts
 from assistant_emploi.collecte.extraction import Extracteur
 from assistant_emploi.collecte.page import Pages, PagesHttpx
 from assistant_emploi.collecte.saisie import Extraction
+from assistant_emploi.collecte.sites_carriere import client_poli, workday_par_lien
 from assistant_emploi.config import Settings
+from assistant_emploi.db import get_engine
 from assistant_emploi.depot.client import client_depot
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge, HorlogeReelle
@@ -42,7 +45,7 @@ def create_app(
     push: Push | None = None,
     extracteur: Extracteur | None = None,
     pages: Pages | None = None,
-    registre_ats: Mapping[str, Ats] | None = None,
+    registre_ats: RegistreAts | None = None,
 ) -> FastAPI:
     """`job_queue` : l'application procrastinate où web met les travaux en file ; par défaut,
     celle du Postgres de l'environnement. Sa connexion est ouverte au démarrage de l'app.
@@ -51,7 +54,7 @@ def create_app(
     aucun (les routes de push répondent 503).
     `extracteur`, `pages` et `registre_ats` : les ports d'extraction d'une Offre depuis un texte ou
     une URL ; par défaut, le Socle LLM des réglages (construit à la première utilisation),
-    `httpx` et les API publiques des ATS."""
+    `httpx`, les API publiques des ATS et Workday CXS (règles de politesse des sites carrière)."""
     settings = settings or Settings()
     queue = job_queue or job_queue_depuis_url(settings.database_url)
     pages_httpx = None if pages else PagesHttpx()
@@ -60,7 +63,10 @@ def create_app(
         pages=pages or pages_httpx,
         registre_ats=registre_ats
         if registre_ats is not None
-        else registre_des_ats(ClientRegule(TransportHttpx())),
+        else {
+            **registre_des_ats(ClientRegule(TransportHttpx())),
+            **workday_par_lien(client_poli(get_engine)),
+        },
     )
 
     @asynccontextmanager

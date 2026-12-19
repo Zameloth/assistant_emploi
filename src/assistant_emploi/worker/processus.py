@@ -10,6 +10,8 @@ from sqlalchemy.orm import Session
 
 from assistant_emploi.collecte.ats.client import Client, ClientRegule, TransportHttpx
 from assistant_emploi.collecte.linkedin_texte import PagesLinkedIn, PagesLinkedInHttp
+from assistant_emploi.collecte.sites_carriere import client_poli
+from assistant_emploi.collecte.sites_carriere.politesse import ClientPoli
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_engine
 from assistant_emploi.depot.client import client_depot
@@ -55,6 +57,13 @@ def socle_du_processus() -> SocleLLM:
 def client_ats_du_processus() -> Client:
     """Le client des API publiques des ATS du processus (appels espacés par ATS)."""
     return ClientRegule(TransportHttpx())
+
+
+@cache
+def client_site_du_processus() -> ClientPoli:
+    """Le client poli des sites carrière du processus, partagé par le polling et l'enrichissement
+    par lien : un seul espacement par hôte et un seul cache des robots.txt pour tout le worker."""
+    return client_poli(get_engine)  # lu à l’usage : le moteur du processus, même en test
 
 
 @cache

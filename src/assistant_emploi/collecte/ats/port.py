@@ -83,5 +83,15 @@ class Ats(Protocol):
         ...
 
 
+class AtsParLien(Protocol):
+    """Un ATS qui ne retrouve une Offre que par son URL entière, le slug et l'ID n'y suffisant pas
+    (Workday CXS : l'hôte et le site du tenant sont dans l'URL). Il ne sert qu'à l'enrichissement
+    par lien."""
+
+    nom: str
+
+    def recuperer_lien(self, url: str, *, entreprise: str | None = None) -> OffreAts | None: ...
+
+
 class LimiteDeDebit(ErreurAts):
     """L'ATS répond encore 429 après toutes les reprises."""

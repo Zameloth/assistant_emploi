@@ -1,0 +1,30 @@
+{
+  "total": 0,
+  "jobPostings": [
+    {
+      "title": "Field Engineer",
+      "externalPath": "/job/Reading/Field-Engineer_R0900003-1",
+      "locationsText": "2 Locations",
+      "postedOn": "Posted 3 Days Ago",
+      "bulletFields": [
+        "Regular Employee",
+        "R0900003",
+        "07 - CUSTOMER SERVICE",
+        "Helios UK Limited"
+      ]
+    },
+    {
+      "title": "Ingénieur MLOps (H/F)",
+      "externalPath": "/job/Paris/Ingnieur-MLOps-H-F_R0900004-1",
+      "locationsText": "Paris",
+      "postedOn": "Posted 30+ Days Ago",
+      "bulletFields": [
+        "Regular Employee",
+        "R0900004",
+        "20 - SOFTWARE",
+        "Helios Systèmes SAS"
+      ]
+    }
+  ],
+  "userAuthenticated": false
+}
