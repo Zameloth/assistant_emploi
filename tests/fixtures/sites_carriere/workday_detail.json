@@ -12,7 +12,7 @@
     "jobPostingSiteId": "Carrieres",
     "country": {
       "descriptor": "France",
-      "id": "54c5b6971ffb4bf0b116fe7651ec789a"
+      "id": "f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0"
     },
     "canApply": true,
     "posted": true,
@@ -21,7 +21,7 @@
       "descriptor": "Lyon",
       "country": {
         "descriptor": "France",
-        "id": "54c5b6971ffb4bf0b116fe7651ec789a",
+        "id": "f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0",
         "alpha2Code": "FR"
       }
     },

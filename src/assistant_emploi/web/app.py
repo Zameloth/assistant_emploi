@@ -5,12 +5,11 @@ from fastapi import FastAPI
 from procrastinate import App
 
 from assistant_emploi.collecte.ats import ClientRegule, TransportHttpx
-from assistant_emploi.collecte.ats import registre_ats as registre_des_ats
 from assistant_emploi.collecte.ats.enrichissement import RegistreAts
 from assistant_emploi.collecte.extraction import Extracteur
 from assistant_emploi.collecte.page import Pages, PagesHttpx
 from assistant_emploi.collecte.saisie import Extraction
-from assistant_emploi.collecte.sites_carriere import client_poli, workday_par_lien
+from assistant_emploi.collecte.sites_carriere import client_poli, registre_par_lien
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_engine
 from assistant_emploi.depot.client import client_depot
@@ -63,10 +62,7 @@ def create_app(
         pages=pages or pages_httpx,
         registre_ats=registre_ats
         if registre_ats is not None
-        else {
-            **registre_des_ats(ClientRegule(TransportHttpx())),
-            **workday_par_lien(client_poli(get_engine)),
-        },
+        else registre_par_lien(ClientRegule(TransportHttpx()), client_poli(get_engine)),
     )
 
     @asynccontextmanager

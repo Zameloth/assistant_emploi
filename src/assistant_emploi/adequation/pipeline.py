@@ -47,7 +47,6 @@ from assistant_emploi.adequation.score import (
     noter_contrat,
     noter_langue,
 )
-from assistant_emploi.collecte.ats.adaptateurs import registre_ats
 from assistant_emploi.collecte.ats.client import Client, ClientRegule, TransportHttpx
 from assistant_emploi.collecte.ats.enrichissement import (
     RegistreAts,
@@ -66,7 +65,7 @@ from assistant_emploi.collecte.linkedin_texte import (
 )
 from assistant_emploi.collecte.models import Apparition, OffreCanonique, TexteOffre
 from assistant_emploi.collecte.service import en_utc
-from assistant_emploi.collecte.sites_carriere import client_poli, workday_par_lien
+from assistant_emploi.collecte.sites_carriere import client_poli, registre_par_lien
 from assistant_emploi.collecte.sites_carriere.politesse import ClientPoli
 from assistant_emploi.collecte.url import analyser_url
 from assistant_emploi.collecte.vocabulaire import INCONNUS, ChampsCollectes, libelle
@@ -306,10 +305,9 @@ class PipelineAdequation:
             engine=engine,
             socle=SocleLLM.depuis_reglages(reglages, engine),
             contexte=contexte_mcp(reglages),
-            registre_ats={
-                **registre_ats(client_ats or ClientRegule(TransportHttpx())),
-                **workday_par_lien(client_site or client_poli(engine)),
-            },
+            registre_ats=registre_par_lien(
+                client_ats or ClientRegule(TransportHttpx()), client_site or client_poli(engine)
+            ),
             horloge=HorlogeReelle(),
             **reglages_de_l_adequation_complete(reglages),
             pages_linkedin=pages_linkedin,

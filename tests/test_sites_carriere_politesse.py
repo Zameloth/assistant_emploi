@@ -292,3 +292,61 @@ def test_la_commande_liste_puis_debloque_un_hote(engine, capsys):
     assert main(["debloquer", "Helios.WD3.myworkdayjobs.com"], engine=engine) == 0
     assert main(["debloquer", "helios.wd3.myworkdayjobs.com"], engine=engine) == 1
     assert BlocagesEnBase(engine).lister() == []
+
+
+def test_un_robots_txt_redirige_est_suivi():
+    # RFC 9309 : au moins cinq redirections suivies pour lire le robots.txt.
+    transport = _Transport(
+        {
+            ("GET", "https://helios.wd3.myworkdayjobs.com/robots.txt"): Reponse(
+                301, None, {"Location": "https://www.helios.example/robots.txt"}, ""
+            ),
+            ("GET", "https://www.helios.example/robots.txt"): Reponse(
+                200, None, {"Content-Type": "text/plain"}, ROBOTS_WORKDAY
+            ),
+            ("POST", CXS): Reponse(200, {}),
+        }
+    )
+    client = _client(transport)
+
+    client.post_json(CXS, {})
+    client.post_json(CXS, {})  # lu une fois, gardé en cache
+
+    assert transport.urls == [
+        "https://helios.wd3.myworkdayjobs.com/robots.txt",
+        "https://www.helios.example/robots.txt",
+        CXS,
+        CXS,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("robots", "reponse"),
+    [
+        # Une page d'erreur HTML qui charge reCAPTCHA (un formulaire) n'est pas un challenge.
+        (True, Reponse(404, None, {"Content-Type": "text/html"}, "<script>grecaptcha</script>")),
+        (False, Reponse(500, None, {"Content-Type": "text/html"}, "<script>grecaptcha</script>")),
+    ],
+)
+def test_une_page_d_erreur_qui_cite_un_captcha_ne_bloque_pas_l_hote(robots, reponse):
+    blocages = BlocagesEnMemoire()
+    cle = ("GET", "https://helios.wd3.myworkdayjobs.com/robots.txt")
+    reponses = {cle: reponse} if robots else dict([_robots("helios.wd3.myworkdayjobs.com", "")])
+    if not robots:
+        reponses[("POST", CXS)] = reponse
+    transport = _Transport(reponses | ({("POST", CXS): Reponse(200, {})} if robots else {}))
+
+    _client(transport, blocages=blocages).post_json(CXS, {})
+
+    assert blocages.motif("helios.wd3.myworkdayjobs.com") is None
+
+
+def test_une_page_captcha_a_la_place_des_donnees_bloque_l_hote():
+    blocages = BlocagesEnMemoire()
+    transport = _Transport(
+        dict([_robots("helios.wd3.myworkdayjobs.com", ROBOTS_WORKDAY)])
+        | {("POST", CXS): Reponse(200, None, {"Content-Type": "text/html"}, "Captcha requis")}
+    )
+
+    with pytest.raises(HoteBloque):
+        _client(transport, blocages=blocages).post_json(CXS, {})

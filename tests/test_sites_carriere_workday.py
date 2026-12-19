@@ -21,7 +21,7 @@ from assistant_emploi.collecte.url import analyser_url
 
 HOTE = "helios.wd3.myworkdayjobs.com"
 CXS = f"https://{HOTE}/wday/cxs/helios/Carrieres"
-FRANCE = "54c5b6971ffb4bf0b116fe7651ec789a"
+FRANCE = "f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0"
 URL_CONFIG = f"{CXS}/jobs?searchText=data&locationCountry={FRANCE}"
 DETAIL = f"{CXS}/job/Lyon/Data-Scientist---Vision-embarque-H-F_R0900001-1"
 

@@ -1,11 +1,13 @@
-"""Endpoints de site carrière des grands groupes (Workday CXS, Capgemini) et leurs règles de
-politesse (`docs/collecte/politesse.md`)."""
+"""Endpoints de site carrière des grands groupes (Workday CXS ; Capgemini en attente de #117) et
+leurs règles de politesse (`docs/collecte/politesse.md`)."""
 
 from collections.abc import Callable
 
 from sqlalchemy import Engine
 
-from assistant_emploi.collecte.sites_carriere.capgemini import Capgemini
+from assistant_emploi.collecte.ats.adaptateurs import registre_ats
+from assistant_emploi.collecte.ats.client import Client
+from assistant_emploi.collecte.ats.enrichissement import RegistreAts
 from assistant_emploi.collecte.sites_carriere.politesse import (
     BlocagesEnBase,
     ClientPoli,
@@ -22,10 +24,13 @@ def client_poli(engine: Engine | Callable[[], Engine]) -> ClientPoli:
 
 
 def lecteurs_de_sites(client: ClientPoli) -> dict[str, SiteCarriere]:
-    """Les lecteurs par format d'`entreprises_cibles.yaml` ; `jibe` et `rss` n'en ont pas encore."""
-    return {"workday_cxs": WorkdayCxs(client), "capgemini": Capgemini(client)}
+    """Les lecteurs branchés au polling, par format d'`entreprises_cibles.yaml`. `capgemini`,
+    `jibe` et `rss` attendent #117 (le lecteur Capgemini existe, mais son API ne trie pas par
+    nouveauté : l'arrêt aux Offres connues en manquerait)."""
+    return {"workday_cxs": WorkdayCxs(client)}
 
 
-def workday_par_lien(client: ClientPoli) -> dict[str, WorkdayCxs]:
-    """L'entrée Workday du registre de l'enrichissement par lien (`recuperer_par_lien`)."""
-    return {"workday": WorkdayCxs(client)}
+def registre_par_lien(client_ats: Client, client_site: ClientPoli) -> RegistreAts:
+    """Le registre de l'enrichissement par lien (`recuperer_par_lien`) : les API publiques des ATS,
+    et Workday CXS sous les règles de politesse des sites carrière."""
+    return {**registre_ats(client_ats), "workday": WorkdayCxs(client_site)}

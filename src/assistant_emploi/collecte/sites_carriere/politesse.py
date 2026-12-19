@@ -11,7 +11,8 @@
   (`python -m assistant_emploi.collecte.sites_carriere debloquer <hôte>`). Le blocage est gardé
   (`Blocages`) et compté par une métrique d'alerte de l'exploitation.
 
-Un client par processus : il est sûr entre fils.
+Un client par processus : il est sûr entre fils. Une requête déjà partie quand un autre fil bloque
+l'hôte peut encore aboutir : le blocage arrête les suivantes.
 """
 
 import logging
@@ -21,7 +22,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 from sqlalchemy import Engine, delete, select
@@ -29,7 +30,7 @@ from sqlalchemy.orm import Session
 
 from assistant_emploi.collecte.ats.client import Reponse
 from assistant_emploi.collecte.ats.port import ErreurAts
-from assistant_emploi.collecte.models import HoteBloque as LigneHoteBloque
+from assistant_emploi.collecte.models import BlocageHote
 from assistant_emploi.collecte.sites_carriere.robots import ReglesRobots
 
 logger = logging.getLogger(__name__)
@@ -43,6 +44,8 @@ USER_AGENT = (
 )
 INTERVALLE_MIN = 2.0
 """L'espacement minimal entre deux requêtes vers un même hôte, sans `Crawl-delay`."""
+REDIRECTIONS_ROBOTS = 5
+"""Les redirections suivies pour lire un robots.txt ; aucune pour une autre requête."""
 DUREE_CACHE_ROBOTS = 24 * 3600.0
 """Un robots.txt lu est gardé un jour (RFC 9309, § 2.4)."""
 
@@ -106,24 +109,24 @@ class BlocagesEnBase:
 
     def motif(self, hote: str) -> str | None:
         with Session(self._engine) as session:
-            ligne = session.get(LigneHoteBloque, hote)
+            ligne = session.get(BlocageHote, hote)
             return ligne.motif if ligne else None
 
     def bloquer(self, hote: str, motif: str) -> None:
         with Session(self._engine) as session, session.begin():
-            if session.get(LigneHoteBloque, hote) is None:
-                session.add(LigneHoteBloque(hote=hote, motif=motif, bloque_le=self._maintenant()))
+            if session.get(BlocageHote, hote) is None:
+                session.add(BlocageHote(hote=hote, motif=motif, bloque_le=self._maintenant()))
 
-    def lister(self) -> list[LigneHoteBloque]:
+    def lister(self) -> list[BlocageHote]:
         with Session(self._engine) as session:
-            lignes = list(session.scalars(select(LigneHoteBloque).order_by(LigneHoteBloque.hote)))
+            lignes = list(session.scalars(select(BlocageHote).order_by(BlocageHote.hote)))
             session.expunge_all()
             return lignes
 
     def debloquer(self, hote: str) -> bool:
         """Retire le blocage ; faux si l'hôte n'était pas bloqué."""
         with Session(self._engine) as session, session.begin():
-            resultat = session.execute(delete(LigneHoteBloque).where(LigneHoteBloque.hote == hote))
+            resultat = session.execute(delete(BlocageHote).where(BlocageHote.hote == hote))
             return bool(resultat.rowcount)  # type: ignore[attr-defined]
 
 
@@ -133,7 +136,7 @@ class TransportSite(Protocol):
         ...
 
 
-_MARQUES_DE_CHALLENGE = (
+_MARQUES_D_ANTI_ROBOT = (
     "cf-chl",
     "challenge-platform",
     "just a moment...",
@@ -141,21 +144,26 @@ _MARQUES_DE_CHALLENGE = (
     "_incapsula_resource",
     "incapsula incident",
     "px-captcha",
-    "captcha",
-    "are you a robot",
-    "êtes-vous un robot",
 )
+"""Les marques des pages de challenge des anti-robots courants (Cloudflare, Incapsula, PerimeterX),
+quel que soit le statut."""
+_MARQUES_DE_CAPTCHA = ("captcha", "are you a robot", "êtes-vous un robot")
+"""Des marques plus vagues : un challenge seulement si elles remplacent les données (200), pas
+dans une page d'erreur qui charge reCAPTCHA pour un formulaire de contact."""
 
 
-def _challenge(reponse: Reponse) -> bool:
+def _challenge(reponse: Reponse, *, robots: bool = False) -> bool:
     """Une page anti-robot à la place de la ressource. Un corps JSON n'en est jamais une (une
-    description d'Offre peut citer un captcha)."""
+    description d'Offre peut citer un captcha) ; un robots.txt ne l'est que par l'en-tête
+    `cf-mitigated` (une page de maintenance servie à sa place n'en est pas une)."""
     if (reponse.entete("cf-mitigated") or "").lower() == "challenge":
         return True
-    if reponse.corps is not None:
+    if reponse.corps is not None or robots:
         return False
     texte = reponse.texte.lower()
-    return any(marque in texte for marque in _MARQUES_DE_CHALLENGE)
+    if any(marque in texte for marque in _MARQUES_D_ANTI_ROBOT):
+        return True
+    return reponse.statut == 200 and any(marque in texte for marque in _MARQUES_DE_CAPTCHA)
 
 
 @dataclass
@@ -184,6 +192,7 @@ class ClientPoli:
         self._dormir = dormir
         self._maintenant = maintenant
         self._robots: dict[str, _Robots] = {}
+        self._verrous_robots: dict[str, threading.Lock] = {}
         self._dernier_appel: dict[str, float] = {}
         self._verrou = threading.Lock()
 
@@ -210,35 +219,48 @@ class ClientPoli:
             raise HoteBloque(hote, motif)
 
     def _regles(self, schema: str, hote: str) -> ReglesRobots:
-        maintenant = self._maintenant()
-        connu = self._robots.get(hote)
-        if connu and connu.durable and maintenant - connu.lu_a < self._duree_cache_robots:
-            return connu.regles
-        url = f"{schema}://{hote}/robots.txt"
-        try:
-            reponse = self._demander(hote, "GET", url, None, None)
-        except ErreurSite:
-            reponse = None
-        if reponse is not None:
-            self._verifier_reponse(hote, "/robots.txt", reponse, robots=True)
+        """Les règles du robots.txt de l'hôte, lu une fois par jour : des fils concurrents
+        attendent la lecture en cours au lieu de le demander chacun."""
+        with self._verrou:
+            verrou_hote = self._verrous_robots.setdefault(hote, threading.Lock())
+        with verrou_hote:
+            maintenant = self._maintenant()
+            connu = self._robots.get(hote)
+            if connu and connu.durable and maintenant - connu.lu_a < self._duree_cache_robots:
+                return connu.regles
+            robots = self._lire_robots(f"{schema}://{hote}/robots.txt", hote, maintenant)
+            self._robots[hote] = robots
+            return robots.regles
+
+    def _lire_robots(self, url: str, hote: str, maintenant: float) -> _Robots:
+        """Lit le robots.txt en suivant au plus 5 redirections (RFC 9309, § 2.3.1.2)."""
+        reponse: Reponse | None = None
+        for _ in range(REDIRECTIONS_ROBOTS + 1):
+            cible = (urlsplit(url).hostname or "").lower()
+            self._verifier_non_bloque(cible)
+            try:
+                reponse = self._demander(cible, "GET", url, None, None)
+            except ErreurSite:
+                reponse = None
+                break
+            self._verifier_reponse(cible, urlsplit(url).path, reponse, robots=True)
+            location = reponse.entete("location")
+            if not (300 <= reponse.statut < 400 and location):
+                break
+            url = urljoin(url, location)
         if reponse is not None and 200 <= reponse.statut < 300:
-            robots = _Robots(ReglesRobots.lire(reponse.texte, AGENT), maintenant, durable=True)
-        elif reponse is not None and 400 <= reponse.statut < 500:
-            robots = _Robots(ReglesRobots.tout_permettre(), maintenant, durable=True)
-        else:
-            logger.warning("robots.txt de %s injoignable : rien n'est demandé à l'hôte", hote)
-            robots = _Robots(ReglesRobots.tout_interdire(), maintenant, durable=False)
-        self._robots[hote] = robots
-        return robots.regles
+            return _Robots(ReglesRobots.lire(reponse.texte, AGENT), maintenant, durable=True)
+        if reponse is not None and 400 <= reponse.statut < 500:
+            return _Robots(ReglesRobots.tout_permettre(), maintenant, durable=True)
+        logger.warning("robots.txt de %s injoignable : rien n'est demandé à l'hôte", hote)
+        return _Robots(ReglesRobots.tout_interdire(), maintenant, durable=False)
 
     def _verifier_reponse(
         self, hote: str, chemin: str, reponse: Reponse, *, robots: bool = False
     ) -> None:
         if reponse.statut in (403, 429):
             motif = f"{reponse.statut} sur {chemin}"
-        elif _challenge(reponse) and not (robots and reponse.statut == 200):
-            # Un robots.txt servi en HTML (page de maintenance) n'est pas un challenge en soi ;
-            # le même texte à la place d'un endpoint l'est.
+        elif _challenge(reponse, robots=robots):
             motif = f"challenge sur {chemin} (statut {reponse.statut})"
         else:
             return

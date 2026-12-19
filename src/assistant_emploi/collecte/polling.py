@@ -90,17 +90,7 @@ def poller_entreprises_cibles(
     deja_lus: set[str] = set()
     for entreprise in entreprises:
         acces = entreprise.acces
-        if isinstance(acces, AccesAts):
-            board = Board(ats=acces.ats, slug=acces.slug)
-        elif acces.format in sites:
-            site = sites[acces.format]
-            try:
-                board = site.board(str(acces.url))
-            except ValueError as erreur:
-                logger.error("Site carrière de %s : %s", entreprise.nom, erreur)
-                continue
-        else:
-            logger.info("Site carrière de %s : pas de lecteur %s", entreprise.nom, acces.format)
+        if (board := _board_de(entreprise, sites, journaliser=True)) is None:
             continue
         if board.cle in deja_lus:
             continue  # le même board listé deux fois : une seule lecture par tâche
@@ -343,7 +333,7 @@ def _synchroniser(
     disparu (retirée à la main, ou renommée) n'est plus présente, ne compte plus comme cassée, et
     est notée retirée pour que l'ajout automatique ne la remette pas ; une entreprise remise à la
     main redevient présente. Un ajout automatique jamais arrivé au fichier est oublié."""
-    au_fichier = {cle for e in entreprises if (cle := _cle_du_board(e, sites)) is not None}
+    au_fichier = {board.cle for e in entreprises if (board := _board_de(e, sites)) is not None}
     maintenant = maintenant.astimezone(UTC)
     with Session(engine) as session, session.begin():
         for etat in session.scalars(select(EtatEntrepriseCible)):
@@ -360,17 +350,23 @@ def _synchroniser(
                 session.delete(etat)
 
 
-def _cle_du_board(entreprise: EntrepriseCible, sites: Mapping[str, SiteCarriere]) -> str | None:
-    """La clé de l'état technique de l'Entreprise cible ; `None` pour un site carrière sans
-    lecteur ou à l'URL illisible."""
+def _board_de(
+    entreprise: EntrepriseCible, sites: Mapping[str, SiteCarriere], *, journaliser: bool = False
+) -> Board | None:
+    """Le board que lit le polling ; `None` pour un site carrière sans lecteur ou à l'URL
+    illisible (journalisé à la lecture)."""
     acces = entreprise.acces
     if isinstance(acces, AccesAts):
-        return cle_entreprise(acces.ats, acces.slug)
+        return Board(ats=acces.ats, slug=acces.slug)
     if acces.format not in sites:
+        if journaliser:
+            logger.info("Site carrière de %s : pas de lecteur %s", entreprise.nom, acces.format)
         return None
     try:
-        return sites[acces.format].board(str(acces.url)).cle
-    except ValueError:
+        return sites[acces.format].board(str(acces.url))
+    except ValueError as erreur:
+        if journaliser:
+            logger.error("Site carrière de %s : %s", entreprise.nom, erreur)
         return None
 
 
@@ -407,7 +403,7 @@ class _ClientDuBoard:
 
 def cle_entreprise(ats: str, slug: str) -> str:
     """La clé de l'état technique d'une Entreprise cible : `<ats>:<slug>`, slug en minuscules."""
-    return f"{ats}:{slug.lower()}"
+    return Board(ats=ats, slug=slug).cle
 
 
 def _etag(engine: Engine, board: Board) -> str | None:

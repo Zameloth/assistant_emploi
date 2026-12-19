@@ -32,7 +32,7 @@ def recuperer_par_lien(
     if reference is None or reference.cle_ats is None or reference.source not in registre:
         return None
     ats = registre[reference.source]
-    if not hasattr(ats, "recuperer"):
+    if isinstance(ats, AtsParLien):
         return ats.recuperer_lien(url, entreprise=entreprise)
     return ats.recuperer(reference.slug, reference.id_offre, entreprise=entreprise)
 
