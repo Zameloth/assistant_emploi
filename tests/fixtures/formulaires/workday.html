@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Postuler - Pixelia Careers</title>
+<script>
+class ChampPixelia extends HTMLElement {
+  connectedCallback() {
+    const racine = this.attachShadow({ mode: "open" });
+    racine.innerHTML = `
+      <label for="motivation">${this.getAttribute("libelle")}</label>
+      <textarea id="motivation" maxlength="2000" aria-required="true"></textarea>`;
+  }
+}
+customElements.define("champ-pixelia", ChampPixelia);
+</script>
+</head>
+<body>
+<div data-automation-id="applyFlowPage">
+  <h2 data-automation-id="pageHeader">Questions sur la candidature</h2>
+  <div data-automation-id="formField-addressLine1">
+    <label for="input-4" data-automation-id="formLabel">Adresse ligne 1</label>
+    <input id="input-4" type="text" data-automation-id="addressSection_addressLine1">
+  </div>
+  <div data-automation-id="formField-city">
+    <label for="input-5">Ville</label>
+    <input id="input-5" type="text">
+  </div>
+  <div data-automation-id="formField-question1" role="group">
+    <div id="libelle-question1" data-automation-id="richText">
+      <p>Comment votre expérience vous prépare-t-elle à ce rôle ?</p>
+    </div>
+    <textarea data-automation-id="textAreaField" aria-labelledby="libelle-question1" aria-required="true"></textarea>
+  </div>
+  <div data-automation-id="formField-question2">
+    <div id="libelle-question2"><p>Que pensez-vous apporter à l'équipe ?</p></div>
+    <div role="textbox" contenteditable="true" aria-multiline="true" aria-labelledby="libelle-question2" data-automation-id="richTextEditor"></div>
+  </div>
+  <champ-pixelia libelle="Qu'attendez-vous de votre prochain poste ?"></champ-pixelia>
+  <button data-automation-id="bottom-navigation-next-button">Enregistrer et continuer</button>
+</div>
+</body>
+</html>

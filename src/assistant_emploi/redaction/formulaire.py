@@ -13,7 +13,7 @@ est la vue complète, `ajouter_questions` l'entrée unique de la liste.
 
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime
-from typing import Annotated, cast
+from typing import Annotated, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, computed_field
 from sqlalchemy import Engine, select
@@ -24,6 +24,7 @@ from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.collecte.service import en_utc
 from assistant_emploi.depot.fichiers import Attentes, Coordonnees, ReponseEnregistree
 from assistant_emploi.depot.port import Depot
+from assistant_emploi.navigateur.port import PageLue
 from assistant_emploi.redaction.champs_usuels import ChampsUsuels, champs_usuels
 from assistant_emploi.redaction.lettre_texte import lettre_en_texte
 from assistant_emploi.redaction.models import (
@@ -40,6 +41,7 @@ from assistant_emploi.redaction.pretentions import (
     fourchette_annoncee,
     proposer_pretentions,
 )
+from assistant_emploi.redaction.questions_page import QuestionsLues
 from assistant_emploi.redaction.rapport import (
     Affirmation,
     CheckStatus,
@@ -123,6 +125,28 @@ class PretentionsDuFormulaire(BaseModel):
     """Ce qu'il faut écrire dans le formulaire : `figees`, sinon la proposition."""
 
 
+class LecturePage(BaseModel):
+    """La dernière « Lire cette page » (#65) : l'ordre part au `pilote` (`demandee`), puis le
+    worker enregistre les Questions trouvées (`lue`), ou la lecture échoue (`echec`)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    etat: Literal["demandee", "lue", "echec"]
+    demandee_le: datetime
+    terminee_le: datetime | None = None
+    url: str | None = None
+    """La page lue : l'onglet actif du navigateur supervisé."""
+    questions_trouvees: int | None = None
+    """Les Questions de formulaire de la page, déjà connues comprises."""
+    questions_ajoutees: int | None = None
+    """Celles qui n'étaient pas encore dans le formulaire."""
+    message: str | None = None
+    """Pourquoi la lecture a échoué, ou ce qui manque à une lecture réussie."""
+
+
+MESSAGE_PAGE_SANS_QUESTION = "Aucune Question de formulaire sur cette page."
+
+
 class Formulaire(BaseModel):
     """Ce que la vue du formulaire présente d'une Candidature."""
 
@@ -137,6 +161,8 @@ class Formulaire(BaseModel):
     lettre_en_texte: str | None
     """Absente tant que la lettre n'est pas écrite."""
     questions: list[QuestionLue]
+    lecture_page: LecturePage | None
+    """La dernière « Lire cette page », absente si Théo ne l'a jamais demandée."""
 
 
 class PretentionsModifiees(BaseModel):
@@ -194,6 +220,7 @@ def lire_formulaire(session: Session, depot: Depot, dossier: str) -> Formulaire:
         ),
         lettre_en_texte=lettre_en_texte_de(depot, dossier, coordonnees),
         questions=lister_questions(session, dossier),
+        lecture_page=LecturePage.model_validate(ligne.lecture_page) if ligne.lecture_page else None,
     )
 
 
@@ -552,6 +579,66 @@ def precharger_depuis_l_ats(
         return ajouter_questions(
             session, dossier, cast(OrigineQuestion, nom), questions, moment=moment
         )
+
+
+def demander_lecture_page(
+    session: Session, depot: Depot, dossier: str, *, moment: datetime
+) -> LecturePage:
+    """« Lire cette page » : la lecture est demandée ; l'appelant met l'ordre du `pilote` en
+    file après avoir validé la session. Lève `DossierInconnu`, `FormulaireClos`."""
+    ligne = _dossier(session, dossier)
+    verifier_ouvert(depot, dossier)
+    lecture = LecturePage(etat="demandee", demandee_le=moment.astimezone(UTC))
+    ligne.lecture_page = lecture.model_dump(mode="json")
+    return lecture
+
+
+def enregistrer_lecture_page(
+    session: Session, dossier: str, page: PageLue, lues: QuestionsLues, *, moment: datetime
+) -> list[int]:
+    """Ajoute les Questions lues dans la page (origine `page`) et note la lecture ; renvoie les
+    identifiants des nouvelles, dont l'appelant met les Réponses en file. Lève
+    `DossierInconnu`."""
+    nouvelles = ajouter_questions(session, dossier, "page", lues.questions, moment=moment)
+    message = None
+    if lues.champs_non_tries:
+        message = (
+            f"{lues.champs_non_tries} champ(s) d'une ligne n'ont pas pu être triés (modèle "
+            "indisponible) : relisez la page plus tard, ou collez leurs questions."
+        )
+    elif not lues.questions:
+        message = MESSAGE_PAGE_SANS_QUESTION
+    _noter_lecture(
+        session,
+        dossier,
+        moment,
+        etat="lue",
+        url=page.url,
+        questions_trouvees=len(lues.questions),
+        questions_ajoutees=len(nouvelles),
+        message=message,
+    )
+    return nouvelles
+
+
+def noter_echec_lecture_page(
+    session: Session, dossier: str, message: str, *, moment: datetime
+) -> None:
+    """La lecture n'a pas eu lieu (navigateur injoignable, aucune page ouverte). Lève
+    `DossierInconnu`."""
+    _noter_lecture(session, dossier, moment, etat="echec", message=message)
+
+
+def _noter_lecture(session: Session, dossier: str, moment: datetime, **lecture: object) -> None:
+    ligne = _dossier(session, dossier)
+    demandee_le = (
+        LecturePage.model_validate(ligne.lecture_page).demandee_le
+        if ligne.lecture_page
+        else moment.astimezone(UTC)
+    )
+    ligne.lecture_page = LecturePage.model_validate(
+        {**lecture, "demandee_le": demandee_le, "terminee_le": moment.astimezone(UTC)}
+    ).model_dump(mode="json")
 
 
 def verifier_ouvert(depot: Depot, dossier: str) -> None:

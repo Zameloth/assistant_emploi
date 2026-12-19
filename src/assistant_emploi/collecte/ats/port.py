@@ -1,5 +1,6 @@
 """Sortie normalisée des ATS, port `Ats` et erreurs."""
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol, runtime_checkable
@@ -56,6 +57,22 @@ class QuestionAts:
     obligatoire: bool = False
     limite: int | None = None
     """La limite de caractères du champ, si la source la donne."""
+
+
+CHAMPS_USUELS = re.compile(
+    r"\b(?:name|nom|pr[ée]nom|e-?mail|phone|t[ée]l[ée]phone|linkedin|github|website|site web|"
+    r"portfolio|salary|salaire|pr[ée]tentions|r[ée]mun[ée]ration|notice period|pr[ée]avis|"
+    r"disponibilit[ée]|start date|address|adresse)\b",
+    re.IGNORECASE,
+)
+"""Ce que demande une question d'identité, de liens, de disponibilité (Champs usuels) ou de
+Prétentions : rempli depuis le profil et les Attentes, pas une Question de formulaire. Partagé
+par les ATS et la lecture du DOM (#65)."""
+
+
+def question_libre(question: str) -> bool:
+    """Le libellé demande-t-il autre chose qu'un champ usuel ?"""
+    return bool(question.strip()) and not CHAMPS_USUELS.search(question)
 
 
 class Ats(Protocol):

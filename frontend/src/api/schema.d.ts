@@ -307,6 +307,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/candidatures/{dossier}/questions/lecture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lire Cette Page
+         * @description « Lire cette page » (#65) : le `pilote` lira les Questions de formulaire de l'onglet
+         *     actif du navigateur supervisé, sans y cliquer ni rien y saisir, et le worker les ajoutera
+         *     au formulaire ; `lecture_page` du formulaire en suit l'état. Refusé (409) après l'Issue.
+         */
+        post: operations["lire_cette_page_api_candidatures__dossier__questions_lecture_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/candidatures/{dossier}/questions/{question_id}": {
         parameters: {
             query?: never;
@@ -701,6 +723,23 @@ export interface paths {
          *     sans rien à confirmer, ou restés illisibles. Visibles, jamais une suggestion inventée.
          */
         get: operations["lister_api_messages_sans_suite_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/navigateur": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Navigateur Supervise */
+        get: operations["navigateur_supervise_api_navigateur_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1405,6 +1444,7 @@ export interface components {
             dossier: string;
             /** Etat */
             etat: ("en_preparation" | "prete") | ("envoyee" | "en_entretien" | "offre_recue") | "abandonnee" | ("acceptee" | "refusee" | "declinee" | "sans_reponse");
+            lecture_page: components["schemas"]["LecturePage"] | null;
             /** Lettre En Texte */
             lettre_en_texte: string | null;
             /** Ouvert */
@@ -1485,6 +1525,33 @@ export interface components {
              */
             valeur: "go" | "no_go";
         };
+        /**
+         * LecturePage
+         * @description La dernière « Lire cette page » (#65) : l'ordre part au `pilote` (`demandee`), puis le
+         *     worker enregistre les Questions trouvées (`lue`), ou la lecture échoue (`echec`).
+         */
+        LecturePage: {
+            /**
+             * Demandee Le
+             * Format: date-time
+             */
+            demandee_le: string;
+            /**
+             * Etat
+             * @enum {string}
+             */
+            etat: "demandee" | "lue" | "echec";
+            /** Message */
+            message?: string | null;
+            /** Questions Ajoutees */
+            questions_ajoutees?: number | null;
+            /** Questions Trouvees */
+            questions_trouvees?: number | null;
+            /** Terminee Le */
+            terminee_le?: string | null;
+            /** Url */
+            url?: string | null;
+        };
         /** LettreLongueDemandee */
         LettreLongueDemandee: {
             /** Limite */
@@ -1550,6 +1617,11 @@ export interface components {
             motif?: ("contrat" | "lieu" | "experience" | "titre") | "autre" | null;
             /** Note */
             note?: string | null;
+        };
+        /** NavigateurSupervise */
+        NavigateurSupervise: {
+            /** Url */
+            url: string | null;
         };
         /**
          * NouvelleQuestion
@@ -1752,7 +1824,7 @@ export interface components {
              * Origine
              * @enum {string}
              */
-            origine: "saisie" | "greenhouse" | "lever";
+            origine: "saisie" | "greenhouse" | "lever" | "page";
             /** Premier Jet */
             premier_jet: string | null;
             /** Question */
@@ -2584,6 +2656,37 @@ export interface operations {
             };
         };
     };
+    lire_cette_page_api_candidatures__dossier__questions_lecture_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LecturePage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     retirer_api_candidatures__dossier__questions__question_id__delete: {
         parameters: {
             query?: never;
@@ -3214,6 +3317,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MessageSansSuiteAffiche"][];
+                };
+            };
+        };
+    };
+    navigateur_supervise_api_navigateur_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NavigateurSupervise"];
                 };
             };
         };

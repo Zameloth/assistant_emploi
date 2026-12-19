@@ -227,7 +227,7 @@ La fin d'une Candidature : acceptée, refusée (par l'employeur), déclinée (pa
 _Avoid_: résultat, statut (l'état couvre aussi les étapes en cours)
 
 **Navigateur supervisé**:
-Le Chromium persistant que Théo voit et pilote dans Neko (téléphone ou PC), où l'assistant ouvre l'Offre et, plus tard, lit et pré-remplit le formulaire ; Théo relit et soumet lui-même. Le `pilote` (le container qui exécute les ordres de l'assistant dans ce navigateur, par le CDP) n'est pas un terme du domaine : l'app dit « navigateur supervisé ».
+Le Chromium persistant que Théo voit et pilote dans Neko (téléphone ou PC), où l'assistant ouvre l'Offre, lit les Questions de formulaire de la page affichée (« Lire cette page ») et, plus tard, pré-remplit le formulaire ; Théo relit et soumet lui-même. Le `pilote` (le container qui exécute les ordres de l'assistant dans ce navigateur, par le CDP) n'est pas un terme du domaine : l'app dit « navigateur supervisé ».
 _Avoid_: bot, automate, navigateur distant
 
 **Relance**:

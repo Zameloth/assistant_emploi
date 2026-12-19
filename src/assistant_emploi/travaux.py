@@ -27,6 +27,13 @@ NOM_TRAVAIL_PRECHARGEMENT_QUESTIONS = "redaction.precharger_questions"
 NOM_TRAVAIL_OUVRIR_OFFRE = "navigateur.ouvrir_offre"
 """Ouvre l'Offre dans un nouvel onglet du navigateur supervisé ; argument : `url`. Pour le
 `pilote` seul, dans la file `navigateur`."""
+NOM_TRAVAIL_LIRE_PAGE = "navigateur.lire_page"
+"""« Lire cette page » : lit les champs de formulaire de l'onglet actif du navigateur supervisé
+et les passe au worker ; argument : `dossier`. Pour le `pilote` seul, dans la file
+`navigateur`."""
+NOM_TRAVAIL_QUESTIONS_PAGE = "redaction.questions_de_la_page"
+"""Tire les Questions de formulaire de la page lue par le `pilote` et les ajoute à la
+Candidature ; arguments : `dossier`, puis `page` (la `PageLue` en JSON) ou `erreur`."""
 FILE_NAVIGATEUR = "navigateur"
 """La file des ordres du `pilote`. Le worker ne la lit jamais : il ne joint pas le CDP."""
 FILE_PAR_DEFAUT = "default"
@@ -173,6 +180,31 @@ async def mettre_en_file_ouverture_offre(job_queue: App, url: str) -> int | None
         return await tache.defer_async(url=url)
     except AlreadyEnqueued:
         return None
+
+
+async def mettre_en_file_lecture_page(job_queue: App, dossier: str) -> int | None:
+    """Met en file l'ordre « Lire cette page » du `pilote` ; `None` s'il attend déjà (un double
+    clic ne lit la page qu'une fois)."""
+    tache = job_queue.configure_task(
+        name=NOM_TRAVAIL_LIRE_PAGE, queue=FILE_NAVIGATEUR, queueing_lock=f"lire:{dossier}"
+    )
+    try:
+        return await tache.defer_async(dossier=dossier)
+    except AlreadyEnqueued:
+        return None
+
+
+async def mettre_en_file_questions_page(
+    job_queue: App, dossier: str, *, page: dict | None = None, erreur: str | None = None
+) -> int:
+    """Passe au worker (file `default`) ce que le `pilote` a lu de la page, ou pourquoi il n'a
+    pas pu la lire. Le verrou fait passer les lectures d'une Candidature une par une."""
+    tache = job_queue.configure_task(
+        name=NOM_TRAVAIL_QUESTIONS_PAGE, queue=FILE_PAR_DEFAUT, lock=f"questions:{dossier}"
+    )
+    if page is not None:
+        return await tache.defer_async(dossier=dossier, page=page)
+    return await tache.defer_async(dossier=dossier, erreur=erreur)
 
 
 async def mettre_en_file_lecture_alertes(job_queue: App) -> int | None:

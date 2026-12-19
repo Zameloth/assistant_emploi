@@ -110,6 +110,9 @@ class DossierEnBase(Base):
     """La `version_fiches` que la dernière Passe réussie a lue, relevée avant de lire les
     Fiches : une confirmation arrivée pendant la passe laisse `version_fiches` au-dessus, et la
     Passe suivante est forcée."""
+    lecture_page: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    """La dernière « Lire cette page » (#65) : demandée, lue ou en échec ;
+    `assistant_emploi.redaction.formulaire.LecturePage` la rend typée."""
 
 
 class TourDeRelecture(Base):
@@ -207,8 +210,9 @@ class GesteSurSignalement(Base):
 NatureQuestion = Literal["question", "lettre_longue"]
 """Une Question de formulaire, ou la lettre longue demandée comme une Réponse (#62)."""
 
-OrigineQuestion = Literal["saisie", "greenhouse", "lever"]
-"""Collée par Théo (téléphone ou PC), ou pré-chargée depuis l'ATS de l'Offre."""
+OrigineQuestion = Literal["saisie", "greenhouse", "lever", "page"]
+"""Collée par Théo (téléphone ou PC), pré-chargée depuis l'ATS de l'Offre, ou lue dans la page
+du navigateur supervisé (« Lire cette page », #65)."""
 
 StatutReponse = Literal["a_generer", "a_verifier", "generee", "echec", "validee"]
 """`a_generer` : la Réponse attend le worker ; `a_verifier` : son texte (rédigé, ou retouché

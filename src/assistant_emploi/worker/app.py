@@ -12,6 +12,7 @@ from procrastinate import App, BaseConnector, JobContext, RetryStrategy
 from procrastinate.app import WorkerOptions
 from pydantic_ai.exceptions import ModelAPIError
 from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 
 from assistant_emploi.adequation.contexte import ContexteIndisponible
 from assistant_emploi.adequation.pipeline import PipelineAdequation
@@ -31,9 +32,14 @@ from assistant_emploi.evaluation.alerte_aveugle import est_a_l_aveugle
 from assistant_emploi.exploitation.heartbeats import Heartbeats
 from assistant_emploi.horloge import PARIS, HorlogeReelle
 from assistant_emploi.llm.traces import traces_du_processus
+from assistant_emploi.navigateur.port import PageLue
 from assistant_emploi.notifications.alerte import envoyer_alerte_immediate
 from assistant_emploi.notifications.reglages import depuis_reglages as push_depuis_reglages
-from assistant_emploi.redaction.formulaire import precharger_depuis_l_ats
+from assistant_emploi.redaction.formulaire import (
+    enregistrer_lecture_page,
+    noter_echec_lecture_page,
+    precharger_depuis_l_ats,
+)
 from assistant_emploi.redaction.generation import (
     AdequationEnAttente,
     GenerateurDossier,
@@ -41,6 +47,7 @@ from assistant_emploi.redaction.generation import (
     RedactionAReprendre,
 )
 from assistant_emploi.redaction.outils import toolset_redaction
+from assistant_emploi.redaction.questions_page import Trieur, TrieurLLM, questions_de_la_page
 from assistant_emploi.redaction.reponses import GenerateurReponse, ReponseAReprendre
 from assistant_emploi.travaux import (
     FILE_PAR_DEFAUT,
@@ -50,6 +57,7 @@ from assistant_emploi.travaux import (
     NOM_TRAVAIL_GENERATION_DOSSIER,
     NOM_TRAVAIL_LECTURE_ALERTES,
     NOM_TRAVAIL_PRECHARGEMENT_QUESTIONS,
+    NOM_TRAVAIL_QUESTIONS_PAGE,
     NOM_TRAVAIL_REGENERATION_DOSSIER,
     NOM_TRAVAIL_REPONSE,
     NOM_TRAVAIL_VERIFICATION_DOSSIER,
@@ -153,6 +161,12 @@ def _registre_questions() -> dict[str, Ats]:
     return registre_ats(ClientRegule(TransportHttpx()))
 
 
+@cache
+def _trieur() -> Trieur:
+    """Le tri des champs incertains de « Lire cette page », à l'étage `triage`."""
+    return TrieurLLM(processus.socle_du_processus())
+
+
 async def _precharger(dossier: str) -> list[int]:
     """Le pré-chargement des Questions par les API publiques des ATS, hors de la boucle."""
     return await asyncio.to_thread(
@@ -209,10 +223,11 @@ def construire_app(
     generateur_dossier: Callable[[], GenerateurDossier] = _generateur_dossier,
     generateur_reponse: Callable[[], GenerateurReponse] = _generateur_reponse,
     precharger: Callable[[str], Awaitable[list[int]]] = _precharger,
+    trieur: Callable[[], Trieur] = _trieur,
 ) -> App:
-    """`pipeline_adequation`, `generateur_dossier`, `generateur_reponse` et
-    `precharger` fournissent ce que les travaux utilisent ; par défaut, ceux des
-    réglages de l'environnement, assemblés au premier travail."""
+    """`pipeline_adequation`, `generateur_dossier`, `generateur_reponse`, `precharger` et
+    `trieur` fournissent ce que les travaux utilisent ; par défaut, ceux des réglages de
+    l'environnement, assemblés au premier travail."""
     app = App(connector=connector)
 
     @app.task(name=NOM_TRAVAIL_DEMO)
@@ -288,6 +303,36 @@ def construire_app(
         """Pré-charge les Questions publiées par l'ATS de l'Offre, dès « en préparation », et
         met en file la Réponse de chacune des nouvelles."""
         for question_id in await precharger(dossier):
+            await mettre_en_file_reponse(app, question_id)
+
+    @app.task(name=NOM_TRAVAIL_QUESTIONS_PAGE)
+    async def questions_de_la_page_lue(
+        dossier: str, page: dict | None = None, erreur: str | None = None
+    ) -> None:
+        """« Lire cette page » (#65), après le `pilote` : tire les Questions de la page lue
+        (heuristiques, puis tri à l'étage `triage`), les ajoute à la Candidature et met la
+        Réponse de chacune des nouvelles en file ; ou note que la lecture a échoué. Sans
+        reprise : un tri indisponible est noté dans la lecture, Théo la relance."""
+
+        def noter_l_echec() -> None:
+            moment = processus.horloge_du_processus().maintenant()
+            with Session(get_engine()) as session, session.begin():
+                noter_echec_lecture_page(
+                    session, dossier, erreur or "Lecture impossible.", moment=moment
+                )
+
+        if page is None:
+            await asyncio.to_thread(noter_l_echec)
+            return
+        lue = PageLue.model_validate(page)
+        lues = await questions_de_la_page(lue, trieur())
+
+        def enregistrer() -> list[int]:
+            moment = processus.horloge_du_processus().maintenant()
+            with Session(get_engine()) as session, session.begin():
+                return enregistrer_lecture_page(session, dossier, lue, lues, moment=moment)
+
+        for question_id in await asyncio.to_thread(enregistrer):
             await mettre_en_file_reponse(app, question_id)
 
     @app.task(name=NOM_TRAVAIL_LECTURE_ALERTES, retry=REPRISE_LECTURE_ALERTES)

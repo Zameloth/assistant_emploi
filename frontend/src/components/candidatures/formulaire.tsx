@@ -14,6 +14,7 @@ const caracteres = (texte: string) => [...texte.trim()].length;
 
 type FormulaireLu = components["schemas"]["Formulaire"];
 type Question = components["schemas"]["QuestionLue"];
+type LecturePage = components["schemas"]["LecturePage"];
 type ChampsUsuels = FormulaireLu["champs_usuels"];
 
 const BOUTON =
@@ -435,7 +436,72 @@ function NouvelleQuestion({ dossier }: { dossier: string }) {
   );
 }
 
-/** Le formulaire lu de l'API ; relu tant qu'une Réponse est en cours de rédaction. */
+const hote = (url: string) => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+};
+
+/** Où en est la dernière « Lire cette page » : en cours, ce qu'elle a ajouté, ou son échec. */
+function EtatDeLaLecture({ lecture }: { lecture: LecturePage }) {
+  if (lecture.etat === "echec") {
+    return (
+      <p role="alert" className="text-sm text-destructive">
+        {lecture.message ?? "La lecture de la page a échoué."}
+      </p>
+    );
+  }
+  let texte: string;
+  if (lecture.etat === "demandee") {
+    texte = "Lecture de la page du navigateur supervisé…";
+  } else {
+    const ajoutees = lecture.questions_ajoutees ?? 0;
+    const trouvees = lecture.questions_trouvees ?? 0;
+    const source = lecture.url ? ` depuis ${hote(lecture.url)}` : "";
+    if (ajoutees > 0) {
+      texte = `${ajoutees} Question${ajoutees > 1 ? "s" : ""} ajoutée${ajoutees > 1 ? "s" : ""}${source}.`;
+    } else if (trouvees > 0) {
+      texte = `Aucune nouvelle Question${source} : ${trouvees > 1 ? `les ${trouvees}` : "la seule"} de la page ${trouvees > 1 ? "sont" : "est"} déjà dans la liste.`;
+    } else {
+      texte = "";
+    }
+    if (lecture.message) texte = `${texte} ${lecture.message}`.trim();
+  }
+  return (
+    <p role="status" className="text-sm text-muted-foreground">
+      {texte}
+    </p>
+  );
+}
+
+/** « Lire cette page » : le `pilote` lit les Questions de l'onglet actif du navigateur
+ * supervisé, sans y cliquer ni rien y saisir, et les ajoute à la liste. */
+function LireCettePage({ dossier, lecture }: { dossier: string; lecture: LecturePage | null }) {
+  const { action, erreur } = useAction(dossier, () =>
+    api.POST("/api/candidatures/{dossier}/questions/lecture", {
+      params: { path: { dossier } },
+    }),
+  );
+  return (
+    <div className="mt-2 flex flex-col items-start gap-1">
+      <button
+        type="button"
+        className={BOUTON}
+        disabled={action.isPending}
+        onClick={() => action.mutate(undefined)}
+      >
+        Lire cette page
+      </button>
+      {lecture && <EtatDeLaLecture lecture={lecture} />}
+      <MessageDErreur message={erreur} />
+    </div>
+  );
+}
+
+/** Le formulaire lu de l'API ; relu tant qu'une Réponse est en cours de rédaction ou qu'une
+ * lecture de la page est en cours. */
 export function useFormulaire(dossier: string, actif = true) {
   return useQuery({
     queryKey: ["formulaire", dossier],
@@ -446,10 +512,13 @@ export function useFormulaire(dossier: string, actif = true) {
           params: { path: { dossier } },
         })
       ).data ?? null,
-    refetchInterval: (query) =>
-      query.state.data?.questions.some((q) => q.statut === "a_generer" || q.statut === "a_verifier")
+    refetchInterval: (query) => {
+      const f = query.state.data;
+      if (f?.lecture_page?.etat === "demandee") return 2000;
+      return f?.questions.some((q) => q.statut === "a_generer" || q.statut === "a_verifier")
         ? 5000
-        : false,
+        : false;
+    },
   });
 }
 
@@ -465,6 +534,7 @@ export function QuestionsDeFormulaire({
   return (
     <section aria-label="Questions de formulaire" className="mt-4">
       <h3 className="text-sm font-semibold">Questions de formulaire</h3>
+      {f.ouvert && <LireCettePage dossier={dossier} lecture={f.lecture_page} />}
       {!f.ouvert && (
         <p className="mt-1 text-sm text-muted-foreground">
           La Candidature a atteint son Issue : la liste est close.
@@ -489,9 +559,38 @@ export function QuestionsDeFormulaire({
   );
 }
 
+/** L'adresse de Neko (`NEKO_URL`), lue sur PC seulement : l'écran partagé n'existe pas sur
+ * téléphone, où Neko s'ouvre dans son propre onglet. */
+function useNavigateurSupervise(surPc: boolean) {
+  return useQuery({
+    queryKey: ["navigateur"],
+    enabled: surPc,
+    staleTime: Number.POSITIVE_INFINITY,
+    queryFn: async () => (await api.GET("/api/navigateur")).data?.url ?? null,
+  });
+}
+
 /** Ce qu'il faut pour remplir le formulaire de l'Offre : latéral sur PC, plein écran sur
- * téléphone. */
+ * téléphone. Sur PC, avec Neko configuré, un écran partagé : Neko dans une iframe, le Dossier
+ * à côté. */
 export function Formulaire({ dossier, surPc }: { dossier: string; surPc: boolean }) {
+  const neko = useNavigateurSupervise(surPc).data;
+  const vue = <VueFormulaire dossier={dossier} surPc={surPc} />;
+  if (!surPc || !neko) return vue;
+  return (
+    <div className="fixed inset-0 z-50 flex bg-background">
+      <iframe
+        title="Navigateur supervisé"
+        src={neko}
+        allow="autoplay; fullscreen; clipboard-read; clipboard-write"
+        className="h-dvh min-w-0 flex-1 border-0"
+      />
+      {vue}
+    </div>
+  );
+}
+
+function VueFormulaire({ dossier, surPc }: { dossier: string; surPc: boolean }) {
   const f = useFormulaire(dossier).data;
   return (
     <VueLaterale aria-label="Formulaire de candidature" surPc={surPc}>

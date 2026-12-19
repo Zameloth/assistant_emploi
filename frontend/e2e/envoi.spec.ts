@@ -66,6 +66,7 @@ async function simulerApi(page: Page) {
       retenues: 43000,
     },
     lettre_en_texte: LETTRE,
+    lecture_page: null,
     questions: [
       {
         id: 1,

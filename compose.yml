@@ -97,6 +97,9 @@ services:
       # Origine vue par le navigateur derrière `tailscale serve` (ex. https://aspire.example.ts.net:8444),
       # pour le repli CSRF sur `Origin`. Vide : `scheme://host` de la requête.
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+      # Interface de neko vue par le navigateur (ex. https://aspire.example.ts.net:8445), ouverte
+      # dans l'écran partagé du formulaire sur PC (#65). Vide : pas d'écran partagé.
+      NEKO_URL: ${NEKO_URL:-}
       # Sources (IP, réseaux, ou `*`) d'où l'en-tête d'identité est cru. Vide en mode tailscale :
       # web refuse de démarrer. Sur aspire, compose.aspire.yml la fixe ; en local, `*` (.env).
       SOURCES_IDENTITE: ${SOURCES_IDENTITE:-}

@@ -1,0 +1,197 @@
+"""Un vrai Chromium headless pour les tests de lecture du DOM (#65), et un serveur local des
+pages de formulaire enregistrées (`tests/fixtures/formulaires`).
+
+Le serveur écoute sur `127.0.0.1` : une page de `127.0.0.1` qui intègre une iframe de
+`localhost` donne une iframe d'un autre site, que Chromium isole dans son propre processus (une
+cible CDP `iframe`), comme un formulaire d'ATS intégré à un site carrière. `{{PORT}}` est
+remplacé par le port du serveur dans les pages servies.
+
+Chromium est cherché dans `CHROMIUM` puis dans le PATH (`chromium`, `google-chrome`…) ; sans
+lui, les tests sont ignorés, sauf en CI (`CI` défini) où ils échouent.
+
+Les helpers de ce module parlent au CDP directement (navigation, script injecté, lecture du
+monde de la page) : ils préparent et observent la page, ils ne sont pas le code testé.
+"""
+
+import asyncio
+import http.server
+import itertools
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+
+import httpx
+import pytest
+from websockets.asyncio.client import connect
+
+PAGES = Path(__file__).parent / "fixtures" / "formulaires"
+_NOMS = ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "chrome")
+_IDS = itertools.count(1)
+
+
+def trouver_chromium() -> str | None:
+    if os.environ.get("CHROMIUM"):
+        return os.environ["CHROMIUM"]
+    return next((chemin for nom in _NOMS if (chemin := shutil.which(nom))), None)
+
+
+class _Pages(http.server.SimpleHTTPRequestHandler):
+    requetes: list[str] = []
+    """Tous les chemins demandés au serveur, dans l'ordre (toutes pages confondues)."""
+
+    def do_GET(self) -> None:
+        _Pages.requetes.append(self.path)
+        fichier = PAGES / self.path.lstrip("/").split("?")[0]
+        if not fichier.is_file() or fichier.suffix != ".html":
+            self.send_error(404)
+            return
+        port = self.server.server_address[1]
+        corps = fichier.read_text().replace("{{PORT}}", str(port)).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(corps)))
+        self.end_headers()
+        self.wfile.write(corps)
+
+    def log_message(self, *args) -> None:
+        pass
+
+
+@dataclass
+class Navigateur:
+    port_cdp: int
+    port_pages: int
+
+    def url(self, page: str) -> str:
+        return f"http://127.0.0.1:{self.port_pages}/{page}"
+
+    @property
+    def requetes(self) -> list[str]:
+        return _Pages.requetes
+
+    def cibles(self) -> list[dict]:
+        return httpx.get(f"http://127.0.0.1:{self.port_cdp}/json/list").json()
+
+
+@contextmanager
+def navigateur_headless() -> Iterator[Navigateur]:
+    binaire = trouver_chromium()
+    if binaire is None:
+        if os.environ.get("CI"):
+            pytest.fail("Chromium introuvable en CI : les tests de lecture du DOM l'exigent")
+        pytest.skip("Chromium introuvable (CHROMIUM ou PATH)")
+    serveur = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Pages)
+    threading.Thread(target=serveur.serve_forever, daemon=True).start()
+    profil = tempfile.mkdtemp(prefix="chromium-test-")
+    processus = subprocess.Popen(
+        [
+            binaire,
+            "--headless=new",
+            "--remote-debugging-port=0",
+            f"--user-data-dir={profil}",
+            "--site-per-process",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-extensions",
+            "--no-sandbox",
+            "about:blank",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        fichier_port = Path(profil) / "DevToolsActivePort"
+        limite = time.monotonic() + 20
+        while not fichier_port.exists() or not fichier_port.read_text().strip():
+            if time.monotonic() > limite or processus.poll() is not None:
+                pytest.fail("Chromium n'a pas ouvert son port de débogage")
+            time.sleep(0.05)
+        yield Navigateur(int(fichier_port.read_text().split()[0]), serveur.server_address[1])
+    finally:
+        processus.kill()
+        processus.wait()
+        serveur.shutdown()
+        shutil.rmtree(profil, ignore_errors=True)
+
+
+async def _commande(url_ws: str, methode: str, params: dict | None = None) -> dict:
+    async with connect(url_ws, max_size=None) as ws:
+        identifiant = next(_IDS)
+        await ws.send(json.dumps({"id": identifiant, "method": methode, "params": params or {}}))
+        while True:
+            message = json.loads(await ws.recv())
+            if message.get("id") == identifiant:
+                if "error" in message:
+                    raise RuntimeError(message["error"])
+                return message["result"]
+
+
+def _ws_de(navigateur: Navigateur, cible: str) -> str:
+    return f"ws://127.0.0.1:{navigateur.port_cdp}/devtools/page/{cible}"
+
+
+async def evaluer(navigateur: Navigateur, cible: str, expression: str):
+    """Évalue `expression` dans le monde de la page (celui de ses scripts)."""
+    resultat = await _commande(
+        _ws_de(navigateur, cible),
+        "Runtime.evaluate",
+        {"expression": expression, "returnByValue": True},
+    )
+    return resultat["result"].get("value")
+
+
+async def fermer_les_onglets(navigateur: Navigateur) -> None:
+    """Ferme les onglets ouverts par les tests précédents (sauf un `about:blank`)."""
+    version = httpx.get(f"http://127.0.0.1:{navigateur.port_cdp}/json/version").json()
+    pages = [c for c in navigateur.cibles() if c["type"] == "page"]
+    for cible in pages:
+        if cible["url"] != "about:blank":
+            await _commande(
+                version["webSocketDebuggerUrl"], "Target.closeTarget", {"targetId": cible["id"]}
+            )
+
+
+async def ouvrir(navigateur: Navigateur, page: str, *, script_avant: str | None = None) -> str:
+    """Ouvre `page` dans un nouvel onglet et attend son chargement (iframes comprises) ;
+    `script_avant` s'exécute dans chaque document avant ses propres scripts."""
+    version = httpx.get(f"http://127.0.0.1:{navigateur.port_cdp}/json/version").json()
+    cible = (
+        await _commande(
+            version["webSocketDebuggerUrl"], "Target.createTarget", {"url": "about:blank"}
+        )
+    )["targetId"]
+    async with connect(_ws_de(navigateur, cible), max_size=None) as ws:
+
+        async def envoyer(methode: str, params: dict) -> dict:
+            identifiant = next(_IDS)
+            await ws.send(json.dumps({"id": identifiant, "method": methode, "params": params}))
+            while True:
+                message = json.loads(await ws.recv())
+                if message.get("id") == identifiant:
+                    return message
+
+        if script_avant:
+            await envoyer("Page.enable", {})
+            await envoyer("Page.addScriptToEvaluateOnNewDocument", {"source": script_avant})
+        await envoyer("Page.navigate", {"url": navigateur.url(page)})
+        for _ in range(200):
+            etat = await envoyer(
+                "Runtime.evaluate",
+                {
+                    "expression": "document.readyState === 'complete' && location.href",
+                    "returnByValue": True,
+                },
+            )
+            if etat["result"]["result"].get("value") == navigateur.url(page):
+                break
+            await asyncio.sleep(0.05)
+    await asyncio.sleep(0.3)  # les iframes d'un autre site finissent de s'attacher
+    return cible

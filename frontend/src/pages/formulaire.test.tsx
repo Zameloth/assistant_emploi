@@ -14,6 +14,7 @@ const DOSSIER = "Pixelia_2026-12-03";
 const faux = vi.hoisted(() => ({
   formulaire: null as null | Formulaire,
   ouvert: true,
+  neko: null as null | string,
   appels: [] as { methode: string; chemin: string; corps: unknown }[],
 }));
 
@@ -29,6 +30,12 @@ vi.mock("@/api/client", async (original) => {
     if (chemin === "/api/candidatures") return Response.json([carte()]);
     if (chemin === `/api/candidatures/${DOSSIER}`) return Response.json({ ...carte(), journal: [] });
     if (chemin === `/api/candidatures/${DOSSIER}/formulaire`) return Response.json(formulaire);
+    if (chemin === "/api/navigateur") return Response.json({ url: faux.neko });
+    if (chemin.endsWith("/questions/lecture")) {
+      const lecture = { etat: "demandee" as const, demandee_le: "2026-12-05T09:00:00Z" };
+      faux.formulaire = { ...formulaire, lecture_page: lecture };
+      return Response.json(lecture, { status: 202 });
+    }
     if (chemin.endsWith("/questions") && requete.method === "POST") {
       const nouvelle = question(9, (corps as { question: string }).question, null, "a_generer");
       faux.formulaire = { ...formulaire, questions: [...formulaire.questions, nouvelle] };
@@ -140,6 +147,7 @@ function formulaire(): Formulaire {
         obligatoire: true,
       }),
     ],
+    lecture_page: null,
   };
 }
 
@@ -147,6 +155,7 @@ beforeEach(() => {
   faux.formulaire = formulaire();
   faux.appels = [];
   faux.ouvert = true;
+  faux.neko = null;
   Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
 });
 
@@ -376,5 +385,97 @@ describe("formulaire de candidature", () => {
         corps: { retour: null },
       }),
     );
+  });
+});
+
+describe("« Lire cette page » (#65)", () => {
+  const lecture = (reste: Partial<NonNullable<Formulaire["lecture_page"]>>) => ({
+    etat: "lue" as const,
+    demandee_le: "2026-12-05T09:00:00Z",
+    terminee_le: "2026-12-05T09:00:05Z",
+    url: "https://candidature.example.com/postuler",
+    questions_trouvees: 2,
+    questions_ajoutees: 2,
+    message: null,
+    ...reste,
+  });
+
+  it("le bouton demande la lecture de l'onglet actif du navigateur supervisé", async () => {
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 390);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Lire cette page" }));
+
+    await waitFor(() =>
+      expect(faux.appels).toContainEqual({
+        methode: "POST",
+        chemin: `/api/candidatures/${DOSSIER}/questions/lecture`,
+        corps: null,
+      }),
+    );
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Lecture de la page du navigateur supervisé…",
+    );
+  });
+
+  it("une lecture réussie dit combien de Questions elle a ajoutées", async () => {
+    faux.formulaire = { ...formulaire(), lecture_page: lecture({}) };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 390);
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "2 Questions ajoutées depuis candidature.example.com",
+    );
+  });
+
+  it("une page déjà lue, ou sans Question, le dit", async () => {
+    faux.formulaire = {
+      ...formulaire(),
+      lecture_page: lecture({ questions_trouvees: 0, questions_ajoutees: 0, message: "Aucune Question de formulaire sur cette page." }),
+    };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 390);
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Aucune Question de formulaire sur cette page.",
+    );
+  });
+
+  it("une lecture impossible s'affiche en erreur", async () => {
+    faux.formulaire = {
+      ...formulaire(),
+      lecture_page: lecture({
+        etat: "echec",
+        url: null,
+        questions_trouvees: null,
+        questions_ajoutees: null,
+        message: "Le navigateur supervisé ne répond pas : réessayez dans un instant.",
+      }),
+    };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 390);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Le navigateur supervisé ne répond pas",
+    );
+  });
+
+  it("sur PC, Neko s'ouvre dans un écran partagé à côté du Dossier", async () => {
+    faux.neko = "https://aspire.example.ts.net:8445";
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 1280);
+
+    const neko = await screen.findByTitle("Navigateur supervisé");
+    expect(neko).toHaveAttribute("src", "https://aspire.example.ts.net:8445");
+    const dossier = screen.getByRole("complementary", { name: "Formulaire de candidature" });
+    expect(within(dossier).getByRole("button", { name: "Lire cette page" })).toBeVisible();
+  });
+
+  it("sur téléphone, ou sans Neko configuré, pas d'écran partagé", async () => {
+    faux.neko = "https://aspire.example.ts.net:8445";
+    const { unmount } = await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 390);
+    await screen.findByRole("button", { name: "Lire cette page" });
+    expect(screen.queryByTitle("Navigateur supervisé")).toBeNull();
+    unmount();
+
+    faux.neko = null;
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 1280);
+    await screen.findByRole("button", { name: "Lire cette page" });
+    expect(screen.queryByTitle("Navigateur supervisé")).toBeNull();
   });
 });

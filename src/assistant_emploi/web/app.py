@@ -27,6 +27,7 @@ from assistant_emploi.web.envoi import router as envoi_router
 from assistant_emploi.web.formulaire import router as formulaire_router
 from assistant_emploi.web.labels import router as labels_router
 from assistant_emploi.web.messagerie import router as messagerie_router
+from assistant_emploi.web.navigateur import router as navigateur_router
 from assistant_emploi.web.notifications import router as notifications_router
 from assistant_emploi.web.offres import router as offres_router
 from assistant_emploi.web.relecture import router as relecture_router
@@ -89,6 +90,7 @@ def create_app(
     app = FastAPI(title="Assistant emploi", lifespan=lifespan)
     installer_securite(app, settings)
     app.state.depot = depot or client_depot(settings)
+    app.state.neko_url = settings.neko_url
     app.state.horloge = horloge or HorlogeReelle()
     app.state.job_queue = queue
     app.state.push = push or depuis_reglages(settings)
@@ -110,6 +112,7 @@ def create_app(
     app.include_router(relecture_router, prefix="/api")
     app.include_router(formulaire_router, prefix="/api")
     app.include_router(envoi_router, prefix="/api")
+    app.include_router(navigateur_router, prefix="/api")
     app.include_router(labels_router, prefix="/api")
     installer_spa(app, settings.frontend_dist)  # en dernier : les routes d'API passent avant
 

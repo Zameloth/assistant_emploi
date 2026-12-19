@@ -110,6 +110,7 @@ function formulaire(): Formulaire {
       retenues: 43000,
     },
     lettre_en_texte: "Madame, Monsieur,\n\nJe postule.\n\nCamille Martin",
+    lecture_page: null,
     questions: [
       {
         id: 1,

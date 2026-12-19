@@ -17,6 +17,7 @@ from assistant_emploi.redaction.formulaire import (
     Formulaire,
     FormulaireClos,
     GesteSurReponse,
+    LecturePage,
     LettreLongueDemandee,
     LimiteModifiee,
     NouvelleQuestion,
@@ -28,6 +29,7 @@ from assistant_emploi.redaction.formulaire import (
     ReponseRefusee,
     ReponseRetouchee,
     ajouter_question,
+    demander_lecture_page,
     demander_lettre_longue,
     enregistrer_geste_sur_reponse,
     lire_formulaire,
@@ -39,7 +41,7 @@ from assistant_emploi.redaction.formulaire import (
     valider_reponse,
 )
 from assistant_emploi.redaction.relecture import SignalementInconnu
-from assistant_emploi.travaux import mettre_en_file_reponse
+from assistant_emploi.travaux import mettre_en_file_lecture_page, mettre_en_file_reponse
 from assistant_emploi.web.candidatures import get_depot, get_horloge
 from assistant_emploi.web.erreurs_depot import ERREURS_DU_DEPOT, STATUTS_DU_DEPOT, erreur_http
 from assistant_emploi.web.offres import get_job_queue
@@ -101,6 +103,29 @@ async def ajouter(
     session.commit()
     await mettre_en_file_reponse(job_queue, question.id)
     return question
+
+
+@router.post("/candidatures/{dossier}/questions/lecture", status_code=202)
+async def lire_cette_page(
+    dossier: str,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+    horloge: Annotated[Horloge, Depends(get_horloge)],
+    job_queue: Annotated[App, Depends(get_job_queue)],
+) -> LecturePage:
+    """« Lire cette page » (#65) : le `pilote` lira les Questions de formulaire de l'onglet
+    actif du navigateur supervisé, sans y cliquer ni rien y saisir, et le worker les ajoutera
+    au formulaire ; `lecture_page` du formulaire en suit l'état. Refusé (409) après l'Issue."""
+    try:
+        lecture = await run_in_threadpool(
+            lambda: demander_lecture_page(session, depot, dossier, moment=horloge.maintenant())
+        )
+    except _ERREURS as erreur:
+        session.rollback()
+        raise erreur_http(erreur, _STATUTS) from erreur
+    session.commit()
+    await mettre_en_file_lecture_page(job_queue, dossier)
+    return lecture
 
 
 @router.put("/candidatures/{dossier}/pretentions", status_code=204)

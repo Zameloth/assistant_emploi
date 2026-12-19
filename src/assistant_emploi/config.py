@@ -62,6 +62,10 @@ class Settings(BaseSettings):
     # réseau de neko, donc l'hôte est local. Le port est celui de `--remote-debugging-port`.
     cdp_hote: str = "127.0.0.1"
     cdp_port: int = 9222
+    # Adresse de l'interface de neko vue par le navigateur de Théo (ex.
+    # `https://aspire.example.ts.net:8445`, servie par `tailscale serve`) : l'écran partagé du
+    # formulaire l'ouvre dans une iframe (#65). Vide : pas d'écran partagé.
+    neko_url: str | None = None
 
     # Build de la SPA, servi par web. Absolu : le répertoire courant varie.
     frontend_dist: Path = Field(default_factory=chemin_dist_par_defaut)

@@ -18,6 +18,7 @@ from assistant_emploi.collecte.ats.port import (
     OffreAts,
     QuestionAts,
     Teletravail,
+    question_libre,
 )
 from assistant_emploi.collecte.ats.texte import (
     deduire_teletravail,
@@ -105,20 +106,6 @@ class _Adaptateur:
         return next((o for o in offres if o.cle_ats == cle), None)
 
 
-_CHAMPS_USUELS = re.compile(
-    r"\b(?:name|nom|pr[ée]nom|e-?mail|phone|t[ée]l[ée]phone|linkedin|github|website|site web|"
-    r"portfolio|salary|salaire|pr[ée]tentions|r[ée]mun[ée]ration|notice period|pr[ée]avis|"
-    r"disponibilit[ée]|start date|address|adresse)\b",
-    re.IGNORECASE,
-)
-"""Ce qu'une question d'identité, de liens ou de prétentions demande : un champ usuel, rempli
-depuis le profil et les Attentes, pas une Question de formulaire."""
-
-
-def _question_libre(question: str) -> bool:
-    return bool(question.strip()) and not _CHAMPS_USUELS.search(question)
-
-
 class Greenhouse(_Adaptateur):
     nom = "greenhouse"
     _BASE = "https://boards-api.greenhouse.io/v1/boards"
@@ -139,7 +126,7 @@ class Greenhouse(_Adaptateur):
                 if c["name"].startswith("question_") and c["type"] in self._LIBRES
             ]
             libelle = (brute.get("label") or "").strip()
-            if len(champs) == 1 and _question_libre(libelle):
+            if len(champs) == 1 and question_libre(libelle):
                 questions.append(
                     QuestionAts(
                         cle=f"{self.nom}:{champs[0]['name']}",
@@ -239,7 +226,7 @@ class Lever(_Adaptateur):
                 continue
             for rang, champ in enumerate(champs):
                 libelle = (champ.get("text") or "").strip()
-                if champ.get("type") in self._LIBRES and _question_libre(libelle):
+                if champ.get("type") in self._LIBRES and question_libre(libelle):
                     questions.append(
                         QuestionAts(
                             cle=f"{self.nom}:{id_carte}:{champ.get('id') or rang}",

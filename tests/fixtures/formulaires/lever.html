@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Pixelia - Ingénieur données</title></head>
+<body>
+<div class="content-wrapper application-page">
+<form method="POST" id="application-form" enctype="multipart/form-data">
+  <h4>Envoyez votre candidature</h4>
+  <ul>
+    <li class="application-question resume">
+      <label><div class="application-label">CV<span class="required">✱</span></div>
+      <div class="application-field"><input type="file" name="resume"></div></label>
+    </li>
+    <li class="application-question">
+      <label><div class="application-label">Nom complet<span class="required">✱</span></div>
+      <div class="application-field"><input type="text" name="name" required></div></label>
+    </li>
+    <li class="application-question">
+      <label><div class="application-label">Entreprise actuelle</div>
+      <div class="application-field"><input type="text" name="org"></div></label>
+    </li>
+  </ul>
+  <h4>Questions</h4>
+  <ul>
+    <li class="application-question custom-question">
+      <div class="application-label full-width"><div class="text">Qu'est-ce qui vous attire dans ce poste ?<span class="required">✱</span></div></div>
+      <div class="application-field full-width"><textarea class="card-field-input" name="cards[7c1f][field0]" required></textarea>
+      <div class="application-additional">Maximum 500 caractères.</div></div>
+    </li>
+    <li class="application-question custom-question">
+      <div class="application-label full-width"><div class="text">Parlez-nous d'un échec et de ce que vous en avez appris</div></div>
+      <div class="application-field full-width"><input type="text" class="card-field-input" name="cards[7c1f][field1]" placeholder="1 200 caractères maximum"></div>
+    </li>
+  </ul>
+  <button type="button" id="btn-submit">Envoyer</button>
+</form>
+</div>
+</body>
+</html>
