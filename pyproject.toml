@@ -28,6 +28,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest>=8.3",
+    "pytest-xdist>=3.9.0",
     "ruff>=0.8",
 ]
 
@@ -44,6 +45,9 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Un test crée souvent un Dépôt git dans son `tmp_path` : une passe complète pèse ~365 000
+# inodes, et /tmp (tmpfs) en plafonne le nombre. On ne garde que les répertoires des échecs.
+tmp_path_retention_policy = "failed"
 markers = [
     "tex: compile du LaTeX (TeX Live requis), lancé par le job `tests-tex` de la CI",
     "eval: campagne d'évaluation du matching sur le vrai golden set (LLM réel, payant), lancée à la main par `make eval`",

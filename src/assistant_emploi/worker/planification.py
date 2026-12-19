@@ -60,24 +60,30 @@ def verifier_hors_fenetre_de_sauvegarde(
 ) -> None:
     """Parcourt l'année courante et la suivante en heure de Paris (changements d'heure
     compris), d'après l'horloge. Avec `duree`, le passage entier, du départ à `départ + duree`,
-    doit rester hors de la fenêtre, et non son seul départ."""
+    doit rester hors de la fenêtre, et non son seul départ.
+
+    Fenêtre par fenêtre plutôt que déclenchement par déclenchement (un cron toutes les 5 min en
+    compte 210 000 sur deux ans) : un passage touche la fenêtre `[début, fin]` si et seulement
+    s'il part entre `début - duree` et `fin`, donc si le premier départ à partir de
+    `début - duree` vient au plus tard à `fin`."""
     annee = (horloge or HorlogeReelle()).aujourd_hui().year
-    debut = datetime(annee, 1, 1, tzinfo=PARIS)
+    premier_depart = datetime(annee, 1, 1, tzinfo=PARIS)
     fin = datetime(annee + 2, 1, 1, tzinfo=PARIS)
-    iterateur = croniter(cron, debut - timedelta(seconds=1))
-    while (instant := iterateur.get_next(datetime)) < fin:
-        depart = instant.astimezone(PARIS)
-        # En UTC : le passage à l'heure d'été n'est pas absorbé par l'heure murale. Le passage
-        # peut franchir minuit : la fenêtre du jour et celle du lendemain.
-        fin_passage = depart.astimezone(UTC) + duree
-        for jour in (depart.date(), depart.date() + timedelta(days=1)):
-            debut = datetime.combine(jour, DEBUT_FENETRE_SAUVEGARDE, tzinfo=PARIS)
-            fin_fenetre = datetime.combine(jour, FIN_FENETRE_SAUVEGARDE, tzinfo=PARIS)
-            if depart <= fin_fenetre and fin_passage >= debut:
-                raise FenetreDeSauvegardeError(
-                    f"{cron!r} se déclenche à {instant:%d/%m %H:%M}"
-                    + (f" pour {duree.total_seconds():.0f} s" if duree else "")
-                )
+    jour = premier_depart.date()
+    # Le dernier jour compte aussi : un départ du 31 décembre peut en franchir minuit.
+    while jour <= fin.date():
+        debut_fenetre = datetime.combine(jour, DEBUT_FENETRE_SAUVEGARDE, tzinfo=PARIS)
+        fin_fenetre = datetime.combine(jour, FIN_FENETRE_SAUVEGARDE, tzinfo=PARIS)
+        # En UTC : le passage à l'heure d'été n'est pas absorbé par l'heure murale.
+        depuis = max(debut_fenetre.astimezone(UTC) - duree, premier_depart.astimezone(UTC))
+        iterateur = croniter(cron, (depuis - timedelta(seconds=1)).astimezone(PARIS))
+        instant = iterateur.get_next(datetime)
+        if instant <= fin_fenetre and instant < fin:
+            raise FenetreDeSauvegardeError(
+                f"{cron!r} se déclenche à {instant:%d/%m %H:%M}"
+                + (f" pour {duree.total_seconds():.0f} s" if duree else "")
+            )
+        jour += timedelta(days=1)
 
 
 @dataclass(frozen=True)
