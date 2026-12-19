@@ -1,0 +1,47 @@
+{
+  "jobPostingInfo": {
+    "id": "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+    "title": "Data Scientist - Vision embarquée (H/F)",
+    "jobDescription": "Lieu : Lyon, France<p style=\"text-align:inherit\"></p><h2><b>Rejoignez Helios Systèmes</b></h2><p>Helios Systèmes conçoit des capteurs optiques pour l&#39;industrie.</p><h2><b>Votre mission</b></h2><ul><li>Entraîner des modèles de vision embarquée en PyTorch.</li><li>Industrialiser leur évaluation.</li></ul><p><b>Profil</b> : Python, 3 ans d&rsquo;expérience.</p>",
+    "location": "Lyon",
+    "postedOn": "Posted Today",
+    "startDate": "2026-12-18",
+    "timeType": "Full time",
+    "jobReqId": "R0900001",
+    "jobPostingId": "Data-Scientist---Vision-embarque-H-F_R0900001-1",
+    "jobPostingSiteId": "Carrieres",
+    "country": {
+      "descriptor": "France",
+      "id": "f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0"
+    },
+    "canApply": true,
+    "posted": true,
+    "includeResumeParsing": true,
+    "jobRequisitionLocation": {
+      "descriptor": "Lyon",
+      "country": {
+        "descriptor": "France",
+        "id": "f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0",
+        "alpha2Code": "FR"
+      }
+    },
+    "remoteType": "Hybrid",
+    "externalUrl": "https://helios.wd3.myworkdayjobs.com/Carrieres/job/Lyon/Data-Scientist---Vision-embarque-H-F_R0900001-1"
+  },
+  "hiringOrganization": {
+    "name": "Helios Systèmes SAS",
+    "url": ""
+  },
+  "similarJobs": [
+    {
+      "title": "Ingénieur logiciel F/H",
+      "externalPath": "/job/Lyon/Ingnieur-logiciel-F-H_R0900009-1",
+      "timeType": "Full time",
+      "locationsText": "Lyon",
+      "postedOn": "Posted 15 Days Ago",
+      "startDate": "2026-12-03",
+      "remoteType": "Hybrid"
+    }
+  ],
+  "userAuthenticated": false
+}

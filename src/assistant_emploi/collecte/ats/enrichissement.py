@@ -12,25 +12,29 @@ from datetime import datetime
 
 from sqlalchemy.orm import Session
 
-from assistant_emploi.collecte.ats.port import Ats, OffreAts
+from assistant_emploi.collecte.ats.port import Ats, AtsParLien, OffreAts
 from assistant_emploi.collecte.ats.texte import extraire_ville
 from assistant_emploi.collecte.models import Apparition, OffreCanonique
 from assistant_emploi.collecte.service import en_utc
 from assistant_emploi.collecte.url import analyser_url, normaliser_url
 from assistant_emploi.collecte.vocabulaire import ChampsCollectes
 
+RegistreAts = Mapping[str, Ats | AtsParLien]
+"""Les ATS de l'enrichissement par lien, par nom ; Workday CXS y est un `AtsParLien`."""
+
 
 def recuperer_par_lien(
-    url: str, registre: Mapping[str, Ats], *, entreprise: str | None = None
+    url: str, registre: RegistreAts, *, entreprise: str | None = None
 ) -> OffreAts | None:
     """L'Offre que l'ATS publie pour cette URL ; `None` si l'URL ne révèle pas un ATS du `registre`
     ou si l'ATS ne connaît plus l'Offre. Les erreurs de l'ATS (`ErreurAts`) remontent."""
     reference = analyser_url(url)
     if reference is None or reference.cle_ats is None or reference.source not in registre:
         return None
-    return registre[reference.source].recuperer(
-        reference.slug, reference.id_offre, entreprise=entreprise
-    )
+    ats = registre[reference.source]
+    if isinstance(ats, AtsParLien):
+        return ats.recuperer_lien(url, entreprise=entreprise)
+    return ats.recuperer(reference.slug, reference.id_offre, entreprise=entreprise)
 
 
 def completer_offre(
@@ -89,7 +93,7 @@ def appliquer_enrichissement(
 def enrichir_par_lien(
     session: Session,
     offre: OffreCanonique,
-    registre: Mapping[str, Ats],
+    registre: RegistreAts,
     *,
     vue_le: datetime,
 ) -> OffreAts | None:

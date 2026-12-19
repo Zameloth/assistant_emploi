@@ -296,13 +296,15 @@ def test_le_pipeline_d_adequation_du_worker_lit_avec_les_pages_du_processus(monk
     pages = PagesFactices()
     vus = {}
     monkeypatch.setattr(processus, "pages_linkedin_du_processus", lambda: pages)
+    client_site = object()
     monkeypatch.setattr(processus, "client_ats_du_processus", lambda: None)
+    monkeypatch.setattr(processus, "client_site_du_processus", lambda: client_site)
     monkeypatch.setattr(
         PipelineAdequation,
         "depuis_reglages",
         classmethod(
-            lambda cls, reglages, engine, client_ats=None, pages_linkedin=None: vus.update(
-                pages=pages_linkedin
+            lambda cls, reglages, engine, client_ats=None, pages_linkedin=None, client_site=None: (
+                vus.update(pages=pages_linkedin, client_site=client_site)
             )
         ),
     )
@@ -311,6 +313,7 @@ def test_le_pipeline_d_adequation_du_worker_lit_avec_les_pages_du_processus(monk
     app_worker._pipeline_adequation.__wrapped__()
 
     assert vus["pages"] is pages
+    assert vus["client_site"] is client_site  # Workday CXS : le client poli du processus
 
 
 def test_la_reevaluation_mise_en_file_est_evaluee_avec_reevaluer(engine, pages):

@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Contrat, Teletravail
 from assistant_emploi.texte import Langue
@@ -81,6 +81,17 @@ class Ats(Protocol):
     def lister(self, slug: str, *, entreprise: str | None = None) -> list[OffreAts]:
         """Toutes les Offres publiées du board. `BoardInconnu` si le slug n'existe pas."""
         ...
+
+
+@runtime_checkable
+class AtsParLien(Protocol):
+    """Un ATS qui ne retrouve une Offre que par son URL entière, le slug et l'ID n'y suffisant pas
+    (Workday CXS : l'hôte et le site du tenant sont dans l'URL). Il ne sert qu'à l'enrichissement
+    par lien."""
+
+    nom: str
+
+    def recuperer_lien(self, url: str, *, entreprise: str | None = None) -> OffreAts | None: ...
 
 
 class LimiteDeDebit(ErreurAts):

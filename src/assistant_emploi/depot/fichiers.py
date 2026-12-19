@@ -170,7 +170,7 @@ class AccesSiteCarriere(_Schema):
     """Accès par un endpoint du site carrière de l'Entreprise cible."""
 
     type: Literal["site_carriere"] = "site_carriere"
-    format: Literal["workday_cxs", "jibe", "rss"]
+    format: Literal["workday_cxs", "capgemini", "jibe", "rss"]
     url: HttpUrl
 
 

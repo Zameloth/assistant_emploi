@@ -221,3 +221,17 @@ class LienDeSuiviResolu(Base):
     """L'URL de l'Offre où il mène ; vide si le lien ne mène à aucune Offre reconnue (expiré)."""
     resolu_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     """Quand le lien a été résolu, ou reconnu comme ne menant à aucune Offre."""
+
+
+class BlocageHote(Base):
+    """Un hôte de site carrière qui a répondu 403, 429 ou par un challenge : plus aucun appel ne
+    lui est fait (polling ni enrichissement par lien) tant que Théo ne l'a pas débloqué. Compté par
+    une métrique d'alerte de l'exploitation."""
+
+    __tablename__ = "hote_bloque"
+
+    hote: Mapped[str] = mapped_column(String, primary_key=True)
+    """Le nom d'hôte, en minuscules (`<tenant>.wd3.myworkdayjobs.com`)."""
+    motif: Mapped[str] = mapped_column(Text)
+    """Le statut ou le challenge, et le chemin qui l'a reçu."""
+    bloque_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))

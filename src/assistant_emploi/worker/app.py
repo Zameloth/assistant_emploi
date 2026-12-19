@@ -172,6 +172,7 @@ def _pipeline_adequation() -> PipelineAdequation:
         reglages,
         get_engine(),
         processus.client_ats_du_processus(),
+        client_site=processus.client_site_du_processus(),
         # Lecture coupée : pas de lecteur, donc pas de client HTTP ouvert pour rien.
         pages_linkedin=processus.pages_linkedin_du_processus()
         if reglages.linkedin_lecture

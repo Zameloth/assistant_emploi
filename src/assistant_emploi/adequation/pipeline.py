@@ -13,7 +13,7 @@ passes tournent à température nulle (#9).
 
 import asyncio
 import logging
-from collections.abc import Collection, Mapping
+from collections.abc import Collection
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -47,13 +47,13 @@ from assistant_emploi.adequation.score import (
     noter_contrat,
     noter_langue,
 )
-from assistant_emploi.collecte.ats.adaptateurs import registre_ats
 from assistant_emploi.collecte.ats.client import Client, ClientRegule, TransportHttpx
 from assistant_emploi.collecte.ats.enrichissement import (
+    RegistreAts,
     appliquer_enrichissement,
     recuperer_par_lien,
 )
-from assistant_emploi.collecte.ats.port import Ats, ErreurAts
+from assistant_emploi.collecte.ats.port import ErreurAts
 from assistant_emploi.collecte.linkedin_texte import (
     LectureLinkedInRefusee,
     PagesLinkedIn,
@@ -65,6 +65,8 @@ from assistant_emploi.collecte.linkedin_texte import (
 )
 from assistant_emploi.collecte.models import Apparition, OffreCanonique, TexteOffre
 from assistant_emploi.collecte.service import en_utc
+from assistant_emploi.collecte.sites_carriere import client_poli, registre_par_lien
+from assistant_emploi.collecte.sites_carriere.politesse import ClientPoli
 from assistant_emploi.collecte.url import analyser_url
 from assistant_emploi.collecte.vocabulaire import INCONNUS, ChampsCollectes, libelle
 from assistant_emploi.config import Effort, Settings
@@ -263,7 +265,7 @@ class PipelineAdequation:
         engine: Engine,
         socle: SocleLLM,
         contexte: SourceContexte,
-        registre_ats: Mapping[str, Ats],
+        registre_ats: RegistreAts,
         horloge: Horloge,
         etage_complete: Etage = Etage.REDACTION,
         effort_complete: Effort | None = None,
@@ -287,12 +289,14 @@ class PipelineAdequation:
         engine: Engine,
         client_ats: Client | None = None,
         pages_linkedin: PagesLinkedIn | None = None,
+        client_site: ClientPoli | None = None,
     ) -> "PipelineAdequation":
         """Le pipeline de production : socle LLM selon `LLM_MODE`, façade MCP du service Dépôt,
         API publiques des ATS (par `client_ats`, le client partagé du processus, ou un client
-        à lui), page publique des Offres LinkedIn (par `pages_linkedin`, le lecteur partagé du
-        processus, ou un lecteur à lui : un seul délai entre deux requêtes), horloge réelle, étage
-        `LLM_ETAGE_ADEQUATION`."""
+        à lui) et Workday CXS par le client poli des sites carrière (`client_site`, celui du
+        processus, ou un client à lui), page publique des Offres LinkedIn (par `pages_linkedin`,
+        le lecteur partagé du processus, ou un lecteur à lui : un seul délai entre deux requêtes),
+        horloge réelle, étage `LLM_ETAGE_ADEQUATION`."""
         if not reglages.linkedin_lecture:
             pages_linkedin = None
         elif pages_linkedin is None:
@@ -301,7 +305,9 @@ class PipelineAdequation:
             engine=engine,
             socle=SocleLLM.depuis_reglages(reglages, engine),
             contexte=contexte_mcp(reglages),
-            registre_ats=registre_ats(client_ats or ClientRegule(TransportHttpx())),
+            registre_ats=registre_par_lien(
+                client_ats or ClientRegule(TransportHttpx()), client_site or client_poli(engine)
+            ),
             horloge=HorlogeReelle(),
             **reglages_de_l_adequation_complete(reglages),
             pages_linkedin=pages_linkedin,

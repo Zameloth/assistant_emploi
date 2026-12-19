@@ -11,14 +11,13 @@ Une Offre déjà connue (même URL, même clé) ne déclenche ni extraction ni a
 
 import asyncio
 import logging
-from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
 
-from assistant_emploi.collecte.ats.enrichissement import recuperer_par_lien
-from assistant_emploi.collecte.ats.port import Ats, BoardInconnu, ErreurAts
+from assistant_emploi.collecte.ats.enrichissement import RegistreAts, recuperer_par_lien
+from assistant_emploi.collecte.ats.port import BoardInconnu, ErreurAts
 from assistant_emploi.collecte.ats.texte import extraire_ville
 from assistant_emploi.collecte.dedup import FENETRE_PAR_DEFAUT
 from assistant_emploi.collecte.extraction import (
@@ -45,7 +44,7 @@ class Extraction:
 
     extracteur: Extracteur
     pages: Pages
-    registre_ats: Mapping[str, Ats]
+    registre_ats: RegistreAts
 
 
 class ExtractionImpossible(Exception):
