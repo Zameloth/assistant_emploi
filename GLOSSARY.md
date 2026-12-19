@@ -31,8 +31,8 @@ _Avoid_: offre maître, offre dédupliquée
 Une entreprise dont l'assistant va chercher lui-même les Offres, via l'API de son ATS ou un endpoint de son site carrière. Une entreprise dont on ne reçoit que l'alerte email n'en est pas une : cette alerte est une Source.
 _Avoid_: watchlist
 
-**Alias d'entreprise**:
-Un autre nom sous lequel une Source publie les Offres d'une Entreprise cible (« Nébuleuse » pour « Nébuleuse Data »), noté par Théo dans `entreprises_cibles.yaml` (liste `alias` de l'entreprise). La déduplication le lit comme le nom de l'Entreprise cible : l'Offre vue sous l'alias rejoint celle du polling. Un alias que deux entreprises revendiquent n'est pas lu.
+**Alias d'Entreprise cible**:
+Un autre nom sous lequel une Source publie les Offres d'une Entreprise cible (« Nébuleuse » pour « Nébuleuse Data »), noté par Théo dans `entreprises_cibles.yaml` (liste `alias` de l'entreprise). La déduplication le lit comme le nom de l'Entreprise cible : l'Offre vue sous l'alias rejoint celle du polling. Un alias que deux entreprises revendiquent, ou qui est le nom d'une autre Entreprise cible, n'est pas lu.
 _Avoid_: synonyme, surnom
 
 **Adéquation**:

@@ -407,3 +407,23 @@ def test_une_offre_sans_texte_ou_au_texte_blanc_n_en_retient_aucun(session):
 
     assert offre.texte_retenu is None
     assert offre.texte_retenu_partiel is False
+
+
+def test_une_offre_sans_ville_prend_la_ville_de_la_premiere_apparition_qui_en_a_une(session):
+    def voir(source, ville):
+        resultat = enregistrer_offre(
+            session,
+            source=source,
+            entreprise="Acme",
+            titre="Data Engineer",
+            ville=ville,
+            vue_le=T0,
+        )
+        session.commit()
+        return resultat.offre
+
+    sans_ville = voir("wttj", "")
+    assert voir("hellowork", "Paris").id == sans_ville.id
+    assert sans_ville.ville == "Paris"
+    # Une alerte à Lyon n'est plus rapprochée : l'Offre est désormais à Paris.
+    assert voir("francetravail", "Lyon").id != sans_ville.id

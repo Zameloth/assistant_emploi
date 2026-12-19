@@ -114,17 +114,17 @@ def compacter_entreprise(entreprise: str) -> str:
 
 def table_des_alias(alias: Iterable[tuple[str, str]]) -> dict[str, str]:
     """Les paires (alias, nom de son Entreprise cible), tels qu'écrits dans
-    `entreprises_cibles.yaml`, sous forme compacte ; un alias revendiqué par deux entreprises
-    est ignoré."""
+    `entreprises_cibles.yaml`, sous forme compacte. Un alias revendiqué par deux entreprises, ou
+    qui est le nom d'une autre Entreprise cible, est ignoré."""
+    paires = [(compacter_entreprise(a), compacter_entreprise(nom)) for a, nom in alias]
+    paires = [(a, nom) for a, nom in paires if a and nom]
+    noms = {nom for _, nom in paires}
     table: dict[str, str] = {}
     ambigus: set[str] = set()
-    for nom_alias, nom in alias:
-        cle, cible = compacter_entreprise(nom_alias), compacter_entreprise(nom)
-        if not cle or not cible:
-            continue
-        if table.setdefault(cle, cible) != cible:
-            ambigus.add(cle)
-    return {cle: cible for cle, cible in table.items() if cle not in ambigus}
+    for a, nom in paires:
+        if table.setdefault(a, nom) != nom or (a in noms and a != nom):
+            ambigus.add(a)
+    return {a: nom for a, nom in table.items() if a not in ambigus}
 
 
 def normaliser_titre(titre: str) -> str:
@@ -140,12 +140,12 @@ def normaliser_ville(ville: str) -> str:
 
 
 def cle_floue(
-    entreprise: str, titre: str, ville: str, alias: Mapping[str, str] | None = None
+    entreprise: str, titre: str, ville: str, table_alias: Mapping[str, str] | None = None
 ) -> tuple[str, str, str] | None:
-    """Clé floue normalisée ; `None` sans entreprise ou sans titre (trop peu pour comparer).
-    `alias` est une table compacte (`table_des_alias`)."""
+    """Clé floue normalisée (entreprise, titre, ville) ; `None` sans entreprise ou sans titre
+    (trop peu pour comparer). `table_alias` vient de `table_des_alias`."""
     compacte = compacter_entreprise(entreprise)
-    e, t = (alias or {}).get(compacte, compacte), normaliser_titre(titre)
+    e, t = (table_alias or {}).get(compacte, compacte), normaliser_titre(titre)
     if not e or not t:
         return None
     return e, t, normaliser_ville(ville)
@@ -206,11 +206,15 @@ def dedupliquer(
             continue
         candidates.append((offre, cle_connue[2]))
 
-    for offre, ville in candidates:
-        if ville == cle[2] and (confirmer is None or confirmer(entrante, offre)):
+    def confirmee(offre: OffreConnue) -> bool:
+        return confirmer is None or confirmer(entrante, offre)
+
+    ville = cle[2]
+    for offre, ville_connue in candidates:
+        if ville_connue == ville and confirmee(offre):
             return Correspondance(offre.id, Niveau.FLOUE)
     if len(candidates) == 1:
-        offre, ville = candidates[0]
-        if (not ville or not cle[2]) and (confirmer is None or confirmer(entrante, offre)):
+        offre, ville_connue = candidates[0]
+        if (not ville_connue or not ville) and confirmee(offre):
             return Correspondance(offre.id, Niveau.FLOUE)  # ville vide d'un côté, seul candidat
     return None

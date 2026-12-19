@@ -238,20 +238,15 @@ def _synchroniser(
     """Accorde les états au fichier, sans jamais toucher au fichier : une entreprise qui en a
     disparu (retirée à la main, ou renommée) n'est plus présente, ne compte plus comme cassée, et
     est notée retirée pour que l'ajout automatique ne la remette pas ; une entreprise remise à la
-    main redevient présente. Un ajout automatique jamais arrivé au fichier est oublié.
-
-    Les alias de toutes les Entreprises cibles (site carrière compris) remplacent ceux de la
-    base : la déduplication voit le fichier tel qu'il était au dernier polling."""
+    main redevient présente. Un ajout automatique jamais arrivé au fichier est oublié."""
     au_fichier = {
         cle_entreprise(e.acces.ats, e.acces.slug)
         for e in entreprises
         if isinstance(e.acces, AccesAts)
     }
     maintenant = maintenant.astimezone(UTC)
-    alias = {(a, e.nom) for e in entreprises for a in e.alias}
+    _remplacer_alias(engine, entreprises)
     with Session(engine) as session, session.begin():
-        session.execute(delete(AliasEntrepriseCible))
-        session.add_all(AliasEntrepriseCible(alias=a, nom=nom) for a, nom in sorted(alias))
         for etat in session.scalars(select(EtatEntrepriseCible)):
             if etat.cle in au_fichier:
                 etat.presente, etat.retiree_le = True, None
@@ -264,6 +259,29 @@ def _synchroniser(
                 and maintenant - en_utc(etat.ajoutee_le) >= DELAI_AJOUT_EN_SUSPENS
             ):
                 session.delete(etat)
+
+
+def actualiser_alias(depot: Depot, engine: Engine) -> None:
+    """Relit `entreprises_cibles.yaml` et en copie les alias en base, pour la déduplication des
+    alertes, qui n'a pas le Dépôt : appelée avant chaque lecture des alertes (le polling les
+    copie aussi). Dépôt injoignable : les alias du dernier chargement restent."""
+    try:
+        entreprises = depot.entreprises_cibles()
+    except Exception:
+        logger.warning("Alias d'Entreprise cible non relus : Dépôt injoignable", exc_info=True)
+        return
+    _remplacer_alias(engine, entreprises)
+
+
+def _remplacer_alias(engine: Engine, entreprises: Sequence[EntrepriseCible]) -> None:
+    """Les alias de toutes les Entreprises cibles (site carrière compris) remplacent ceux de la
+    base : la déduplication voit le fichier tel qu'il était à son dernier chargement. Chaque nom
+    y figure aussi comme son propre alias : un alias qui est le nom d'une autre Entreprise cible
+    se reconnaît, et est ignoré."""
+    alias = {(a, e.nom) for e in entreprises for a in (e.nom, *e.alias)}
+    with Session(engine) as session, session.begin():
+        session.execute(delete(AliasEntrepriseCible))
+        session.add_all(AliasEntrepriseCible(alias=a, nom=nom) for a, nom in sorted(alias))
 
 
 class _BoardInchange(Exception):

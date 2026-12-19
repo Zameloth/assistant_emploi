@@ -23,6 +23,7 @@ from assistant_emploi.collecte.ats import (
     TransportHttpx,
     registre_ats,
 )
+from assistant_emploi.collecte.polling import actualiser_alias
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_engine
 from assistant_emploi.depot.client import client_depot
@@ -274,8 +275,9 @@ def construire_app(
         """Remet en file les Offres collectées restées sans Adéquation (lecture précédente
         interrompue), puis lit les emails d'alerte en attente : leurs Offres sont enregistrées,
         et celles qui sont nouvelles partent en Adéquation, message par message, sitôt
-        commitées."""
+        commitées. Les alias d'Entreprise cible sont relus juste avant, pour la déduplication."""
         await remettre_en_file_sans_adequation(app, get_engine())
+        await asyncio.to_thread(actualiser_alias, processus.depot_du_processus(), get_engine())
         reglages = Settings()
         await asyncio.to_thread(
             lire_alertes,

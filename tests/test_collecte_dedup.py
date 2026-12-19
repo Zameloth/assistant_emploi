@@ -230,6 +230,17 @@ def test_un_alias_revendique_par_deux_entreprises_est_ignore():
     assert dedupliquer(entrante(entreprise="Nébuleuse"), [existante], alias=alias) is None
 
 
+def test_un_alias_qui_est_le_nom_d_une_autre_entreprise_cible_est_ignore():
+    existante = connue(entreprise="Nébuleuse Data")
+
+    alias = [
+        ("Nébuleuse Data", "Nébuleuse Data"),  # chaque nom est son propre alias
+        ("Nébuleuse Conseil", "Nébuleuse Conseil"),
+        ("Nébuleuse Data", "Nébuleuse Conseil"),
+    ]
+    assert dedupliquer(entrante(entreprise="Nébuleuse Conseil"), [existante], alias=alias) is None
+
+
 def test_sans_alias_un_nom_court_ne_se_rapproche_pas_du_nom_long():
     existante = connue(entreprise="Nébuleuse Data")
 

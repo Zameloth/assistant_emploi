@@ -188,6 +188,10 @@ def _enregistrer(
             offre = session.get(OffreCanonique, correspondance.offre_id)
             assert offre is not None
             offre.derniere_vue_le = max(en_utc(offre.derniere_vue_le), entrante.vue_le)
+            if not offre.ville.strip() and entrante.ville.strip():
+                # Rapprochée faute de ville : l'Offre prend la première connue, pour qu'une
+                # Apparition d'une autre ville ne s'y rattache plus (#111).
+                offre.ville = entrante.ville
             if offre.cle_ats is None:
                 offre.cle_ats = entrante.cle_ats
             offre.completer_champs(collectes)
