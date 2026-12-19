@@ -112,8 +112,10 @@ def test_a_prete_l_en_tete_des_sources_dit_leur_candidature_sans_les_dire_brouil
 
 
 def _git(clone: Path, *arguments: str) -> str:
+    # Une identité explicite : la CI n'en a pas de globale, et un commit l'exige.
+    identite = ["-c", "user.name=Poste", "-c", "user.email=poste@example.com"]
     return subprocess.run(
-        ["git", "-c", "core.quotePath=false", *arguments],
+        ["git", "-c", "core.quotePath=false", *identite, *arguments],
         cwd=clone,
         check=True,
         capture_output=True,
