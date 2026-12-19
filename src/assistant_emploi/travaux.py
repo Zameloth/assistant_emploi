@@ -37,7 +37,11 @@ Candidature ; arguments : `dossier`, puis `page` (la `PageLue` en JSON) ou `erre
 FILE_NAVIGATEUR = "navigateur"
 """La file des ordres du `pilote`. Le worker ne la lit jamais : il ne joint pas le CDP."""
 FILE_PAR_DEFAUT = "default"
-"""La file de tous les autres travaux, la seule que lit le worker."""
+"""La file de tous les autres travaux du worker, qui les prend un par un."""
+FILE_INTERACTIF = "interactif"
+"""La file des travaux courts que Théo attend devant l'écran (le tri des Questions de la page
+lue). Le worker la lit dans une seconde boucle : un long travail de la file `default` (une
+génération de Dossier, une Relève) ne la retarde pas."""
 NOM_TRAVAIL_LECTURE_ALERTES = "collecte.lecture_alertes"
 """Lit les emails d'alerte en attente de lecture ; sans argument."""
 
@@ -197,10 +201,10 @@ async def mettre_en_file_lecture_page(job_queue: App, dossier: str) -> int | Non
 async def mettre_en_file_questions_page(
     job_queue: App, dossier: str, *, page: dict | None = None, erreur: str | None = None
 ) -> int:
-    """Passe au worker (file `default`) ce que le `pilote` a lu de la page, ou pourquoi il n'a
-    pas pu la lire. Le verrou fait passer les lectures d'une Candidature une par une."""
+    """Passe au worker (file `interactif`) ce que le `pilote` a lu de la page, ou pourquoi il
+    n'a pas pu la lire. Le verrou fait passer les lectures d'une Candidature une par une."""
     tache = job_queue.configure_task(
-        name=NOM_TRAVAIL_QUESTIONS_PAGE, queue=FILE_PAR_DEFAUT, lock=f"questions:{dossier}"
+        name=NOM_TRAVAIL_QUESTIONS_PAGE, queue=FILE_INTERACTIF, lock=f"questions:{dossier}"
     )
     if page is not None:
         return await tache.defer_async(dossier=dossier, page=page)

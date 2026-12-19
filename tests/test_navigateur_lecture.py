@@ -180,6 +180,7 @@ class _TrieurSimule:
             "Qu'est-ce qui vous attire dans ce poste ?✱",
             "Parlez-nous d'un échec et de ce que vous en avez appris",
             "Votre plus grand échec ?",
+            "En quoi ce poste correspond-il à votre projet professionnel ? *",
         }
     )
 
@@ -213,6 +214,10 @@ class _TrieurSimule:
             ],
         ),
         ("pieges.html", [("Votre plus grand échec ?", None, False)]),
+        (
+            "page-carriere.html",
+            [("En quoi ce poste correspond-il à votre projet professionnel ?", 800, True)],
+        ),
     ],
 )
 def test_des_pages_enregistrees_aux_questions_de_formulaire(navigateur, page, attendues):

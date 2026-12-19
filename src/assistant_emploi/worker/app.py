@@ -50,6 +50,7 @@ from assistant_emploi.redaction.outils import toolset_redaction
 from assistant_emploi.redaction.questions_page import Trieur, TrieurLLM, questions_de_la_page
 from assistant_emploi.redaction.reponses import GenerateurReponse, ReponseAReprendre
 from assistant_emploi.travaux import (
+    FILE_INTERACTIF,
     FILE_PAR_DEFAUT,
     NOM_TRAVAIL_ADEQUATION,
     NOM_TRAVAIL_ALERTE_IMMEDIATE,
@@ -382,9 +383,31 @@ async def demarrer_worker(app: App, **options: Unpack[WorkerOptions]) -> None:
     delai = Settings().delai_worker_mort
     await reprendre_travaux_abandonnes(app, delai)
     options.setdefault("stalled_worker_timeout", delai)
-    # Les ordres du navigateur supervisé (file `navigateur`) sont ceux du `pilote`.
-    options.setdefault("queues", [FILE_PAR_DEFAUT])
-    await app.run_worker_async(**options)
+    # Les ordres du navigateur supervisé (file `navigateur`) sont ceux du `pilote`. Deux
+    # boucles de concurrence 1 : la file `default`, qui garde ses travaux en série, et la file
+    # `interactif`, qui n'attend pas ses longs travaux. Les signaux arrêtent la première ;
+    # la seconde est alors annulée, après son travail en cours.
+    principale = asyncio.create_task(
+        app.run_worker_async(**{**options, "queues": [FILE_PAR_DEFAUT]})
+    )
+    interactive = asyncio.create_task(
+        app.run_worker_async(
+            **{
+                **options,
+                "queues": [FILE_INTERACTIF],
+                "name": "worker-interactif",
+                "install_signal_handlers": False,
+            }
+        )
+    )
+    boucles = {principale, interactive}
+    if options.get("wait", True):
+        await asyncio.wait(boucles, return_when=asyncio.FIRST_COMPLETED)
+        for boucle in boucles:
+            boucle.cancel()
+    for fin in await asyncio.gather(*boucles, return_exceptions=True):
+        if isinstance(fin, BaseException) and not isinstance(fin, asyncio.CancelledError):
+            raise fin
 
 
 def signaler_le_push(reglages: Settings) -> None:

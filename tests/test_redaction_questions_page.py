@@ -104,6 +104,27 @@ def test_les_champs_d_une_ligne_non_usuels_passent_au_tri_qui_garde_les_question
     assert lues.champs_non_tries == 0
 
 
+def test_une_zone_de_texte_d_une_iframe_passe_au_tri_meme_avec_son_label():
+    trieur = TrieurSimule({"En quoi ce poste vous correspond-il ?"})
+    widget = "https://avis.example.net/bandeau"
+    lues = _lire(
+        _champ("Pourquoi nous ?"),
+        ChampLu(
+            balise="textarea", libelle="En quoi ce poste vous correspond-il ?", document=widget
+        ),
+        ChampLu(balise="textarea", libelle="Un commentaire sur notre site ?", document=widget),
+        trieur=trieur,
+    )
+
+    assert trieur.recus == [
+        ["En quoi ce poste vous correspond-il ?", "Un commentaire sur notre site ?"]
+    ]
+    assert [q.question for q in lues.questions] == [
+        "Pourquoi nous ?",
+        "En quoi ce poste vous correspond-il ?",
+    ]
+
+
 def test_sans_tri_les_questions_certaines_restent_et_les_incertains_sont_comptes():
     lues = _lire(
         _champ("Pourquoi nous ?"),
@@ -135,6 +156,8 @@ INCERTAINS = [
     _champ("Développeur Python Nous cherchons un développeur passionné.", libelle_explicite=False),
     _champ("Informations complémentaires", libelle_explicite=False),
     _champ("Votre plus grand échec ?", libelle_explicite=False),
+    _champ("Un commentaire sur notre site carrière ?"),
+    _champ("Qu'avez-vous pensé de notre processus de recrutement ?"),
 ]
 
 

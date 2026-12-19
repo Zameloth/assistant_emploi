@@ -21,14 +21,15 @@ from assistant_emploi.depot.factice import depot_factice
 from assistant_emploi.depot.fichiers import OffreSuivie
 from assistant_emploi.depot.port import NouvelleCandidature
 from assistant_emploi.exploitation.heartbeats import Heartbeats
-from assistant_emploi.horloge import PARIS, HorlogeReglable
+from assistant_emploi.horloge import PARIS, HorlogeReelle, HorlogeReglable
 from assistant_emploi.navigateur.factice import CdpFactice
 from assistant_emploi.navigateur.pilote import construire_app as construire_app_du_pilote
 from assistant_emploi.navigateur.port import ChampLu, PageLue
 from assistant_emploi.redaction.dossier import inscrire_je_postule
-from assistant_emploi.travaux import FILE_NAVIGATEUR, FILE_PAR_DEFAUT
+from assistant_emploi.travaux import FILE_INTERACTIF, FILE_NAVIGATEUR, FILE_PAR_DEFAUT
 from assistant_emploi.worker import processus
 from assistant_emploi.worker.app import construire_app as construire_app_du_worker
+from assistant_emploi.worker.app import demarrer_worker
 
 PERSONA = Path(__file__).resolve().parent / "fixtures" / "persona"
 HORLOGE = HorlogeReglable(datetime(2026, 12, 5, 10, tzinfo=PARIS))
@@ -126,6 +127,10 @@ def _faire_tourner(file_de_travaux: InMemoryConnector, cdp: CdpFactice) -> list[
             trieur=TrieurSimule,
         )
         async with worker.open_async():
+            await demarrer_worker(
+                worker, wait=False, install_signal_handlers=False, listen_notify=False
+            )
+            # Les Réponses mises en file par le tri, s'il a fini après la file `default`.
             await worker.run_worker_async(
                 queues=[FILE_PAR_DEFAUT],
                 wait=False,
@@ -242,3 +247,28 @@ def test_l_adresse_du_navigateur_supervise_est_donnee_a_l_ecran_partage(creer_ap
 
     assert reponse.status_code == 200
     assert reponse.json() == {"url": attendu}
+
+
+def test_le_tri_de_la_page_n_attend_pas_un_long_travail_de_la_file_par_defaut():
+    """Théo attend devant l'écran : la file `interactif` a sa propre boucle dans le worker."""
+    app = construire_app_du_worker(InMemoryConnector(), Heartbeats(Mock(), HorlogeReelle()), ())
+    trie = asyncio.Event()
+
+    @app.task(name="test.long")
+    async def long() -> None:
+        await asyncio.wait_for(trie.wait(), timeout=2)
+
+    @app.task(name="test.tri", queue=FILE_INTERACTIF)
+    async def tri() -> None:
+        trie.set()
+
+    async def scenario() -> dict[str, str]:
+        async with app.open_async():
+            await long.defer_async()
+            await tri.defer_async()
+            await demarrer_worker(
+                app, wait=False, install_signal_handlers=False, listen_notify=False
+            )
+            return {j.task_name: j.status for j in await app.job_manager.list_jobs_async()}
+
+    assert asyncio.run(scenario()) == {"test.long": "succeeded", "test.tri": "succeeded"}

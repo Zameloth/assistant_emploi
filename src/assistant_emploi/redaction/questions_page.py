@@ -7,9 +7,10 @@ texte (ou un éditeur de texte riche) nommée par son `<label>` ou ses attributs
 Question : une Réponse rédigée. Les autres champs restants sont incertains : un champ texte
 d'une ligne (« employeur actuel » est un champ factuel, « Parlez-nous d'un échec » une
 Question), ou une zone de texte dont le libellé est seulement deviné d'après le texte qui la
-précède (ce peut être un titre de section ou la description de l'Offre). Les incertains passent
-à l'étage `triage` du Socle LLM, en un seul appel ; s'il est indisponible, ils sont comptés
-comme non triés, et les Questions certaines sont gardées.
+précède (ce peut être un titre de section ou la description de l'Offre), ou une zone de texte
+d'une iframe (un widget d'avis ou de contact du site carrière y pose aussi ses questions). Les
+incertains passent à l'étage `triage` du Socle LLM, en un seul appel ; s'il est indisponible,
+ils sont comptés comme non triés, et les Questions certaines sont gardées.
 
 La limite de caractères est le `maxlength` du champ, sinon celle que son libellé, son aide ou
 son texte indicatif annoncent (« Maximum 500 caractères »).
@@ -128,7 +129,9 @@ async def questions_de_la_page(page: PageLue, trieur: Trieur) -> QuestionsLues:
             continue
         vus.add(cle)
         question = QuestionAts(libelle, obligatoire=obligatoire, limite=_limite(champ))
-        certaine = champ.balise != "input" and champ.libelle_explicite
+        certaine = (
+            champ.balise != "input" and champ.libelle_explicite and champ.document == page.url
+        )
         candidates.append((question, None if certaine else champ))
 
     incertains = [champ for _, champ in candidates if champ is not None]
