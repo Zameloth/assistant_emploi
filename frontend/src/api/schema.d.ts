@@ -105,8 +105,8 @@ export interface paths {
         /**
          * Ouvrir Dans Le Navigateur Supervise
          * @description « Ouvrir l'Offre dans le navigateur supervisé » (#64) : met l'ordre dans la file du
-         *     `pilote`, qui l'ouvre dans un nouvel onglet de Neko, l'onglet de la Candidature (#118).
-         *     Refusé (409) sans lien de l'Offre.
+         *     `pilote`, qui l'ouvre dans un nouvel onglet de Neko, l'onglet de la Candidature (#118), ou
+         *     remet celui-ci devant s'il est encore ouvert. Refusé (409) sans lien de l'Offre.
          */
         post: operations["ouvrir_dans_le_navigateur_supervise_api_candidatures__dossier__envoi_navigateur_post"];
         delete?: never;

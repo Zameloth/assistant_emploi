@@ -45,7 +45,16 @@ def test_l_ordre_ouvrir_l_offre_ouvre_un_nouvel_onglet_et_le_passe_au_worker():
     assert [
         (j["task_name"], j["queue_name"], j["status"], j["args"]) for j in connector.jobs.values()
     ] == [
-        ("navigateur.ouvrir_offre", "navigateur", "succeeded", {"url": URL, "dossier": DOSSIER}),
+        (
+            "navigateur.ouvrir_offre",
+            "navigateur",
+            "succeeded",
+            {
+                "url": URL,
+                "dossier": DOSSIER,
+                "onglet": None,
+            },
+        ),
         (
             "redaction.onglet_ouvert",
             "interactif",

@@ -295,3 +295,52 @@ def test_l_onglet_de_la_candidature_hors_du_web_n_est_pas_remplace_par_l_onglet_
 
     assert lecture["etat"] == "echec"
     assert lecture["message"] == "L'onglet de cette Candidature n'affiche pas de page web."
+
+
+def test_rouvrir_une_candidature_dont_l_onglet_est_ouvert_le_remet_devant_sans_en_creer(
+    client, candidature, file_de_travaux
+):
+    pixelia = candidature("Pixelia", URL_PIXELIA)
+    nova = candidature("Nova", URL_NOVA)
+    cdp = CdpFactice(pages=PAGES)
+    _ouvrir(client, file_de_travaux, cdp, pixelia)
+    _ouvrir(client, file_de_travaux, cdp, nova)
+
+    _ouvrir(client, file_de_travaux, cdp, pixelia)
+
+    assert cdp.onglets == [URL_PIXELIA, URL_NOVA]
+    assert cdp.affiche == "onglet-1"
+
+
+def test_rouvrir_une_candidature_dont_l_onglet_a_ete_ferme_en_ouvre_un_nouveau_et_le_suit(
+    client, candidature, file_de_travaux
+):
+    pixelia = candidature("Pixelia", URL_PIXELIA)
+    cdp = CdpFactice(pages=PAGES)
+    _ouvrir(client, file_de_travaux, cdp, pixelia)
+    cdp.fermer_a_la_main("onglet-1")
+
+    _ouvrir(client, file_de_travaux, cdp, pixelia)
+    cdp.afficher_a_la_main(PAGE_A_LA_MAIN)
+    lecture = _lire(client, file_de_travaux, cdp, pixelia)["lecture_page"]
+
+    assert cdp.onglets == [URL_PIXELIA, URL_PIXELIA]
+    assert (lecture["url"], lecture["repli"]) == (URL_PIXELIA, None)
+
+
+def test_lire_juste_apres_ouvrir_attend_l_onglet_de_la_candidature(
+    client, candidature, file_de_travaux
+):
+    """Lue avant que le worker ait retenu l'onglet : le pilote, qui prend ses ordres dans
+    l'ordre, l'a ouvert juste avant et le lit."""
+    pixelia = candidature("Pixelia", URL_PIXELIA)
+    cdp = CdpFactice(pages=PAGES)
+    assert client.post(f"/api/candidatures/{pixelia}/envoi/navigateur").status_code == 202
+    cdp.afficher_a_la_main(PAGE_A_LA_MAIN)  # sans effet : l'onglet n'est pas encore ouvert
+
+    formulaire = _lire(client, file_de_travaux, cdp, pixelia)
+
+    assert (formulaire["lecture_page"]["url"], formulaire["lecture_page"]["repli"]) == (
+        URL_PIXELIA,
+        None,
+    )

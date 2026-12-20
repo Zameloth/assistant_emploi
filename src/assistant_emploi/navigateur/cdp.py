@@ -36,9 +36,11 @@ COMMANDES_DE_LECTURE = frozenset(
 )
 """Les seules commandes que « Lire cette page » envoie à un onglet : ni `Input.*`, ni
 `Page.navigate`, ni `DOM.focus`, rien qui agisse sur la page."""
-COMMANDES_DU_NAVIGATEUR = frozenset({"Target.createTarget", "Target.closeTarget"})
+COMMANDES_DU_NAVIGATEUR = frozenset(
+    {"Target.createTarget", "Target.activateTarget", "Target.closeTarget"}
+)
 """Les seules commandes envoyées au WebSocket du navigateur : ouvrir l'onglet d'une Candidature,
-et fermer celui que le `pilote` a ouvert (#118)."""
+le remettre devant, et fermer celui que le `pilote` a ouvert (#118)."""
 
 
 class _RefusDuNavigateur(Exception):
@@ -235,16 +237,26 @@ class CdpWebSocket:
         resultat = await self._commande_du_navigateur("Target.createTarget", {"url": url})
         return resultat["targetId"]
 
+    async def activer_onglet(self, onglet: str) -> bool:
+        """`Target.activateTarget`, seulement si `onglet` est encore un onglet (`page`)."""
+        if not await self._onglet_ouvert(onglet):
+            return False
+        await self._commande_du_navigateur("Target.activateTarget", {"targetId": onglet})
+        return True
+
     async def fermer_onglet(self, onglet: str) -> None:
         """`Target.closeTarget`, seulement si `onglet` est encore un onglet (`page`) du
         navigateur : un onglet déjà fermé n'est pas une erreur, et ni le navigateur ni une
         iframe ne sont fermés."""
+        if await self._onglet_ouvert(onglet):
+            await self._commande_du_navigateur("Target.closeTarget", {"targetId": onglet})
+
+    async def _onglet_ouvert(self, onglet: str) -> bool:
         try:
             cibles = await self._cibles()
         except (httpx.HTTPError, OSError, ValueError) as erreur:
             raise CdpIndisponible(f"CDP injoignable : {erreur!r}") from erreur
-        if any(c.get("id") == onglet and c.get("type") == "page" for c in cibles):
-            await self._commande_du_navigateur("Target.closeTarget", {"targetId": onglet})
+        return any(c.get("id") == onglet and c.get("type") == "page" for c in cibles)
 
     async def _commande_du_navigateur(self, methode: str, params: dict[str, Any]) -> dict:
         """Envoie une des `COMMANDES_DU_NAVIGATEUR` au WebSocket du navigateur ; lève

@@ -52,22 +52,31 @@ async def veiller(cdp: Cdp, *, intervalle: float, echecs_max: int) -> None:
 
 def construire_app(connector: BaseConnector, cdp: Cdp) -> App:
     app = App(connector=connector)
+    ouverts: dict[str, str] = {}
+    """Le dernier onglet ouvert par ce pilote pour chaque Candidature. Il prend ses ordres un par
+    un, dans l'ordre : une lecture demandée juste après « Ouvrir » trouve ici l'onglet que le
+    worker n'a pas encore retenu (l'ordre, lui, porte ce qui était retenu à la demande)."""
 
     @app.task(name=NOM_TRAVAIL_OUVRIR_OFFRE, retry=REPRISE_CDP)
-    async def ouvrir_offre(url: str, dossier: str | None = None) -> None:
+    async def ouvrir_offre(url: str, dossier: str | None = None, onglet: str | None = None) -> None:
         # Le CDP voit tout le navigateur : seul un lien web s'ouvre, jamais file:// ni chrome://.
         parties = urlsplit(url)
         if parties.scheme not in ("http", "https") or not parties.netloc:
             raise OrdreRefuse(f"URL refusée : {url!r}")
-        onglet = await cdp.creer_onglet(url)
+        existant = ouverts.get(dossier, onglet) if dossier is not None else None
+        if existant is not None and await cdp.activer_onglet(existant):
+            return  # l'onglet de la Candidature est encore ouvert : il est remis devant
+        nouveau = await cdp.creer_onglet(url)
         if dossier is not None:
+            ouverts[dossier] = nouveau
             # Retenu en base par le worker : le lien survit à un redémarrage du pilote.
-            await mettre_en_file_onglet_ouvert(app, dossier, onglet)
+            await mettre_en_file_onglet_ouvert(app, dossier, nouveau)
 
     @app.task(name=NOM_TRAVAIL_LIRE_PAGE)
     async def lire_page(dossier: str, onglet: str | None = None) -> None:
         # Sans reprise : Théo est devant la page et relance la lecture lui-même ; l'échec est
         # noté tout de suite dans son formulaire.
+        onglet = ouverts.get(dossier, onglet)
         repli = REPLI_SANS_ONGLET if onglet is None else None
         try:
             try:
@@ -95,6 +104,8 @@ def construire_app(connector: BaseConnector, cdp: Cdp) -> App:
         # `onglet` ne vient que d'un `creer_onglet` du pilote, retenu pour la Candidature : un
         # onglet ouvert à la main par Théo n'a jamais d'ordre de fermeture.
         await cdp.fermer_onglet(onglet)
+        for dossier in [d for d, o in ouverts.items() if o == onglet]:
+            del ouverts[dossier]
 
     return app
 

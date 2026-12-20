@@ -234,3 +234,23 @@ def test_l_onglet_donne_sur_une_page_qui_n_est_pas_web_n_est_pas_dit_ferme():
 
     with pytest.raises(AucunePageOuverte):
         asyncio.run(_avec_faux_chromium(scenario))
+
+
+def test_activer_un_onglet_ouvert_envoie_target_activate_target():
+    async def scenario(faux, cdp):
+        faux.reponse = {"result": {}}
+        return await cdp.activer_onglet("P1"), faux.recus
+
+    active, recus = asyncio.run(_avec_faux_chromium(scenario))
+
+    assert active is True
+    assert [(m["method"], m["params"]) for m in recus] == [
+        ("Target.activateTarget", {"targetId": "P1"})
+    ]
+
+
+def test_activer_un_onglet_ferme_n_envoie_rien_et_le_dit():
+    async def scenario(faux, cdp):
+        return await cdp.activer_onglet("FERME"), faux.recus
+
+    assert asyncio.run(_avec_faux_chromium(scenario)) == (False, [])

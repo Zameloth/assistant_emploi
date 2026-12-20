@@ -32,7 +32,8 @@ class CdpFactice:
         """Les onglets créés par l'app encore ouverts : `targetId` → URL."""
         self.fermes: list[str] = []
         """Les onglets fermés par `fermer_onglet`."""
-        self._affiche: str | None = None
+        self.affiche: str | None = None
+        """L'onglet de l'app affiché ; `None` quand c'est celui de Théo (`page`)."""
         self.sondes = 0
 
     async def joignable(self) -> bool:
@@ -47,7 +48,7 @@ class CdpFactice:
         self.onglets.append(url)
         onglet = f"onglet-{len(self.onglets)}"
         self.ouverts[onglet] = url
-        self._affiche = onglet
+        self.affiche = onglet
         return onglet
 
     async def lire_page(self, onglet: str | None = None) -> PageLue:
@@ -60,11 +61,19 @@ class CdpFactice:
             if not self.ouverts[onglet].startswith(("http://", "https://")):
                 raise AucunePageOuverte(f"{onglet} n'affiche pas une page web")
             return self._contenu(onglet)
-        if self._affiche in self.ouverts:
-            return self._contenu(self._affiche)
+        if self.affiche in self.ouverts:
+            return self._contenu(self.affiche)
         if self._page is None:
             raise AucunePageOuverte("aucun onglet web")
         return self._page
+
+    async def activer_onglet(self, onglet: str) -> bool:
+        if self._en_panne:
+            raise CdpIndisponible("navigateur injoignable")
+        if onglet not in self.ouverts:
+            return False
+        self.affiche = onglet
+        return True
 
     async def fermer_onglet(self, onglet: str) -> None:
         if self._en_panne:
@@ -83,7 +92,7 @@ class CdpFactice:
     def afficher_a_la_main(self, page: PageLue) -> None:
         """Théo ouvre et affiche un onglet lui-même."""
         self._page = page
-        self._affiche = None
+        self.affiche = None
 
     def _contenu(self, onglet: str) -> PageLue:
         url = self.ouverts[onglet]

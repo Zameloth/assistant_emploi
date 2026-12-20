@@ -70,6 +70,11 @@ class Cdp(Protocol):
         sa place), et `OngletFerme` si `onglet` n'est plus ouvert."""
         ...
 
+    async def activer_onglet(self, onglet: str) -> bool:
+        """Affiche l'onglet `onglet` (`Target.activateTarget`), sans rien faire à sa page ; faux
+        s'il n'est plus ouvert. Lève `CdpIndisponible`."""
+        ...
+
     async def fermer_onglet(self, onglet: str) -> None:
         """Ferme l'onglet `onglet` (`Target.closeTarget`) ; un onglet déjà fermé n'est pas une
         erreur. Lève `CdpIndisponible`."""

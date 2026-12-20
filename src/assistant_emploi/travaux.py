@@ -29,7 +29,8 @@ NOM_TRAVAIL_PRECHARGEMENT_QUESTIONS = "redaction.precharger_questions"
 """Pré-charge les Questions de formulaire publiées par l'ATS de l'Offre ; argument : `dossier`."""
 NOM_TRAVAIL_OUVRIR_OFFRE = "navigateur.ouvrir_offre"
 """Ouvre l'Offre dans un nouvel onglet du navigateur supervisé et le passe au worker comme
-l'onglet de la Candidature (#118) ; arguments : `url`, `dossier`. Pour le `pilote` seul, dans
+l'onglet de la Candidature (#118), ou remet devant celui-ci s'il est encore ouvert ;
+arguments : `url`, `dossier`, `onglet`. Pour le `pilote` seul, dans
 la file `navigateur`."""
 NOM_TRAVAIL_LIRE_PAGE = "navigateur.lire_page"
 """« Lire cette page » : lit les champs de formulaire de l'onglet de la Candidature (à défaut,
@@ -184,14 +185,17 @@ async def mettre_en_file_prechargement_questions(job_queue: App, dossier: str) -
         return None
 
 
-async def mettre_en_file_ouverture_offre(job_queue: App, dossier: str, url: str) -> int | None:
+async def mettre_en_file_ouverture_offre(
+    job_queue: App, dossier: str, url: str, onglet: str | None = None
+) -> int | None:
     """Met en file l'ordre « Ouvrir l'Offre dans le navigateur supervisé » de la Candidature
-    `dossier` ; `None` s'il attend déjà (un double tap n'ouvre qu'un onglet)."""
+    `dossier`, qui remet devant son onglet `onglet` s'il est encore ouvert ; `None` s'il attend
+    déjà (un double tap n'ouvre qu'un onglet)."""
     tache = job_queue.configure_task(
         name=NOM_TRAVAIL_OUVRIR_OFFRE, queue=FILE_NAVIGATEUR, queueing_lock=f"ouvrir:{dossier}"
     )
     try:
-        return await tache.defer_async(url=url, dossier=dossier)
+        return await tache.defer_async(url=url, dossier=dossier, onglet=onglet)
     except AlreadyEnqueued:
         return None
 
