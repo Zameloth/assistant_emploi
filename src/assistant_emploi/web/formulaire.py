@@ -35,6 +35,7 @@ from assistant_emploi.redaction.formulaire import (
     lire_formulaire,
     modifier_limite,
     modifier_pretentions,
+    onglet_de_la_candidature,
     regenerer,
     retirer_question,
     retoucher_reponse,
@@ -114,17 +115,21 @@ async def lire_cette_page(
     job_queue: Annotated[App, Depends(get_job_queue)],
 ) -> LecturePage:
     """« Lire cette page » (#65) : le `pilote` lira les Questions de formulaire de l'onglet
-    actif du navigateur supervisé, sans y cliquer ni rien y saisir, et le worker les ajoutera
-    au formulaire ; `lecture_page` du formulaire en suit l'état. Refusé (409) après l'Issue."""
+    de la Candidature (#118), ou à défaut de l'onglet actif, du navigateur supervisé, sans y
+    cliquer ni rien y saisir, et le worker les ajoutera au formulaire ; `lecture_page` du
+    formulaire en suit l'état. Refusé (409) après l'Issue."""
+
+    def demander() -> tuple[LecturePage, str | None]:
+        lecture = demander_lecture_page(session, depot, dossier, moment=horloge.maintenant())
+        return lecture, onglet_de_la_candidature(session, dossier)
+
     try:
-        lecture = await run_in_threadpool(
-            lambda: demander_lecture_page(session, depot, dossier, moment=horloge.maintenant())
-        )
+        lecture, onglet = await run_in_threadpool(demander)
     except _ERREURS as erreur:
         session.rollback()
         raise erreur_http(erreur, _STATUTS) from erreur
     session.commit()
-    await mettre_en_file_lecture_page(job_queue, dossier)
+    await mettre_en_file_lecture_page(job_queue, dossier, onglet)
     return lecture
 
 

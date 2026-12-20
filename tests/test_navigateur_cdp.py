@@ -9,7 +9,7 @@ import pytest
 from websockets.asyncio.server import serve
 
 from assistant_emploi.navigateur.cdp import CdpWebSocket
-from assistant_emploi.navigateur.port import AucunePageOuverte, CdpIndisponible
+from assistant_emploi.navigateur.port import AucunePageOuverte, CdpIndisponible, OngletFerme
 
 URL = "https://boards.greenhouse.io/pixelia/jobs/4000001"
 
@@ -47,11 +47,17 @@ class FauxChromium:
         self.hotes: list[str] = []
         self.reponse: dict = {"result": {"targetId": "ABC"}}
         self.cibles: list[dict] = [{"id": "P1", "type": "page", "url": URL}]
+        self.lues: list[str] = []
+        """Le chemin WebSocket de chaque cible dont la page a été lue."""
 
     async def _navigateur(self, connexion) -> None:
         async for brut in connexion:
             message = json.loads(brut)
             self.recus.append(message)
+            if message["method"] == "Runtime.evaluate" and message["params"]["expression"] != (
+                VISIBILITE
+            ):
+                self.lues.append(connexion.request.path)
             await connexion.send(json.dumps({"id": message["id"], **self._repondre(message)}))
 
     def _repondre(self, message: dict) -> dict:
@@ -161,3 +167,70 @@ def test_sans_onglet_web_la_lecture_dit_qu_aucune_page_n_est_ouverte():
 def test_un_navigateur_injoignable_fait_echouer_la_lecture():
     with pytest.raises(CdpIndisponible):
         asyncio.run(CdpWebSocket("127.0.0.1", 1).lire_page())
+
+
+def test_lire_un_onglet_donne_lit_celui_la_meme_s_il_n_est_pas_affiche():
+    """L'onglet garde son `targetId` quand Théo y navigue : c'est lui qui est lu."""
+
+    async def scenario(faux, cdp):
+        faux.cibles = [
+            {"id": "P1", "type": "page", "url": "https://www.example.com/affiche"},
+            {"id": "P2", "type": "page", "url": "https://compte.example.com/connexion"},
+        ]
+        await cdp.lire_page("P2")
+        return faux.lues
+
+    assert asyncio.run(_avec_faux_chromium(scenario)) == ["/devtools/page/P2"]
+
+
+def test_lire_un_onglet_qui_n_existe_plus_le_dit():
+    async def scenario(faux, cdp):
+        await cdp.lire_page("FERME")
+
+    with pytest.raises(OngletFerme):
+        asyncio.run(_avec_faux_chromium(scenario))
+
+
+def test_fermer_un_onglet_envoie_target_close_target():
+    async def scenario(faux, cdp):
+        faux.reponse = {"result": {"success": True}}
+        await cdp.fermer_onglet("P1")
+        return faux.recus
+
+    recus = asyncio.run(_avec_faux_chromium(scenario))
+
+    assert [(m["method"], m["params"]) for m in recus] == [
+        ("Target.closeTarget", {"targetId": "P1"})
+    ]
+
+
+def test_fermer_un_onglet_deja_ferme_n_envoie_rien():
+    async def scenario(faux, cdp):
+        await cdp.fermer_onglet("FERME")
+        return faux.recus
+
+    assert asyncio.run(_avec_faux_chromium(scenario)) == []
+
+
+def test_un_refus_de_fermer_fait_reessayer_l_ordre():
+    async def scenario(faux, cdp):
+        faux.reponse = {"error": {"code": -32000, "message": "Failed to close target"}}
+        await cdp.fermer_onglet("P1")
+
+    with pytest.raises(CdpIndisponible, match="Failed to close target"):
+        asyncio.run(_avec_faux_chromium(scenario))
+
+
+def test_l_onglet_donne_sur_une_page_qui_n_est_pas_web_n_est_pas_dit_ferme():
+    """Ouvert mais sur `about:blank` ou une page d'erreur : rien à lire, et surtout pas un autre
+    onglet à sa place."""
+
+    async def scenario(faux, cdp):
+        faux.cibles = [
+            {"id": "P1", "type": "page", "url": URL},
+            {"id": "P2", "type": "page", "url": "chrome-error://chromewebdata/"},
+        ]
+        await cdp.lire_page("P2")
+
+    with pytest.raises(AucunePageOuverte):
+        asyncio.run(_avec_faux_chromium(scenario))

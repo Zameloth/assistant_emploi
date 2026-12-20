@@ -113,6 +113,9 @@ class DossierEnBase(Base):
     lecture_page: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     """La dernière « Lire cette page » (#65) : demandée, lue ou en échec ;
     `assistant_emploi.redaction.formulaire.LecturePage` la rend typée."""
+    onglet: Mapped[str | None] = mapped_column(String(64))
+    """Le `targetId` CDP de l'onglet que le `pilote` a ouvert pour la Candidature (#118) : lu
+    par « Lire cette page », fermé quand elle est envoyée ou abandonnée."""
 
 
 class TourDeRelecture(Base):

@@ -17,7 +17,13 @@ import httpx
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import WebSocketException
 
-from assistant_emploi.navigateur.port import AucunePageOuverte, CdpIndisponible, ChampLu, PageLue
+from assistant_emploi.navigateur.port import (
+    AucunePageOuverte,
+    CdpIndisponible,
+    ChampLu,
+    OngletFerme,
+    PageLue,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +36,9 @@ COMMANDES_DE_LECTURE = frozenset(
 )
 """Les seules commandes que « Lire cette page » envoie à un onglet : ni `Input.*`, ni
 `Page.navigate`, ni `DOM.focus`, rien qui agisse sur la page."""
+COMMANDES_DU_NAVIGATEUR = frozenset({"Target.createTarget", "Target.closeTarget"})
+"""Les seules commandes envoyées au WebSocket du navigateur : ouvrir l'onglet d'une Candidature,
+et fermer celui que le `pilote` a ouvert (#118)."""
 
 
 class _RefusDuNavigateur(Exception):
@@ -134,22 +143,33 @@ class CdpWebSocket:
             reponse.raise_for_status()
         return reponse.json()
 
-    async def lire_page(self) -> PageLue:
-        """Lit l'onglet actif : le premier onglet web visible de `/json/list` (trié par
-        activité récente), sinon le plus récent. Chaque cadre est lu dans un monde isolé ; les
+    async def lire_page(self, onglet: str | None = None) -> PageLue:
+        """Lit l'onglet `onglet`, affiché ou non, quelle que soit la page où il est (son
+        `targetId` ne change pas quand on y navigue) ; sans `onglet`, l'onglet actif : le
+        premier onglet web visible de `/json/list` (trié par activité récente), sinon le plus
+        récent. Chaque cadre est lu dans un monde isolé ; les
         iframes d'un autre site, isolées dans leur propre processus, sont des cibles `iframe`
         rattachées à l'onglet par `parentId`, lues de la même façon."""
         try:
             cibles = await self._cibles()
             pages = [c for c in cibles if _page_web(c)]
-            if not pages:
+            if onglet is not None:
+                cible = next(
+                    (c for c in cibles if c.get("id") == onglet and c.get("type") == "page"), None
+                )
+                if cible is None:
+                    raise OngletFerme(f"l'onglet {onglet} est fermé")
+                if not _page_web(cible):
+                    raise AucunePageOuverte(f"l'onglet {onglet} n'affiche pas une page web")
+            elif not pages:
                 raise AucunePageOuverte("aucun onglet n'affiche une page web")
-            onglet = await self._onglet_actif(pages)
+            else:
+                cible = await self._onglet_actif(pages)
             lus, cadres_lus = await self._lire_cible(
-                onglet["webSocketDebuggerUrl"], set(), principal_requis=True
+                cible["webSocketDebuggerUrl"], set(), principal_requis=True
             )
             principal = lus[0]
-            rattachees = {onglet["id"]}
+            rattachees = {cible["id"]}
             for cible in cibles:  # `/json/list` donne un parent avant ses iframes
                 if cible.get("type") == "iframe" and cible.get("parentId") in rattachees:
                     rattachees.add(cible["id"])
@@ -212,6 +232,25 @@ class CdpWebSocket:
     async def creer_onglet(self, url: str) -> str:
         """`Target.createTarget` sur le WebSocket du navigateur (pas celui d'un onglet : `new_page`
         de Playwright plante sur le contexte par défaut, voir #18)."""
+        resultat = await self._commande_du_navigateur("Target.createTarget", {"url": url})
+        return resultat["targetId"]
+
+    async def fermer_onglet(self, onglet: str) -> None:
+        """`Target.closeTarget`, seulement si `onglet` est encore un onglet (`page`) du
+        navigateur : un onglet déjà fermé n'est pas une erreur, et ni le navigateur ni une
+        iframe ne sont fermés."""
+        try:
+            cibles = await self._cibles()
+        except (httpx.HTTPError, OSError, ValueError) as erreur:
+            raise CdpIndisponible(f"CDP injoignable : {erreur!r}") from erreur
+        if any(c.get("id") == onglet and c.get("type") == "page" for c in cibles):
+            await self._commande_du_navigateur("Target.closeTarget", {"targetId": onglet})
+
+    async def _commande_du_navigateur(self, methode: str, params: dict[str, Any]) -> dict:
+        """Envoie une des `COMMANDES_DU_NAVIGATEUR` au WebSocket du navigateur ; lève
+        `CdpIndisponible` s'il est injoignable ou refuse la commande."""
+        if methode not in COMMANDES_DU_NAVIGATEUR:
+            raise ValueError(f"commande hors du pilote : {methode}")
         try:
             async with httpx.AsyncClient(timeout=self._delai) as http:
                 version = await http.get(f"http://{self._hote}:{self._port}/json/version")
@@ -219,12 +258,10 @@ class CdpWebSocket:
             async with connect(
                 version.json()["webSocketDebuggerUrl"], open_timeout=self._delai
             ) as ws:
-                await ws.send(
-                    json.dumps({"id": 1, "method": "Target.createTarget", "params": {"url": url}})
-                )
+                await ws.send(json.dumps({"id": 1, "method": methode, "params": params}))
                 reponse = json.loads(await ws.recv())
         except (httpx.HTTPError, WebSocketException, OSError, KeyError, ValueError) as erreur:
             raise CdpIndisponible(f"CDP injoignable : {erreur!r}") from erreur
         if "error" in reponse:
-            raise CdpIndisponible(f"Target.createTarget refusé : {reponse['error']['message']}")
-        return reponse["result"]["targetId"]
+            raise CdpIndisponible(f"{methode} refusé : {reponse['error']['message']}")
+        return reponse["result"]

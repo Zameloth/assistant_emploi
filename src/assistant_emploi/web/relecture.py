@@ -16,6 +16,7 @@ from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.llm.ports import Notation
 from assistant_emploi.redaction.dossier import lire_dossier
+from assistant_emploi.redaction.formulaire import oublier_onglet
 from assistant_emploi.redaction.models import DecisionSurProposition, Geste
 from assistant_emploi.redaction.relecture import (
     DossierInconnu,
@@ -46,6 +47,7 @@ from assistant_emploi.redaction.relecture import (
     verifier_en_preparation,
 )
 from assistant_emploi.travaux import (
+    fermer_l_onglet_sans_echec,
     mettre_en_file_regeneration_dossier,
     mettre_en_file_verification_dossier,
 )
@@ -161,14 +163,22 @@ async def abandon(
     session: Annotated[Session, Depends(get_session)],
     depot: Annotated[Depot, Depends(get_depot)],
     horloge: Annotated[Horloge, Depends(get_horloge)],
+    job_queue: Annotated[App, Depends(get_job_queue)],
 ) -> None:
-    """Abandonne la Candidature ; avant « prête », ses brouillons sont supprimés."""
+    """Abandonne la Candidature ; avant « prête », ses brouillons sont supprimés. Son onglet
+    du navigateur supervisé est fermé (#118)."""
+
+    def abandonner_et_oublier_l_onglet() -> str | None:
+        abandonner(session, depot, dossier, horloge)
+        return oublier_onglet(session, dossier)
+
     try:
-        await run_in_threadpool(abandonner, session, depot, dossier, horloge)
+        onglet = await run_in_threadpool(abandonner_et_oublier_l_onglet)
     except ERREURS_DU_DEPOT as erreur:
         session.rollback()
         raise erreur_http(erreur, _STATUTS) from erreur
     session.commit()
+    await fermer_l_onglet_sans_echec(job_queue, onglet)
 
 
 @router.get(

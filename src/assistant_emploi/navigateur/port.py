@@ -13,6 +13,11 @@ class AucunePageOuverte(LookupError):
     """Aucun onglet du navigateur supervisé n'affiche une page web (`http` ou `https`)."""
 
 
+class OngletFerme(LookupError):
+    """L'onglet demandé n'est plus ouvert dans le navigateur supervisé (fermé par Théo, ou
+    Chromium relancé)."""
+
+
 class ChampLu(BaseModel):
     """Un champ à saisir d'un formulaire, tel que le DOM le donne (#65) : une zone de texte, un
     champ texte d'une ligne ou un éditeur de texte riche, visible. Ni les choix (listes, cases),
@@ -42,7 +47,7 @@ class ChampLu(BaseModel):
 
 
 class PageLue(BaseModel):
-    """Ce que « Lire cette page » a lu de l'onglet actif."""
+    """Ce que « Lire cette page » a lu d'un onglet."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -57,9 +62,17 @@ class Cdp(Protocol):
         Lève `CdpIndisponible`."""
         ...
 
-    async def lire_page(self) -> PageLue:
-        """Lit les champs à saisir de l'onglet actif et de ses iframes, sans clic, sans saisie,
-        sans navigation ni requête de la page. Lève `CdpIndisponible`, `AucunePageOuverte`."""
+    async def lire_page(self, onglet: str | None = None) -> PageLue:
+        """Lit les champs à saisir de l'onglet `onglet` (un `targetId`, même s'il n'est pas
+        affiché), ou à défaut de l'onglet actif, et de ses iframes : sans clic, sans saisie,
+        sans navigation ni requête de la page. Lève `CdpIndisponible`, `AucunePageOuverte` (aussi
+        quand `onglet` est ouvert sur une page qui n'est pas web : aucun autre onglet n'est lu à
+        sa place), et `OngletFerme` si `onglet` n'est plus ouvert."""
+        ...
+
+    async def fermer_onglet(self, onglet: str) -> None:
+        """Ferme l'onglet `onglet` (`Target.closeTarget`) ; un onglet déjà fermé n'est pas une
+        erreur. Lève `CdpIndisponible`."""
         ...
 
     async def joignable(self) -> bool:

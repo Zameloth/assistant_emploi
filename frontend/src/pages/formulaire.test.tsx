@@ -400,7 +400,7 @@ describe("« Lire cette page » (#65)", () => {
     ...reste,
   });
 
-  it("le bouton demande la lecture de l'onglet actif du navigateur supervisé", async () => {
+  it("le bouton demande la lecture de la page du navigateur supervisé", async () => {
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 390);
 
     await userEvent.click(await screen.findByRole("button", { name: "Lire cette page" }));
@@ -435,6 +435,20 @@ describe("« Lire cette page » (#65)", () => {
 
     expect(await screen.findByRole("status")).toHaveTextContent(
       "Aucune Question de formulaire sur cette page.",
+    );
+  });
+
+  it("une lecture de l'onglet actif, faute de l'onglet de la Candidature, le dit (#118)", async () => {
+    faux.formulaire = {
+      ...formulaire(),
+      lecture_page: lecture({
+        repli: "Onglet actif lu : l'onglet de cette Candidature est fermé.",
+      }),
+    };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 390);
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Onglet actif lu : l'onglet de cette Candidature est fermé. 2 Questions ajoutées",
     );
   });
 

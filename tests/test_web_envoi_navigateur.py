@@ -50,7 +50,7 @@ def test_ouvrir_l_offre_met_l_ordre_dans_la_file_du_navigateur_supervise(client,
 
     assert reponse.status_code == 202, reponse.text
     assert _ordres(file_de_travaux) == [
-        ("navigateur.ouvrir_offre", "navigateur", {"url": URL_ATELIER})
+        ("navigateur.ouvrir_offre", "navigateur", {"url": URL_ATELIER, "dossier": ATELIER})
     ]
 
 

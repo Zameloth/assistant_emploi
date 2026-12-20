@@ -142,6 +142,8 @@ class LecturePage(BaseModel):
     """Celles qui n'étaient pas encore dans le formulaire."""
     message: str | None = None
     """Pourquoi la lecture a échoué, ou ce qui manque à une lecture réussie."""
+    repli: str | None = None
+    """Pourquoi c'est l'onglet actif qui a été lu, et non l'onglet de la Candidature (#118)."""
 
 
 MESSAGE_PAGE_SANS_QUESTION = "Aucune Question de formulaire sur cette page."
@@ -594,7 +596,13 @@ def demander_lecture_page(
 
 
 def enregistrer_lecture_page(
-    session: Session, dossier: str, page: PageLue, lues: QuestionsLues, *, moment: datetime
+    session: Session,
+    dossier: str,
+    page: PageLue,
+    lues: QuestionsLues,
+    *,
+    moment: datetime,
+    repli: str | None = None,
 ) -> list[int]:
     """Ajoute les Questions lues dans la page (origine `page`) et note la lecture ; renvoie les
     identifiants des nouvelles, dont l'appelant met les Réponses en file. Lève
@@ -617,8 +625,35 @@ def enregistrer_lecture_page(
         questions_trouvees=len(lues.questions),
         questions_ajoutees=len(nouvelles),
         message=message,
+        repli=repli,
     )
     return nouvelles
+
+
+def retenir_onglet(session: Session, dossier: str, onglet: str) -> bool:
+    """Retient l'onglet que le `pilote` a ouvert pour la Candidature, à la place du
+    précédent ; faux pour une Candidature sans Dossier (rien à lire ni à fermer pour elle)."""
+    ligne = session.get(DossierEnBase, dossier)
+    if ligne is None:
+        return False
+    ligne.onglet = onglet
+    return True
+
+
+def onglet_de_la_candidature(session: Session, dossier: str) -> str | None:
+    """L'onglet ouvert par le `pilote` pour la Candidature, s'il y en a un."""
+    ligne = session.get(DossierEnBase, dossier)
+    return ligne.onglet if ligne is not None else None
+
+
+def oublier_onglet(session: Session, dossier: str) -> str | None:
+    """Oublie l'onglet de la Candidature, qui est finie ; le renvoie, pour que l'appelant en
+    mette la fermeture en file après avoir validé la session."""
+    ligne = session.get(DossierEnBase, dossier)
+    if ligne is None or ligne.onglet is None:
+        return None
+    onglet, ligne.onglet = ligne.onglet, None
+    return onglet
 
 
 def noter_echec_lecture_page(

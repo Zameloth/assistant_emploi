@@ -468,6 +468,7 @@ function EtatDeLaLecture({ lecture }: { lecture: LecturePage }) {
       texte = "";
     }
     if (lecture.message) texte = `${texte} ${lecture.message}`.trim();
+    if (lecture.repli) texte = `${lecture.repli} ${texte}`.trim();
   }
   return (
     <p role="status" className="text-sm text-muted-foreground">
@@ -476,8 +477,9 @@ function EtatDeLaLecture({ lecture }: { lecture: LecturePage }) {
   );
 }
 
-/** « Lire cette page » : le `pilote` lit les Questions de l'onglet actif du navigateur
- * supervisé, sans y cliquer ni rien y saisir, et les ajoute à la liste. */
+/** « Lire cette page » : le `pilote` lit les Questions de l'onglet de la Candidature (à défaut,
+ * de l'onglet actif) du navigateur supervisé, sans y cliquer ni rien y saisir, et les ajoute à
+ * la liste. */
 function LireCettePage({ dossier, lecture }: { dossier: string; lecture: LecturePage | null }) {
   const { action, erreur } = useAction(dossier, () =>
     api.POST("/api/candidatures/{dossier}/questions/lecture", {

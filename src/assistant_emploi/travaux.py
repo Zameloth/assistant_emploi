@@ -1,11 +1,14 @@
 """Ce que web et worker partagent de la file de travaux : le nom des travaux et la connexion."""
 
 import asyncio
+import logging
 from collections.abc import Callable
 
 from procrastinate import App, PsycopgConnector
 from procrastinate.exceptions import AlreadyEnqueued
 from sqlalchemy.engine import make_url
+
+logger = logging.getLogger(__name__)
 
 NOM_TRAVAIL_DEMO = "demo.saluer"
 NOM_TRAVAIL_ADEQUATION = "adequation.evaluer"
@@ -25,15 +28,23 @@ NOM_TRAVAIL_REPONSE = "redaction.repondre"
 NOM_TRAVAIL_PRECHARGEMENT_QUESTIONS = "redaction.precharger_questions"
 """Pré-charge les Questions de formulaire publiées par l'ATS de l'Offre ; argument : `dossier`."""
 NOM_TRAVAIL_OUVRIR_OFFRE = "navigateur.ouvrir_offre"
-"""Ouvre l'Offre dans un nouvel onglet du navigateur supervisé ; argument : `url`. Pour le
-`pilote` seul, dans la file `navigateur`."""
+"""Ouvre l'Offre dans un nouvel onglet du navigateur supervisé et le passe au worker comme
+l'onglet de la Candidature (#118) ; arguments : `url`, `dossier`. Pour le `pilote` seul, dans
+la file `navigateur`."""
 NOM_TRAVAIL_LIRE_PAGE = "navigateur.lire_page"
-"""« Lire cette page » : lit les champs de formulaire de l'onglet actif du navigateur supervisé
-et les passe au worker ; argument : `dossier`. Pour le `pilote` seul, dans la file
-`navigateur`."""
+"""« Lire cette page » : lit les champs de formulaire de l'onglet de la Candidature (à défaut,
+de l'onglet actif) du navigateur supervisé et les passe au worker ; arguments : `dossier`,
+`onglet`. Pour le `pilote` seul, dans la file `navigateur`."""
+NOM_TRAVAIL_FERMER_ONGLET = "navigateur.fermer_onglet"
+"""Ferme l'onglet qu'avait ouvert le `pilote` pour une Candidature envoyée ou abandonnée
+(#118) ; argument : `onglet`. Pour le `pilote` seul, dans la file `navigateur`."""
 NOM_TRAVAIL_QUESTIONS_PAGE = "redaction.questions_de_la_page"
 """Tire les Questions de formulaire de la page lue par le `pilote` et les ajoute à la
-Candidature ; arguments : `dossier`, puis `page` (la `PageLue` en JSON) ou `erreur`."""
+Candidature ; arguments : `dossier`, puis `page` (la `PageLue` en JSON) ou `erreur`, et
+`repli` si c'est l'onglet actif qui a été lu."""
+NOM_TRAVAIL_ONGLET_OUVERT = "redaction.onglet_ouvert"
+"""Retient l'onglet que le `pilote` a ouvert pour la Candidature (#118) ; arguments :
+`dossier`, `onglet`."""
 FILE_NAVIGATEUR = "navigateur"
 """La file des ordres du `pilote`. Le worker ne la lit jamais : il ne joint pas le CDP."""
 FILE_PAR_DEFAUT = "default"
@@ -173,41 +184,78 @@ async def mettre_en_file_prechargement_questions(job_queue: App, dossier: str) -
         return None
 
 
-async def mettre_en_file_ouverture_offre(job_queue: App, url: str) -> int | None:
-    """Met en file l'ordre « Ouvrir l'Offre dans le navigateur supervisé » ; `None` s'il
-    attend déjà (un double tap n'ouvre qu'un onglet)."""
-    verrou = f"ouvrir:{url}"
+async def mettre_en_file_ouverture_offre(job_queue: App, dossier: str, url: str) -> int | None:
+    """Met en file l'ordre « Ouvrir l'Offre dans le navigateur supervisé » de la Candidature
+    `dossier` ; `None` s'il attend déjà (un double tap n'ouvre qu'un onglet)."""
     tache = job_queue.configure_task(
-        name=NOM_TRAVAIL_OUVRIR_OFFRE, queue=FILE_NAVIGATEUR, queueing_lock=verrou
+        name=NOM_TRAVAIL_OUVRIR_OFFRE, queue=FILE_NAVIGATEUR, queueing_lock=f"ouvrir:{dossier}"
     )
     try:
-        return await tache.defer_async(url=url)
+        return await tache.defer_async(url=url, dossier=dossier)
     except AlreadyEnqueued:
         return None
 
 
-async def mettre_en_file_lecture_page(job_queue: App, dossier: str) -> int | None:
-    """Met en file l'ordre « Lire cette page » du `pilote` ; `None` s'il attend déjà (un double
-    clic ne lit la page qu'une fois)."""
+async def mettre_en_file_onglet_ouvert(job_queue: App, dossier: str, onglet: str) -> int:
+    """Passe au worker (file `interactif`) l'onglet que le `pilote` vient d'ouvrir pour la
+    Candidature."""
+    tache = job_queue.configure_task(name=NOM_TRAVAIL_ONGLET_OUVERT, queue=FILE_INTERACTIF)
+    return await tache.defer_async(dossier=dossier, onglet=onglet)
+
+
+async def mettre_en_file_lecture_page(
+    job_queue: App, dossier: str, onglet: str | None = None
+) -> int | None:
+    """Met en file l'ordre « Lire cette page » du `pilote`, sur l'onglet de la Candidature
+    s'il est connu ; `None` s'il attend déjà (un double clic ne lit la page qu'une fois)."""
     tache = job_queue.configure_task(
         name=NOM_TRAVAIL_LIRE_PAGE, queue=FILE_NAVIGATEUR, queueing_lock=f"lire:{dossier}"
     )
     try:
-        return await tache.defer_async(dossier=dossier)
+        return await tache.defer_async(dossier=dossier, onglet=onglet)
     except AlreadyEnqueued:
         return None
 
 
+async def mettre_en_file_fermeture_onglet(job_queue: App, onglet: str) -> int | None:
+    """Met en file l'ordre du `pilote` de fermer l'onglet qu'il avait ouvert pour une
+    Candidature ; `None` s'il attend déjà."""
+    tache = job_queue.configure_task(
+        name=NOM_TRAVAIL_FERMER_ONGLET, queue=FILE_NAVIGATEUR, queueing_lock=f"fermer:{onglet}"
+    )
+    try:
+        return await tache.defer_async(onglet=onglet)
+    except AlreadyEnqueued:
+        return None
+
+
+async def fermer_l_onglet_sans_echec(job_queue: App, onglet: str | None) -> None:
+    """Met en file la fermeture de l'onglet d'une Candidature finie, déjà commitée : un échec de
+    la file est journalisé (l'onglet reste ouvert), il ne fait pas échouer le geste."""
+    if onglet is None:
+        return
+    try:
+        await mettre_en_file_fermeture_onglet(job_queue, onglet)
+    except Exception:
+        logger.exception("fermeture de l'onglet %s non mise en file", onglet)
+
+
 async def mettre_en_file_questions_page(
-    job_queue: App, dossier: str, *, page: dict | None = None, erreur: str | None = None
+    job_queue: App,
+    dossier: str,
+    *,
+    page: dict | None = None,
+    erreur: str | None = None,
+    repli: str | None = None,
 ) -> int:
-    """Passe au worker (file `interactif`) ce que le `pilote` a lu de la page, ou pourquoi il
-    n'a pas pu la lire. Le verrou fait passer les lectures d'une Candidature une par une."""
+    """Passe au worker (file `interactif`) ce que le `pilote` a lu de la page, et pourquoi
+    c'est l'onglet actif (`repli`), ou pourquoi il n'a pas pu la lire. Le verrou fait passer
+    les lectures d'une Candidature une par une."""
     tache = job_queue.configure_task(
         name=NOM_TRAVAIL_QUESTIONS_PAGE, queue=FILE_INTERACTIF, lock=f"questions:{dossier}"
     )
     if page is not None:
-        return await tache.defer_async(dossier=dossier, page=page)
+        return await tache.defer_async(dossier=dossier, page=page, repli=repli)
     return await tache.defer_async(dossier=dossier, erreur=erreur)
 
 

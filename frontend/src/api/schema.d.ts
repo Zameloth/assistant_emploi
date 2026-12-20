@@ -57,7 +57,8 @@ export interface paths {
         put?: never;
         /**
          * Abandon
-         * @description Abandonne la Candidature ; avant « prête », ses brouillons sont supprimés.
+         * @description Abandonne la Candidature ; avant « prête », ses brouillons sont supprimés. Son onglet
+         *     du navigateur supervisé est fermé (#118).
          */
         post: operations["abandon_api_candidatures__dossier__abandon_post"];
         delete?: never;
@@ -82,7 +83,8 @@ export interface paths {
         /**
          * Je L Ai Envoye
          * @description « Je l'ai envoyé » : la Candidature passe à « envoyée », datée d'aujourd'hui, avec la
-         *     Source utilisée et la Variante CV. Refusé (409) hors de « prête ».
+         *     Source utilisée et la Variante CV, et son onglet est fermé. Refusé (409) hors de
+         *     « prête ».
          */
         post: operations["je_l_ai_envoye_api_candidatures__dossier__envoi_post"];
         delete?: never;
@@ -103,7 +105,8 @@ export interface paths {
         /**
          * Ouvrir Dans Le Navigateur Supervise
          * @description « Ouvrir l'Offre dans le navigateur supervisé » (#64) : met l'ordre dans la file du
-         *     `pilote`, qui l'ouvre dans un nouvel onglet de Neko. Refusé (409) sans lien de l'Offre.
+         *     `pilote`, qui l'ouvre dans un nouvel onglet de Neko, l'onglet de la Candidature (#118).
+         *     Refusé (409) sans lien de l'Offre.
          */
         post: operations["ouvrir_dans_le_navigateur_supervise_api_candidatures__dossier__envoi_navigateur_post"];
         delete?: never;
@@ -319,8 +322,9 @@ export interface paths {
         /**
          * Lire Cette Page
          * @description « Lire cette page » (#65) : le `pilote` lira les Questions de formulaire de l'onglet
-         *     actif du navigateur supervisé, sans y cliquer ni rien y saisir, et le worker les ajoutera
-         *     au formulaire ; `lecture_page` du formulaire en suit l'état. Refusé (409) après l'Issue.
+         *     de la Candidature (#118), ou à défaut de l'onglet actif, du navigateur supervisé, sans y
+         *     cliquer ni rien y saisir, et le worker les ajoutera au formulaire ; `lecture_page` du
+         *     formulaire en suit l'état. Refusé (409) après l'Issue.
          */
         post: operations["lire_cette_page_api_candidatures__dossier__questions_lecture_post"];
         delete?: never;
@@ -1547,6 +1551,8 @@ export interface components {
             questions_ajoutees?: number | null;
             /** Questions Trouvees */
             questions_trouvees?: number | null;
+            /** Repli */
+            repli?: string | null;
             /** Terminee Le */
             terminee_le?: string | null;
             /** Url */

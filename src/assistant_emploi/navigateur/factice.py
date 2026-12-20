@@ -1,6 +1,11 @@
 """Adaptateur factice du port `Cdp` : il note les onglets ouverts et rend la page donnée."""
 
-from assistant_emploi.navigateur.port import AucunePageOuverte, CdpIndisponible, PageLue
+from assistant_emploi.navigateur.port import (
+    AucunePageOuverte,
+    CdpIndisponible,
+    OngletFerme,
+    PageLue,
+)
 
 
 class CdpFactice:
@@ -10,15 +15,24 @@ class CdpFactice:
         en_panne: bool = False,
         joignable: list[bool] | None = None,
         page: PageLue | None = None,
+        pages: dict[str, PageLue] | None = None,
     ) -> None:
         """`joignable` : les réponses successives de `joignable()` ; épuisées, il répond oui
-        (ou non, si `en_panne`). `page` : l'onglet actif ; sans elle, aucune page n'est
-        ouverte."""
+        (ou non, si `en_panne`). `page` : l'onglet que Théo a ouvert à la main, affiché tant
+        que l'app n'en ouvre pas d'autre ; sans elle, aucune page n'est ouverte. `pages` : ce
+        qu'affiche un onglet ouvert par l'app, selon son URL."""
         self._en_panne = en_panne
         self._page = page
+        self._pages = pages or {}
         self.lectures = 0
         self._joignable = list(joignable or [])
         self.onglets: list[str] = []
+        """Les URL ouvertes par `creer_onglet`, dans l'ordre."""
+        self.ouverts: dict[str, str] = {}
+        """Les onglets créés par l'app encore ouverts : `targetId` → URL."""
+        self.fermes: list[str] = []
+        """Les onglets fermés par `fermer_onglet`."""
+        self._affiche: str | None = None
         self.sondes = 0
 
     async def joignable(self) -> bool:
@@ -31,12 +45,46 @@ class CdpFactice:
         if self._en_panne:
             raise CdpIndisponible("navigateur injoignable")
         self.onglets.append(url)
-        return f"onglet-{len(self.onglets)}"
+        onglet = f"onglet-{len(self.onglets)}"
+        self.ouverts[onglet] = url
+        self._affiche = onglet
+        return onglet
 
-    async def lire_page(self) -> PageLue:
+    async def lire_page(self, onglet: str | None = None) -> PageLue:
         if self._en_panne:
             raise CdpIndisponible("navigateur injoignable")
         self.lectures += 1
+        if onglet is not None:
+            if onglet not in self.ouverts:
+                raise OngletFerme(onglet)
+            if not self.ouverts[onglet].startswith(("http://", "https://")):
+                raise AucunePageOuverte(f"{onglet} n'affiche pas une page web")
+            return self._contenu(onglet)
+        if self._affiche in self.ouverts:
+            return self._contenu(self._affiche)
         if self._page is None:
             raise AucunePageOuverte("aucun onglet web")
         return self._page
+
+    async def fermer_onglet(self, onglet: str) -> None:
+        if self._en_panne:
+            raise CdpIndisponible("navigateur injoignable")
+        if self.ouverts.pop(onglet, None) is not None:
+            self.fermes.append(onglet)
+
+    def fermer_a_la_main(self, onglet: str) -> None:
+        """Théo ferme l'onglet lui-même."""
+        del self.ouverts[onglet]
+
+    def naviguer_a_la_main(self, onglet: str, url: str) -> None:
+        """Théo navigue dans l'onglet : il garde son identifiant."""
+        self.ouverts[onglet] = url
+
+    def afficher_a_la_main(self, page: PageLue) -> None:
+        """Théo ouvre et affiche un onglet lui-même."""
+        self._page = page
+        self._affiche = None
+
+    def _contenu(self, onglet: str) -> PageLue:
+        url = self.ouverts[onglet]
+        return self._pages.get(url, PageLue(url=url, titre="", champs=[]))

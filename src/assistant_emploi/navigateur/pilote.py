@@ -9,11 +9,13 @@ from urllib.parse import urlsplit
 
 from procrastinate import App, BaseConnector, RetryStrategy
 
-from assistant_emploi.navigateur.port import AucunePageOuverte, Cdp, CdpIndisponible
+from assistant_emploi.navigateur.port import AucunePageOuverte, Cdp, CdpIndisponible, OngletFerme
 from assistant_emploi.travaux import (
     FILE_NAVIGATEUR,
+    NOM_TRAVAIL_FERMER_ONGLET,
     NOM_TRAVAIL_LIRE_PAGE,
     NOM_TRAVAIL_OUVRIR_OFFRE,
+    mettre_en_file_onglet_ouvert,
     mettre_en_file_questions_page,
 )
 
@@ -21,6 +23,9 @@ logger = logging.getLogger(__name__)
 
 REPRISE_CDP = RetryStrategy(max_attempts=4, exponential_wait=5, retry_exceptions={CdpIndisponible})
 """Neko qui démarre ou redémarre Chromium : l'ordre est repris après 5 s, 25 s puis 2 min."""
+
+REPLI_ONGLET_FERME = "Onglet actif lu : l'onglet de cette Candidature est fermé."
+REPLI_SANS_ONGLET = "Onglet actif lu : aucun onglet n'a été ouvert pour cette Candidature."
 
 
 class OrdreRefuse(ValueError):
@@ -49,28 +54,47 @@ def construire_app(connector: BaseConnector, cdp: Cdp) -> App:
     app = App(connector=connector)
 
     @app.task(name=NOM_TRAVAIL_OUVRIR_OFFRE, retry=REPRISE_CDP)
-    async def ouvrir_offre(url: str) -> None:
+    async def ouvrir_offre(url: str, dossier: str | None = None) -> None:
         # Le CDP voit tout le navigateur : seul un lien web s'ouvre, jamais file:// ni chrome://.
         parties = urlsplit(url)
         if parties.scheme not in ("http", "https") or not parties.netloc:
             raise OrdreRefuse(f"URL refusée : {url!r}")
-        await cdp.creer_onglet(url)
+        onglet = await cdp.creer_onglet(url)
+        if dossier is not None:
+            # Retenu en base par le worker : le lien survit à un redémarrage du pilote.
+            await mettre_en_file_onglet_ouvert(app, dossier, onglet)
 
     @app.task(name=NOM_TRAVAIL_LIRE_PAGE)
-    async def lire_page(dossier: str) -> None:
+    async def lire_page(dossier: str, onglet: str | None = None) -> None:
         # Sans reprise : Théo est devant la page et relance la lecture lui-même ; l'échec est
         # noté tout de suite dans son formulaire.
+        repli = REPLI_SANS_ONGLET if onglet is None else None
         try:
-            page = await cdp.lire_page()
+            try:
+                page = await cdp.lire_page(onglet)
+            except OngletFerme:
+                repli = REPLI_ONGLET_FERME
+                page = await cdp.lire_page()
         except AucunePageOuverte:
-            erreur = "Aucune page web n'est ouverte dans le navigateur supervisé."
+            if onglet is not None and repli is None:
+                erreur = "L'onglet de cette Candidature n'affiche pas de page web."
+            else:
+                erreur = "Aucune page web n'est ouverte dans le navigateur supervisé."
         except CdpIndisponible as panne:
             logger.warning("lecture de la page impossible : %s", panne)
             erreur = "Le navigateur supervisé ne répond pas : réessayez dans un instant."
         else:
-            await mettre_en_file_questions_page(app, dossier, page=page.model_dump(mode="json"))
+            await mettre_en_file_questions_page(
+                app, dossier, page=page.model_dump(mode="json"), repli=repli
+            )
             return
         await mettre_en_file_questions_page(app, dossier, erreur=erreur)
+
+    @app.task(name=NOM_TRAVAIL_FERMER_ONGLET, retry=REPRISE_CDP)
+    async def fermer_onglet(onglet: str) -> None:
+        # `onglet` ne vient que d'un `creer_onglet` du pilote, retenu pour la Candidature : un
+        # onglet ouvert à la main par Théo n'a jamais d'ordre de fermeture.
+        await cdp.fermer_onglet(onglet)
 
     return app
 

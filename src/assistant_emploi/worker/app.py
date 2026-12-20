@@ -38,7 +38,9 @@ from assistant_emploi.notifications.reglages import depuis_reglages as push_depu
 from assistant_emploi.redaction.formulaire import (
     enregistrer_lecture_page,
     noter_echec_lecture_page,
+    oublier_onglet,
     precharger_depuis_l_ats,
+    retenir_onglet,
 )
 from assistant_emploi.redaction.generation import (
     AdequationEnAttente,
@@ -57,6 +59,7 @@ from assistant_emploi.travaux import (
     NOM_TRAVAIL_DEMO,
     NOM_TRAVAIL_GENERATION_DOSSIER,
     NOM_TRAVAIL_LECTURE_ALERTES,
+    NOM_TRAVAIL_ONGLET_OUVERT,
     NOM_TRAVAIL_PRECHARGEMENT_QUESTIONS,
     NOM_TRAVAIL_QUESTIONS_PAGE,
     NOM_TRAVAIL_REGENERATION_DOSSIER,
@@ -64,6 +67,7 @@ from assistant_emploi.travaux import (
     NOM_TRAVAIL_VERIFICATION_DOSSIER,
     adequations_depuis_un_fil,
     connector_depuis_url,
+    fermer_l_onglet_sans_echec,
     mettre_en_file_alerte_immediate,
     mettre_en_file_reponse,
     mettre_en_file_verification_dossier,
@@ -308,7 +312,7 @@ def construire_app(
 
     @app.task(name=NOM_TRAVAIL_QUESTIONS_PAGE)
     async def questions_de_la_page_lue(
-        dossier: str, page: dict | None = None, erreur: str | None = None
+        dossier: str, page: dict | None = None, erreur: str | None = None, repli: str | None = None
     ) -> None:
         """« Lire cette page » (#65), après le `pilote` : tire les Questions de la page lue
         (heuristiques, puis tri à l'étage `triage`), les ajoute à la Candidature et met la
@@ -331,10 +335,34 @@ def construire_app(
         def enregistrer() -> list[int]:
             moment = processus.horloge_du_processus().maintenant()
             with Session(get_engine()) as session, session.begin():
-                return enregistrer_lecture_page(session, dossier, lue, lues, moment=moment)
+                return enregistrer_lecture_page(
+                    session, dossier, lue, lues, moment=moment, repli=repli
+                )
 
         for question_id in await asyncio.to_thread(enregistrer):
             await mettre_en_file_reponse(app, question_id)
+
+    @app.task(name=NOM_TRAVAIL_ONGLET_OUVERT)
+    async def onglet_ouvert(dossier: str, onglet: str) -> None:
+        """Retient l'onglet que le `pilote` a ouvert pour la Candidature (#118). Si elle a été
+        envoyée ou abandonnée avant (le pilote et le worker passent après le geste), l'onglet
+        est oublié aussitôt et sa fermeture mise en file. Retenu d'abord, vérifié ensuite : un
+        geste qui tombe entre les deux trouve l'onglet et le ferme lui-même."""
+
+        def retenir() -> bool:
+            with Session(get_engine()) as session, session.begin():
+                return retenir_onglet(session, dossier, onglet)
+
+        def oublier() -> str | None:
+            with Session(get_engine()) as session, session.begin():
+                return oublier_onglet(session, dossier)
+
+        if not await asyncio.to_thread(retenir):
+            logger.info("onglet %s non retenu : %s n'a pas de Dossier", onglet, dossier)
+            return
+        suivi = await asyncio.to_thread(processus.depot_du_processus().suivi, dossier)
+        if suivi.etat not in ("en_preparation", "prete"):
+            await fermer_l_onglet_sans_echec(app, await asyncio.to_thread(oublier))
 
     @app.task(name=NOM_TRAVAIL_LECTURE_ALERTES, retry=REPRISE_LECTURE_ALERTES)
     async def lire_les_alertes() -> None:

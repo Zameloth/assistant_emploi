@@ -17,6 +17,7 @@ from assistant_emploi.worker.app import construire_app as construire_app_du_work
 from assistant_emploi.worker.app import demarrer_worker
 
 URL = "https://boards.greenhouse.io/pixelia/jobs/4000001"
+DOSSIER = "Pixelia_2026-12-01"
 
 
 async def _piloter(connector: InMemoryConnector, cdp: CdpFactice, ordres) -> dict[int, str]:
@@ -32,15 +33,26 @@ async def _piloter(connector: InMemoryConnector, cdp: CdpFactice, ordres) -> dic
         return {j.id: j.status for j in await app.job_manager.list_jobs_async()}
 
 
-def test_l_ordre_ouvrir_l_offre_ouvre_un_nouvel_onglet_sur_son_url():
+def test_l_ordre_ouvrir_l_offre_ouvre_un_nouvel_onglet_et_le_passe_au_worker():
     cdp = CdpFactice()
+    connector = InMemoryConnector()
 
-    statuts = asyncio.run(
-        _piloter(InMemoryConnector(), cdp, [lambda app: mettre_en_file_ouverture_offre(app, URL)])
+    asyncio.run(
+        _piloter(connector, cdp, [lambda app: mettre_en_file_ouverture_offre(app, DOSSIER, URL)])
     )
 
     assert cdp.onglets == [URL]
-    assert list(statuts.values()) == ["succeeded"]
+    assert [
+        (j["task_name"], j["queue_name"], j["status"], j["args"]) for j in connector.jobs.values()
+    ] == [
+        ("navigateur.ouvrir_offre", "navigateur", "succeeded", {"url": URL, "dossier": DOSSIER}),
+        (
+            "redaction.onglet_ouvert",
+            "interactif",
+            "todo",
+            {"dossier": DOSSIER, "onglet": "onglet-1"},
+        ),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -50,7 +62,11 @@ def test_le_pilote_n_ouvre_que_des_urls_http_ou_https(url):
     cdp = CdpFactice()
 
     statuts = asyncio.run(
-        _piloter(InMemoryConnector(), cdp, [lambda app: mettre_en_file_ouverture_offre(app, url)])
+        _piloter(
+            InMemoryConnector(),
+            cdp,
+            [lambda app: mettre_en_file_ouverture_offre(app, DOSSIER, url)],
+        )
     )
 
     assert cdp.onglets == []
@@ -64,7 +80,7 @@ def test_le_worker_ne_prend_jamais_un_ordre_du_pilote():
     async def scenario() -> list[str]:
         app = construire_app_du_worker(connector, Heartbeats(Mock(), HorlogeReelle()), ())
         async with app.open_async():
-            await mettre_en_file_ouverture_offre(app, URL)
+            await mettre_en_file_ouverture_offre(app, DOSSIER, URL)
             await demarrer_worker(
                 app, wait=False, install_signal_handlers=False, listen_notify=False
             )
@@ -77,7 +93,11 @@ def test_un_navigateur_qui_demarre_encore_fait_reessayer_l_ordre():
     cdp = CdpFactice(en_panne=True)
 
     statuts = asyncio.run(
-        _piloter(InMemoryConnector(), cdp, [lambda app: mettre_en_file_ouverture_offre(app, URL)])
+        _piloter(
+            InMemoryConnector(),
+            cdp,
+            [lambda app: mettre_en_file_ouverture_offre(app, DOSSIER, URL)],
+        )
     )
 
     assert cdp.onglets == []
