@@ -36,6 +36,11 @@ vi.mock("@/api/client", async (original) => {
       faux.formulaire = { ...formulaire, lecture_page: lecture };
       return Response.json(lecture, { status: 202 });
     }
+    if (chemin.endsWith("/pre-remplissage")) {
+      const pre = { etat: "demande" as const, demande_le: "2026-12-05T09:00:00Z", champs: [] };
+      faux.formulaire = { ...formulaire, pre_remplissage: pre };
+      return Response.json(pre, { status: 202 });
+    }
     if (chemin.endsWith("/questions") && requete.method === "POST") {
       const nouvelle = question(9, (corps as { question: string }).question, null, "a_generer");
       faux.formulaire = { ...formulaire, questions: [...formulaire.questions, nouvelle] };
@@ -148,6 +153,7 @@ function formulaire(): Formulaire {
       }),
     ],
     lecture_page: null,
+    pre_remplissage: null,
   };
 }
 
@@ -491,5 +497,97 @@ describe("« Lire cette page » (#65)", () => {
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 1280);
     await screen.findByRole("button", { name: "Lire cette page" });
     expect(screen.queryByTitle("Navigateur supervisé")).toBeNull();
+  });
+});
+
+describe("« Pré-remplir » (#95)", () => {
+  const preRemplissage = (
+    reste: Partial<NonNullable<Formulaire["pre_remplissage"]>>,
+  ): NonNullable<Formulaire["pre_remplissage"]> => ({
+    etat: "fait",
+    demande_le: "2026-12-05T09:00:00Z",
+    termine_le: "2026-12-05T09:00:08Z",
+    url: "https://job-boards.greenhouse.io/pixelia/jobs/4000001",
+    ats: "greenhouse",
+    champs: [],
+    message: null,
+    repli: null,
+    ...reste,
+  });
+  const zone = () => screen.findByRole("group", { name: "Pré-remplissage" });
+
+  it("le bouton, à côté de « Lire cette page », demande le pré-remplissage", async () => {
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 390);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Pré-remplir" }));
+
+    await waitFor(() =>
+      expect(faux.appels).toContainEqual({
+        methode: "POST",
+        chemin: `/api/candidatures/${DOSSIER}/pre-remplissage`,
+        corps: null,
+      }),
+    );
+    expect(await within(await zone()).findByRole("status")).toHaveTextContent(
+      "Pré-remplissage de la page du navigateur supervisé…",
+    );
+  });
+
+  it("un pré-remplissage fait montre l'état de chaque champ, à relire avant de soumettre", async () => {
+    faux.formulaire = {
+      ...formulaire(),
+      pre_remplissage: preRemplissage({
+        champs: [
+          { index: 0, libelle: "First Name", etat: "rempli" },
+          { index: 1, libelle: "Last Name", etat: "deja_saisi" },
+          { index: 5, libelle: "Pourquoi Pixelia ?", etat: "a_verifier" },
+          { index: 6, libelle: "Country", etat: "obligatoire_non_rempli" },
+        ],
+      }),
+    };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 390);
+
+    const z = await zone();
+    expect(await within(z).findByRole("status")).toHaveTextContent(
+      "Pré-rempli sur job-boards.greenhouse.io : 1 rempli, 1 à vérifier, 1 obligatoire à remplir. Relisez, puis soumettez vous-même.",
+    );
+    const lignes = within(within(z).getByRole("list", { name: "État des champs" })).getAllByRole(
+      "listitem",
+    );
+    expect(lignes.map((l) => l.textContent)).toEqual([
+      "First Name : rempli",
+      "Last Name : déjà saisi, laissé tel quel",
+      "Pourquoi Pixelia ? : à vérifier",
+      "Country : obligatoire, à remplir",
+    ]);
+  });
+
+  it("un refus le dit, avec son message", async () => {
+    faux.formulaire = {
+      ...formulaire(),
+      pre_remplissage: preRemplissage({
+        etat: "echec",
+        message: "Pas de pré-remplissage sur LinkedIn (ses conditions d'utilisation l'interdisent) : remplissez le formulaire vous-même depuis la vue Envoi.",
+      }),
+    };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 390);
+
+    expect(await within(await zone()).findByRole("alert")).toHaveTextContent(
+      "Pas de pré-remplissage sur LinkedIn",
+    );
+  });
+
+  it("le remplissage de l'onglet actif, faute de l'onglet de la Candidature, le dit", async () => {
+    faux.formulaire = {
+      ...formulaire(),
+      pre_remplissage: preRemplissage({
+        repli: "Onglet actif rempli : l'onglet de cette Candidature est fermé.",
+      }),
+    };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 390);
+
+    expect(await within(await zone()).findByRole("status")).toHaveTextContent(
+      /^Onglet actif rempli : l'onglet de cette Candidature est fermé\. Pré-rempli/,
+    );
   });
 });

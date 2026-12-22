@@ -14,6 +14,7 @@ from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.redaction.formulaire import (
     DossierInconnu,
+    EtatDuPreRemplissage,
     Formulaire,
     FormulaireClos,
     GesteSurReponse,
@@ -31,6 +32,7 @@ from assistant_emploi.redaction.formulaire import (
     ajouter_question,
     demander_lecture_page,
     demander_lettre_longue,
+    demander_pre_remplissage,
     enregistrer_geste_sur_reponse,
     lire_formulaire,
     modifier_limite,
@@ -42,7 +44,11 @@ from assistant_emploi.redaction.formulaire import (
     valider_reponse,
 )
 from assistant_emploi.redaction.relecture import SignalementInconnu
-from assistant_emploi.travaux import mettre_en_file_lecture_page, mettre_en_file_reponse
+from assistant_emploi.travaux import (
+    mettre_en_file_lecture_page,
+    mettre_en_file_pre_remplissage,
+    mettre_en_file_reponse,
+)
 from assistant_emploi.web.candidatures import get_depot, get_horloge
 from assistant_emploi.web.erreurs_depot import ERREURS_DU_DEPOT, STATUTS_DU_DEPOT, erreur_http
 from assistant_emploi.web.offres import get_job_queue
@@ -131,6 +137,38 @@ async def lire_cette_page(
     session.commit()
     await mettre_en_file_lecture_page(job_queue, dossier, onglet)
     return lecture
+
+
+@router.post("/candidatures/{dossier}/pre-remplissage", status_code=202)
+async def pre_remplir(
+    dossier: str,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+    horloge: Annotated[Horloge, Depends(get_horloge)],
+    job_queue: Annotated[App, Depends(get_job_queue)],
+) -> EtatDuPreRemplissage:
+    """« Pré-remplir » (#95) : le `pilote` remplira le formulaire de l'onglet de la
+    Candidature, ou à défaut de l'onglet actif, avec les champs usuels, les Prétentions, les
+    Réponses et les PDF du Dossier, sans jamais le soumettre ; Théo relit et soumet lui-même.
+    `pre_remplissage` du formulaire en suit l'état, champ par champ. Refusé (409) après
+    l'Issue ; le pilote refuse LinkedIn, Indeed et HelloWork."""
+
+    def demander():
+        etat, valeurs = demander_pre_remplissage(
+            session, depot, dossier, moment=horloge.maintenant()
+        )
+        return etat, valeurs, onglet_de_la_candidature(session, dossier)
+
+    try:
+        etat, valeurs, onglet = await run_in_threadpool(demander)
+    except _ERREURS as erreur:
+        session.rollback()
+        raise erreur_http(erreur, _STATUTS) from erreur
+    session.commit()
+    await mettre_en_file_pre_remplissage(
+        job_queue, dossier, valeurs.model_dump(mode="json"), onglet
+    )
+    return etat
 
 
 @router.put("/candidatures/{dossier}/pretentions", status_code=204)

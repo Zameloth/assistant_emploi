@@ -6,6 +6,14 @@ from assistant_emploi.navigateur.port import (
     OngletFerme,
     PageLue,
 )
+from assistant_emploi.navigateur.pre_remplissage import (
+    MESSAGE_ATS_INCONNU,
+    AtsInconnu,
+    ChampPreRempli,
+    PreRemplissage,
+    ValeursDuDossier,
+    reconnaitre_ats,
+)
 
 
 class CdpFactice:
@@ -16,11 +24,13 @@ class CdpFactice:
         joignable: list[bool] | None = None,
         page: PageLue | None = None,
         pages: dict[str, PageLue] | None = None,
+        pre_remplissage: list[ChampPreRempli] | None = None,
     ) -> None:
         """`joignable` : les réponses successives de `joignable()` ; épuisées, il répond oui
         (ou non, si `en_panne`). `page` : l'onglet que Théo a ouvert à la main, affiché tant
         que l'app n'en ouvre pas d'autre ; sans elle, aucune page n'est ouverte. `pages` : ce
-        qu'affiche un onglet ouvert par l'app, selon son URL."""
+        qu'affiche un onglet ouvert par l'app, selon son URL. `pre_remplissage` : l'état des
+        champs que rend un pré-remplissage réussi."""
         self._en_panne = en_panne
         self._page = page
         self._pages = pages or {}
@@ -35,6 +45,9 @@ class CdpFactice:
         self.affiche: str | None = None
         """L'onglet de l'app affiché ; `None` quand c'est celui de Théo (`page`)."""
         self.sondes = 0
+        self._champs_pre_remplis = pre_remplissage or []
+        self.pre_remplissages: list[tuple[str | None, ValeursDuDossier]] = []
+        """Les pré-remplissages faits : l'onglet demandé et les valeurs reçues."""
 
     async def joignable(self) -> bool:
         self.sondes += 1
@@ -55,6 +68,10 @@ class CdpFactice:
         if self._en_panne:
             raise CdpIndisponible("navigateur injoignable")
         self.lectures += 1
+        return self._page_visee(onglet)
+
+    def _page_visee(self, onglet: str | None) -> PageLue:
+        """L'onglet `onglet`, ou à défaut l'onglet affiché, comme l'adaptateur réel."""
         if onglet is not None:
             if onglet not in self.ouverts:
                 raise OngletFerme(onglet)
@@ -66,6 +83,18 @@ class CdpFactice:
         if self._page is None:
             raise AucunePageOuverte("aucun onglet web")
         return self._page
+
+    async def pre_remplir(self, onglet: str | None, valeurs: ValeursDuDossier) -> PreRemplissage:
+        """Reconnaît l'ATS à l'URL de la page comme l'adaptateur réel (refus compris), sans
+        rien remplir."""
+        if self._en_panne:
+            raise CdpIndisponible("navigateur injoignable")
+        page = self._page_visee(onglet)
+        adaptateur = reconnaitre_ats(page.url)
+        if adaptateur is None:
+            raise AtsInconnu(MESSAGE_ATS_INCONNU)
+        self.pre_remplissages.append((onglet, valeurs))
+        return PreRemplissage(url=page.url, ats=adaptateur.nom, champs=self._champs_pre_remplis)
 
     async def activer_onglet(self, onglet: str) -> bool:
         if self._en_panne:

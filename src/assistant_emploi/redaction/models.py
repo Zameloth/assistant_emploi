@@ -116,6 +116,9 @@ class DossierEnBase(Base):
     onglet: Mapped[str | None] = mapped_column(String(64))
     """Le `targetId` CDP de l'onglet que le `pilote` a ouvert pour la Candidature (#118) : lu
     par « Lire cette page », fermé quand elle est envoyée ou abandonnée."""
+    pre_remplissage: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    """Le dernier « Pré-remplir » (#95) : demandé, fait (l'état de chaque champ) ou en échec ;
+    `assistant_emploi.redaction.formulaire.EtatDuPreRemplissage` le rend typé."""
 
 
 class TourDeRelecture(Base):

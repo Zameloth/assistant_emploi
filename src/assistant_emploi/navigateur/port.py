@@ -4,6 +4,8 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
+from assistant_emploi.navigateur.pre_remplissage import PreRemplissage, ValeursDuDossier
+
 
 class CdpIndisponible(RuntimeError):
     """Le navigateur est injoignable, ou refuse la commande."""
@@ -56,6 +58,15 @@ class PageLue(BaseModel):
     champs: list[ChampLu]
 
 
+class CadreEnregistre(BaseModel):
+    """Le DOM sérialisé d'un cadre d'un onglet, pour « Enregistrer cette page »."""
+
+    model_config = ConfigDict(frozen=True)
+
+    url: str
+    html: str
+
+
 class Cdp(Protocol):
     async def creer_onglet(self, url: str) -> str:
         """Ouvre `url` dans un nouvel onglet (`Target.createTarget`) ; renvoie son `targetId`.
@@ -68,6 +79,15 @@ class Cdp(Protocol):
         sans navigation ni requête de la page. Lève `CdpIndisponible`, `AucunePageOuverte` (aussi
         quand `onglet` est ouvert sur une page qui n'est pas web : aucun autre onglet n'est lu à
         sa place), et `OngletFerme` si `onglet` n'est plus ouvert."""
+        ...
+
+    async def pre_remplir(self, onglet: str | None, valeurs: ValeursDuDossier) -> PreRemplissage:
+        """Remplit le formulaire de l'onglet `onglet` (ou à défaut de l'onglet actif) avec
+        `valeurs`, par l'adaptateur de l'ATS reconnu à l'URL de la page ou de l'une de ses
+        iframes, sans jamais soumettre, changer d'étape ni quitter la page, ni écraser un champ
+        déjà saisi ; l'état de chaque champ est montré dans la page. Lève `CdpIndisponible`,
+        `AucunePageOuverte`, `OngletFerme`, `PreRemplissageRefuse` (LinkedIn, Indeed,
+        HelloWork) et `AtsInconnu`."""
         ...
 
     async def activer_onglet(self, onglet: str) -> bool:

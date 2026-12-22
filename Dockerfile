@@ -27,7 +27,7 @@ RUN apt-get update \
     && apt-get install --yes --no-install-recommends git openssh-client \
     && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 --home-dir /app assistant \
-    && mkdir /depot && chown assistant /depot
+    && mkdir /depot /instantanes && chown assistant /depot /instantanes
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 COPY --from=frontend /frontend/dist /app/frontend/dist

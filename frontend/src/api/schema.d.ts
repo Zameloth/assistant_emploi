@@ -244,6 +244,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/candidatures/{dossier}/pre-remplissage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pre Remplir
+         * @description « Pré-remplir » (#95) : le `pilote` remplira le formulaire de l'onglet de la
+         *     Candidature, ou à défaut de l'onglet actif, avec les champs usuels, les Prétentions, les
+         *     Réponses et les PDF du Dossier, sans jamais le soumettre ; Théo relit et soumet lui-même.
+         *     `pre_remplissage` du formulaire en suit l'état, champ par champ. Refusé (409) après
+         *     l'Issue ; le pilote refuse LinkedIn, Indeed et HelloWork.
+         */
+        post: operations["pre_remplir_api_candidatures__dossier__pre_remplissage_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/candidatures/{dossier}/prete": {
         parameters: {
             query?: never;
@@ -1154,6 +1178,21 @@ export interface components {
             /** Url */
             url: string | null;
         };
+        /**
+         * ChampPreRempli
+         * @description L'état d'un champ après le pré-remplissage, montré dans la page et dans la PWA.
+         */
+        ChampPreRempli: {
+            /**
+             * Etat
+             * @enum {string}
+             */
+            etat: "rempli" | "a_verifier" | "obligatoire_non_rempli" | "deja_saisi";
+            /** Index */
+            index: number;
+            /** Libelle */
+            libelle: string;
+        };
         /** ChampsUsuels */
         ChampsUsuels: {
             /** Disponibilite */
@@ -1357,6 +1396,38 @@ export interface components {
             /** Segments */
             segments: components["schemas"]["Segment"][];
         };
+        /**
+         * EtatDuPreRemplissage
+         * @description Le dernier « Pré-remplir » (#95) : l'ordre part au `pilote` (`demande`), puis le worker
+         *     enregistre l'état de chaque champ (`fait`), ou le pré-remplissage échoue (`echec`).
+         */
+        EtatDuPreRemplissage: {
+            /** Ats */
+            ats?: string | null;
+            /**
+             * Champs
+             * @default []
+             */
+            champs: components["schemas"]["ChampPreRempli"][];
+            /**
+             * Demande Le
+             * Format: date-time
+             */
+            demande_le: string;
+            /**
+             * Etat
+             * @enum {string}
+             */
+            etat: "demande" | "fait" | "echec";
+            /** Message */
+            message?: string | null;
+            /** Repli */
+            repli?: string | null;
+            /** Termine Le */
+            termine_le?: string | null;
+            /** Url */
+            url?: string | null;
+        };
         /** Evenement */
         Evenement: {
             /** Date */
@@ -1453,6 +1524,7 @@ export interface components {
             lettre_en_texte: string | null;
             /** Ouvert */
             ouvert: boolean;
+            pre_remplissage: components["schemas"]["EtatDuPreRemplissage"] | null;
             pretentions: components["schemas"]["PretentionsDuFormulaire"];
             /** Questions */
             questions: components["schemas"]["QuestionLue"][];
@@ -2552,6 +2624,37 @@ export interface operations {
                 };
                 content: {
                     "application/pdf": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pre_remplir_api_candidatures__dossier__pre_remplissage_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EtatDuPreRemplissage"];
                 };
             };
             /** @description Validation Error */

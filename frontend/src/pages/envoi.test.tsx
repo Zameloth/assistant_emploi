@@ -39,6 +39,11 @@ vi.mock("@/api/client", async (original) => {
       return faux.refusNavigateur
         ? Response.json({ detail: faux.refusNavigateur }, { status: 409 })
         : new Response(null, { status: 202 });
+    if (chemin === `/api/candidatures/${DOSSIER}/pre-remplissage`)
+      return Response.json(
+        { etat: "demande", demande_le: "2026-12-05T09:00:00Z" },
+        { status: 202 },
+      );
     if (chemin === `/api/candidatures/${DOSSIER}/envoi` && requete.method === "POST") {
       faux.etat = "envoyee";
       return new Response(null, { status: 204 });
@@ -111,6 +116,7 @@ function formulaire(): Formulaire {
     },
     lettre_en_texte: "Madame, Monsieur,\n\nJe postule.\n\nCamille Martin",
     lecture_page: null,
+    pre_remplissage: null,
     questions: [
       {
         id: 1,
@@ -173,6 +179,30 @@ describe("vue Envoi", () => {
     );
     expect(await within(vue).findByRole("status")).toHaveTextContent(
       "Ordre envoyé : l'Offre s'ouvre dans Neko.",
+    );
+  });
+
+  it("« Pré-remplir » est juste après « Ouvrir dans le navigateur supervisé » (#95)", async () => {
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=envoi`, 390);
+    const vue = await screen.findByRole("complementary", { name: "Envoi Pixelia" });
+    const ouvrir = await within(vue).findByRole("button", {
+      name: "Ouvrir dans le navigateur supervisé",
+    });
+
+    const [preRemplir] = await within(vue).findAllByRole("button", { name: "Pré-remplir" });
+    expect(within(vue).getAllByRole("button", { name: "Pré-remplir" })).toHaveLength(1);
+    const suivants = within(vue)
+      .getAllByRole("button")
+      .filter((b) => ouvrir.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(suivants[0]).toBe(preRemplir);
+
+    await userEvent.click(preRemplir);
+    await waitFor(() =>
+      expect(faux.appels).toContainEqual({
+        methode: "POST",
+        chemin: `/api/candidatures/${DOSSIER}/pre-remplissage`,
+        corps: null,
+      }),
     );
   });
 

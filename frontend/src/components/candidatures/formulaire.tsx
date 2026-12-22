@@ -15,6 +15,8 @@ const caracteres = (texte: string) => [...texte.trim()].length;
 type FormulaireLu = components["schemas"]["Formulaire"];
 type Question = components["schemas"]["QuestionLue"];
 type LecturePage = components["schemas"]["LecturePage"];
+type EtatDuPreRemplissage = components["schemas"]["EtatDuPreRemplissage"];
+type EtatChamp = EtatDuPreRemplissage["champs"][number]["etat"];
 type ChampsUsuels = FormulaireLu["champs_usuels"];
 
 const BOUTON =
@@ -502,8 +504,87 @@ function LireCettePage({ dossier, lecture }: { dossier: string; lecture: Lecture
   );
 }
 
-/** Le formulaire lu de l'API ; relu tant qu'une Réponse est en cours de rédaction ou qu'une
- * lecture de la page est en cours. */
+/** Les états d'un champ pré-rempli, avec la couleur du contour injecté dans la page. */
+const ETATS_DES_CHAMPS: Record<EtatChamp, { libelle: string; couleur: string }> = {
+  rempli: { libelle: "rempli", couleur: "bg-green-600" },
+  a_verifier: { libelle: "à vérifier", couleur: "bg-amber-500" },
+  obligatoire_non_rempli: { libelle: "obligatoire, à remplir", couleur: "bg-red-600" },
+  deja_saisi: { libelle: "déjà saisi, laissé tel quel", couleur: "bg-blue-600" },
+};
+
+const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? "s" : ""}`;
+
+/** Où en est le dernier « Pré-remplir » : en cours, son échec, ou l'état de chaque champ. */
+function ResumeDuPreRemplissage({ pre }: { pre: EtatDuPreRemplissage }) {
+  if (pre.etat === "echec") {
+    return (
+      <p role="alert" className="text-sm text-destructive">
+        {pre.message ?? "Le pré-remplissage a échoué."}
+      </p>
+    );
+  }
+  if (pre.etat === "demande") {
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        Pré-remplissage de la page du navigateur supervisé…
+      </p>
+    );
+  }
+  const compte = (etat: EtatChamp) => pre.champs.filter((c) => c.etat === etat).length;
+  const source = pre.url ? ` sur ${hote(pre.url)}` : "";
+  let resume = `Pré-rempli${source} : ${pluriel(compte("rempli"), "rempli")}, ${compte("a_verifier")} à vérifier, ${pluriel(compte("obligatoire_non_rempli"), "obligatoire")} à remplir. Relisez, puis soumettez vous-même.`;
+  if (pre.repli) resume = `${pre.repli} ${resume}`;
+  return (
+    <>
+      <p role="status" className="text-sm text-muted-foreground">
+        {resume}
+      </p>
+      {pre.champs.length > 0 && (
+        <ul aria-label="État des champs" className="flex flex-col gap-0.5 text-sm">
+          {pre.champs.map((c) => (
+            <li key={c.index} className="flex items-center gap-2">
+              <span
+                aria-hidden
+                className={cn("size-2.5 shrink-0 rounded-full", ETATS_DES_CHAMPS[c.etat].couleur)}
+              />
+              <span>
+                {c.libelle || "(champ sans libellé)"} : {ETATS_DES_CHAMPS[c.etat].libelle}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+/** « Pré-remplir » (#95) : le `pilote` remplit le formulaire de l'onglet de la Candidature (à
+ * défaut, de l'onglet actif) avec le Dossier, sans jamais le soumettre ; chaque champ est
+ * entouré dans la page selon son état. Théo relit et soumet lui-même. */
+export function PreRemplir({ dossier, pre }: { dossier: string; pre: EtatDuPreRemplissage | null }) {
+  const { action, erreur } = useAction(dossier, () =>
+    api.POST("/api/candidatures/{dossier}/pre-remplissage", {
+      params: { path: { dossier } },
+    }),
+  );
+  return (
+    <div role="group" aria-label="Pré-remplissage" className="mt-2 flex flex-col items-start gap-1">
+      <button
+        type="button"
+        className={BOUTON}
+        disabled={action.isPending || pre?.etat === "demande"}
+        onClick={() => action.mutate(undefined)}
+      >
+        Pré-remplir
+      </button>
+      {pre && <ResumeDuPreRemplissage pre={pre} />}
+      <MessageDErreur message={erreur} />
+    </div>
+  );
+}
+
+/** Le formulaire lu de l'API ; relu tant qu'une Réponse est en cours de rédaction, ou qu'une
+ * lecture ou un pré-remplissage de la page est en cours. */
 export function useFormulaire(dossier: string, actif = true) {
   return useQuery({
     queryKey: ["formulaire", dossier],
@@ -516,7 +597,9 @@ export function useFormulaire(dossier: string, actif = true) {
       ).data ?? null,
     refetchInterval: (query) => {
       const f = query.state.data;
-      if (f?.lecture_page?.etat === "demandee") return 2000;
+      if (f?.lecture_page?.etat === "demandee" || f?.pre_remplissage?.etat === "demande") {
+        return 2000;
+      }
       return f?.questions.some((q) => q.statut === "a_generer" || q.statut === "a_verifier")
         ? 5000
         : false;
@@ -529,14 +612,18 @@ export function useFormulaire(dossier: string, actif = true) {
 export function QuestionsDeFormulaire({
   dossier,
   formulaire: f,
+  preRemplir = false,
 }: {
   dossier: string;
   formulaire: FormulaireLu;
+  /** Montre « Pré-remplir » à côté de « Lire cette page » (la vue Envoi le met ailleurs). */
+  preRemplir?: boolean;
 }) {
   return (
     <section aria-label="Questions de formulaire" className="mt-4">
       <h3 className="text-sm font-semibold">Questions de formulaire</h3>
       {f.ouvert && <LireCettePage dossier={dossier} lecture={f.lecture_page} />}
+      {f.ouvert && preRemplir && <PreRemplir dossier={dossier} pre={f.pre_remplissage} />}
       {!f.ouvert && (
         <p className="mt-1 text-sm text-muted-foreground">
           La Candidature a atteint son Issue : la liste est close.
@@ -621,7 +708,7 @@ function VueFormulaire({ dossier, surPc }: { dossier: string; surPc: boolean }) 
           <ChampsUsuelsDuProfil champs={f.champs_usuels} />
           <Pretentions dossier={dossier} formulaire={f} />
           <LettreEnTexte lettre={f.lettre_en_texte} />
-          <QuestionsDeFormulaire dossier={dossier} formulaire={f} />
+          <QuestionsDeFormulaire dossier={dossier} formulaire={f} preRemplir />
         </>
       )}
     </VueLaterale>

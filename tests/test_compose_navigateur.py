@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from assistant_emploi.config import Settings
 from assistant_emploi.navigateur.chemins import CANDIDATURES_DANS_LE_NAVIGATEUR
 
 RACINE = Path(__file__).resolve().parents[1]
@@ -182,6 +183,17 @@ def test_le_env_exemple_documente_l_ip_tailscale_et_les_mots_de_passe_de_neko():
     }
 
     assert {"TAILSCALE_IP", "NEKO_PASSWORD", "NEKO_PASSWORD_ADMIN"} <= variables
+
+
+def test_les_instantanes_du_pilote_sont_dans_un_volume_prive(rendu):
+    """« Enregistrer cette page » (#95) écrit dans `instantanes_dir`, hors du dépôt public."""
+    montage = _montage(rendu["services"]["pilote"], str(Settings().instantanes_dir))
+
+    assert montage["type"] == "volume"
+    assert montage["source"] == "instantanes"
+    assert not montage.get("read_only")
+    assert "instantanes" in rendu["volumes"]
+    assert not [v for v in rendu["services"]["neko"]["volumes"] if v["target"] == montage["target"]]
 
 
 def test_sur_aspire_neko_et_pilote_sont_durcis_et_redemarrent():

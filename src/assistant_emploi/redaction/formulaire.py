@@ -24,7 +24,14 @@ from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.collecte.service import en_utc
 from assistant_emploi.depot.fichiers import Attentes, Coordonnees, ReponseEnregistree
 from assistant_emploi.depot.port import Depot
+from assistant_emploi.navigateur.chemins import chemin_dans_le_navigateur
 from assistant_emploi.navigateur.port import PageLue
+from assistant_emploi.navigateur.pre_remplissage import (
+    ChampPreRempli,
+    PreRemplissage,
+    ReponseAPlacer,
+    ValeursDuDossier,
+)
 from assistant_emploi.redaction.champs_usuels import ChampsUsuels, champs_usuels
 from assistant_emploi.redaction.lettre_texte import lettre_en_texte
 from assistant_emploi.redaction.models import (
@@ -146,6 +153,27 @@ class LecturePage(BaseModel):
     """Pourquoi c'est l'onglet actif qui a été lu, et non l'onglet de la Candidature (#118)."""
 
 
+class EtatDuPreRemplissage(BaseModel):
+    """Le dernier « Pré-remplir » (#95) : l'ordre part au `pilote` (`demande`), puis le worker
+    enregistre l'état de chaque champ (`fait`), ou le pré-remplissage échoue (`echec`)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    etat: Literal["demande", "fait", "echec"]
+    demande_le: datetime
+    termine_le: datetime | None = None
+    url: str | None = None
+    """La page remplie."""
+    ats: str | None = None
+    champs: list[ChampPreRempli] = []
+    """Chaque champ qui a un état : rempli, à vérifier, obligatoire non rempli, ou laissé tel
+    que Théo l'avait saisi ; dans l'ordre de la page."""
+    message: str | None = None
+    """Pourquoi le pré-remplissage a échoué ou a été refusé."""
+    repli: str | None = None
+    """Pourquoi c'est l'onglet actif qui a été rempli, et non l'onglet de la Candidature."""
+
+
 MESSAGE_PAGE_SANS_QUESTION = "Aucune Question de formulaire sur cette page."
 
 
@@ -165,6 +193,8 @@ class Formulaire(BaseModel):
     questions: list[QuestionLue]
     lecture_page: LecturePage | None
     """La dernière « Lire cette page », absente si Théo ne l'a jamais demandée."""
+    pre_remplissage: EtatDuPreRemplissage | None
+    """Le dernier « Pré-remplir », absent si Théo ne l'a jamais demandé."""
 
 
 class PretentionsModifiees(BaseModel):
@@ -223,6 +253,11 @@ def lire_formulaire(session: Session, depot: Depot, dossier: str) -> Formulaire:
         lettre_en_texte=lettre_en_texte_de(depot, dossier, coordonnees),
         questions=lister_questions(session, dossier),
         lecture_page=LecturePage.model_validate(ligne.lecture_page) if ligne.lecture_page else None,
+        pre_remplissage=(
+            EtatDuPreRemplissage.model_validate(ligne.pre_remplissage)
+            if ligne.pre_remplissage
+            else None
+        ),
     )
 
 
@@ -673,6 +708,111 @@ def _noter_lecture(session: Session, dossier: str, moment: datetime, **lecture: 
     )
     ligne.lecture_page = LecturePage.model_validate(
         {**lecture, "demandee_le": demandee_le, "terminee_le": moment.astimezone(UTC)}
+    ).model_dump(mode="json")
+
+
+def demander_pre_remplissage(
+    session: Session, depot: Depot, dossier: str, *, moment: datetime
+) -> tuple[EtatDuPreRemplissage, ValeursDuDossier]:
+    """« Pré-remplir » : le pré-remplissage est demandé ; renvoie aussi les valeurs du Dossier
+    que l'ordre du `pilote` emporte, et que l'appelant met en file après avoir validé la
+    session. Lève `DossierInconnu`, `FormulaireClos`, ou les erreurs de lecture du Dépôt."""
+    ligne = _dossier(session, dossier)
+    verifier_ouvert(depot, dossier)
+    valeurs = _valeurs_du_dossier(session, depot, ligne)
+    etat = EtatDuPreRemplissage(etat="demande", demande_le=moment.astimezone(UTC))
+    ligne.pre_remplissage = etat.model_dump(mode="json")
+    return etat, valeurs
+
+
+_REPONSES_VERIFIEES: tuple[StatutReponse, ...] = ("generee", "validee")
+"""Une Réponse n'est placée qu'une fois vérifiée : pas pendant sa rédaction ou ses
+vérifications, ni après un échec."""
+
+
+def _valeurs_du_dossier(session: Session, depot: Depot, ligne: DossierEnBase) -> ValeursDuDossier:
+    """Les champs usuels, les Prétentions retenues, les Réponses vérifiées et les PDF copiés
+    dans le dossier à « prête », vus par le navigateur supervisé."""
+    attentes = depot.attentes()
+    usuels = champs_usuels(depot.coordonnees(), attentes)
+    pretentions = ligne.pretentions
+    if pretentions is None:
+        pretentions = _proposition(session, ligne, attentes).montant
+    questions = session.scalars(
+        select(QuestionEnBase)
+        .where(
+            QuestionEnBase.dossier == ligne.dossier,
+            QuestionEnBase.statut.in_(_REPONSES_VERIFIEES),
+            QuestionEnBase.reponse.is_not(None),
+        )
+        .order_by(QuestionEnBase.id)
+    )
+    pdfs = {
+        pdf.document: chemin_dans_le_navigateur(f"Candidatures/{ligne.dossier}/{pdf.nom}")
+        for pdf in depot.pdfs_du_dossier(ligne.dossier)
+    }
+    return ValeursDuDossier(
+        prenom=usuels.prenom,
+        nom=usuels.nom,
+        email=usuels.email,
+        telephone=usuels.telephone,
+        linkedin=usuels.linkedin,
+        github=usuels.github,
+        pretentions=pretentions,
+        reponses=[
+            ReponseAPlacer(
+                question=q.question,
+                cle_ats=q.cle_ats,
+                texte=q.reponse or "",
+                validee=q.statut == "validee",
+            )
+            for q in questions
+        ],
+        cv=pdfs.get("cv"),
+        lettre=pdfs.get("lettre"),
+    )
+
+
+def enregistrer_pre_remplissage(
+    session: Session,
+    dossier: str,
+    resultat: PreRemplissage,
+    *,
+    moment: datetime,
+    repli: str | None = None,
+) -> None:
+    """Note l'état des champs que le `pilote` a pré-remplis. Lève `DossierInconnu`."""
+    _noter_pre_remplissage(
+        session,
+        dossier,
+        moment,
+        etat="fait",
+        url=resultat.url,
+        ats=resultat.ats,
+        champs=resultat.champs,
+        repli=repli,
+    )
+
+
+def noter_echec_pre_remplissage(
+    session: Session, dossier: str, message: str, *, moment: datetime
+) -> None:
+    """Le pré-remplissage n'a pas eu lieu (refusé, ATS inconnu, navigateur injoignable). Lève
+    `DossierInconnu`."""
+    _noter_pre_remplissage(session, dossier, moment, etat="echec", message=message)
+
+
+def _noter_pre_remplissage(
+    session: Session, dossier: str, moment: datetime, **pre_remplissage: object
+) -> None:
+    ligne = _dossier(session, dossier)
+    demande_le = (
+        EtatDuPreRemplissage.model_validate(ligne.pre_remplissage).demande_le
+        if ligne.pre_remplissage
+        else moment.astimezone(UTC)
+    )
+    ligne.pre_remplissage = EtatDuPreRemplissage.model_validate(
+        {**pre_remplissage, "demande_le": demande_le, "termine_le": moment.astimezone(UTC)}
     ).model_dump(mode="json")
 
 

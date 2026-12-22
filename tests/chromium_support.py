@@ -195,3 +195,15 @@ async def ouvrir(navigateur: Navigateur, page: str, *, script_avant: str | None 
             await asyncio.sleep(0.05)
     await asyncio.sleep(0.3)  # les iframes d'un autre site finissent de s'attacher
     return cible
+
+
+async def taper(navigateur: Navigateur, cible: str, identifiant: str, texte: str) -> None:
+    """Théo tape `texte` dans le champ `identifiant` : focus, puis `Input.insertText`, qui
+    émet des événements `input` de confiance (`isTrusted`), comme une vraie frappe."""
+    ws = _ws_de(navigateur, cible)
+    await _commande(
+        ws,
+        "Runtime.evaluate",
+        {"expression": f"document.getElementById({json.dumps(identifiant)}).focus()"},
+    )
+    await _commande(ws, "Input.insertText", {"text": texte})

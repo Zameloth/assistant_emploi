@@ -244,6 +244,11 @@ services:
         read_only: true
         volume:
           subpath: Candidatures
+      # « Enregistrer cette page » (#95) : les instantanés du DOM, privés, hors du dépôt public
+      # (`docker compose exec pilote python -m assistant_emploi.navigateur.instantane`).
+      - type: volume
+        source: instantanes
+        target: /instantanes
     depends_on:
       postgres:
         condition: service_healthy
@@ -274,3 +279,4 @@ volumes:
   depot-clone:
   bridge-data:
   neko-profil:
+  instantanes:

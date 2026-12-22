@@ -46,6 +46,14 @@ Candidature ; arguments : `dossier`, puis `page` (la `PageLue` en JSON) ou `erre
 NOM_TRAVAIL_ONGLET_OUVERT = "redaction.onglet_ouvert"
 """Retient l'onglet que le `pilote` a ouvert pour la Candidature (#118) ; arguments :
 `dossier`, `onglet`."""
+NOM_TRAVAIL_PRE_REMPLIR = "navigateur.pre_remplir"
+"""« Pré-remplir » (#95) : remplit le formulaire de l'onglet de la Candidature (à défaut, de
+l'onglet actif) avec les valeurs du Dossier, sans le soumettre, et passe l'état des champs au
+worker ; arguments : `dossier`, `valeurs` (les `ValeursDuDossier` en JSON), `onglet`. Pour le
+`pilote` seul, dans la file `navigateur`."""
+NOM_TRAVAIL_PRE_REMPLISSAGE_FAIT = "redaction.pre_remplissage_fait"
+"""Enregistre ce que le `pilote` a pré-rempli ; arguments : `dossier`, puis `resultat` (le
+`PreRemplissage` en JSON) ou `erreur`, et `repli` si c'est l'onglet actif qui a été rempli."""
 FILE_NAVIGATEUR = "navigateur"
 """La file des ordres du `pilote`. Le worker ne la lit jamais : il ne joint pas le CDP."""
 FILE_PAR_DEFAUT = "default"
@@ -219,6 +227,42 @@ async def mettre_en_file_lecture_page(
         return await tache.defer_async(dossier=dossier, onglet=onglet)
     except AlreadyEnqueued:
         return None
+
+
+async def mettre_en_file_pre_remplissage(
+    job_queue: App, dossier: str, valeurs: dict, onglet: str | None = None
+) -> int | None:
+    """Met en file l'ordre « Pré-remplir » du `pilote`, sur l'onglet de la Candidature s'il est
+    connu ; `None` s'il attend déjà (un double clic ne remplit la page qu'une fois)."""
+    tache = job_queue.configure_task(
+        name=NOM_TRAVAIL_PRE_REMPLIR,
+        queue=FILE_NAVIGATEUR,
+        queueing_lock=f"pre-remplir:{dossier}",
+    )
+    try:
+        return await tache.defer_async(dossier=dossier, valeurs=valeurs, onglet=onglet)
+    except AlreadyEnqueued:
+        return None
+
+
+async def mettre_en_file_pre_remplissage_fait(
+    job_queue: App,
+    dossier: str,
+    *,
+    resultat: dict | None = None,
+    erreur: str | None = None,
+    repli: str | None = None,
+) -> int:
+    """Passe au worker (file `interactif`) ce que le `pilote` a pré-rempli, ou pourquoi il n'a
+    pas pu."""
+    tache = job_queue.configure_task(
+        name=NOM_TRAVAIL_PRE_REMPLISSAGE_FAIT,
+        queue=FILE_INTERACTIF,
+        lock=f"pre-remplissage:{dossier}",
+    )
+    if resultat is not None:
+        return await tache.defer_async(dossier=dossier, resultat=resultat, repli=repli)
+    return await tache.defer_async(dossier=dossier, erreur=erreur)
 
 
 async def mettre_en_file_fermeture_onglet(job_queue: App, onglet: str) -> int | None:

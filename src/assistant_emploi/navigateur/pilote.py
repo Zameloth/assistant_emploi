@@ -4,18 +4,25 @@
 import asyncio
 import logging
 import os
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from urllib.parse import urlsplit
 
 from procrastinate import App, BaseConnector, RetryStrategy
 
 from assistant_emploi.navigateur.port import AucunePageOuverte, Cdp, CdpIndisponible, OngletFerme
+from assistant_emploi.navigateur.pre_remplissage import (
+    AtsInconnu,
+    PreRemplissageRefuse,
+    ValeursDuDossier,
+)
 from assistant_emploi.travaux import (
     FILE_NAVIGATEUR,
     NOM_TRAVAIL_FERMER_ONGLET,
     NOM_TRAVAIL_LIRE_PAGE,
     NOM_TRAVAIL_OUVRIR_OFFRE,
+    NOM_TRAVAIL_PRE_REMPLIR,
     mettre_en_file_onglet_ouvert,
+    mettre_en_file_pre_remplissage_fait,
     mettre_en_file_questions_page,
 )
 
@@ -26,6 +33,13 @@ REPRISE_CDP = RetryStrategy(max_attempts=4, exponential_wait=5, retry_exceptions
 
 REPLI_ONGLET_FERME = "Onglet actif lu : l'onglet de cette Candidature est fermé."
 REPLI_SANS_ONGLET = "Onglet actif lu : aucun onglet n'a été ouvert pour cette Candidature."
+REPLI_REMPLI_ONGLET_FERME = "Onglet actif rempli : l'onglet de cette Candidature est fermé."
+REPLI_REMPLI_SANS_ONGLET = (
+    "Onglet actif rempli : aucun onglet n'a été ouvert pour cette Candidature."
+)
+ERREUR_ONGLET_PAS_WEB = "L'onglet de cette Candidature n'affiche pas de page web."
+ERREUR_AUCUNE_PAGE = "Aucune page web n'est ouverte dans le navigateur supervisé."
+ERREUR_CDP = "Le navigateur supervisé ne répond pas : réessayez dans un instant."
 
 
 class OrdreRefuse(ValueError):
@@ -72,32 +86,71 @@ def construire_app(connector: BaseConnector, cdp: Cdp) -> App:
             # Retenu en base par le worker : le lien survit à un redémarrage du pilote.
             await mettre_en_file_onglet_ouvert(app, dossier, nouveau)
 
+    async def sur_l_onglet[T](
+        dossier: str,
+        onglet: str | None,
+        agir: Callable[[str | None], Awaitable[T]],
+        *,
+        replis: tuple[str, str],
+        quoi: str,
+    ) -> tuple[T | None, str | None, str | None]:
+        """Fait `agir` sur l'onglet de la Candidature ; s'il n'y en a pas, ou s'il est fermé,
+        sur l'onglet actif, avec la raison du repli (`replis` : sans onglet, onglet fermé).
+        Renvoie le résultat, le repli, et à défaut le message d'échec pour Théo."""
+        sans_onglet, onglet_ferme = replis
+        onglet = ouverts.get(dossier, onglet)
+        repli = sans_onglet if onglet is None else None
+        try:
+            try:
+                return await agir(onglet), repli, None
+            except OngletFerme:
+                repli = onglet_ferme
+                return await agir(None), repli, None
+        except (PreRemplissageRefuse, AtsInconnu) as refus:
+            return None, None, str(refus)
+        except AucunePageOuverte:
+            pas_web = onglet is not None and repli is None
+            return None, None, ERREUR_ONGLET_PAS_WEB if pas_web else ERREUR_AUCUNE_PAGE
+        except CdpIndisponible as panne:
+            logger.warning("%s impossible : %s", quoi, panne)
+            return None, None, ERREUR_CDP
+
     @app.task(name=NOM_TRAVAIL_LIRE_PAGE)
     async def lire_page(dossier: str, onglet: str | None = None) -> None:
         # Sans reprise : Théo est devant la page et relance la lecture lui-même ; l'échec est
         # noté tout de suite dans son formulaire.
-        onglet = ouverts.get(dossier, onglet)
-        repli = REPLI_SANS_ONGLET if onglet is None else None
-        try:
-            try:
-                page = await cdp.lire_page(onglet)
-            except OngletFerme:
-                repli = REPLI_ONGLET_FERME
-                page = await cdp.lire_page()
-        except AucunePageOuverte:
-            if onglet is not None and repli is None:
-                erreur = "L'onglet de cette Candidature n'affiche pas de page web."
-            else:
-                erreur = "Aucune page web n'est ouverte dans le navigateur supervisé."
-        except CdpIndisponible as panne:
-            logger.warning("lecture de la page impossible : %s", panne)
-            erreur = "Le navigateur supervisé ne répond pas : réessayez dans un instant."
+        page, repli, erreur = await sur_l_onglet(
+            dossier,
+            onglet,
+            cdp.lire_page,
+            replis=(REPLI_SANS_ONGLET, REPLI_ONGLET_FERME),
+            quoi="lecture de la page",
+        )
+        if page is None:
+            await mettre_en_file_questions_page(app, dossier, erreur=erreur)
         else:
             await mettre_en_file_questions_page(
                 app, dossier, page=page.model_dump(mode="json"), repli=repli
             )
-            return
-        await mettre_en_file_questions_page(app, dossier, erreur=erreur)
+
+    @app.task(name=NOM_TRAVAIL_PRE_REMPLIR)
+    async def pre_remplir(dossier: str, valeurs: dict, onglet: str | None = None) -> None:
+        # Sans reprise, comme la lecture : Théo est devant la page. Jamais de soumission : le
+        # port ne fait que saisir, joindre et entourer les champs.
+        a_remplir = ValeursDuDossier.model_validate(valeurs)
+        resultat, repli, erreur = await sur_l_onglet(
+            dossier,
+            onglet,
+            lambda cible: cdp.pre_remplir(cible, a_remplir),
+            replis=(REPLI_REMPLI_SANS_ONGLET, REPLI_REMPLI_ONGLET_FERME),
+            quoi="pré-remplissage",
+        )
+        if resultat is None:
+            await mettre_en_file_pre_remplissage_fait(app, dossier, erreur=erreur)
+        else:
+            await mettre_en_file_pre_remplissage_fait(
+                app, dossier, resultat=resultat.model_dump(mode="json"), repli=repli
+            )
 
     @app.task(name=NOM_TRAVAIL_FERMER_ONGLET, retry=REPRISE_CDP)
     async def fermer_onglet(onglet: str) -> None:

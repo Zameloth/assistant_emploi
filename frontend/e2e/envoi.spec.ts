@@ -67,6 +67,7 @@ async function simulerApi(page: Page) {
     },
     lettre_en_texte: LETTRE,
     lecture_page: null,
+    pre_remplissage: null,
     questions: [
       {
         id: 1,

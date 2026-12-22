@@ -33,11 +33,14 @@ from assistant_emploi.exploitation.heartbeats import Heartbeats
 from assistant_emploi.horloge import PARIS, HorlogeReelle
 from assistant_emploi.llm.traces import traces_du_processus
 from assistant_emploi.navigateur.port import PageLue
+from assistant_emploi.navigateur.pre_remplissage import PreRemplissage
 from assistant_emploi.notifications.alerte import envoyer_alerte_immediate
 from assistant_emploi.notifications.reglages import depuis_reglages as push_depuis_reglages
 from assistant_emploi.redaction.formulaire import (
     enregistrer_lecture_page,
+    enregistrer_pre_remplissage,
     noter_echec_lecture_page,
+    noter_echec_pre_remplissage,
     oublier_onglet,
     precharger_depuis_l_ats,
     retenir_onglet,
@@ -60,6 +63,7 @@ from assistant_emploi.travaux import (
     NOM_TRAVAIL_GENERATION_DOSSIER,
     NOM_TRAVAIL_LECTURE_ALERTES,
     NOM_TRAVAIL_ONGLET_OUVERT,
+    NOM_TRAVAIL_PRE_REMPLISSAGE_FAIT,
     NOM_TRAVAIL_PRECHARGEMENT_QUESTIONS,
     NOM_TRAVAIL_QUESTIONS_PAGE,
     NOM_TRAVAIL_REGENERATION_DOSSIER,
@@ -341,6 +345,34 @@ def construire_app(
 
         for question_id in await asyncio.to_thread(enregistrer):
             await mettre_en_file_reponse(app, question_id)
+
+    @app.task(name=NOM_TRAVAIL_PRE_REMPLISSAGE_FAIT)
+    async def pre_remplissage_fait(
+        dossier: str,
+        resultat: dict | None = None,
+        erreur: str | None = None,
+        repli: str | None = None,
+    ) -> None:
+        """« Pré-remplir » (#95), après le `pilote` : note l'état de chaque champ, que la PWA
+        montre, ou pourquoi le pré-remplissage n'a pas eu lieu."""
+
+        def noter() -> None:
+            moment = processus.horloge_du_processus().maintenant()
+            with Session(get_engine()) as session, session.begin():
+                if resultat is None:
+                    noter_echec_pre_remplissage(
+                        session, dossier, erreur or "Pré-remplissage impossible.", moment=moment
+                    )
+                else:
+                    enregistrer_pre_remplissage(
+                        session,
+                        dossier,
+                        PreRemplissage.model_validate(resultat),
+                        moment=moment,
+                        repli=repli,
+                    )
+
+        await asyncio.to_thread(noter)
 
     @app.task(name=NOM_TRAVAIL_ONGLET_OUVERT)
     async def onglet_ouvert(dossier: str, onglet: str) -> None:
