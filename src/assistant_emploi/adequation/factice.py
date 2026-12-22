@@ -68,7 +68,7 @@ def evaluer_offre_fictive(
             champs={"titre": "Ingénieur data"},
             eliminations=[{"critere": "contrat", "motif": "stage"}] if elimination else [],
             etape_elimination=elimination,
-            version_prompt="adequation_complete.v1" if complete else None,
+            version_prompt="adequation_complete.v2" if complete else None,
             modele="factice" if complete else None,
             texte_complet=texte_complet if complete else None,
             langue="fr" if complete else None,

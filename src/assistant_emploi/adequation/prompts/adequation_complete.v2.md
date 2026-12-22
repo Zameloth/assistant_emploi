@@ -16,6 +16,8 @@ Les Critères pondérés :
 
 Le contrat et la langue sont notés par le code : ne les évalue pas.
 
+Les `criteres_eliminatoires` des Attentes sont appliqués par le code, pas par toi : ne t'en sers ni pour les Appréciations ni pour le Verdict. En particulier, `experience.minimum_eliminatoire_ans` élimine une Offre qui exige au moins ce nombre d'années d'expérience : c'est un plafond sur l'exigence de l'Offre, pas un minimum que le candidat attend d'elle. Une Offre qui demande moins d'années n'est pas un défaut ; juge `seniorite` seulement sur l'écart entre le niveau demandé et le Profil.
+
 Extrais aussi les Champs de l'Offre (`contrat`, `teletravail`, `region`, `experience_min_ans`), à null quand le texte ne les donne pas.
 
 Conclus par un Verdict : « postuler », « postuler_sous_condition » (en donnant la `condition`) ou « passer », et une `synthese` franche en deux ou trois phrases. Le score est calculé par le code, pas par toi.

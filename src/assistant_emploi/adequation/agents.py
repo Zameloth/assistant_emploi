@@ -26,7 +26,7 @@ class PromptsAdequation:
     def par_defaut(cls) -> "PromptsAdequation":
         return cls(
             pre_tri=Prompt.charger(DOSSIER_PROMPTS / "pre_tri.v1.md"),
-            complete=Prompt.charger(DOSSIER_PROMPTS / "adequation_complete.v1.md"),
+            complete=Prompt.charger(DOSSIER_PROMPTS / "adequation_complete.v2.md"),
         )
 
 
