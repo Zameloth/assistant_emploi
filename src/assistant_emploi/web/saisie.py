@@ -17,6 +17,7 @@ from assistant_emploi.collecte.service import InformationsManquantes
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_engine
 from assistant_emploi.llm import SocleLLM
+from assistant_emploi.redaction.donnees_personnelles import pseudonymes_des_reglages
 
 
 class ExtracteurDesReglages:
@@ -31,7 +32,11 @@ class ExtracteurDesReglages:
     async def extraire(self, texte: str, indices: IndicesPage | None = None) -> OffreExtraite:
         if self._extracteur is None:
             try:
-                socle = SocleLLM.depuis_reglages(self._settings, get_engine())
+                socle = SocleLLM.depuis_reglages(
+                    self._settings,
+                    get_engine(),
+                    pseudonymes=pseudonymes_des_reglages(self._settings),
+                )
             except ValueError as erreur:  # LLM_MODE sans clé ni cassettes
                 raise ExtractionIndisponible(f"LLM non configuré : {erreur}") from erreur
             self._extracteur = ExtracteurLLM(socle)

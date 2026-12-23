@@ -51,6 +51,7 @@ from assistant_emploi.depot.factice import depot_factice
 from assistant_emploi.depot.fichiers import Poids, load_golden_set
 from assistant_emploi.horloge import PARIS, HorlogeReglable
 from assistant_emploi.llm import Etage, JournalCouts, Prompt, SocleLLM
+from assistant_emploi.redaction.donnees_personnelles import pseudonymes_des_reglages
 from assistant_emploi.suivi.cache import mettre_a_jour_cache
 from assistant_emploi.travaux import NOM_TRAVAIL_ADEQUATION, mettre_en_file_adequation
 from assistant_emploi.worker.app import construire_app
@@ -564,7 +565,7 @@ def test_le_pipeline_de_production_envoie_l_effort_propre_de_l_adequation_a_l_et
         SocleLLM,
         "depuis_reglages",
         classmethod(
-            lambda cls, r, e: SocleLLM(
+            lambda cls, r, e, **_: SocleLLM(
                 modeles, JournalCouts(e), efforts={Etage.TRIAGE: r.llm_effort_triage}
             )
         ),
@@ -906,7 +907,9 @@ def _pipeline_sur_cassettes(engine, url_depot, registre_ats) -> PipelineAdequati
     reglages = _reglages_cassettes(url_depot)
     return PipelineAdequation(
         engine=engine,
-        socle=SocleLLM.depuis_reglages(reglages, engine),
+        socle=SocleLLM.depuis_reglages(
+            reglages, engine, pseudonymes=pseudonymes_des_reglages(reglages)
+        ),
         contexte=contexte_mcp(reglages),
         registre_ats=registre_ats,
         horloge=HorlogeReglable(INSTANT),
@@ -962,7 +965,10 @@ def test_deux_pre_tris_successifs_relisent_le_prefixe_mis_en_cache(engine, url_d
     """
     reglages = _reglages_cassettes(url_depot)
     contexte = asyncio.run(contexte_mcp(reglages).lire())
-    agent = SocleLLM.depuis_reglages(reglages, engine).agent(
+    socle = SocleLLM.depuis_reglages(
+        reglages, engine, pseudonymes=pseudonymes_des_reglages(reglages)
+    )
+    agent = socle.agent(
         PromptsAdequation.par_defaut().pre_tri,
         etage=Etage.TRIAGE,
         output_type=SortiePreTri,

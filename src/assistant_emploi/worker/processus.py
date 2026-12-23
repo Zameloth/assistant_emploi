@@ -20,6 +20,7 @@ from assistant_emploi.horloge import Horloge, HorlogeReelle
 from assistant_emploi.llm import SocleLLM
 from assistant_emploi.notifications.port import Push
 from assistant_emploi.notifications.reglages import depuis_reglages as push_depuis_reglages
+from assistant_emploi.redaction.donnees_personnelles import pseudonymes_du_depot
 
 
 class PushNonConfigure(RuntimeError):
@@ -50,7 +51,9 @@ def depot_du_processus() -> Depot:
 def socle_du_processus() -> SocleLLM:
     """Le Socle LLM du processus, d'après les réglages (`LLM_MODE`) : un seul pour tous les
     travaux et tâches du worker."""
-    return SocleLLM.depuis_reglages(Settings(), get_engine())
+    return SocleLLM.depuis_reglages(
+        Settings(), get_engine(), pseudonymes=pseudonymes_du_depot(depot_du_processus())
+    )
 
 
 @cache

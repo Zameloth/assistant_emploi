@@ -2,7 +2,10 @@
 
 Usage type :
 
-    socle = SocleLLM.depuis_reglages(Settings(), engine)
+    reglages = Settings()
+    socle = SocleLLM.depuis_reglages(
+        reglages, engine, pseudonymes=pseudonymes_des_reglages(reglages)
+    )  # redaction.donnees_personnelles : le fournisseur ne voit que des jetons
     agent = socle.agent(Prompt.charger(chemin), etage=Etage.TRIAGE, output_type=PreTri,
                         variables={"attentes": attentes})   # préfixe mis en cache
     resultat = await agent.run(texte_de_l_offre)            # contenu variable

@@ -3,7 +3,9 @@
 Elle s'appuie sur le même cœur (`ServiceDepot`) que l'API interne. Elle offre la lecture du
 Profil, des Fiches projet et des Attentes, et l'écriture des brouillons du Dossier de
 candidature, sans commit, avec leur compilation. Elle n'offre aucun outil de transition, de
-Label ni de commit.
+Label ni de commit, ni les coordonnées (#120) : le code les pose dans les templates et les
+formulaires, elles ne vont jamais chez le fournisseur LLM. Les descriptions des outils, qui
+partent avec eux, ne nomment personne.
 """
 
 from collections.abc import Iterator
@@ -16,7 +18,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel
 
 from assistant_emploi.depot.compilation import ResultatCompilation
-from assistant_emploi.depot.fichiers import Attentes, Coordonnees, SuiviCandidature
+from assistant_emploi.depot.fichiers import Attentes, SuiviCandidature
 from assistant_emploi.depot.port import CandidatureInconnue, EcritureRefusee
 from assistant_emploi.depot.service import ServiceDepot
 from assistant_emploi.texte import Langue
@@ -42,13 +44,8 @@ def creer_facade_mcp(service: ServiceDepot) -> MCPServer:
 
     @facade.tool()
     def lire_profil(langue: Literal["fr", "en"] = "fr") -> str:
-        """Le Profil de Théo : le contenu de son CV (compétences, expériences, formation)."""
+        """Le Profil du candidat : le contenu de son CV (compétences, expériences, formation)."""
         return service.profil(langue)
-
-    @facade.tool()
-    def lire_coordonnees() -> Coordonnees:
-        """Les coordonnées de Théo (`lettre_motivation/profil.tex`), pour un formulaire."""
-        return service.coordonnees()
 
     @facade.tool()
     def lister_fiches_projet() -> list[ResumeFicheProjet]:
@@ -65,7 +62,7 @@ def creer_facade_mcp(service: ServiceDepot) -> MCPServer:
 
     @facade.tool()
     def lire_attentes() -> Attentes:
-        """Les Attentes de Théo (`attentes.yaml`)."""
+        """Les Attentes du candidat (`attentes.yaml`)."""
         return service.attentes()
 
     @facade.tool()

@@ -48,6 +48,7 @@ from assistant_emploi.depot.port import (
     VarianteCv,
 )
 from assistant_emploi.depot.service import ServiceDepot
+from assistant_emploi.texte import Langue
 
 logger = logging.getLogger(__name__)
 
@@ -132,6 +133,10 @@ def create_app(service: ServiceDepot) -> FastAPI:
     @app.get("/coordonnees")
     def coordonnees() -> Coordonnees:
         return service.coordonnees()
+
+    @app.get("/profil/{langue}")
+    def profil(langue: Langue) -> str:
+        return service.profil(langue)
 
     @app.get("/fiches-projet")
     def fiches_projet() -> list[FicheProjet]:

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from assistant_emploi.horloge import PARIS, HorlogeReglable
 from assistant_emploi.messagerie.detection import detecter_transitions, lister_sans_suite
+from assistant_emploi.messagerie.factice import MessagerieFactice
 from assistant_emploi.messagerie.releve import relever
 from assistant_emploi.suivi.suggestions import lister_suggestions
 
@@ -72,6 +73,53 @@ def test_le_jeu_synthetique_donne_la_suggestion_attendue_pour_chaque_classe(
         datetime(2026, 12, 14, 11, 0, tzinfo=PARIS),
         "rh",
     )
+
+
+EMAIL_DU_RECRUTEUR = """\
+From: Claire Morel <claire.morel@recrutement-conseil.example.com>
+To: Camille Martin <camille.martin@example.com>
+Subject: Votre candidature
+Date: Wed, 09 Dec 2026 18:00:00 +0100
+Message-ID: <cabinet-002@recrutement-conseil.example.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Bonjour Camille,
+
+Je suis en charge du recrutement de l'Ingénieur BI de notre client Cobaltix. Avant de lui \
+transmettre votre dossier, pouvez-vous m'indiquer vos prétentions salariales ? Vous pouvez \
+aussi me joindre au 06 39 98 12 34.
+
+Cordialement,
+Claire Morel
++33 6 39 98 12 34
+"""
+"""Un email de recruteur nommé, d'un cabinet, avec son numéro : écrit ici plutôt que dans
+`fixtures/`, que le test anti-fuite garde sans numéro de téléphone (celui-ci est dans la
+plage que l'ARCEP réserve à la fiction, 06 39 98)."""
+
+
+def test_le_classement_n_envoie_ni_le_candidat_ni_le_nom_ou_le_numero_du_recruteur(
+    engine, depot, espion_sur_cassettes
+):
+    """Le domaine de l'expéditeur reste, et l'étage `triage` rattache toujours l'email à la
+    bonne Candidature (#120)."""
+    socle, recues = espion_sur_cassettes
+    horloge = HorlogeReglable(INSTANT)
+    boite = MessagerieFactice()
+    boite.deposer("INBOX", EMAIL_DU_RECRUTEUR.encode())
+    relever(boite, engine, horloge)
+
+    asyncio.run(detecter_transitions(depot, engine, socle, horloge))
+
+    with Session(engine) as session:
+        suggestions = lister_suggestions(session)
+    assert [(s.dossier, s.type) for s in suggestions] == [("Cobaltix_2026-11-03", "reponse")]
+    (requete,) = recues
+    assert "recrutement-conseil.example.com" in requete
+    for valeur in ("Camille", "Claire", "Morel", "claire.morel", "39 98", "6 39"):
+        assert valeur not in requete, valeur
 
 
 def test_la_ligne_d_une_candidature_sans_entreprise_connue_n_a_pas_de_separateur_vide():

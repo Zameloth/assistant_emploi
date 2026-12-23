@@ -3,7 +3,8 @@
     "tache": "classement_email",
     "version_prompt": "v1",
     "etage": "triage",
-    "modele": "anthropic/claude-haiku-5.5"
+    "modele": "anthropic/claude-haiku-5.5",
+    "effort": "low"
   },
   "requete": {
     "modele": "anthropic/claude-haiku-5.5",
@@ -20,7 +21,7 @@
         "parties": [
           {
             "type": "utilisateur",
-            "contenu": "Date du message : 2026-12-08T10:00+01:00\nExpéditeur : robin@brumeval.example.org\nObjet : Suite à votre candidature - Data Analyst\nCandidature rattachée : Brumeval_2026-11-02 | Brumeval | Data Analyst\n\nCorps :\nBonjour,\n\nNous vous remercions de l'intérêt porté à notre offre de Data Analyst. Après étude de votre dossier, nous sommes au regret de ne pas pouvoir donner suite à votre candidature.\n\nNous vous souhaitons plein succès dans vos recherches.\n\nRobin Lambert, Recrutement\n"
+            "contenu": "Date du message : 2026-12-08T10:00+01:00\nExpéditeur : [[EXPEDITEUR]]@brumeval.example.org\nObjet : Suite à votre candidature - Data Analyst\nCandidature rattachée : Brumeval_2026-11-02 | Brumeval | Data Analyst\n\nCorps :\nBonjour,\n\nNous vous remercions de l'intérêt porté à notre offre de Data Analyst. Après étude de votre dossier, nous sommes au regret de ne pas pouvoir donner suite à votre candidature.\n\nNous vous souhaitons plein succès dans vos recherches.\n\n[[RECRUTEUR]] [[RECRUTEUR]], Recrutement\n"
           }
         ]
       }
@@ -106,7 +107,7 @@
       }
     ],
     "usage": {
-      "input_tokens": 1572,
+      "input_tokens": 1599,
       "cache_write_tokens": 1350,
       "cache_write_1h_tokens": 0,
       "cache_read_tokens": 0,
@@ -125,21 +126,20 @@
     },
     "model_name": "anthropic/claude-haiku-5.5",
     "model_id": null,
-    "timestamp": "2026-12-06T20:38:49.204203Z",
+    "timestamp": "2026-12-23T19:29:36.775717Z",
     "kind": "response",
     "provider_name": "openrouter",
     "provider_url": "https://openrouter.ai/api/v1",
     "canonical_system": null,
     "provider_details": {
       "finish_reason": "end_turn",
-      "downstream_provider": "Anthropic",
-      "cost": 0.00020845,
-      "upstream_inference_cost": 0.00020845,
-      "upstream_inference_prompt_cost": 0.00019095,
+      "downstream_provider": "Google",
+      "cost": 0.00021115,
+      "upstream_inference_cost": 0.00021115,
+      "upstream_inference_prompt_cost": 0.00019365,
       "upstream_inference_completions_cost": 1.75e-05,
       "is_byok": false,
-      "service_tier": "default",
-      "timestamp": "2026-12-06T20:38:47Z"
+      "timestamp": "2026-12-23T19:29:35Z"
     },
     "provider_response_id": null,
     "finish_reason": "stop",

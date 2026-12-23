@@ -84,6 +84,9 @@ class ClientDepot:
     def coordonnees(self) -> Coordonnees:
         return self._lire(Coordonnees, "/coordonnees")
 
+    def profil(self, langue: Langue = "fr") -> str:
+        return self._lire(str, f"/profil/{langue}")
+
     def fiches_projet(self) -> list[FicheProjet]:
         return self._lire(list[FicheProjet], "/fiches-projet")
 

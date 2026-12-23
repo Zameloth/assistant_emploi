@@ -365,7 +365,7 @@ def test_l_agent_de_test_tourne_sur_cassette_sans_cle(engine, monkeypatch):
     monkeypatch.setenv("LLM_MODE", "cassette")
     monkeypatch.setenv("LLM_CASSETTES", str(FIXTURES / "cassettes"))
     monkeypatch.setenv("LLM_MODELE_TRIAGE", "fournisseur/modele-triage")
-    socle = SocleLLM.depuis_reglages(Settings(_env_file=None), engine)
+    socle = SocleLLM.depuis_reglages(Settings(_env_file=None), engine, pseudonymes=None)
 
     agent = socle.agent(
         Prompt.charger(FIXTURES / "prompts" / "agent_de_test.v1.md"),
@@ -388,7 +388,7 @@ def test_un_mode_payant_sans_cle_openrouter_echoue_au_demarrage(engine, monkeypa
     monkeypatch.setenv("LLM_MODE", mode)
 
     with pytest.raises(ValueError, match="OPENROUTER_API_KEY"):
-        SocleLLM.depuis_reglages(Settings(_env_file=None), engine)
+        SocleLLM.depuis_reglages(Settings(_env_file=None), engine, pseudonymes=None)
 
 
 def test_un_dossier_de_cassettes_vide_vaut_non_renseigne(monkeypatch):
@@ -411,14 +411,14 @@ def test_un_mode_a_cassettes_sans_dossier_echoue_au_demarrage(engine, monkeypatc
     monkeypatch.setenv("LLM_MODE", mode)
 
     with pytest.raises(ValueError, match="LLM_CASSETTES"):
-        SocleLLM.depuis_reglages(Settings(_env_file=None), engine)
+        SocleLLM.depuis_reglages(Settings(_env_file=None), engine, pseudonymes=None)
 
 
 def test_en_mode_reel_l_agent_vise_le_modele_openrouter_de_l_etage(engine, monkeypatch):
     monkeypatch.setenv("LLM_MODE", "reel")
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
     monkeypatch.setenv("LLM_MODELE_REDACTION", "fournisseur/modele-redaction")
-    socle = SocleLLM.depuis_reglages(Settings(_env_file=None), engine)
+    socle = SocleLLM.depuis_reglages(Settings(_env_file=None), engine, pseudonymes=None)
 
     agent = socle.agent(PROMPT, etage=Etage.REDACTION, variables={"attentes": ""})
 
@@ -491,26 +491,44 @@ def test_openrouter_route_chaque_etage_vers_ses_fournisseurs_pour_relire_le_cach
         PROMPT, etage=Etage.TRIAGE, variables={"attentes": ""}
     ).run_sync("Offre")
 
-    assert corps[0]["provider"] == {"order": ["fournisseur", "secours"], "allow_fallbacks": False}
+    assert corps[0]["provider"] == {
+        "order": ["fournisseur", "secours"],
+        "allow_fallbacks": False,
+        "data_collection": "deny",
+        "zdr": True,
+    }
 
 
-def test_par_defaut_un_etage_est_route_vers_le_fournisseur_d_origine_de_son_modele(
+def test_par_defaut_un_modele_claude_est_route_vers_vertex_puis_bedrock_sans_retention(
     engine, monkeypatch
 ):
+    """Anthropic en direct n'est pas ZDR chez OpenRouter : Vertex et Bedrock le sont (ADR 0005)."""
     monkeypatch.setenv("LLM_MODE", "reel")
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
     monkeypatch.setenv("LLM_MODELE_TRIAGE", "anthropic/claude-haiku-5.5")
     monkeypatch.setenv("LLM_FOURNISSEURS_REDACTION", '["azure", "anthropic"]')
-    socle = SocleLLM.depuis_reglages(Settings(_env_file=None), engine)
+    socle = SocleLLM.depuis_reglages(Settings(_env_file=None), engine, pseudonymes=None)
 
     triage = socle.agent(PROMPT, etage=Etage.TRIAGE, variables={"attentes": ""})
     redaction = socle.agent(PROMPT, etage=Etage.REDACTION, variables={"attentes": ""})
 
     assert triage.model.settings["openrouter_provider"] == {
-        "order": ["anthropic"],
+        "order": ["google-vertex", "amazon-bedrock"],
         "allow_fallbacks": True,
+        "data_collection": "deny",
+        "zdr": True,
     }
     assert redaction.model.settings["openrouter_provider"]["order"] == ["azure", "anthropic"]
+    assert redaction.model.settings["openrouter_provider"]["zdr"] is True
+
+
+def test_par_defaut_un_autre_modele_est_route_vers_son_fournisseur_d_origine(engine):
+    reel = OpenRouter("sk-or-test", {Etage.TRIAGE: "deepseek/deepseek-v4.1-flash"})
+
+    reglages = reel.modele(Etage.TRIAGE, PROMPT).settings["openrouter_provider"]
+
+    assert reglages["order"] == ["deepseek"]
+    assert reglages["data_collection"] == "deny" and reglages["zdr"] is True
 
 
 class _ModelesAvecIdentifiant:

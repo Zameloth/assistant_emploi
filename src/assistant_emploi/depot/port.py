@@ -230,6 +230,10 @@ class Depot(Protocol):
 
     def coordonnees(self) -> Coordonnees: ...
 
+    def profil(self, langue: Langue = "fr") -> str:
+        """Le Profil : le contenu du CV dans la langue demandée."""
+        ...
+
     def ajouter_interdit_stylistique(self, interdit: str) -> bool:
         """Ajoute l'interdit en dernière puce des interdits stylistiques du `CLAUDE.md`, en un
         commit : la proposition d'un Tour de relecture que Théo accepte (#61). Faux (sans

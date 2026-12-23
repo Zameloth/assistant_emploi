@@ -8,6 +8,7 @@ sortie typée. Le bout en bout sur cassettes est dans `test_redaction_generation
 import asyncio
 import os
 import shutil
+import subprocess
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -46,6 +47,7 @@ from assistant_emploi.llm import Etage, JournalCouts, Prompt, SocleLLM, traces_d
 from assistant_emploi.notifications.factice import PushFactice
 from assistant_emploi.notifications.port import Destinataire
 from assistant_emploi.notifications.service import abonner
+from assistant_emploi.redaction.donnees_personnelles import pseudonymes_des_reglages
 from assistant_emploi.redaction.dossier import inscrire_je_postule, lire_dossier
 from assistant_emploi.redaction.generation import (
     AdequationEnAttente,
@@ -1017,7 +1019,9 @@ def _generateur_sur_cassettes(engine, service, url_service) -> GenerateurDossier
     )
     return GenerateurDossier(
         engine=engine,
-        socle=SocleLLM.depuis_reglages(reglages, engine),
+        socle=SocleLLM.depuis_reglages(
+            reglages, engine, pseudonymes=pseudonymes_des_reglages(reglages)
+        ),
         depot=service,
         toolset=toolset_redaction(reglages),
         horloge=HorlogeReglable(PRET),
@@ -1058,6 +1062,15 @@ def test_de_bout_en_bout_deux_pdf_compiles_passent_les_verifications_sans_touche
     assert lu.modele == "anthropic/claude-sonnet-5.5"
     assert lu.premier_jet.motivation and lu.premier_jet.cvaccroche and lu.premier_jet.jobtitle
     assert lu.premier_jet.motivation in brouillons.lettre.tex
+    # Pseudonymisation (#120) : aucune requête n'a porté le persona, mais les brouillons
+    # compilés portent ses vraies coordonnées, posées par les templates.
+    assert "[[" not in brouillons.lettre.tex + brouillons.cv.tex
+    if shutil.which("pdftotext"):
+        for brouillon in (brouillons.cv, brouillons.lettre):
+            texte = subprocess.run(
+                ["pdftotext", str(clone / brouillon.pdf), "-"], capture_output=True, text=True
+            ).stdout.lower()
+            assert "camille martin" in texte and "camille.martin@example.com" in texte
     assert lu.passe.affirmations, "la Passe de vérification a suivi la génération"
 
 

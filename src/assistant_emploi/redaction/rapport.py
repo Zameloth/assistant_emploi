@@ -26,6 +26,9 @@ class CheckId(StrEnum):
     CONCLUSION = "conclusion"
     LONGUEUR_REPONSE = "longueur_reponse"
     """La Réponse à une Question de formulaire tient dans la limite de caractères du champ."""
+    JETONS = "jetons"
+    """Aucun jeton de pseudonymisation (`[[NOM]]`…) ne reste : le modèle n'en a ni inventé ni
+    abîmé (#120)."""
 
 
 class CheckStatus(StrEnum):

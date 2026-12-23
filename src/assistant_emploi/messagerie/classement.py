@@ -1,6 +1,15 @@
 """Le classement d'un email reçu par l'étage `triage` : ce qu'il annonce, et à quelle
-Candidature il se rapporte quand les règles de rattachement ne l'ont pas dit."""
+Candidature il se rapporte quand les règles de rattachement ne l'ont pas dit.
 
+Le recruteur est pseudonymisé avant l'appel (#120) : la partie locale de l'adresse de
+l'expéditeur devient `[[EXPEDITEUR]]` (le domaine reste, il sert au rattachement), son nom dans
+l'objet et le corps `[[RECRUTEUR]]`, les numéros de téléphone `[[NUMERO]]`. Le nom n'est connu
+que par la partie locale (`robin.lambert@…`) : une adresse générique (`rh@…`) ne nomme
+personne, et un nom qui n'apparaît que dans la signature d'une adresse générique reste en clair.
+Le nom du candidat, lui, est masqué par le Socle LLM.
+"""
+
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -82,6 +91,51 @@ class ClasseurEmail:
         )
 
 
+LOCAUX_GENERIQUES = frozenset(
+    {
+        "candidat", "candidature", "candidatures", "careers", "carrieres", "carriere", "contact",
+        "emploi", "equipe", "hello", "hr", "info", "jobs", "mail", "noreply", "notification",
+        "notifications", "paie", "people", "recrutement", "recruiting", "recruitment", "rh",
+        "talent", "talents", "team", "cabinet", "reply", "no", "ne", "pas", "repondre", "service",
+    }
+)  # fmt: skip
+"""Les morceaux d'une partie locale d'adresse qui ne sont pas un nom de personne."""
+
+_NUMERO = re.compile(
+    r"(?<![\w+])(?:\+\d{2}\s?(?:\(0\)\s?)?\d|0\d)(?:[\s.\-]?\d{2}){4}(?!\d)"
+    r"|(?<![\w+])\+\d{1,3}(?:[\s.\-]?\d){8,12}(?!\d)"
+)
+
+
+def pseudonymiser_le_recruteur(expediteur: str, *textes: str) -> tuple[str, ...]:
+    """L'expéditeur, puis chaque texte (l'objet, le corps), sans le nom ni le numéro du
+    recruteur ; le domaine reste."""
+    local, arobase, domaine = expediteur.rpartition("@")
+    if not arobase:
+        local, domaine = expediteur, ""
+    morceaux_du_domaine = {m for m in re.split(r"[.\-]", domaine.lower()) if m}
+    noms = [
+        morceau
+        for morceau in re.split(r"[._\-+\d]+", local.lower())
+        if len(morceau) >= 3
+        and morceau not in LOCAUX_GENERIQUES
+        and morceau not in morceaux_du_domaine
+    ]
+    expediteur_masque = f"[[EXPEDITEUR]]@{domaine}" if noms and domaine else expediteur
+    return (expediteur_masque, *(_sans_recruteur(texte, noms) for texte in textes))
+
+
+def _sans_recruteur(texte: str, noms: list[str]) -> str:
+    if noms:
+        alternatives = "|".join(re.escape(n) for n in sorted(noms, key=len, reverse=True))
+        nom = re.compile(rf"(?<!\w)(?i:{alternatives})(?!\w)")
+        texte = nom.sub("[[RECRUTEUR]]", texte)
+        # Le nom de famille qui suit le prénom (« Robin Lambert »), absent de l'adresse.
+        suivant = re.compile(r"(\[\[RECRUTEUR\]\])[ \t]+(?!\[\[)[A-ZÀ-Ý][\w'\-]+")
+        texte = suivant.sub(r"\1 [[RECRUTEUR]]", texte)
+    return _NUMERO.sub("[[NUMERO]]", texte)
+
+
 def _ligne(candidature: CandidatureVisee) -> str:
     morceaux = (candidature.dossier, candidature.entreprise, candidature.intitule)
     return " | ".join(m for m in morceaux if m)
@@ -95,6 +149,7 @@ def _message(
     rattachee: CandidatureVisee | None,
     possibles: list[CandidatureVisee],
 ) -> str:
+    expediteur, objet, corps = pseudonymiser_le_recruteur(expediteur, objet, corps[:CORPS_MAX])
     if rattachee is not None:
         cible = f"Candidature rattachée : {_ligne(rattachee)}"
     else:
@@ -105,5 +160,5 @@ def _message(
         f"Expéditeur : {expediteur}\n"
         f"Objet : {objet}\n"
         f"{cible}\n\n"
-        f"Corps :\n{corps[:CORPS_MAX]}"
+        f"Corps :\n{corps}"
     )

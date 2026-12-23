@@ -14,6 +14,7 @@ from assistant_emploi.adequation.citations import citations_introuvables
 from assistant_emploi.depot.brouillons import MACROS_CV, MACROS_LETTRE, MACROS_LETTRE_JUSTIFIEES
 from assistant_emploi.depot.compilation import ResultatCompilation
 from assistant_emploi.depot.fichiers import TemplateLettre
+from assistant_emploi.llm.pseudonymes import JETON_RESTANT
 from assistant_emploi.redaction.coherence import (
     entreprise_coherente,
     entreprise_de_remplacement,
@@ -92,6 +93,7 @@ def verifier_redaction(
             _tirets(textes),
             _listes(textes),
             _conclusion(entree, analyses),
+            _jetons(textes),
         ],
     )
 
@@ -102,6 +104,7 @@ CHECKS_D_UNE_REPONSE = (
     CheckId.TIRETS,
     CheckId.LISTES,
     CheckId.LONGUEUR_REPONSE,
+    CheckId.JETONS,
 )
 """Les vérifications déterministes d'une Réponse, dans l'ordre du rapport."""
 
@@ -133,6 +136,7 @@ def verifier_texte_libre(
             _tirets(textes),
             _listes(textes),
             _longueur_reponse(texte, limite),
+            _jetons(textes),
         ],
     )
 
@@ -522,6 +526,21 @@ def _tirets(textes: list[TexteAgent]) -> Check:
                 )
             )
     return _check(CheckId.TIRETS, details)
+
+
+def _jetons(textes: list[TexteAgent]) -> Check:
+    details = [
+        Detail(
+            code="jeton_restant",
+            message=f"Jeton « {trouve.group()} » resté dans le texte : le remplacer par la "
+            "vraie valeur, ou réécrire la phrase.",
+            extrait=trouve.group(),
+            **texte.localisation(),
+        )
+        for texte in textes
+        for trouve in JETON_RESTANT.finditer(texte.valeur)
+    ]
+    return _check(CheckId.JETONS, details)
 
 
 def _listes(textes: list[TexteAgent]) -> Check:

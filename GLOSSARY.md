@@ -113,6 +113,10 @@ _Avoid_: bug, dérive (désigne un changement des Offres, pas de l'assistant)
 Ce que Théo sait faire et a fait : expériences, projets, compétences, tels que décrits dans le Dépôt emploi.
 _Avoid_: CV (le CV est un rendu du Profil)
 
+**Pseudonymisation**:
+Le remplacement, avant tout appel au LLM, de ce qui ne sert pas au jugement (nom, prénom, coordonnées, date de naissance, nationalité, situation familiale, âge de Théo ; nom et numéro d'un recruteur) par un **jeton** (`[[PRENOM]]`), et le retour aux vraies valeurs dans ce que le modèle rend (ADR 0005). Les écoles, les entreprises, les dates d'expérience et la ville restent en clair.
+_Avoid_: anonymisation (la correspondance est gardée), masquage seul
+
 **Fiche projet**:
 La description factuelle d'un projet ou d'une expérience dans le Dépôt emploi, qui fait référence pour ce que Théo peut affirmer et ce qu'il ne faut pas survendre.
 _Avoid_: fiche, note projet

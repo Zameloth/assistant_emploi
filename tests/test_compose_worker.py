@@ -72,7 +72,7 @@ def test_le_worker_recoit_de_l_environnement_ce_qu_il_faut_pour_construire_le_so
     assert reglages.llm_mode == "reel"
     assert reglages.openrouter_api_key.get_secret_value() == "cle-factice"
     assert reglages.llm_etage_adequation == "redaction"
-    SocleLLM.depuis_reglages(reglages, engine)  # ne lève pas
+    SocleLLM.depuis_reglages(reglages, engine, pseudonymes=None)  # ne lève pas
 
 
 def test_un_effort_d_adequation_vide_dans_l_environnement_vaut_none(monkeypatch):

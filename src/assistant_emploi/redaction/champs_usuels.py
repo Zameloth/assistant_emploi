@@ -38,18 +38,18 @@ class ChampsUsuels(BaseModel):
 def champs_usuels(coordonnees: Coordonnees, attentes: Attentes) -> ChampsUsuels:
     """Les valeurs de `profil.tex` sont du LaTeX (`~`, accents en commandes) : elles sont
     rendues en texte, prêtes à coller."""
-    nom_complet = _texte(coordonnees.nom)
+    nom_complet = texte_de_macro(coordonnees.nom)
     prenom, _, nom = (nom_complet or "").partition(" ")
     mobilite = attentes.mobilite
     return ChampsUsuels(
         nom_complet=nom_complet,
         prenom=prenom or None,
         nom=nom.strip() or None,
-        email=_texte(coordonnees.email),
-        telephone=_texte(coordonnees.telephone),
-        linkedin=_url("linkedin", _texte(coordonnees.linkedin)),
-        github=_url("github", _texte(coordonnees.github)),
-        ville=_texte(coordonnees.ville),
+        email=texte_de_macro(coordonnees.email),
+        telephone=texte_de_macro(coordonnees.telephone),
+        linkedin=_url("linkedin", texte_de_macro(coordonnees.linkedin)),
+        github=_url("github", texte_de_macro(coordonnees.github)),
+        ville=texte_de_macro(coordonnees.ville),
         disponibilite=attentes.disponibilite,
         mobilite=f"{mobilite.domicile}, {mobilite.trajet_max_minutes} min de trajet au plus",
     )
@@ -59,7 +59,7 @@ _ACCENT = re.compile(r"\\(?P<accent>[`'^\"~]|c\s)\s*\{?(?P<lettre>[A-Za-z])\}?")
 _DIACRITIQUES = {"`": "\u0300", "'": "\u0301", "^": "\u0302", '"': "\u0308", "~": "\u0303"}
 
 
-def _texte(valeur: str | None) -> str | None:
+def texte_de_macro(valeur: str | None) -> str | None:
     """Les accents LaTeX (`\\'E`, `\\c{c}`) en lettres accentuées, `~` en espace."""
     if valeur is None:
         return None

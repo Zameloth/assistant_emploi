@@ -19,6 +19,7 @@ from assistant_emploi.llm.couts import JournalCouts, Tokens
 from assistant_emploi.llm.openrouter import OpenRouter
 from assistant_emploi.llm.ports import Appel, Etage, SourceModeles
 from assistant_emploi.llm.prompts import Prompt
+from assistant_emploi.llm.pseudonymes import ModelePseudonymise, SourcePseudonymes
 from assistant_emploi.llm.traces import (
     annoter_cout,
     annoter_effort_inconnu,
@@ -125,6 +126,11 @@ class SocleLLM:
     Chaque appel du modèle est journalisé avec son coût, par étage et par tâche (le nom du
     prompt). Chaque trace porte la tâche, la version du prompt, l'étage et le modèle ; l'export
     des traces se règle une fois par processus (`traces_du_processus`).
+
+    Avec `pseudonymes`, le fournisseur ne reçoit que des jetons à la place des données
+    personnelles du candidat, et l'agent reçoit les vraies valeurs (`ModelePseudonymise`, #120).
+    Les traces Langfuse, prises autour de l'agent, gardent les vraies valeurs : elles restent
+    sur le tailnet (ADR 0004).
     """
 
     def __init__(
@@ -133,23 +139,34 @@ class SocleLLM:
         couts: JournalCouts,
         *,
         efforts: Mapping[Etage, Effort] | None = None,
+        pseudonymes: SourcePseudonymes | None = None,
     ):
         for effort in (efforts or {}).values():
             _verifier_effort_autorise(effort)
         self._modeles = modeles
         self._couts = couts
         self._efforts = dict(efforts or {})
+        self._pseudonymes = pseudonymes
 
     @classmethod
-    def depuis_reglages(cls, reglages: Settings, engine: Engine) -> "SocleLLM":
-        """Assemble le socle selon `LLM_MODE` : `reel`, `cassette` (sans clé), `enregistrement`."""
+    def depuis_reglages(
+        cls, reglages: Settings, engine: Engine, *, pseudonymes: SourcePseudonymes | None
+    ) -> "SocleLLM":
+        """Assemble le socle selon `LLM_MODE` : `reel`, `cassette` (sans clé), `enregistrement`.
+
+        `pseudonymes` est obligatoire, pour qu'aucun appelant n'oublie la pseudonymisation :
+        en production, `redaction.donnees_personnelles.pseudonymes_des_reglages(reglages)` (ou
+        `pseudonymes_du_depot(depot)` avec le Dépôt du processus) ; `None` seulement là où
+        aucune donnée personnelle ne part (un test).
+        """
         return cls(
-            modeles=_source_modeles(reglages),
+            modeles=source_modeles(reglages),
             couts=JournalCouts(engine),
             efforts={
                 Etage.TRIAGE: reglages.llm_effort_triage,
                 Etage.REDACTION: reglages.llm_effort_redaction,
             },
+            pseudonymes=pseudonymes,
         )
 
     def nom_du_modele(self, prompt: Prompt, *, etage: Etage) -> str:
@@ -197,7 +214,9 @@ class SocleLLM:
             modele=source.model_name,
             effort=effort,
         )
-        modele = _ModeleJournalise(source, appel=appel, couts=self._couts, offre_id=offre_id)
+        modele: Model = _ModeleJournalise(source, appel=appel, couts=self._couts, offre_id=offre_id)
+        if self._pseudonymes is not None:
+            modele = ModelePseudonymise(modele, self._pseudonymes)
         if cache_prefixe if cache_prefixe is not None else etage == Etage.TRIAGE:
             reglages["cache"] = {"messages": False}
         return Agent(
@@ -210,7 +229,7 @@ class SocleLLM:
         )
 
 
-def _source_modeles(reglages: Settings) -> SourceModeles:
+def source_modeles(reglages: Settings) -> SourceModeles:
     modeles = {
         Etage.TRIAGE: reglages.llm_modele_triage,
         Etage.REDACTION: reglages.llm_modele_redaction,

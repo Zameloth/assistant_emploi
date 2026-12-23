@@ -251,6 +251,7 @@ def test_la_reponse_passe_par_les_memes_garde_fous_que_la_lettre(poser, generate
         "tirets": "echec",
         "listes": "ok",
         "longueur_reponse": "ok",
+        "jetons": "ok",
     }
     [verifie] = modele.verifie
     assert f"[texte_libre/reponse_{question_id}]" in verifie and avec_tiret in verifie

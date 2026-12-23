@@ -1231,7 +1231,7 @@ export interface components {
          * @description Identifiants stables des vérifications : l'API et l'écran de Relecture s'y réfèrent.
          * @enum {string}
          */
-        CheckId: "compilation" | "une_page" | "macros_autorisees" | "fiches_citees" | "termes_interdits" | "entreprise_poste" | "langue" | "longueur_motivation" | "tirets" | "listes" | "conclusion" | "longueur_reponse";
+        CheckId: "compilation" | "une_page" | "macros_autorisees" | "fiches_citees" | "termes_interdits" | "entreprise_poste" | "langue" | "longueur_motivation" | "tirets" | "listes" | "conclusion" | "longueur_reponse" | "jetons";
         /**
          * CheckStatus
          * @enum {string}

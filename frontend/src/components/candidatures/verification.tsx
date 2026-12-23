@@ -35,6 +35,7 @@ export const LIBELLES_CHECK: Record<Check["id"], string> = {
   listes: "Listes",
   conclusion: "Conclusion",
   longueur_reponse: "Longueur de la Réponse",
+  jetons: "Jetons de pseudonymisation",
 };
 
 const LIBELLES_STATUT: Record<Signalement["statut"], string> = {

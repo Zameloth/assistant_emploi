@@ -46,12 +46,15 @@ from assistant_emploi.evaluation.metriques import (
 from assistant_emploi.horloge import Horloge, HorlogeReelle
 from assistant_emploi.llm import JournalCouts, SocleLLM
 from assistant_emploi.llm.traces import identifiant_de_trace, propager_attributs, span_de_tache
+from assistant_emploi.redaction.donnees_personnelles import pseudonymes_des_reglages
 
 FabriqueSocle = Callable[[Engine, Settings], SocleLLM]
 
 
 def _socle_de_production(engine: Engine, reglages: Settings) -> SocleLLM:
-    return SocleLLM.depuis_reglages(reglages, engine)
+    return SocleLLM.depuis_reglages(
+        reglages, engine, pseudonymes=pseudonymes_des_reglages(reglages)
+    )
 
 
 @dataclass(frozen=True)

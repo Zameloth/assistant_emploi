@@ -62,6 +62,7 @@ from assistant_emploi.evaluation.metriques_redaction import (
 from assistant_emploi.llm import Etage, JournalCouts, SocleLLM, traces_du_processus
 from assistant_emploi.llm.notation_langfuse import ScoresRefuses, client_langfuse, poster_les_scores
 from assistant_emploi.llm.traces import identifiant_de_trace, propager_attributs, span_de_tache
+from assistant_emploi.redaction.donnees_personnelles import pseudonymes_des_reglages
 from assistant_emploi.redaction.passe import PasseDeVerification
 from assistant_emploi.redaction.rapport import RapportPasse
 
@@ -71,7 +72,9 @@ FabriqueSocle = Callable[[Engine, Settings], SocleLLM]
 
 
 def _socle_de_production(engine: Engine, reglages: Settings) -> SocleLLM:
-    return SocleLLM.depuis_reglages(reglages, engine)
+    return SocleLLM.depuis_reglages(
+        reglages, engine, pseudonymes=pseudonymes_des_reglages(reglages)
+    )
 
 
 def id_item_piege(piege: LettrePiegee) -> str:

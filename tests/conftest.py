@@ -13,6 +13,7 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 from procrastinate import App
 from procrastinate.testing import InMemoryConnector
+from pydantic_ai.models.wrapper import WrapperModel
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
@@ -20,9 +21,14 @@ from assistant_emploi.adequation.factice import evaluer_offre_fictive
 from assistant_emploi.collecte.alertes.liens import LiensDeSuiviFactice
 from assistant_emploi.config import Settings
 from assistant_emploi.depot.api import create_app as create_app_depot
+from assistant_emploi.depot.brouillons import prefixe_contenu
 from assistant_emploi.depot.client import ClientDepot
 from assistant_emploi.depot.factice import depot_factice
-from assistant_emploi.llm import SocleLLM
+from assistant_emploi.depot.fichiers import load_coordonnees, load_profil
+from assistant_emploi.llm import Etage, JournalCouts, SocleLLM
+from assistant_emploi.llm.pseudonymes import Pseudonymes
+from assistant_emploi.llm.socle import source_modeles
+from assistant_emploi.redaction.donnees_personnelles import donnees_personnelles
 from assistant_emploi.web.app import create_app
 
 RACINE = Path(__file__).resolve().parents[1]
@@ -175,21 +181,79 @@ def url_depot(persona, tmp_path, servir_depot):
 CASSETTES = RACINE / "tests" / "fixtures" / "llm" / "cassettes"
 
 
-@pytest.fixture
-def socle_sur_cassettes(engine):
-    """Le Socle LLM de production, sur les cassettes du dépôt. `ENREGISTRER_CASSETTES=1` (avec
-    `OPENROUTER_API_KEY`) enregistre les cassettes manquantes par de vrais appels OpenRouter."""
+def _reglages_cassettes() -> Settings:
     mode = "enregistrement" if os.environ.get("ENREGISTRER_CASSETTES") == "1" else "cassette"
     # Effort fixé : les cassettes sont enregistrées à `low`, un LLM_EFFORT_* du shell n'y change
     # rien.
-    reglages = Settings(
+    return Settings(
         _env_file=None,
         llm_mode=mode,
         llm_cassettes=CASSETTES,
         llm_effort_triage="low",
         llm_effort_redaction="low",
     )
-    return SocleLLM.depuis_reglages(reglages, engine)
+
+
+@pytest.fixture
+def socle_sur_cassettes(engine):
+    """Le Socle LLM de production, sur les cassettes du dépôt, pseudonymisé pour le persona.
+    `ENREGISTRER_CASSETTES=1` (avec `OPENROUTER_API_KEY`) enregistre les cassettes manquantes
+    par de vrais appels OpenRouter."""
+    return SocleLLM.depuis_reglages(
+        _reglages_cassettes(), engine, pseudonymes=pseudonymes_du_persona
+    )
+
+
+class _ModeleEspion(WrapperModel):
+    def __init__(self, modele, recues: list[str]):
+        super().__init__(modele)
+        self._recues = recues
+
+    async def request(self, messages, model_settings, model_request_parameters):
+        self._recues.append(f"{messages!r}\n{model_request_parameters!r}")
+        return await super().request(messages, model_settings, model_request_parameters)
+
+
+class _ModelesEspions:
+    def __init__(self, source, recues: list[str]):
+        self._source = source
+        self._recues = recues
+
+    def modele(self, etage, prompt):
+        return _ModeleEspion(self._source.modele(etage, prompt), self._recues)
+
+
+@pytest.fixture
+def espion_sur_cassettes(engine):
+    """`socle_sur_cassettes`, et la liste de ce que chaque requête envoie au fournisseur
+    (messages, instructions, outils), après pseudonymisation."""
+    reglages = _reglages_cassettes()
+    recues: list[str] = []
+    socle = SocleLLM(
+        _ModelesEspions(source_modeles(reglages), recues),
+        JournalCouts(engine),
+        efforts={Etage.TRIAGE: "low", Etage.REDACTION: "low"},
+        pseudonymes=pseudonymes_du_persona,
+    )
+    return socle, recues
+
+
+class _DepotDuPersona:
+    """Ce que la pseudonymisation lit du Dépôt, pris directement dans les fichiers du persona."""
+
+    def __init__(self, racine: Path):
+        self._racine = racine
+
+    def coordonnees(self):
+        return load_coordonnees(self._racine / "lettre_motivation" / "profil.tex")
+
+    def profil(self, langue: str = "fr") -> str:
+        return load_profil(self._racine / "cv" / f"{prefixe_contenu(langue)}.tex")
+
+
+def pseudonymes_du_persona() -> Pseudonymes:
+    """Les Pseudonymes du persona, comme la production les lit au Dépôt."""
+    return Pseudonymes(donnees_personnelles(_DepotDuPersona(RACINE / "tests/fixtures/persona")))
 
 
 @pytest.fixture

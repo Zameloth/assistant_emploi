@@ -3,7 +3,8 @@
     "tache": "classement_email",
     "version_prompt": "v1",
     "etage": "triage",
-    "modele": "anthropic/claude-haiku-5.5"
+    "modele": "anthropic/claude-haiku-5.5",
+    "effort": "low"
   },
   "requete": {
     "modele": "anthropic/claude-haiku-5.5",
@@ -20,7 +21,7 @@
         "parties": [
           {
             "type": "utilisateur",
-            "contenu": "Date du message : 2026-12-08T11:00+01:00\nExpéditeur : robin@brumeval.example.org\nObjet : Votre profil\nCandidature rattachée : Brumeval_2026-11-02 | Brumeval | Data Analyst\n\nCorps :\nBonjour,\n\nJe viens de transmettre votre profil au responsable de l'équipe data, qui reviendra vers vous s'il souhaite aller plus loin.\n\nRobin Lambert\n"
+            "contenu": "Date du message : 2026-12-09T15:00+01:00\nExpéditeur : [[EXPEDITEUR]]@brumeval.example.org\nObjet : Quelques précisions sur votre candidature\nCandidature rattachée : Brumeval_2026-11-02 | Brumeval | Data Analyst\n\nCorps :\nBonjour,\n\nMerci pour votre candidature. Avant d'aller plus loin, pouvez-vous nous indiquer vos prétentions salariales et votre préavis éventuel ?\n\nCordialement,\n[[RECRUTEUR]] [[RECRUTEUR]]\n"
           }
         ]
       }
@@ -97,7 +98,7 @@
   "reponse": {
     "parts": [
       {
-        "content": "{\"classe\":\"profil_transmis\",\"dossier\":null}",
+        "content": "{\"classe\":\"reponse\",\"dossier\":null}",
         "id": null,
         "provider_name": null,
         "provider_details": null,
@@ -106,11 +107,11 @@
       }
     ],
     "usage": {
-      "input_tokens": 1511,
-      "cache_write_tokens": 0,
+      "input_tokens": 1563,
+      "cache_write_tokens": 1350,
       "cache_write_1h_tokens": 0,
-      "cache_read_tokens": 1350,
-      "output_tokens": 21,
+      "cache_read_tokens": 0,
+      "output_tokens": 18,
       "output_reasoning_tokens": 0,
       "input_audio_tokens": 0,
       "cache_audio_read_tokens": 0,
@@ -125,21 +126,20 @@
     },
     "model_name": "anthropic/claude-haiku-5.5",
     "model_id": null,
-    "timestamp": "2026-12-06T20:38:52.305139Z",
+    "timestamp": "2026-12-23T19:29:39.071145Z",
     "kind": "response",
     "provider_name": "openrouter",
     "provider_url": "https://openrouter.ai/api/v1",
     "canonical_system": null,
     "provider_details": {
       "finish_reason": "end_turn",
-      "downstream_provider": "Anthropic",
-      "cost": 4.01e-05,
-      "upstream_inference_cost": 4.01e-05,
-      "upstream_inference_prompt_cost": 2.96e-05,
-      "upstream_inference_completions_cost": 1.05e-05,
+      "downstream_provider": "Google",
+      "cost": 0.00019905,
+      "upstream_inference_cost": 0.00019905,
+      "upstream_inference_prompt_cost": 0.00019005,
+      "upstream_inference_completions_cost": 9e-06,
       "is_byok": false,
-      "service_tier": "default",
-      "timestamp": "2026-12-06T20:38:51Z"
+      "timestamp": "2026-12-23T19:29:38Z"
     },
     "provider_response_id": null,
     "finish_reason": "stop",

@@ -242,6 +242,21 @@ def test_un_tiret_d_incise_dans_l_accroche_du_cv_echoue():
     )
 
 
+def test_un_jeton_de_pseudonymisation_reste_dans_la_lettre_echoue():
+    """Le modèle a inventé ou abîmé un jeton : le démasquage ne l'a pas remplacé (#120)."""
+    lettre = _lettre_avec_motivation(f"{MOTIVATION} Signé [[RECRUTEUR]], pour [[ NOM ]].")
+
+    c = check(verifier(lettre=lettre), CheckId.JETONS)
+
+    assert c.status == CheckStatus.ECHEC
+    assert [d.extrait for d in c.details] == ["[[RECRUTEUR]]", "[[ NOM ]]"]
+    assert (c.details[0].document, c.details[0].macro) == ("lettre", "motivation")
+
+
+def test_une_lettre_sans_jeton_passe():
+    assert check(verifier(), CheckId.JETONS).status == CheckStatus.OK
+
+
 @pytest.mark.parametrize("intervalle", ["2024--2026", "2024–2026", "2024 -- 2026"])
 def test_un_intervalle_n_est_pas_un_tiret_d_incise(intervalle):
     lettre = _lettre_avec_motivation(f"{MOTIVATION} Mon stage a duré {intervalle}.")

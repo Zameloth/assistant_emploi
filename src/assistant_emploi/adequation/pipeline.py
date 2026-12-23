@@ -73,6 +73,7 @@ from assistant_emploi.config import Effort, Settings
 from assistant_emploi.depot.fichiers import FicheProjet
 from assistant_emploi.horloge import Horloge, HorlogeReelle
 from assistant_emploi.llm import Etage, SocleLLM
+from assistant_emploi.redaction.donnees_personnelles import pseudonymes_des_reglages
 from assistant_emploi.suivi.cache import CandidatureResumee, historique_entreprise
 from assistant_emploi.texte import Langue, detecter_langue
 
@@ -303,7 +304,9 @@ class PipelineAdequation:
             pages_linkedin = PagesLinkedInHttp.pour_linkedin(delai=reglages.linkedin_delai_lectures)
         return cls(
             engine=engine,
-            socle=SocleLLM.depuis_reglages(reglages, engine),
+            socle=SocleLLM.depuis_reglages(
+                reglages, engine, pseudonymes=pseudonymes_des_reglages(reglages)
+            ),
             contexte=contexte_mcp(reglages),
             registre_ats=registre_par_lien(
                 client_ats or ClientRegule(TransportHttpx()), client_site or client_poli(engine)

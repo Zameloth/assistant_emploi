@@ -44,6 +44,7 @@ from assistant_emploi.depot.fichiers import (
 from assistant_emploi.depot.service import ServiceDepot
 from assistant_emploi.evaluation.campagne_redaction import FabriqueSocle
 from assistant_emploi.llm import Etage, Prompt, SocleLLM
+from assistant_emploi.redaction.donnees_personnelles import pseudonymes_des_reglages
 from assistant_emploi.redaction.latex import macros_de, remplacer_macro, texte_brut
 from assistant_emploi.redaction.verifications import MACROS_DE_PROSE
 from assistant_emploi.texte import normaliser_pour_comparaison
@@ -271,7 +272,9 @@ def main(
             socle = (
                 fabrique_socle(engine, reglages)
                 if fabrique_socle
-                else SocleLLM.depuis_reglages(reglages, engine)
+                else SocleLLM.depuis_reglages(
+                    reglages, engine, pseudonymes=pseudonymes_des_reglages(reglages)
+                )
             )
             pieges, refus = asyncio.run(proposer(jeu, lettres, socle, arguments.variantes))
         finally:

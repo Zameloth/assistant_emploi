@@ -37,7 +37,6 @@ def test_la_facade_n_expose_que_des_lectures_et_l_ecriture_des_brouillons(facade
     exposes = _avec_client(facade, noms)
 
     assert exposes == {
-        "lire_coordonnees",
         "lire_profil",
         "lister_fiches_projet",
         "lire_fiche_projet",
@@ -86,12 +85,22 @@ def test_la_facade_donne_le_claude_md_du_depot(facade, persona):
     assert _texte(_appeler(facade, "lire_claude_md")) == (persona / "CLAUDE.md").read_text()
 
 
-def test_la_facade_donne_les_attentes_et_les_coordonnees(facade):
+def test_la_facade_donne_les_attentes(facade):
     attentes = _appeler(facade, "lire_attentes").structured_content
-    coordonnees = _appeler(facade, "lire_coordonnees").structured_content
 
     assert attentes["disponibilite"]
-    assert coordonnees["nom"] == "Camille Martin"
+
+
+def test_les_descriptions_des_outils_ne_nomment_personne(facade):
+    """Les descriptions partent chez le fournisseur avec les outils (#120) : ni le nom de
+    Théo ni celui du persona."""
+
+    async def descriptions(client):
+        return [outil.description or "" for outil in (await client.list_tools()).tools]
+
+    for description in _avec_client(facade, descriptions):
+        for nom in ("Théo", "Camille", "Martin"):
+            assert nom not in description
 
 
 def test_la_facade_donne_le_profil_dans_la_langue_demandee(facade, persona):
