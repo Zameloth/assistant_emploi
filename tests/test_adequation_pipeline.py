@@ -485,7 +485,7 @@ def test_le_cout_est_enregistre_par_etage_avec_la_version_du_prompt_et_le_modele
     ]
     assert (adequation.version_prompt_pre_tri, adequation.modele_pre_tri) == ("v1", "faux/triage")
     assert (adequation.complete.version_prompt, adequation.complete.modele) == (
-        "v2",
+        "v3",
         "faux/redaction",
     )
     appels = JournalCouts(engine).appels_de_l_offre(offre_id)
@@ -922,7 +922,7 @@ def test_de_bout_en_bout_une_offre_du_persona_passe_les_deux_passes(engine, pers
     assert not adequation.eliminee
     complete = adequation.complete
     assert complete.texte_complet is True
-    assert (adequation.version_prompt_pre_tri, complete.version_prompt) == ("v1", "v2")
+    assert (adequation.version_prompt_pre_tri, complete.version_prompt) == ("v1", "v3")
     assert (adequation.modele_pre_tri, complete.modele) == (
         "anthropic/claude-haiku-5.5",
         "anthropic/claude-sonnet-5.5",

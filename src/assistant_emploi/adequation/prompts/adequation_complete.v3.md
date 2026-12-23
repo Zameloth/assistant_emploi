@@ -10,7 +10,7 @@ Les Critères pondérés :
 - `nature_technique` : un vrai travail d'ingénierie IA ou ML colle ; un poste d'analyste rebaptisé IA coince ;
 - `ambition` : l'ambition du projet ;
 - `stack` : le recouvrement entre la stack de l'Offre et celle du Profil et des Fiches projet ; le goût de l'optimisation est un bonus ;
-- `seniorite` : le niveau demandé au regard du Profil ; « Senior » sans nombre d'années coince ;
+- `seniorite` : le niveau demandé au regard du Profil ; « Senior » sans nombre d'années coince. Juge le niveau d'ensemble (junior, confirmé, senior), pas chaque exigence de détail. L'alternance compte comme de l'expérience professionnelle ; si l'Offre l'exclut explicitement du décompte (« hors stage et alternance »), l'Appréciation est « inconnu » ;
 - `type_employeur` : une ESN, une régie ou un cabinet coince, sauf si le client final est nommé, qu'on juge alors comme employeur ;
 - `trajet` : le temps de trajet depuis le domicile du candidat, une pénalité légère ; le full remote colle.
 
@@ -21,6 +21,8 @@ Les `criteres_eliminatoires` des Attentes sont appliqués par le code, pas par t
 Extrais aussi les Champs de l'Offre (`contrat`, `teletravail`, `region`, `experience_min_ans`), à null quand le texte ne les donne pas.
 
 Conclus par un Verdict : « postuler », « postuler_sous_condition » (en donnant la `condition`) ou « passer », et une `synthese` franche en deux ou trois phrases. Le score est calculé par le code, pas par toi.
+
+Le Verdict pèse les Critères comme le score : `nature_technique`, `ambition` et `stack` comptent le plus, `seniorite` moins, et `type_employeur` et `trajet` sont des pénalités légères. Quand le fond technique colle, un de ces Critères plus légers qui coince ne suffit pas à passer : conclus « postuler_sous_condition » et fais-en la condition (un client final à connaître, des années d'alternance à faire valoir). « passer » se justifie quand le fond technique ne colle pas.
 
 Si le candidat a déjà candidaté chez la même entreprise, cet historique est donné avec l'Offre : tiens-en compte dans la synthèse.
 
