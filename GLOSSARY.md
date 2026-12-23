@@ -114,7 +114,7 @@ Ce que Théo sait faire et a fait : expériences, projets, compétences, tels qu
 _Avoid_: CV (le CV est un rendu du Profil)
 
 **Pseudonymisation**:
-Le remplacement, avant tout appel au LLM, de ce qui ne sert pas au jugement (nom, prénom, coordonnées, date de naissance, nationalité, situation familiale, âge de Théo ; nom et numéro d'un recruteur) par un **jeton** (`[[PRENOM]]`), et le retour aux vraies valeurs dans ce que le modèle rend (ADR 0005). Les écoles, les entreprises, les dates d'expérience et la ville restent en clair.
+Le remplacement, avant tout appel au LLM, de ce qui ne sert pas au jugement (nom, prénom, coordonnées, date de naissance, nationalité, situation familiale, âge de Théo ; nom et numéro d'un recruteur) par un **jeton** (`[[PRENOM]]`), et le retour aux vraies valeurs dans ce que le modèle rend (ADR 0005). Les écoles, les entreprises, les dates d'expérience et la ville restent en clair, comme tout le texte d'une Offre : ce qu'il dit est à l'Offre, même s'il ressemble au Profil.
 _Avoid_: anonymisation (la correspondance est gardée), masquage seul
 
 **Fiche projet**:

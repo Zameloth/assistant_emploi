@@ -19,7 +19,12 @@ from assistant_emploi.llm.couts import JournalCouts, Tokens
 from assistant_emploi.llm.openrouter import OpenRouter
 from assistant_emploi.llm.ports import Appel, Etage, SourceModeles
 from assistant_emploi.llm.prompts import Prompt
-from assistant_emploi.llm.pseudonymes import ModelePseudonymise, SourcePseudonymes
+from assistant_emploi.llm.pseudonymes import (
+    DonneesPersonnelles,
+    ModelePseudonymise,
+    Pseudonymes,
+    SourcePseudonymes,
+)
 from assistant_emploi.llm.traces import (
     annoter_cout,
     annoter_effort_inconnu,
@@ -96,6 +101,10 @@ class _ModeleJournalise(WrapperModel):
             offre_id=self._offre_id,
             tokens=_tokens(reponse),
         )
+
+
+def _sans_donnees_personnelles() -> Pseudonymes:
+    return Pseudonymes(DonneesPersonnelles())
 
 
 def _cout(reponse: ModelResponse) -> Decimal | None:
@@ -215,8 +224,8 @@ class SocleLLM:
             effort=effort,
         )
         modele: Model = _ModeleJournalise(source, appel=appel, couts=self._couts, offre_id=offre_id)
-        if self._pseudonymes is not None:
-            modele = ModelePseudonymise(modele, self._pseudonymes)
+        # Même sans pseudonymes, l'enveloppe retire les marques des passages `en_clair`.
+        modele = ModelePseudonymise(modele, self._pseudonymes or _sans_donnees_personnelles)
         if cache_prefixe if cache_prefixe is not None else etage == Etage.TRIAGE:
             reglages["cache"] = {"messages": False}
         return Agent(

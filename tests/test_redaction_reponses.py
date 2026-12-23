@@ -438,6 +438,7 @@ def test_une_question_sur_un_sujet_de_la_liste_recoit_un_aveu_honnete_signale_sa
 
 
 def test_une_offre_sans_entreprise_connue_est_decrite_comme_inconnue_a_la_reponse():
+    from assistant_emploi.llm.pseudonymes import DonneesPersonnelles, Pseudonymes
     from assistant_emploi.redaction.formulaire import QuestionLue
     from assistant_emploi.redaction.modeles import OffreVisee
     from assistant_emploi.redaction.reponses import _message
@@ -447,4 +448,6 @@ def test_une_offre_sans_entreprise_connue_est_decrite_comme_inconnue_a_la_repons
         nature="question", question="Pourquoi nous ?", limite=None, retour=None
     )
 
-    assert "Entreprise : inconnue" in _message(question, offre, None, [])
+    envoye = Pseudonymes(DonneesPersonnelles()).masquer(_message(question, offre, None, []))
+
+    assert "Entreprise : inconnue" in envoye

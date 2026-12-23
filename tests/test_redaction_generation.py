@@ -1134,12 +1134,15 @@ def test_de_bout_en_bout_un_tour_de_relecture_regenere_le_dossier_sur_cassettes(
 def test_une_offre_sans_entreprise_connue_est_decrite_comme_inconnue_a_la_redaction():
     from datetime import date
 
+    from assistant_emploi.llm.pseudonymes import DonneesPersonnelles, Pseudonymes
     from assistant_emploi.redaction.generation import _message
     from assistant_emploi.redaction.modeles import OffreVisee
 
     offre = OffreVisee(entreprise="", intitule="Data Scientist H/F", langue="fr")
 
-    assert "Entreprise : inconnue" in _message(offre, date(2026, 12, 8))
+    envoye = Pseudonymes(DonneesPersonnelles()).masquer(_message(offre, date(2026, 12, 8)))
+
+    assert "Entreprise : inconnue" in envoye
 
 
 def test_la_redaction_lit_le_texte_complet_meme_plus_court_qu_une_description_partielle(

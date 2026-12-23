@@ -11,7 +11,7 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from assistant_emploi.llm import Etage, JournalCouts, Prompt, SocleLLM
-from assistant_emploi.llm.pseudonymes import DonneesPersonnelles, Pseudonymes
+from assistant_emploi.llm.pseudonymes import DonneesPersonnelles, Pseudonymes, en_clair
 
 PERSONA = DonneesPersonnelles(
     prenom="Camille", nom="Martin", email="camille.martin@example.com", telephone="0612345678"
@@ -103,3 +103,20 @@ def test_sans_pseudonymes_le_socle_envoie_le_texte_tel_quel(engine):
     agent.run_sync("Offre")
 
     assert "Camille" in espion.recu[0]
+
+
+def test_sans_pseudonymes_le_texte_en_clair_part_sans_ses_marques(engine):
+    espion = ModeleEspion()
+    agent = SocleLLM(espion, JournalCouts(engine)).agent(
+        PROMPT, etage=Etage.REDACTION, output_type=Lettre, variables={"claude_md": ""}
+    )
+
+    @agent.tool_plain
+    def ecrire_lettre(signature: str) -> str:
+        return "ok"
+
+    agent.run_sync(f"Offre : {en_clair('Contact : Julie Martin')}")
+
+    assert "Offre : Contact : Julie Martin" in espion.recu[0]
+    for marque in ("\ue000", "\ue001", "\\ue000", "\\ue001"):
+        assert marque not in espion.recu[0]

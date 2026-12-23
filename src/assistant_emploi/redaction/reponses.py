@@ -42,6 +42,7 @@ from assistant_emploi.depot.fichiers import ContexteRedaction, ReponseValidee
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.llm import Etage, Prompt, SocleLLM
+from assistant_emploi.llm.pseudonymes import en_clair
 from assistant_emploi.llm.traces import identifiant_de_trace, span_de_tache
 from assistant_emploi.redaction.coherence import similarite
 from assistant_emploi.redaction.formulaire import QuestionLue, meme_question, question_lue
@@ -370,11 +371,11 @@ def _message(
         "",
         "## Offre",
         "",
-        f"Intitulé : {offre.intitule}",
-        f"Entreprise : {offre.entreprise or 'inconnue'}",
-        f"Lieu : {offre.ville or 'inconnu'}",
+        f"Intitulé : {en_clair(offre.intitule)}",
+        f"Entreprise : {en_clair(offre.entreprise or 'inconnue')}",
+        f"Lieu : {en_clair(offre.ville or 'inconnu')}",
         "",
-        offre.texte or "(Texte complet indisponible.)",
+        en_clair(offre.texte or "(Texte complet indisponible.)"),
         "",
         "## Lettre du Dossier",
         "",

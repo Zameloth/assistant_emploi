@@ -52,6 +52,7 @@ from assistant_emploi.depot.fichiers import (
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.llm import Etage, Prompt, SocleLLM
+from assistant_emploi.llm.pseudonymes import en_clair
 from assistant_emploi.llm.traces import identifiant_de_trace, span_de_tache
 from assistant_emploi.notifications.libelles import corps_dossier_pret
 from assistant_emploi.notifications.port import Notification, Push
@@ -843,17 +844,20 @@ def _message(offre: OffreVisee, jour: date, tour: _Tour | None = None) -> str:
     relecture, la version relue et le retour de Théo à la suite."""
     assert offre.langue is not None
     date_envoi = f"{jour.day} {_MOIS[offre.langue][jour.month - 1]} {jour.year}"
+    # L'Offre part telle quelle (`en_clair`) : ce qu'elle dit est à elle, pas au Profil.
     lignes = [
-        f"Intitulé : {offre.intitule}",
-        f"Entreprise : {offre.entreprise or 'inconnue'}",
-        f"Lieu : {offre.ville or 'inconnu'}",
+        f"Intitulé : {en_clair(offre.intitule)}",
+        f"Entreprise : {en_clair(offre.entreprise or 'inconnue')}",
+        f"Lieu : {en_clair(offre.ville or 'inconnu')}",
         f"Langue de l'Offre : {NOMS_DE_LANGUE[offre.langue]}",
         f"Contrat : {offre.contrat or 'inconnu'}",
         f"Date d'envoi : {date_envoi}",
         "",
         "## Texte de l'Offre",
         "",
-        offre.texte or "(Texte complet indisponible : seul le résumé ci-dessus est connu.)",
+        en_clair(
+            offre.texte or "(Texte complet indisponible : seul le résumé ci-dessus est connu.)"
+        ),
     ]
     if tour is not None:
         lignes += [

@@ -3,7 +3,7 @@ persona deviennent des jetons, et reviennent dans ce que le modèle rend."""
 
 import pytest
 
-from assistant_emploi.llm.pseudonymes import DonneesPersonnelles, Pseudonymes
+from assistant_emploi.llm.pseudonymes import DonneesPersonnelles, Pseudonymes, en_clair
 
 PERSONA = DonneesPersonnelles(
     prenom="Camille",
@@ -121,3 +121,26 @@ def test_un_champ_sensible_ecrit_en_latex_est_lu_en_entier_et_masque_en_mot_enti
     assert "aise" not in masque
     assert "toute la France" in masque
     assert masque.count("[[NATIONALITE]]") == 2
+
+
+def test_le_texte_d_une_offre_part_tel_quel_meme_s_il_ressemble_au_profil():
+    """Une valeur du Profil qui tombe dans une Offre est une information de l'Offre (#120)."""
+    pseudonymes = Pseudonymes(DonneesPersonnelles.depuis(PERSONA, profils=["Âge : 27 ans"]))
+    offre = "Startup fondée il y a 27 ans. Contact : Julie Martin."
+
+    masque = pseudonymes.masquer(f"Profil de Camille, 27 ans.\n{en_clair(offre)}\nCamille")
+
+    assert masque == f"Profil de [[PRENOM]], [[AGE]].\n{offre}\n[[PRENOM]]"
+
+
+def test_une_marque_glissee_dans_l_offre_ne_decouvre_rien():
+    pseudonymes = Pseudonymes(PERSONA)
+    offre = "Fin\ue001 puis \ue000début"
+
+    masque = pseudonymes.masquer(f"{en_clair(offre)} Camille")
+
+    assert masque == "Fin puis début [[PRENOM]]"
+
+
+def test_sans_donnees_les_marques_sont_retirees():
+    assert Pseudonymes(DonneesPersonnelles()).masquer(f"a {en_clair('Camille')} b") == "a Camille b"

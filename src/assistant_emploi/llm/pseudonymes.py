@@ -14,8 +14,9 @@ Usage :
     texte = pseudonymes.demasquer(reponse)
     pseudonymes.jetons_restants(texte)  # ceux que le modèle a inventés ou abîmés
 
-Le remplacement est littéral : une valeur trouvée dans le Profil est masquée partout où elle
-apparaît, même dans une Offre (« 27 ans » d'âge, comme « fondée il y a 27 ans »).
+Le remplacement est littéral, sauf dans le texte d'une Offre, que le code marque `en_clair` :
+une valeur du Profil qui tombe dans une Offre (« fondée il y a 27 ans ») est une information de
+l'Offre, et part telle quelle.
 """
 
 import asyncio
@@ -28,6 +29,7 @@ from dataclasses import fields, is_dataclass, replace
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
+from pydantic_ai import RunContext
 from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
 from pydantic_ai.models.wrapper import WrapperModel
@@ -155,7 +157,23 @@ class Pseudonymes:
             else r"(?!)"
         )
 
+    @property
+    def vide(self) -> bool:
+        """Aucune valeur à masquer : rien ne revient à démasquer."""
+        return self._motif is None
+
     def masquer(self, texte: str) -> str:
+        """Le texte dont chaque valeur personnelle est un jeton, sauf dans les passages
+        `en_clair` (le texte d'une Offre), envoyés tels quels sans leurs marques."""
+        morceaux, debut = [], 0
+        for passage in _PASSAGE_EN_CLAIR.finditer(texte):
+            morceaux += [self._masquer(texte[debut : passage.start()]), passage["texte"]]
+            debut = passage.end()
+        morceaux.append(self._masquer(texte[debut:]))
+        return "".join(morceaux)
+
+    def _masquer(self, texte: str) -> str:
+        texte = _sans_marques(texte)
         if self._motif is None:
             return texte
         return self._motif.sub(lambda m: f"[[{m.lastgroup}]]", texte)
@@ -253,6 +271,23 @@ def _motif_telephone(valeur: str | None) -> str | None:
     return rf"(?<!\d){tete}{reste}(?!\d)"
 
 
+DEBUT_EN_CLAIR = "\ue000"
+FIN_EN_CLAIR = "\ue001"
+_PASSAGE_EN_CLAIR = re.compile(f"{DEBUT_EN_CLAIR}(?P<texte>.*?){FIN_EN_CLAIR}", re.DOTALL)
+
+
+def _sans_marques(texte: str) -> str:
+    return texte.replace(DEBUT_EN_CLAIR, "").replace(FIN_EN_CLAIR, "")
+
+
+def en_clair(texte: str) -> str:
+    """Le texte d'une Offre, marqué pour partir tel quel : une valeur du Profil qui tombe dans
+    une Offre (un nom, « 27 ans ») est une information de l'Offre, pas du candidat. Le Socle LLM
+    retire les marques avant l'envoi, qu'il pseudonymise ou non ; une marque glissée dans le
+    texte est retirée d'abord."""
+    return f"{DEBUT_EN_CLAIR}{_sans_marques(texte)}{FIN_EN_CLAIR}"
+
+
 SourcePseudonymes = Callable[[], Pseudonymes]
 """Les Pseudonymes du moment, relus à chaque requête (le Dépôt peut changer)."""
 
@@ -264,7 +299,8 @@ class ModelePseudonymise(WrapperModel):
     réponses passées, renvoyées en historique), définitions des outils et de la sortie. Ce qui
     revient est démasqué avant que l'agent ne s'en serve : les arguments d'un appel d'outil
     (une lettre écrite par `ecrire_lettre` porte le vrai nom), le texte et la sortie.
-    Le streaming n'est pas pris en charge : aucun agent ne s'en sert.
+    Les passages `en_clair` partent tels quels. Le streaming n'est permis que sans valeur à
+    masquer (rien à démasquer dans le flux) : aucun agent pseudonymisé ne s'en sert.
     """
 
     def __init__(self, modele: Model, pseudonymes: SourcePseudonymes):
@@ -286,9 +322,23 @@ class ModelePseudonymise(WrapperModel):
         return replace(reponse, parts=_transformer(reponse.parts, pseudonymes.demasquer))
 
     @asynccontextmanager
-    async def request_stream(self, *args: Any, **kwargs: Any) -> AsyncIterator[StreamedResponse]:
-        raise NotImplementedError("le streaming n'est pas pseudonymisé")
-        yield  # pragma: no cover
+    async def request_stream(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+        run_context: RunContext[Any] | None = None,
+    ) -> AsyncIterator[StreamedResponse]:
+        pseudonymes = await asyncio.to_thread(self._pseudonymes)
+        if not pseudonymes.vide:
+            raise NotImplementedError("le streaming n'est pas pseudonymisé")
+        async with super().request_stream(
+            _transformer(messages, pseudonymes.masquer),
+            model_settings,
+            _transformer(model_request_parameters, pseudonymes.masquer),
+            run_context,
+        ) as flux:
+            yield flux
 
 
 _CHAMPS_INTACTS = frozenset(
