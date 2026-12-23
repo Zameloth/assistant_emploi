@@ -43,11 +43,11 @@ def par_document(resultats):
     return {r.document: r for r in resultats}
 
 
-def _plus_aucun_processus_tex() -> bool:
+def _plus_aucun_processus_dans_la_session(session: int) -> bool:
+    """Seule la session de cette compilation : un `pgrep -f` sur le nom attrapait aussi les
+    compilations des autres workers xdist."""
     for _ in range(40):
-        restants = subprocess.run(
-            ["pgrep", "-f", "compilation-.*_verification"], capture_output=True
-        )
+        restants = subprocess.run(["pgrep", "-s", str(session)], capture_output=True)
         if restants.returncode == 1:
             return True
         time.sleep(0.1)
@@ -140,15 +140,30 @@ def test_une_lettre_trop_longue_donne_plusieurs_pages(tmp_path):
 
 @tex
 @avec_tex
-def test_au_delai_la_compilation_echoue_et_tout_le_groupe_de_processus_est_tue(tmp_path):
+def test_au_delai_la_compilation_echoue_et_tout_le_groupe_de_processus_est_tue(
+    tmp_path, monkeypatch
+):
     lettre = LETTRE.replace(MOTIVATION, "\\def\\boucle{\\boucle}\\boucle")
     config = CONFIG.model_copy(update={"delai": 3.0})
+    sessions: list[int] = []
+    popen = subprocess.Popen
+
+    def popen_note(*args, **kwargs):
+        processus = popen(*args, **kwargs)
+        if kwargs.get("start_new_session"):
+            sessions.append(processus.pid)
+        return processus
+
+    monkeypatch.setattr(subprocess, "Popen", popen_note)
 
     resultat = par_document(service(tmp_path, config=config).compiler(lettre, CV))["lettre"]
 
     assert not resultat.reussie
     assert "délai" in resultat.erreur
-    assert _plus_aucun_processus_tex(), "un processus TeX a survécu au délai"
+    assert sessions, "aucune compilation lancée"
+    assert all(map(_plus_aucun_processus_dans_la_session, sessions)), (
+        "un processus TeX a survécu au délai"
+    )
 
 
 @tex
