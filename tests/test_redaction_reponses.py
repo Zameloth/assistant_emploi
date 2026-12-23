@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
+from balises_support import entre_balises
 from procrastinate import App
 from procrastinate.testing import InMemoryConnector
 from pydantic_ai.exceptions import ModelAPIError
@@ -191,6 +192,21 @@ def test_une_reponse_toujours_trop_longue_passe_en_echec_sans_texte(poser, gener
 
     assert (question.statut, question.reponse) == ("echec", None)
     assert question.erreur
+
+
+def test_la_question_et_l_offre_sont_entre_leurs_balises(poser, generateur):
+    """Le contenu tiers est balisé (#121) : la Question lue dans la page, et l'Offre."""
+    question_id = poser("Pourquoi souhaitez-vous rejoindre Pixelia ?")
+    modele = ModeleJoue([COURTE])
+
+    asyncio.run(generateur(modele).repondre(question_id))
+
+    assert entre_balises(modele.message, "question") == [
+        "Pourquoi souhaitez-vous rejoindre Pixelia ?"
+    ]
+    [offre] = entre_balises(modele.message, "offre")
+    assert "Nous entraînons des modèles de vision pour l'industrie." in offre
+    assert "## Lettre du Dossier" not in offre
 
 
 def test_les_reponses_validees_aux_questions_proches_sont_donnees_en_exemples(poser, generateur):

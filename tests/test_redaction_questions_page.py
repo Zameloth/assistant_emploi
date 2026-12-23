@@ -4,7 +4,9 @@
 import asyncio
 
 import pytest
+from balises_support import entre_balises
 from pydantic_ai.exceptions import ModelHTTPError
+from pydantic_ai.messages import ModelResponse, ToolCallPart, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
 
 from assistant_emploi.collecte.ats.port import QuestionAts
@@ -173,6 +175,31 @@ class _SourcePanne:
             raise ModelHTTPError(503, "modele-simule")
 
         return FunctionModel(panne, model_name="modele-simule")
+
+
+def test_les_champs_lus_sont_entre_leurs_balises(engine):
+    """Le contenu tiers est balisé (#121) : les libellés viennent de la page."""
+    recus = []
+
+    class Source:
+        def modele(self, etage, prompt):
+            def repondre(messages, info):
+                recus.extend(
+                    str(p.content)
+                    for m in messages
+                    for p in m.parts
+                    if isinstance(p, UserPromptPart)
+                )
+                sortie = {"questions": []}
+                return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, sortie)])
+
+            return FunctionModel(repondre, model_name="modele-simule")
+
+    asyncio.run(TrieurLLM(SocleLLM(Source(), JournalCouts(engine))).trier(INCERTAINS[:1]))
+
+    [message] = recus
+    [champs] = entre_balises(message, "champs")
+    assert champs == "[1] (champ d'une ligne) Libellé : Quel est votre employeur actuel ?"
 
 
 def test_un_modele_injoignable_rend_le_tri_indisponible(engine):

@@ -20,6 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
 
+from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.collecte.service import en_utc
 from assistant_emploi.depot.brouillons import MACROS_LETTRE_JUSTIFIEES, refus_de_valeur
 from assistant_emploi.depot.compilation import LIBELLES
@@ -52,6 +53,7 @@ from assistant_emploi.redaction.models import (
     StatutGeneration,
     TourDeRelecture,
 )
+from assistant_emploi.redaction.pieges_anti_ia import pieges_anti_ia
 from assistant_emploi.redaction.rapport import (
     Affirmation,
     CheckStatus,
@@ -246,6 +248,9 @@ class Relecture(BaseModel):
     confirmées ou non."""
     fiches_projet: list[FicheChoisissable]
     """Les Fiches projet du Dépôt emploi, parmi lesquelles choisir celle d'un Fait nouveau."""
+    pieges_anti_ia: list[str]
+    """Les Pièges anti-IA du texte de l'Offre (#121), repérés par le code : le bandeau de
+    l'écran les cite. Ce ne sont pas des Signalements : ni geste, ni refus de « prête »."""
     motifs_de_refus: list[str]
     """Pourquoi « Marquer prête » serait refusé ; vide, elle est possible."""
 
@@ -321,8 +326,16 @@ def lire_relecture(
         ],
         faits_nouveaux=_faits_nouveaux(session, dossier, signalements, fiches),
         fiches_projet=[FicheChoisissable(id=f.id, titre=f.titre) for f in fiches],
+        pieges_anti_ia=_pieges_de_l_offre(session, lu.offre_id),
         motifs_de_refus=_motifs_de_refus(lu, etat, pdf, passe_a_jour, signalements),
     )
+
+
+def _pieges_de_l_offre(session: Session, offre_id: int | None) -> list[str]:
+    """Les Pièges anti-IA du texte retenu de l'Offre du Dossier, celui que la rédaction a lu."""
+    offre = session.get(OffreCanonique, offre_id) if offre_id is not None else None
+    texte = offre.texte_retenu if offre is not None else None
+    return pieges_anti_ia(texte) if texte else []
 
 
 def _faits_nouveaux(

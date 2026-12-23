@@ -20,10 +20,11 @@ from pydantic_ai.settings import ModelSettings
 from assistant_emploi.depot.fichiers import TypeEntretien
 from assistant_emploi.horloge import PARIS
 from assistant_emploi.llm import Etage, Prompt, SocleLLM
+from assistant_emploi.llm.balises import baliser
 from assistant_emploi.llm.pseudonymes import NUMERO, noms_de_l_adresse
 from assistant_emploi.messagerie.models import ClasseEmail
 
-PROMPT = Path(__file__).parent / "prompts" / "classement_email.v1.md"
+PROMPT = Path(__file__).parent / "prompts" / "classement_email.v2.md"
 CORPS_MAX = 4_000
 """Caractères du corps transmis au modèle : un long fil est tronqué."""
 
@@ -133,10 +134,9 @@ def _message(
     else:
         lignes = "\n".join(f"- {_ligne(c)}" for c in possibles)
         cible = f"Candidatures possibles (dossier | entreprise | intitulé) :\n{lignes}"
+    email = baliser("email", f"Expéditeur : {expediteur}\nObjet : {objet}\n\nCorps :\n{corps}")
     return (
         f"Date du message : {recu_le.astimezone(PARIS).isoformat(timespec='minutes')}\n"
-        f"Expéditeur : {expediteur}\n"
-        f"Objet : {objet}\n"
         f"{cible}\n\n"
-        f"Corps :\n{corps}"
+        f"{email}"
     )

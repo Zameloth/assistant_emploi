@@ -72,9 +72,9 @@ def test_la_commande_imprime_les_metriques_et_le_seuil_a_reporter_a_la_main(regl
     assert code == 0
     assert "16 Offres mesurées, 0 sans texte, 0 échecs de sortie (comptés à part)" in sortie
     assert "Dont 0 Offres à texte partiel" in sortie
-    assert "Pré-tri : prompt v1, modèle anthropic/claude-haiku-5.5, effort low" in sortie
+    assert "Pré-tri : prompt v2, modèle anthropic/claude-haiku-5.5, effort low" in sortie
     assert (
-        "Adéquation complète : prompt v3, modèle anthropic/claude-sonnet-5.5, effort low" in sortie
+        "Adéquation complète : prompt v4, modèle anthropic/claude-sonnet-5.5, effort low" in sortie
     )
     assert "Seuil d'Alerte immédiate actuel (attentes.yaml) : 80,0" in sortie
     assert "Fausse élimination du Pré-tri : 16,7 %" in sortie

@@ -1983,6 +1983,8 @@ export interface components {
             /** Passe Forcee */
             passe_forcee: boolean;
             pdf: components["schemas"]["PdfCompiles"];
+            /** Pieges Anti Ia */
+            pieges_anti_ia: string[];
             /** Prete Possible */
             readonly prete_possible: boolean;
             rapport: components["schemas"]["RapportVerification"] | null;

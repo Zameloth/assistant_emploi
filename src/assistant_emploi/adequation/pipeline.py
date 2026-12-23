@@ -73,6 +73,7 @@ from assistant_emploi.config import Effort, Settings
 from assistant_emploi.depot.fichiers import FicheProjet
 from assistant_emploi.horloge import Horloge, HorlogeReelle
 from assistant_emploi.llm import Etage, SocleLLM
+from assistant_emploi.llm.balises import baliser_offre
 from assistant_emploi.llm.pseudonymes import en_clair
 from assistant_emploi.redaction.donnees_personnelles import pseudonymes_des_reglages
 from assistant_emploi.suivi.cache import CandidatureResumee, historique_entreprise
@@ -207,10 +208,10 @@ class _Offre:
             corps = f"{_AVERTISSEMENT_TEXTE_PARTIEL}\n\n{texte.contenu}"
         else:
             corps = texte.contenu
-        message = f"{self.resume()}\n\n## Texte de l'Offre\n\n{corps}"
+        message = baliser_offre(f"{self.resume()}\n\n## Texte de l'Offre\n\n{corps}")
         if self.historique:
             lignes = "\n".join(_ligne_historique(c) for c in self.historique)
-            message += f"\n\n## Candidatures passées chez cette entreprise\n\n{lignes}"
+            message += f"\n\n## Candidatures passées chez cette entreprise\n\n{en_clair(lignes)}"
         return message
 
 
@@ -369,7 +370,7 @@ class PipelineAdequation:
             model_settings=REGLAGES_DES_PASSES,
             offre_id=offre.id,
         )
-        pre_tri = (await agent.run(en_clair(offre.resume()))).output
+        pre_tri = (await agent.run(baliser_offre(offre.resume()))).output
         champs = ChampsOffre(
             titre=offre.titre, **pre_tri.model_dump(exclude={"estimation"})
         ).avec_connus(offre.collectes)
@@ -418,7 +419,7 @@ class PipelineAdequation:
             model_settings=self._reglages_complete(),
             offre_id=offre.id,
         )
-        sortie = (await agent.run(en_clair(offre.pour_adequation_complete(texte)))).output
+        sortie = (await agent.run(offre.pour_adequation_complete(texte))).output
 
         # Le texte complet précise le résumé : ses champs l'emportent, le Pré-tri comble les trous ;
         # les champs stockés sur l'Offre priment sur les deux.

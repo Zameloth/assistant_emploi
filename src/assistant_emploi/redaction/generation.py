@@ -52,7 +52,6 @@ from assistant_emploi.depot.fichiers import (
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.llm import Etage, Prompt, SocleLLM
-from assistant_emploi.llm.pseudonymes import en_clair
 from assistant_emploi.llm.traces import identifiant_de_trace, span_de_tache
 from assistant_emploi.notifications.libelles import corps_dossier_pret
 from assistant_emploi.notifications.port import Notification, Push
@@ -66,7 +65,12 @@ from assistant_emploi.redaction.dossier import (
     reecrire_variante_cv,
 )
 from assistant_emploi.redaction.latex import analyser_source, macros_de
-from assistant_emploi.redaction.modeles import Citation, EntreeVerification, OffreVisee
+from assistant_emploi.redaction.modeles import (
+    Citation,
+    EntreeVerification,
+    OffreVisee,
+    offre_balisee,
+)
 from assistant_emploi.redaction.models import (
     DecisionSurProposition,
     DossierEnBase,
@@ -84,7 +88,7 @@ from assistant_emploi.texte import NOMS_DE_LANGUE, detecter_langue
 logger = logging.getLogger(__name__)
 
 DOSSIER_PROMPTS = Path(__file__).parent / "prompts"
-PROMPT_PAR_DEFAUT = DOSSIER_PROMPTS / "redaction_dossier.v2.md"
+PROMPT_PAR_DEFAUT = DOSSIER_PROMPTS / "redaction_dossier.v3.md"
 
 NOMBRE_D_EXEMPLES = 3
 """Les lettres validées les plus récentes données en exemples de style (#8 : 2 ou 3)."""
@@ -795,7 +799,7 @@ def _variables(
     }
 
 
-CONSIGNE_DU_TOUR = "\n\n" + (DOSSIER_PROMPTS / "redaction_dossier_tour.v1.md").read_text(
+CONSIGNE_DU_TOUR = "\n\n" + (DOSSIER_PROMPTS / "redaction_dossier_tour.v2.md").read_text(
     encoding="utf-8"
 ).rstrip("\n")
 """Le bloc ajouté au prompt `redaction_dossier` pendant un Tour de relecture, et seulement
@@ -845,20 +849,12 @@ def _message(offre: OffreVisee, jour: date, tour: _Tour | None = None) -> str:
     relecture, la version relue et le retour de Théo à la suite."""
     assert offre.langue is not None
     date_envoi = f"{jour.day} {_MOIS[offre.langue][jour.month - 1]} {jour.year}"
-    # Une Offre n'est pas un Profil (`en_clair`) : seul son recruteur y est masqué.
     lignes = [
-        f"Intitulé : {en_clair(offre.intitule)}",
-        f"Entreprise : {en_clair(offre.entreprise or 'inconnue')}",
-        f"Lieu : {en_clair(offre.ville or 'inconnu')}",
         f"Langue de l'Offre : {NOMS_DE_LANGUE[offre.langue]}",
         f"Contrat : {offre.contrat or 'inconnu'}",
         f"Date d'envoi : {date_envoi}",
         "",
-        "## Texte de l'Offre",
-        "",
-        en_clair(
-            offre.texte or "(Texte complet indisponible : seul le résumé ci-dessus est connu.)"
-        ),
+        offre_balisee(offre, "(Texte complet indisponible : seul le résumé ci-dessus est connu.)"),
     ]
     if tour is not None:
         lignes += [

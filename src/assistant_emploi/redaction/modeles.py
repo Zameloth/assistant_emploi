@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from assistant_emploi.collecte.vocabulaire import Contrat
 from assistant_emploi.depot.compilation import ResultatCompilation
 from assistant_emploi.depot.fichiers import FicheProjet, TemplateLettre
+from assistant_emploi.llm.balises import baliser_offre
 from assistant_emploi.redaction.rapport import DecisionSurProposition, Document
 from assistant_emploi.texte import Langue
 
@@ -57,3 +58,14 @@ class EntreeVerification(BaseModel):
     def sources(self) -> dict[Document, str]:
         """Les deux sources LaTeX écrites par l'agent, par document."""
         return {"lettre": self.lettre_tex, "cv": self.cv_tex}
+
+
+def offre_balisee(offre: OffreVisee, si_texte_absent: str) -> str:
+    """L'Offre telle que la lit un agent de rédaction : un contenu tiers, entre ses balises
+    (#121)."""
+    return baliser_offre(
+        f"Intitulé : {offre.intitule}\n"
+        f"Entreprise : {offre.entreprise or 'inconnue'}\n"
+        f"Lieu : {offre.ville or 'inconnu'}\n\n"
+        f"## Texte de l'Offre\n\n{offre.texte or si_texte_absent}"
+    )

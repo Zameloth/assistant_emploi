@@ -29,12 +29,13 @@ from pydantic_ai.settings import ModelSettings
 
 from assistant_emploi.collecte.ats.port import CHAMPS_USUELS, QuestionAts
 from assistant_emploi.llm import Etage, Prompt, SocleLLM
+from assistant_emploi.llm.balises import baliser
 from assistant_emploi.navigateur.port import ChampLu, PageLue
 from assistant_emploi.texte import sans_accents_minuscules
 
 logger = logging.getLogger(__name__)
 
-PROMPT = Path(__file__).parent / "prompts" / "tri_champs_formulaire.v1.md"
+PROMPT = Path(__file__).parent / "prompts" / "tri_champs_formulaire.v2.md"
 
 _USUELS_DE_LA_PAGE = re.compile(
     r"\b(?:lettre de motivation|cover letter|motivation letter|cv|resume|curriculum|"
@@ -175,7 +176,7 @@ def _message(champs: Sequence[ChampLu]) -> str:
         if champ.aide:
             lignes.append(f"    Aide : {champ.aide}")
         blocs.append("\n".join(lignes))
-    return "\n".join(blocs)
+    return baliser("champs", "\n".join(blocs))
 
 
 class TrieurLLM:

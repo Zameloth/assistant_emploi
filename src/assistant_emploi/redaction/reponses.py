@@ -42,7 +42,7 @@ from assistant_emploi.depot.fichiers import ContexteRedaction, ReponseValidee
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.llm import Etage, Prompt, SocleLLM
-from assistant_emploi.llm.pseudonymes import en_clair
+from assistant_emploi.llm.balises import baliser
 from assistant_emploi.llm.traces import identifiant_de_trace, span_de_tache
 from assistant_emploi.redaction.coherence import similarite
 from assistant_emploi.redaction.formulaire import QuestionLue, meme_question, question_lue
@@ -54,7 +54,7 @@ from assistant_emploi.redaction.generation import (
     fiches_en_texte,
 )
 from assistant_emploi.redaction.lettre_texte import lettre_en_texte
-from assistant_emploi.redaction.modeles import Citation, OffreVisee, TexteLibre
+from assistant_emploi.redaction.modeles import Citation, OffreVisee, TexteLibre, offre_balisee
 from assistant_emploi.redaction.models import DossierEnBase, QuestionEnBase
 from assistant_emploi.redaction.passe import PasseDeVerification
 from assistant_emploi.redaction.rapport import RapportPasse
@@ -64,7 +64,7 @@ from assistant_emploi.texte import NOMS_DE_LANGUE, detecter_langue
 
 logger = logging.getLogger(__name__)
 
-PROMPT_PAR_DEFAUT = Path(__file__).parent / "prompts" / "reponse_formulaire.v2.md"
+PROMPT_PAR_DEFAUT = Path(__file__).parent / "prompts" / "reponse_formulaire.v3.md"
 
 NOMBRE_D_EXEMPLES = 3
 """Les Réponses validées aux questions les plus proches, données en exemples."""
@@ -367,18 +367,14 @@ def _message(
     lignes = [
         f"## {'Lettre longue demandée' if question.nature == 'lettre_longue' else 'Question'}",
         "",
-        question.question,
+        baliser("question", question.question),
         "",
         f"Limite de caractères : {limite}",
         f"Langue de la Réponse : {NOMS_DE_LANGUE[offre.langue]}",
         "",
         "## Offre",
         "",
-        f"Intitulé : {en_clair(offre.intitule)}",
-        f"Entreprise : {en_clair(offre.entreprise or 'inconnue')}",
-        f"Lieu : {en_clair(offre.ville or 'inconnu')}",
-        "",
-        en_clair(offre.texte or "(Texte complet indisponible.)"),
+        offre_balisee(offre, "(Texte complet indisponible.)"),
         "",
         "## Lettre du Dossier",
         "",

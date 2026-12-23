@@ -7,6 +7,7 @@ modèle) ; les échecs, sur un modèle simulé.
 import asyncio
 
 import pytest
+from balises_support import entre_balises
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
@@ -246,7 +247,7 @@ def test_le_modele_recoit_le_texte_en_lignes_non_vides_numerotees(engine):
 
     asyncio.run(_extracteur(engine, fonction).extraire("Accueil\n\n  Menu  \nOffre"))
 
-    assert vu == ["[1] Accueil\n[2] Menu\n[3] Offre"]
+    assert vu == ["<page>\n[1] Accueil\n[2] Menu\n[3] Offre\n</page>"]
 
 
 def test_le_texte_est_les_lignes_de_debut_a_fin_du_texte_non_numerote(engine):
@@ -352,8 +353,9 @@ def test_les_indices_de_la_page_precedent_le_texte_numerote_hors_numerotation(en
     asyncio.run(_extracteur(engine, fonction).extraire("Accueil\nOffre", INDICES))
 
     assert vu[0].startswith("Indices de la page")
-    assert "Titre principal (h1) : Ingénieur data (H/F) - Lyon" in vu[0]
-    assert vu[0].endswith("[1] Accueil\n[2] Offre")
+    [indices] = entre_balises(vu[0], "indices")
+    assert "Titre principal (h1) : Ingénieur data (H/F) - Lyon" in indices
+    assert entre_balises(vu[0], "page") == ["[1] Accueil\n[2] Offre"]
     assert vu[0].index("Description : Atelier Fictif recrute") < vu[0].index("[1] Accueil")
 
 

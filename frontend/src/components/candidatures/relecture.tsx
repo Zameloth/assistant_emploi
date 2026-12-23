@@ -66,6 +66,31 @@ function Pdf({
   );
 }
 
+/** Les Pièges anti-IA de l'Offre (#121) : des phrases adressées à une IA, repérées par le code
+ * dans le texte de l'Offre. Un bandeau à lire, pas un signalement : aucun geste à donner. */
+function PiegesAntiIa({ pieges }: { pieges: string[] }) {
+  if (pieges.length === 0) return null;
+  return (
+    <section
+      aria-label="Pièges anti-IA de l'Offre"
+      className="rounded-md border border-amber-500/60 bg-amber-50 p-3 text-sm dark:bg-amber-950/40"
+    >
+      <p className="font-semibold">L'Offre s'adresse à une IA</p>
+      <p className="mt-1">
+        Le recruteur y glisse peut-être un piège pour repérer les candidatures générées : vérifiez
+        que les textes du Dossier n'obéissent pas à ces phrases.
+      </p>
+      <ul className="mt-2 flex list-disc flex-col gap-1 pl-5">
+        {pieges.map((piege) => (
+          <li key={piege}>
+            <q>{piege}</q>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function Rapport({ relecture, modifiable }: { relecture: RelectureLue; modifiable: boolean }) {
   const queryClient = useQueryClient();
   return (
@@ -751,6 +776,7 @@ export function Relecture({ dossier, surPc }: { dossier: string; surPc: boolean 
         >
           <Pdf dossier={dossier} pdf={r.pdf} empreinte={r.empreinte} />
           <div className="flex flex-col gap-6">
+            <PiegesAntiIa pieges={r.pieges_anti_ia} />
             <Rapport relecture={r} modifiable={modifiable} />
             <Accroche accroche={r.accroche} />
             <Propositions relecture={r} modifiable={modifiable} />

@@ -26,10 +26,12 @@ from pydantic_ai.settings import ModelSettings
 from assistant_emploi.adequation.citations import citations_introuvables
 from assistant_emploi.depot.fichiers import FicheProjet
 from assistant_emploi.llm import Etage, Prompt, SocleLLM
-from assistant_emploi.llm.pseudonymes import recruteurs_de
+from assistant_emploi.llm.balises import baliser
+from assistant_emploi.llm.pseudonymes import en_clair, recruteurs_de
 from assistant_emploi.llm.traces import identifiant_de_trace, span_de_tache
 from assistant_emploi.redaction.latex import analyser_source
 from assistant_emploi.redaction.modeles import TexteLibre
+from assistant_emploi.redaction.pieges_anti_ia import pieges_anti_ia
 from assistant_emploi.redaction.rapport import (
     Affirmation,
     RapportPasse,
@@ -42,7 +44,7 @@ from assistant_emploi.redaction.verifications import (
     textes_agent,
 )
 
-PROMPT_PAR_DEFAUT = Path(__file__).parent / "prompts" / "passe_verification.v2.md"
+PROMPT_PAR_DEFAUT = Path(__file__).parent / "prompts" / "passe_verification.v3.md"
 
 SOURCE_CLAUDE_MD = "CLAUDE.md"
 """Le `fiche_id` d'un passage tiré du `CLAUDE.md`, l'autre source de faits (#8)."""
@@ -90,7 +92,8 @@ class PasseDeVerification:
     ) -> RapportPasse:
         """Le rapport de la passe sur les textes écrits par l'agent (jamais les templates).
         `offre`, le texte de l'Offre visée, ne part pas : le Socle LLM y reconnaît le recruteur,
-        pour le masquer dans les textes relus (#120)."""
+        pour le masquer dans les textes relus (#120). Seuls ses Pièges anti-IA partent, pour que
+        la passe signale un texte qui leur obéit (#121)."""
         textes = _textes_verifies(lettre_tex, cv_tex, textes_libres)
         modele = self._socle.nom_du_modele(self._prompt, etage=Etage.REDACTION)
         if not textes:
@@ -108,7 +111,9 @@ class PasseDeVerification:
         )
         par_emplacement = {t.emplacement: t for t in textes}
         with span_de_tache(self._prompt.nom) as span:
-            resultat = await agent.run(recruteurs_de(offre) + _message(textes))
+            resultat = await agent.run(
+                recruteurs_de(offre) + _message(textes, pieges_anti_ia(offre))
+            )
             rapport = RapportPasse(
                 affirmations=[
                     constats.appliquer(_affirmation(e, texte), texte)
@@ -144,10 +149,16 @@ def _variables(fiches: Sequence[FicheProjet], claude_md: str) -> dict[str, str]:
     }
 
 
-def _message(textes: list[TexteAgent]) -> str:
-    if not textes:
-        return "(Aucun texte à vérifier.)"
-    return "\n\n".join(f"[{t.emplacement}]\n{t.lisible}" for t in textes)
+def _message(textes: list[TexteAgent], pieges: list[str]) -> str:
+    """Les textes à relire, puis les Pièges anti-IA de l'Offre s'il y en a (#121) : tous du
+    contenu tiers, entre leurs balises."""
+    message = baliser("textes", "\n\n".join(f"[{t.emplacement}]\n{t.lisible}" for t in textes))
+    if pieges:
+        consignes = en_clair("\n".join(f"- {piege}" for piege in pieges))
+        message += "\n\n## Pièges anti-IA repérés dans l'Offre\n\n" + baliser(
+            "pieges_anti_ia", consignes
+        )
+    return message
 
 
 def _affirmation(extraite: AffirmationExtraite, texte: TexteAgent | None) -> Affirmation:
