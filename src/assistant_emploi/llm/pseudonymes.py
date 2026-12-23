@@ -14,9 +14,12 @@ Usage :
     texte = pseudonymes.demasquer(reponse)
     pseudonymes.jetons_restants(texte)  # ceux que le modèle a inventés ou abîmés
 
-Le remplacement est littéral, sauf dans le texte d'une Offre, que le code marque `en_clair` :
-une valeur du Profil qui tombe dans une Offre (« fondée il y a 27 ans ») est une information de
-l'Offre, et part telle quelle.
+Une Offre n'est pas un Profil : on n'y cherche pas les valeurs du candidat (« fondée il y a
+27 ans » reste), seul son recruteur y devient un jeton (voir `RequetePseudonymisee`). Le code
+marque ce qu'il envoie : `en_clair` pour le texte d'une Offre, `page_capturee` pour une page
+web entière (son bandeau peut nommer le candidat), `recruteurs_de` pour une Offre qui ne part
+pas mais dont le recruteur doit être masqué ailleurs (la Passe de vérification). Hors de ces
+passages, le remplacement est littéral.
 """
 
 import asyncio
@@ -129,18 +132,17 @@ def extraire_donnees_sensibles(texte: str) -> list[DonneeSensible]:
 class Pseudonymes:
     """La correspondance entre les valeurs personnelles et leurs jetons."""
 
-    def __init__(self, donnees: DonneesPersonnelles, *, recruteurs: bool = True):
-        """`recruteurs` : retirer aussi le recruteur des Offres ; faux seulement sans aucune
-        pseudonymisation (un test)."""
-        self._recruteurs = recruteurs
+    def __init__(self, donnees: DonneesPersonnelles, *, avec_les_recruteurs: bool = True):
+        """`avec_les_recruteurs` faux : les recruteurs des Offres partent aussi en clair. C'est
+        le Socle sans pseudonymisation, qui ne fait que retirer les marques."""
+        self._avec_les_recruteurs = avec_les_recruteurs
         self._valeurs: dict[str, str] = {}
         motifs: list[tuple[int, str]] = []
 
         def ajouter(categorie: str, valeur: str | None, motif: str | None) -> None:
             if not valeur or not valeur.strip() or motif is None:
                 return
-            rang = sum(1 for j in self._valeurs if j.rstrip("0123456789") == categorie)
-            jeton = categorie if rang == 0 else f"{categorie}{rang + 1}"
+            jeton = _jeton_suivant(categorie, self._valeurs)
             self._valeurs[jeton] = valeur.strip()
             motifs.append((len(valeur), f"(?P<{jeton}>{motif})"))
 
@@ -154,20 +156,16 @@ class Pseudonymes:
         ajouter("NOM", donnees.nom, _motif_nom(donnees.nom))
         motifs.sort(key=lambda m: -m[0])
         self._motif = re.compile("|".join(m for _, m in motifs)) if motifs else None
-        self._jeton = re.compile(
-            r"\[\[(?P<jeton>" + "|".join(map(re.escape, self._valeurs)) + r")\]\]"
-            if self._valeurs
-            else r"(?!)"
-        )
+        self._jeton = _motif_des_jetons(self._valeurs)
 
     @property
     def vide(self) -> bool:
-        """Rien à masquer : rien ne revient à démasquer."""
-        return self._motif is None and not self._recruteurs
+        """Ni candidat ni recruteur à masquer : rien ne revient à démasquer."""
+        return self._motif is None and not self._avec_les_recruteurs
 
     @property
-    def retire_les_recruteurs(self) -> bool:
-        return self._recruteurs
+    def avec_les_recruteurs(self) -> bool:
+        return self._avec_les_recruteurs
 
     def pour_une_requete(self) -> "RequetePseudonymisee":
         """La pseudonymisation d'une requête, qui retient le temps de la requête les
@@ -178,9 +176,8 @@ class Pseudonymes:
         """Le texte masqué comme dans une requête à lui seul (voir `RequetePseudonymisee`)."""
         return self.pour_une_requete().masquer(texte)
 
-    def masquer_le_candidat(self, texte: str) -> str:
+    def _masquer_le_candidat(self, texte: str) -> str:
         """Le texte dont chaque valeur personnelle du candidat est un jeton."""
-        texte = _sans_marques(texte)
         if self._motif is None:
             return texte
         return self._motif.sub(lambda m: f"[[{m.lastgroup}]]", texte)
@@ -278,13 +275,27 @@ def _motif_telephone(valeur: str | None) -> str | None:
     return rf"(?<!\d){tete}{reste}(?!\d)"
 
 
+def _jeton_suivant(categorie: str, existants: Iterable[str]) -> str:
+    """Le jeton d'une nouvelle valeur : `NATIONALITE`, puis `NATIONALITE2`…"""
+    rang = sum(1 for j in existants if j.rstrip("0123456789") == categorie)
+    return categorie if rang == 0 else f"{categorie}{rang + 1}"
+
+
+def _motif_des_jetons(jetons: Iterable[str]) -> re.Pattern[str]:
+    alternatives = "|".join(map(re.escape, jetons))
+    return re.compile(rf"\[\[(?P<jeton>{alternatives})\]\]" if alternatives else r"(?!)")
+
+
 class RequetePseudonymisee:
-    """La pseudonymisation d'une requête : hors des Offres, les valeurs du candidat deviennent
-    des jetons ; dans une Offre (passage `en_clair`), seul le recruteur en devient : son nom
-    (après un libellé, « Contact : », ou tiré de son adresse), son email, ses numéros. Une
-    Offre n'est pas un Profil : on n'y cherche pas les valeurs du candidat. Les recruteurs sont
-    numérotés dans l'ordre où ils apparaissent (`[[RECRUTEUR]]`, `[[RECRUTEUR2]]`) : une
-    requête de suite, qui renvoie le même historique, leur donne les mêmes jetons."""
+    """La pseudonymisation d'une requête.
+
+    Une Offre n'est pas un Profil : dans le texte d'une Offre (`en_clair`), on ne cherche pas
+    les valeurs du candidat, seul le recruteur devient un jeton : son nom (après un libellé,
+    « Contact : », ou tiré de son adresse), son email, ses numéros. Partout ailleurs, le
+    recruteur ainsi connu est masqué d'abord (une lettre « À l'attention de » le nomme), puis
+    le candidat. Les recruteurs sont appris sur toute la requête avant tout masquage
+    (`apprendre`), dans l'ordre où ils apparaissent : une requête de suite, qui renvoie le même
+    historique, leur donne les mêmes jetons (`[[RECRUTEUR]]`, `[[RECRUTEUR2]]`)."""
 
     def __init__(self, pseudonymes: Pseudonymes):
         self._pseudonymes = pseudonymes
@@ -292,58 +303,82 @@ class RequetePseudonymisee:
         """jeton → valeur, pour le démasquage."""
         self._jetons: dict[tuple[str, str], str] = {}
         """(catégorie, valeur) → jeton."""
+        self._motif: re.Pattern[str] | None = None
+
+    def apprendre(self, texte: str) -> str:
+        """Retient les recruteurs des Offres du texte ; rend le texte inchangé."""
+        if not self._pseudonymes.avec_les_recruteurs:
+            return texte
+        for passage in _PASSAGE_MARQUE.finditer(texte):
+            for categorie, valeur in _recruteurs_de_l_offre(passage["texte"]):
+                cle = (categorie, valeur)
+                if cle not in self._jetons:
+                    jeton = _jeton_suivant(categorie, self._recruteurs)
+                    self._jetons[cle] = jeton
+                    self._recruteurs[jeton] = valeur
+                    self._motif = None
+        return texte
 
     def masquer(self, texte: str) -> str:
+        self.apprendre(texte)
         morceaux, debut = [], 0
-        for passage in _PASSAGE_EN_CLAIR.finditer(texte):
+        for passage in _PASSAGE_MARQUE.finditer(texte):
             morceaux.append(self._hors_offre(texte[debut : passage.start()]))
-            morceaux.append(self._sans_recruteur(passage["texte"]))
+            if passage["marque"] == DEBUT_EN_CLAIR:
+                morceaux.append(self._sans_recruteur(_sans_marques(passage["texte"])))
+            elif passage["marque"] == DEBUT_PAGE:
+                morceaux.append(self._hors_offre(passage["texte"]))
             debut = passage.end()
         morceaux.append(self._hors_offre(texte[debut:]))
         return "".join(morceaux)
-
-    def _hors_offre(self, texte: str) -> str:
-        """Le candidat masqué, et un recruteur déjà vu dans une Offre de la requête : il revient
-        démasqué dans l'historique (l'argument d'un appel d'outil, une lettre déjà écrite)."""
-        return self._remplacer_les_connus(self._pseudonymes.masquer_le_candidat(texte))
-
-    def _remplacer_les_connus(self, texte: str) -> str:
-        for (_, valeur), jeton in sorted(self._jetons.items(), key=lambda e: -len(e[0][1])):
-            motif = r"\s+".join(map(re.escape, valeur.split()))
-            texte = re.sub(rf"(?<!\w)(?i:{motif})(?!\w)", f"[[{jeton}]]", texte)
-        return texte
 
     def demasquer(self, texte: str) -> str:
         texte = self._pseudonymes.demasquer(texte)
         if not self._recruteurs:
             return texte
-        jeton = re.compile(
-            r"\[\[(?P<jeton>" + "|".join(map(re.escape, self._recruteurs)) + r")\]\]"
+        return _motif_des_jetons(self._recruteurs).sub(
+            lambda m: self._recruteurs[m["jeton"]], texte
         )
-        return jeton.sub(lambda m: self._recruteurs[m["jeton"]], texte)
 
-    def _jeton(self, categorie: str, valeur: str) -> str:
-        cle = (categorie, " ".join(valeur.split()))
-        if cle not in self._jetons:
-            rang = sum(1 for c, _ in self._jetons if c == categorie)
-            jeton = categorie if rang == 0 else f"{categorie}{rang + 1}"
-            self._jetons[cle] = jeton
-            self._recruteurs[jeton] = cle[1]
-        return f"[[{self._jetons[cle]}]]"
+    def _hors_offre(self, texte: str) -> str:
+        texte = self._sans_recruteur(_sans_marques(texte))
+        return self._pseudonymes._masquer_le_candidat(texte)
 
-    def _sans_recruteur(self, offre: str) -> str:
-        if not self._pseudonymes.retire_les_recruteurs:
-            return offre
-        noms = [m["nom"] for m in _NOM_APRES_LIBELLE.finditer(offre)]
-        for adresse in _EMAIL.findall(offre):
-            noms += noms_de_l_adresse(adresse)
-        offre = _EMAIL.sub(lambda m: self._jeton("CONTACT", m[0]), offre)
-        # Les jetons suivent l'ordre d'apparition des noms dans l'Offre.
-        position = {n: offre.lower().find(n.lower()) for n in set(noms)}
-        for nom in sorted(position, key=lambda n: (position[n] < 0, position[n])):
-            self._jeton("RECRUTEUR", nom)
-        offre = NUMERO.sub(lambda m: self._jeton("NUMERO", m[0]), offre)
-        return self._remplacer_les_connus(offre)
+    def _sans_recruteur(self, texte: str) -> str:
+        if not self._jetons:
+            return texte
+        if self._motif is None:
+            valeurs = sorted(self._jetons, key=lambda c: -len(c[1]))
+            self._motif = re.compile(
+                "|".join(
+                    rf"(?P<{self._jetons[cle]}>(?<!\w)(?i:{_motif_souple(cle[1])})(?!\w))"
+                    for cle in valeurs
+                )
+            )
+        return self._motif.sub(lambda m: f"[[{m.lastgroup}]]", texte)
+
+
+def _motif_souple(valeur: str) -> str:
+    """La valeur, espaces et séparateurs de numéro compris en souplesse."""
+    if NUMERO.fullmatch(valeur):
+        return r"[\s.\-]?".join(map(re.escape, re.sub(r"[\s.\-]", "", valeur)))
+    return r"\s+".join(map(re.escape, valeur.split()))
+
+
+def _recruteurs_de_l_offre(offre: str) -> list[tuple[str, str]]:
+    """Les (catégorie, valeur) du recruteur d'une Offre, dans l'ordre où ils apparaissent."""
+    trouves: list[tuple[int, int, str, str]] = []
+    for m in _NOM_APRES_LIBELLE.finditer(offre):
+        trouves.append((m.start("nom"), 1, "RECRUTEUR", " ".join(m["nom"].split())))
+    for m in _EMAIL.finditer(offre):
+        trouves.append((m.start(), 0, "CONTACT", m[0]))
+        for nom in noms_de_l_adresse(m[0]):
+            # Le nom à sa première apparition dans l'Offre, sinon à celle de l'adresse.
+            vu = re.search(rf"(?<!\w)(?i:{_motif_souple(nom)})(?!\w)", offre)
+            trouves.append((vu.start() if vu else m.start(), 1, "RECRUTEUR", nom))
+    for m in NUMERO.finditer(offre):
+        trouves.append((m.start(), 2, "NUMERO", m[0]))
+    return [(categorie, valeur) for _, _, categorie, valeur in sorted(trouves)]
 
 
 LOCAUX_GENERIQUES = frozenset(
@@ -378,7 +413,9 @@ _NOM_APRES_LIBELLE = re.compile(
 def noms_de_l_adresse(adresse: str) -> list[str]:
     """Le nom que dit la partie locale d'une adresse (`julie.morel@…` : « Julie Morel ») ; rien
     pour une adresse générique (`rh@…`) ou qui reprend le domaine."""
-    local, _, domaine = adresse.rpartition("@")
+    local, arobase, domaine = adresse.rpartition("@")
+    if not arobase:
+        local, domaine = adresse, ""
     morceaux_du_domaine = {m for m in re.split(r"[.\-]", domaine.lower()) if m}
     morceaux = [
         m
@@ -388,21 +425,38 @@ def noms_de_l_adresse(adresse: str) -> list[str]:
     return [" ".join(m.capitalize() for m in morceaux)] if morceaux else []
 
 
-DEBUT_EN_CLAIR = "\ue000"
-FIN_EN_CLAIR = "\ue001"
-_PASSAGE_EN_CLAIR = re.compile(f"{DEBUT_EN_CLAIR}(?P<texte>.*?){FIN_EN_CLAIR}", re.DOTALL)
+DEBUT_EN_CLAIR, DEBUT_PAGE, DEBUT_TU = "\ue000", "\ue002", "\ue004"
+FIN = "\ue001"
+_MARQUES = (DEBUT_EN_CLAIR, DEBUT_PAGE, DEBUT_TU, FIN)
+_PASSAGE_MARQUE = re.compile(
+    f"(?P<marque>[{DEBUT_EN_CLAIR}{DEBUT_PAGE}{DEBUT_TU}])(?P<texte>[^{FIN}]*?){FIN}"
+)
 
 
 def _sans_marques(texte: str) -> str:
-    return texte.replace(DEBUT_EN_CLAIR, "").replace(FIN_EN_CLAIR, "")
+    for marque in _MARQUES:
+        texte = texte.replace(marque, "")
+    return texte
 
 
 def en_clair(texte: str) -> str:
-    """Le texte d'une Offre, marqué pour partir tel quel : une valeur du Profil qui tombe dans
-    une Offre (« 27 ans ») est une information de l'Offre, pas du candidat : seul le recruteur y
-    est masqué (`RequetePseudonymisee`). Le Socle LLM retire les marques avant l'envoi, qu'il
-    pseudonymise ou non ; une marque glissée dans le texte est retirée d'abord."""
-    return f"{DEBUT_EN_CLAIR}{_sans_marques(texte)}{FIN_EN_CLAIR}"
+    """Le texte d'une Offre : une Offre n'est pas un Profil, on n'y cherche pas les valeurs du
+    candidat ; seul le recruteur y devient un jeton (`RequetePseudonymisee`). Le Socle LLM
+    retire les marques avant l'envoi, qu'il pseudonymise ou non ; une marque glissée dans le
+    texte est retirée d'abord."""
+    return f"{DEBUT_EN_CLAIR}{_sans_marques(texte)}{FIN}"
+
+
+def page_capturee(texte: str) -> str:
+    """Une page web entière, dont l'Offre est à extraire : son recruteur est masqué comme dans
+    une Offre, et le candidat comme ailleurs (le bandeau d'une page connectée le nomme)."""
+    return f"{DEBUT_PAGE}{_sans_marques(texte)}{FIN}"
+
+
+def recruteurs_de(texte: str) -> str:
+    """Une Offre qui ne part pas : le Socle LLM y apprend le recruteur, pour le masquer dans le
+    reste de la requête (une lettre relue qui le nomme), puis la retire du message."""
+    return f"{DEBUT_TU}{_sans_marques(texte)}{FIN}"
 
 
 SourcePseudonymes = Callable[[], Pseudonymes]
@@ -416,8 +470,9 @@ class ModelePseudonymise(WrapperModel):
     réponses passées, renvoyées en historique), définitions des outils et de la sortie. Ce qui
     revient est démasqué avant que l'agent ne s'en serve : les arguments d'un appel d'outil
     (une lettre écrite par `ecrire_lettre` porte le vrai nom), le texte et la sortie.
-    Les passages `en_clair` partent tels quels. Le streaming n'est permis que sans valeur à
-    masquer (rien à démasquer dans le flux) : aucun agent pseudonymisé ne s'en sert.
+    Dans les passages `en_clair`, seul le recruteur est masqué. Le streaming n'est permis que
+    sans valeur à masquer (rien à démasquer dans le flux) : aucun agent pseudonymisé ne s'en
+    sert.
     """
 
     def __init__(self, modele: Model, pseudonymes: SourcePseudonymes):
@@ -431,6 +486,8 @@ class ModelePseudonymise(WrapperModel):
         model_request_parameters: ModelRequestParameters,
     ) -> ModelResponse:
         requete = (await asyncio.to_thread(self._pseudonymes)).pour_une_requete()
+        _transformer(messages, requete.apprendre)
+        _transformer(model_request_parameters, requete.apprendre)
         reponse = await super().request(
             _transformer(messages, requete.masquer),
             model_settings,
@@ -450,6 +507,7 @@ class ModelePseudonymise(WrapperModel):
         if not pseudonymes.vide:
             raise NotImplementedError("le streaming n'est pas pseudonymisé")
         requete = pseudonymes.pour_une_requete()
+        _transformer(messages, requete.apprendre)
         async with super().request_stream(
             _transformer(messages, requete.masquer),
             model_settings,

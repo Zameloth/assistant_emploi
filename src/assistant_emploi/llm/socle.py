@@ -104,7 +104,7 @@ class _ModeleJournalise(WrapperModel):
 
 
 def _sans_donnees_personnelles() -> Pseudonymes:
-    return Pseudonymes(DonneesPersonnelles(), recruteurs=False)
+    return Pseudonymes(DonneesPersonnelles(), avec_les_recruteurs=False)
 
 
 def _cout(reponse: ModelResponse) -> Decimal | None:

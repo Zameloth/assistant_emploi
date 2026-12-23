@@ -3,7 +3,13 @@ persona deviennent des jetons, et reviennent dans ce que le modèle rend."""
 
 import pytest
 
-from assistant_emploi.llm.pseudonymes import DonneesPersonnelles, Pseudonymes, en_clair
+from assistant_emploi.llm.pseudonymes import (
+    DonneesPersonnelles,
+    Pseudonymes,
+    en_clair,
+    page_capturee,
+    recruteurs_de,
+)
 
 PERSONA = DonneesPersonnelles(
     prenom="Camille",
@@ -176,3 +182,49 @@ def test_sans_donnees_les_marques_sont_retirees():
     requete = Pseudonymes(DonneesPersonnelles()).pour_une_requete()
 
     assert requete.masquer(f"a {en_clair('Camille')} b") == "a Camille b"
+
+
+def test_un_recruteur_nomme_avant_son_offre_dans_la_requete_est_masque():
+    requete = Pseudonymes(PERSONA).pour_une_requete()
+    lettre, offre = "À l'attention de Julie Morel", en_clair("Contact : Julie Morel")
+
+    requete.apprendre(offre)
+
+    assert requete.masquer(lettre) == "À l'attention de [[RECRUTEUR]]"
+
+
+def test_les_jetons_des_recruteurs_suivent_l_ordre_d_apparition():
+    offre = en_clair("Écrire à paul.durand@acme.example.fr ou anne.leroy@acme.example.fr.")
+
+    masque = Pseudonymes(PERSONA).pour_une_requete().masquer(offre)
+
+    assert masque == "Écrire à [[CONTACT]] ou [[CONTACT2]]."
+    requete = Pseudonymes(PERSONA).pour_une_requete()
+    requete.masquer(offre)
+    assert requete.demasquer("[[RECRUTEUR]] puis [[RECRUTEUR2]]") == "Paul Durand puis Anne Leroy"
+
+
+def test_une_recruteuse_qui_porte_le_prenom_du_candidat_garde_son_jeton_entier():
+    requete = Pseudonymes(PERSONA).pour_une_requete()
+
+    masque = requete.masquer(
+        f"{en_clair('Contact : Camille Durand')} Madame Camille Durand, Camille"
+    )
+
+    assert masque == "Contact : [[RECRUTEUR]] Madame [[RECRUTEUR]], [[PRENOM]]"
+
+
+def test_une_page_capturee_masque_le_candidat_et_le_recruteur():
+    page = page_capturee("Bonjour Camille Martin\nOffre : Data Scientist\nContact : Julie Morel")
+
+    masque = Pseudonymes(PERSONA).pour_une_requete().masquer(page)
+
+    assert masque == "Bonjour [[PRENOM]] [[NOM]]\nOffre : Data Scientist\nContact : [[RECRUTEUR]]"
+
+
+def test_une_offre_qui_ne_part_pas_est_retiree_du_message():
+    requete = Pseudonymes(PERSONA).pour_une_requete()
+
+    masque = requete.masquer(recruteurs_de("Contact : Julie Morel") + "Merci Julie Morel")
+
+    assert masque == "Merci [[RECRUTEUR]]"

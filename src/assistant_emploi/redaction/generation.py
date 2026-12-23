@@ -233,7 +233,7 @@ class GenerateurDossier:
         except Exception as erreur:
             logger.exception("Dossier %s : génération en échec", dossier)
             return await asyncio.to_thread(self._echouer, dossier, erreur)
-        passe = await self._passer(dossier, contexte, redaction.brouillons)
+        passe = await self._passer(dossier, offre, contexte, redaction.brouillons)
         lu = await asyncio.to_thread(
             self._enregistrer, dossier, offre, contexte, redaction, rapport, passe, version
         )
@@ -287,7 +287,7 @@ class GenerateurDossier:
         ):
             passe = lu.passe
         else:
-            passe = await self._passer(dossier, contexte, brouillons)
+            passe = await self._passer(dossier, offre, contexte, brouillons)
         lu = await asyncio.to_thread(
             self._enregistrer_les_rapports, dossier, brouillons, rapport, passe, version
         )
@@ -343,7 +343,7 @@ class GenerateurDossier:
             )
             if redaction.brouillons.cv is None or redaction.brouillons.lettre is None:
                 raise ValueError("un brouillon manque après la régénération")
-            passe = await self._passer(dossier, contexte, redaction.brouillons)
+            passe = await self._passer(dossier, offre, contexte, redaction.brouillons)
         except ERREURS_TRANSITOIRES as erreur:
             remise = await asyncio.to_thread(self._restaurer, dossier, avant, lu.langue)
             if reprise_permise and await asyncio.to_thread(
@@ -465,7 +465,7 @@ class GenerateurDossier:
         )
 
     async def _passer(
-        self, dossier: str, contexte: ContexteRedaction, brouillons: Brouillons
+        self, dossier: str, offre: OffreVisee, contexte: ContexteRedaction, brouillons: Brouillons
     ) -> RapportPasse | BaseException:
         """La Passe de vérification, dont l'échec est rendu au lieu d'être levé : il ne fait
         ni reprendre ni échouer la rédaction, déjà faite et payée."""
@@ -475,6 +475,7 @@ class GenerateurDossier:
                 cv_tex=brouillons.cv.tex if brouillons.cv else "",
                 fiches=contexte.fiches_projet,
                 claude_md=contexte.claude_md,
+                offre=offre.texte or "",
             )
         except Exception as erreur:
             logger.exception("Dossier %s : Passe de vérification en échec", dossier)
@@ -844,7 +845,7 @@ def _message(offre: OffreVisee, jour: date, tour: _Tour | None = None) -> str:
     relecture, la version relue et le retour de Théo à la suite."""
     assert offre.langue is not None
     date_envoi = f"{jour.day} {_MOIS[offre.langue][jour.month - 1]} {jour.year}"
-    # L'Offre part telle quelle (`en_clair`) : ce qu'elle dit est à elle, pas au Profil.
+    # Une Offre n'est pas un Profil (`en_clair`) : seul son recruteur y est masqué.
     lignes = [
         f"Intitulé : {en_clair(offre.intitule)}",
         f"Entreprise : {en_clair(offre.entreprise or 'inconnue')}",

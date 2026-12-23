@@ -322,3 +322,27 @@ def test_une_affirmation_qui_nie_un_sujet_de_la_liste_et_en_affirme_un_autre_est
 
     assert (affirmation.statut, affirmation.code) == ("interdite", "terme_interdit")
     assert "Kubernetes" in affirmation.motif
+
+
+def test_le_recruteur_nomme_par_l_offre_ne_part_pas_avec_la_lettre_relue(engine):
+    """La lettre relue est démasquée (« Julie Morel ») ; l'Offre, qui ne part pas, apprend au
+    Socle LLM qui est le recruteur (#120)."""
+    from assistant_emploi.llm.pseudonymes import DonneesPersonnelles, Pseudonymes
+
+    modele = ExtractionJouee([])
+    socle = SocleLLM(
+        modele, JournalCouts(engine), pseudonymes=lambda: Pseudonymes(DonneesPersonnelles())
+    )
+    lettre = LETTRE.replace("Dans un projet", "Comme Julie Morel me l'a dit, dans un projet")
+
+    asyncio.run(
+        PasseDeVerification(socle).verifier(
+            lettre_tex=lettre,
+            fiches=FICHES,
+            claude_md=CLAUDE_MD,
+            offre="Data Scientist chez Lumen. Contact : Julie Morel.",
+        )
+    )
+
+    assert "Comme [[RECRUTEUR]] me l'a dit" in modele.message
+    assert "Julie" not in modele.message and "Data Scientist chez Lumen" not in modele.message

@@ -17,7 +17,7 @@ from pydantic_ai.settings import ModelSettings
 
 from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Contrat, Teletravail
 from assistant_emploi.llm import Etage, Prompt, SocleLLM
-from assistant_emploi.llm.pseudonymes import en_clair
+from assistant_emploi.llm.pseudonymes import page_capturee
 from assistant_emploi.texte import sans_accents_minuscules
 
 logger = logging.getLogger(__name__)
@@ -104,10 +104,10 @@ def _message(lignes: list[str], indices: IndicesPage | None) -> str:
     """Les indices de la page, hors numérotation, puis le texte en lignes numérotées."""
     entete = indices.entete() if indices else ""
     if not entete:
-        return en_clair(_numeroter(lignes))
+        return page_capturee(_numeroter(lignes))
     return (
-        f"Indices de la page (ils désignent l'Offre visée) :\n{en_clair(entete)}\n\n"
-        f"Texte numéroté :\n{en_clair(_numeroter(lignes))}"
+        f"Indices de la page (ils désignent l'Offre visée) :\n{page_capturee(entete)}\n\n"
+        f"Texte numéroté :\n{page_capturee(_numeroter(lignes))}"
     )
 
 

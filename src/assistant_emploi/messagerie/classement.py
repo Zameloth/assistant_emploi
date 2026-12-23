@@ -20,7 +20,7 @@ from pydantic_ai.settings import ModelSettings
 from assistant_emploi.depot.fichiers import TypeEntretien
 from assistant_emploi.horloge import PARIS
 from assistant_emploi.llm import Etage, Prompt, SocleLLM
-from assistant_emploi.llm.pseudonymes import LOCAUX_GENERIQUES, NUMERO
+from assistant_emploi.llm.pseudonymes import NUMERO, noms_de_l_adresse
 from assistant_emploi.messagerie.models import ClasseEmail
 
 PROMPT = Path(__file__).parent / "prompts" / "classement_email.v1.md"
@@ -95,17 +95,10 @@ class ClasseurEmail:
 def pseudonymiser_le_recruteur(expediteur: str, *textes: str) -> tuple[str, ...]:
     """L'expéditeur, puis chaque texte (l'objet, le corps), sans le nom ni le numéro du
     recruteur ; le domaine reste."""
-    local, arobase, domaine = expediteur.rpartition("@")
+    _, arobase, domaine = expediteur.rpartition("@")
+    noms = [m for nom in noms_de_l_adresse(expediteur) for m in nom.lower().split()]
     if not arobase:
-        local, domaine = expediteur, ""
-    morceaux_du_domaine = {m for m in re.split(r"[.\-]", domaine.lower()) if m}
-    noms = [
-        morceau
-        for morceau in re.split(r"[._\-+\d]+", local.lower())
-        if len(morceau) >= 3
-        and morceau not in LOCAUX_GENERIQUES
-        and morceau not in morceaux_du_domaine
-    ]
+        domaine = ""
     expediteur_masque = f"[[EXPEDITEUR]]@{domaine}" if noms and domaine else expediteur
     return (expediteur_masque, *(_sans_recruteur(texte, noms) for texte in textes))
 

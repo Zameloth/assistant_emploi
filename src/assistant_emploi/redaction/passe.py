@@ -26,6 +26,7 @@ from pydantic_ai.settings import ModelSettings
 from assistant_emploi.adequation.citations import citations_introuvables
 from assistant_emploi.depot.fichiers import FicheProjet
 from assistant_emploi.llm import Etage, Prompt, SocleLLM
+from assistant_emploi.llm.pseudonymes import recruteurs_de
 from assistant_emploi.llm.traces import identifiant_de_trace, span_de_tache
 from assistant_emploi.redaction.latex import analyser_source
 from assistant_emploi.redaction.modeles import TexteLibre
@@ -85,8 +86,11 @@ class PasseDeVerification:
         lettre_tex: str = "",
         cv_tex: str = "",
         textes_libres: Sequence[TexteLibre] = (),
+        offre: str = "",
     ) -> RapportPasse:
-        """Le rapport de la passe sur les textes écrits par l'agent (jamais les templates)."""
+        """Le rapport de la passe sur les textes écrits par l'agent (jamais les templates).
+        `offre`, le texte de l'Offre visée, ne part pas : le Socle LLM y reconnaît le recruteur,
+        pour le masquer dans les textes relus (#120)."""
         textes = _textes_verifies(lettre_tex, cv_tex, textes_libres)
         modele = self._socle.nom_du_modele(self._prompt, etage=Etage.REDACTION)
         if not textes:
@@ -104,7 +108,7 @@ class PasseDeVerification:
         )
         par_emplacement = {t.emplacement: t for t in textes}
         with span_de_tache(self._prompt.nom) as span:
-            resultat = await agent.run(_message(textes))
+            resultat = await agent.run(recruteurs_de(offre) + _message(textes))
             rapport = RapportPasse(
                 affirmations=[
                     constats.appliquer(_affirmation(e, texte), texte)

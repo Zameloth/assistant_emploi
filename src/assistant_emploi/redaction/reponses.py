@@ -150,7 +150,10 @@ class GenerateurReponse:
         ).model_dump(mode="json")
         try:
             passe = await self._passe.verifier(
-                textes_libres=[libre], fiches=contexte.fiches_projet, claude_md=contexte.claude_md
+                textes_libres=[libre],
+                fiches=contexte.fiches_projet,
+                claude_md=contexte.claude_md,
+                offre=offre.texte or "",
             )
         except ERREURS_TRANSITOIRES as erreur:
             await asyncio.to_thread(
