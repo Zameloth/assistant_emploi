@@ -1,12 +1,13 @@
 """Enregistrement d'une Offre vue : déduplication, puis Offre canonique ou Apparition."""
 
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session
 
 from assistant_emploi.collecte.dedup import (
     FENETRE_PAR_DEFAUT,
@@ -45,7 +46,12 @@ def en_utc(moment: datetime) -> datetime:
 def _offres_connues(
     session: Session, entrante: OffreEntrante, fenetre: timedelta
 ) -> list[OffreConnue]:
-    """Les seules Offres qui peuvent correspondre : même ID, même URL, ou vues dans la fenêtre."""
+    """Les seules Offres qui peuvent correspondre : même ID, même URL, ou vues dans la fenêtre.
+
+    Seul ce que compare la déduplication est lu, jamais le texte des Apparitions : le polling
+    repousse la dernière vue de chaque Offre encore publiée, si bien que la fenêtre contient
+    presque toute la base, relue à chaque Offre vue (sur aspire, 41 Mo par Offre avec les
+    textes, 1,5 Mo sans)."""
     deja_vue = select(Apparition.offre_id).where(
         or_(
             Apparition.cle_source == entrante.cle_source if entrante.cle_source else False,
@@ -60,12 +66,31 @@ def _offres_connues(
     ]
     if entrante.cle_ats:
         conditions.append(OffreCanonique.cle_ats == entrante.cle_ats)
-    offres = session.scalars(
-        select(OffreCanonique)
-        .where(or_(*conditions))
+    candidate = or_(*conditions)
+    offres = session.execute(
+        select(
+            OffreCanonique.id,
+            OffreCanonique.entreprise,
+            OffreCanonique.titre,
+            OffreCanonique.ville,
+            OffreCanonique.derniere_vue_le,
+            OffreCanonique.cle_ats,
+        )
+        .where(candidate)
         .order_by(OffreCanonique.id)  # la plus ancienne candidate l'emporte, quel que soit le plan
-        .options(selectinload(OffreCanonique.apparitions))
+    ).all()
+    cles_source: dict[int, set[str]] = defaultdict(set)
+    urls: dict[int, set[str]] = defaultdict(set)
+    apparitions = session.execute(
+        select(Apparition.offre_id, Apparition.cle_source, Apparition.url_normalisee).where(
+            Apparition.offre_id.in_(select(OffreCanonique.id).where(candidate))
+        )
     )
+    for offre_id, cle_source, url_normalisee in apparitions:
+        if cle_source:
+            cles_source[offre_id].add(cle_source)
+        if url_normalisee:
+            urls[offre_id].add(url_normalisee)
     return [
         OffreConnue(
             id=offre.id,
@@ -74,8 +99,8 @@ def _offres_connues(
             ville=offre.ville,
             derniere_vue_le=en_utc(offre.derniere_vue_le),
             cle_ats=offre.cle_ats,
-            cles_source=frozenset(a.cle_source for a in offre.apparitions if a.cle_source),
-            urls=frozenset(a.url_normalisee for a in offre.apparitions if a.url_normalisee),
+            cles_source=frozenset(cles_source.get(offre.id, ())),
+            urls=frozenset(urls.get(offre.id, ())),
         )
         for offre in offres
     ]

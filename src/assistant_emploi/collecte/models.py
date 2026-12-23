@@ -118,6 +118,7 @@ class Apparition(Base):
     __table_args__ = (
         Index("ix_apparition_cle_source", "cle_source"),
         Index("ix_apparition_url_normalisee", "url_normalisee"),
+        Index("ix_apparition_offre_id", "offre_id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

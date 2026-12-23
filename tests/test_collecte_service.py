@@ -1,8 +1,9 @@
+import re
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from conftest import en_utc
-from sqlalchemy import event
+from sqlalchemy import event, inspect
 from sqlalchemy.orm import Session
 
 from assistant_emploi.collecte.models import Apparition, OffreCanonique
@@ -224,6 +225,47 @@ def test_la_deduplication_ne_charge_pas_toutes_les_offres(session, engine):
 
     selects = [r for r in requetes if r.lstrip().upper().startswith("SELECT")]
     assert len(selects) <= 4  # dont les alias d'Entreprise cible
+
+
+def test_la_deduplication_ne_relit_pas_le_texte_des_apparitions(session, engine):
+    # Le polling repousse la dernière vue de chaque Offre encore publiée : toutes restent dans la
+    # fenêtre, et relire leurs textes à chaque Offre vue faisait ~40 Mo par Offre sur aspire.
+    enregistrer_offre(
+        session,
+        source="greenhouse",
+        entreprise="Acme",
+        titre="Data Engineer",
+        ville="Paris",
+        url="https://boards.greenhouse.io/acme/jobs/4012345006",
+        texte="Un long texte d'ATS. " * 1000,
+        vue_le=T0,
+    )
+    session.commit()
+    requetes: list[str] = []
+
+    def espionner(_conn, _cursor, statement, *_):
+        requetes.append(statement)
+
+    event.listen(engine, "before_cursor_execute", espionner)
+    resultat = enregistrer_offre(
+        session,
+        source="linkedin",
+        entreprise="Acme",
+        titre="Data Engineer",
+        ville="Paris",
+        url="https://www.linkedin.com/jobs/view/4242/",
+        vue_le=T0 + timedelta(days=1),
+    )
+
+    assert resultat.creee is False
+    selects = [r for r in requetes if r.lstrip().upper().startswith("SELECT")]
+    assert [r for r in selects if re.search(r"\bapparition\.texte\b", r)] == []
+
+
+def test_les_apparitions_d_une_offre_se_lisent_par_un_index(engine):
+    index = inspect(engine).get_indexes("apparition")
+
+    assert ["offre_id"] in [i["column_names"] for i in index]
 
 
 def _vue(session, jours, source, **champs):
