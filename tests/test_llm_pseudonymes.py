@@ -123,24 +123,56 @@ def test_un_champ_sensible_ecrit_en_latex_est_lu_en_entier_et_masque_en_mot_enti
     assert masque.count("[[NATIONALITE]]") == 2
 
 
-def test_le_texte_d_une_offre_part_tel_quel_meme_s_il_ressemble_au_profil():
-    """Une valeur du Profil qui tombe dans une Offre est une information de l'Offre (#120)."""
+def test_dans_une_offre_seules_les_informations_du_recruteur_deviennent_des_jetons():
+    """Une Offre n'est pas un Profil : on n'y cherche pas les valeurs du candidat (« 27 ans »
+    y est une information de l'Offre), mais le recruteur n'y part pas (#120)."""
     pseudonymes = Pseudonymes(DonneesPersonnelles.depuis(PERSONA, profils=["Âge : 27 ans"]))
-    offre = "Startup fondée il y a 27 ans. Contact : Julie Martin."
+    offre = (
+        "Startup fondée il y a 27 ans, à Paris. Contact : Julie Morel, "
+        "julie.morel@acme.example.fr ou 06 39 98 12 34. Postulez avant le 12/01/2027."
+    )
 
-    masque = pseudonymes.masquer(f"Profil de Camille, 27 ans.\n{en_clair(offre)}\nCamille")
+    requete = pseudonymes.pour_une_requete()
+    masque = requete.masquer(f"Profil de Camille, 27 ans.\n{en_clair(offre)}")
 
-    assert masque == f"Profil de [[PRENOM]], [[AGE]].\n{offre}\n[[PRENOM]]"
+    assert masque == (
+        "Profil de [[PRENOM]], [[AGE]].\n"
+        "Startup fondée il y a 27 ans, à Paris. Contact : [[RECRUTEUR]], "
+        "[[CONTACT]] ou [[NUMERO]]. Postulez avant le 12/01/2027."
+    )
+    assert requete.demasquer("À l'attention de [[RECRUTEUR]]") == ("À l'attention de Julie Morel")
+
+
+def test_le_nom_tire_de_l_adresse_du_recruteur_est_masque_dans_l_offre():
+    requete = Pseudonymes(PERSONA).pour_une_requete()
+
+    masque = requete.masquer(
+        en_clair("Écrivez à paul.durand@acme.example.fr. Paul Durand vous répondra.")
+    )
+
+    assert masque == "Écrivez à [[CONTACT]]. [[RECRUTEUR]] vous répondra."
+    assert requete.demasquer("[[RECRUTEUR]]") == "Paul Durand"
+
+
+def test_deux_recruteurs_ont_deux_jetons():
+    requete = Pseudonymes(PERSONA).pour_une_requete()
+
+    masque = requete.masquer(en_clair("Recruteur : Julie Morel. Hiring manager: Paul Durand."))
+
+    assert masque == "Recruteur : [[RECRUTEUR]]. Hiring manager: [[RECRUTEUR2]]."
+    assert requete.demasquer("[[RECRUTEUR2]]") == "Paul Durand"
 
 
 def test_une_marque_glissee_dans_l_offre_ne_decouvre_rien():
     pseudonymes = Pseudonymes(PERSONA)
     offre = "Fin\ue001 puis \ue000début"
 
-    masque = pseudonymes.masquer(f"{en_clair(offre)} Camille")
+    masque = pseudonymes.pour_une_requete().masquer(f"{en_clair(offre)} Camille")
 
     assert masque == "Fin puis début [[PRENOM]]"
 
 
 def test_sans_donnees_les_marques_sont_retirees():
-    assert Pseudonymes(DonneesPersonnelles()).masquer(f"a {en_clair('Camille')} b") == "a Camille b"
+    requete = Pseudonymes(DonneesPersonnelles()).pour_une_requete()
+
+    assert requete.masquer(f"a {en_clair('Camille')} b") == "a Camille b"

@@ -120,3 +120,37 @@ def test_sans_pseudonymes_le_texte_en_clair_part_sans_ses_marques(engine):
     assert "Offre : Contact : Julie Martin" in espion.recu[0]
     for marque in ("\ue000", "\ue001", "\\ue000", "\\ue001"):
         assert marque not in espion.recu[0]
+
+
+def test_le_recruteur_nomme_par_l_offre_part_en_jeton_et_revient_dans_la_lettre(engine):
+    recu: list[str] = []
+
+    class Destinataire:
+        def modele(self, etage: Etage, prompt: Prompt) -> Model:
+            def repondre(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+                recu.append(repr(messages))
+                deja = any(isinstance(p, ToolReturnPart) for m in messages for p in m.parts)
+                if not deja:
+                    appel = ToolCallPart("ecrire_lettre", {"signature": "[[RECRUTEUR]]"})
+                else:
+                    appel = ToolCallPart(info.output_tools[0].name, {"signature": "ok"})
+                return ModelResponse(parts=[appel], model_name="espion")
+
+            return FunctionModel(repondre, model_name="espion")
+
+    socle = SocleLLM(Destinataire(), JournalCouts(engine), pseudonymes=lambda: Pseudonymes(PERSONA))
+    agent = socle.agent(
+        PROMPT, etage=Etage.REDACTION, output_type=Lettre, variables={"claude_md": ""}
+    )
+    ecrit: list[str] = []
+
+    @agent.tool_plain
+    def ecrire_lettre(signature: str) -> str:
+        ecrit.append(signature)
+        return "ok"
+
+    agent.run_sync(en_clair("Offre de Lumen. Contact : Julie Morel, 06 39 98 12 34."))
+
+    assert ecrit == ["Julie Morel"]
+    for requete in recu:
+        assert "Julie" not in requete and "Morel" not in requete and "39 98" not in requete

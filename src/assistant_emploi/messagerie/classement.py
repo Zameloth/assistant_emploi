@@ -20,6 +20,7 @@ from pydantic_ai.settings import ModelSettings
 from assistant_emploi.depot.fichiers import TypeEntretien
 from assistant_emploi.horloge import PARIS
 from assistant_emploi.llm import Etage, Prompt, SocleLLM
+from assistant_emploi.llm.pseudonymes import LOCAUX_GENERIQUES, NUMERO
 from assistant_emploi.messagerie.models import ClasseEmail
 
 PROMPT = Path(__file__).parent / "prompts" / "classement_email.v1.md"
@@ -91,22 +92,6 @@ class ClasseurEmail:
         )
 
 
-LOCAUX_GENERIQUES = frozenset(
-    {
-        "candidat", "candidature", "candidatures", "careers", "carrieres", "carriere", "contact",
-        "emploi", "equipe", "hello", "hr", "info", "jobs", "mail", "noreply", "notification",
-        "notifications", "paie", "people", "recrutement", "recruiting", "recruitment", "rh",
-        "talent", "talents", "team", "cabinet", "reply", "no", "ne", "pas", "repondre", "service",
-    }
-)  # fmt: skip
-"""Les morceaux d'une partie locale d'adresse qui ne sont pas un nom de personne."""
-
-_NUMERO = re.compile(
-    r"(?<![\w+])(?:\+\d{2}\s?(?:\(0\)\s?)?\d|0\d)(?:[\s.\-]?\d{2}){4}(?!\d)"
-    r"|(?<![\w+])\+\d{1,3}(?:[\s.\-]?\d){8,12}(?!\d)"
-)
-
-
 def pseudonymiser_le_recruteur(expediteur: str, *textes: str) -> tuple[str, ...]:
     """L'expéditeur, puis chaque texte (l'objet, le corps), sans le nom ni le numéro du
     recruteur ; le domaine reste."""
@@ -133,7 +118,7 @@ def _sans_recruteur(texte: str, noms: list[str]) -> str:
         # Le nom de famille qui suit le prénom (« Robin Lambert »), absent de l'adresse.
         suivant = re.compile(r"(\[\[RECRUTEUR\]\])[ \t]+(?!\[\[)[A-ZÀ-Ý][\w'\-]+")
         texte = suivant.sub(r"\1 [[RECRUTEUR]]", texte)
-    return _NUMERO.sub("[[NUMERO]]", texte)
+    return NUMERO.sub("[[NUMERO]]", texte)
 
 
 def _ligne(candidature: CandidatureVisee) -> str:
