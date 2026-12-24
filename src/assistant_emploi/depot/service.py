@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
-from typing import Literal, cast
+from typing import Literal, cast, get_args
 
 from assistant_emploi.depot import brouillons as fichiers_brouillons
 from assistant_emploi.depot.compilation import (
@@ -42,6 +42,7 @@ from assistant_emploi.depot.fichiers import (
     LettreDeCandidature,
     LettreValidee,
     OffreLabellisee,
+    Piege,
     ReponseEnregistree,
     ReponseValidee,
     SuiviCandidature,
@@ -59,6 +60,7 @@ from assistant_emploi.depot.fichiers import (
     load_coordonnees,
     load_entreprises_cibles,
     load_fiches_projet,
+    load_offre_labellisee,
     load_profil,
     load_reponses,
     load_suivi,
@@ -497,6 +499,24 @@ class ServiceDepot:
             return [chemin.relative_to(racine).as_posix()]
 
         self.ecrire(f"Golden set : {offre.id}", ecrire)
+
+    def marquer_pieges(self, id_golden: str, pieges: list[Piege]) -> None:
+        """Réécrit les pièges de `evaluation/golden_set/<id_golden>.md`, dans l'ordre du
+        Protocole, en un commit « Golden set : pièges de <id> » ; le Label et le texte relus du
+        fichier restent tels quels. Lève `EcritureRefusee` si le fichier n'existe pas."""
+        if not _IDENTIFIANT_GOLDEN.fullmatch(id_golden):
+            raise EcritureRefusee(f"identifiant de golden set invalide : {id_golden!r}")
+        ordonnes = [piege for piege in get_args(Piege) if piege in pieges]
+
+        def ecrire(racine: Path) -> list[str]:
+            chemin = racine / GOLDEN_SET / f"{id_golden}.md"
+            if not chemin.is_file():
+                raise EcritureRefusee(f"aucune Offre labellisée {id_golden!r} au golden set")
+            offre = load_offre_labellisee(chemin).model_copy(update={"pieges": ordonnes})
+            chemin.write_text(dump_offre_labellisee(offre), encoding="utf-8")
+            return [chemin.relative_to(racine).as_posix()]
+
+        self.ecrire(f"Golden set : pièges de {id_golden}", ecrire)
 
     def annonces(self) -> dict[str, str]:
         """Le texte de l'`annonce.md` de chaque Candidature qui en a une, par nom de dossier."""

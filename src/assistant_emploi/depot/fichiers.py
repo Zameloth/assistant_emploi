@@ -830,7 +830,7 @@ def lire_golden_set(dossier: Path) -> GoldenSet:
     illisibles: list[str] = []
     for chemin in sorted(dossier.glob("*.md")) if dossier.is_dir() else []:
         try:
-            offres.append(_load_offre_labellisee(chemin))
+            offres.append(load_offre_labellisee(chemin))
         except DepotFileError as erreur:
             logger.error("golden set : %s", erreur)
             illisibles.append(chemin.stem)
@@ -928,7 +928,7 @@ def dump_offre_labellisee(offre: OffreLabellisee) -> str:
 def load_golden_set(dossier: Path) -> list[OffreLabellisee]:
     if not dossier.is_dir():
         raise DepotFileError(dossier, "dossier du golden set introuvable")
-    return [_load_offre_labellisee(chemin) for chemin in sorted(dossier.glob("*.md"))]
+    return [load_offre_labellisee(chemin) for chemin in sorted(dossier.glob("*.md"))]
 
 
 _FRONT_MATTER = re.compile(
@@ -936,7 +936,7 @@ _FRONT_MATTER = re.compile(
 )
 
 
-def _load_offre_labellisee(chemin: Path) -> OffreLabellisee:
+def load_offre_labellisee(chemin: Path) -> OffreLabellisee:
     trouve = _FRONT_MATTER.match(_lire_texte(chemin))
     if trouve is None:
         raise DepotFileError(chemin, "front matter YAML attendu entre deux lignes « --- »")

@@ -1,6 +1,8 @@
 """API de l'onglet Labels : la labellisation à l'aveugle du golden set et le mode cohérence.
 
-Rien ici ne lit ni n'expose une Adéquation : ni score, ni Verdict, ni citations.
+Rien ici ne lit ni n'expose une Adéquation : ni score, ni Verdict, ni citations. La vue des
+pièges (#108) ne montre pas non plus le Label : le mode cohérence re-présente ces Offres à
+l'aveugle.
 """
 
 from typing import Annotated
@@ -13,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from assistant_emploi.db import get_session
+from assistant_emploi.depot.fichiers import OffreLabellisee, Piege
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.evaluation.alerte_aveugle import attend_son_entreprise_cible
 from assistant_emploi.evaluation.coherence import (
@@ -29,9 +32,11 @@ from assistant_emploi.evaluation.golden_set import (
     stratification,
 )
 from assistant_emploi.evaluation.models import MotifNoGo, OffreGolden, ValeurLabel
+from assistant_emploi.evaluation.reperage_pieges import reperer_pieges
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.suivi.candidatures import OffreInconnue
 from assistant_emploi.web.candidatures import get_depot, get_horloge
+from assistant_emploi.web.erreurs_depot import ERREURS_DU_DEPOT, erreur_http
 from assistant_emploi.web.offres import get_job_queue, mettre_en_file_adequation_sans_echec
 
 router = APIRouter()
@@ -55,7 +60,7 @@ class StratificationAffichee(BaseModel):
     eliminees: int
     no_go_total: int
     avec_pieges: int
-    pieges_manquants: list[str]
+    pieges_manquants: list[Piege]
     cible_go: int
     cible_no_go: int
     cible_eliminees: int
@@ -92,6 +97,48 @@ class LabelDonne(BaseModel):
 
 class LabelDeCoherence(BaseModel):
     valeur: ValeurLabel
+
+
+class IndiceDePiege(BaseModel):
+    piege: Piege
+    extrait: str
+    """Le passage du texte qui fait de l'Offre une candidate à ce piège."""
+
+
+class OffreAPieges(BaseModel):
+    """Une Offre labellisée, vue pour ses pièges : son texte, ses pièges marqués et les
+    candidates repérées par les règles, sans son Label ni l'avis de l'assistant."""
+
+    id: str
+    entreprise: str
+    intitule: str
+    lieu: str
+    texte: str
+    pieges: list[Piege]
+    indices: list[IndiceDePiege]
+
+
+class PiegesDuGoldenSet(BaseModel):
+    offres: list[OffreAPieges]
+
+
+class PiegesCoches(BaseModel):
+    """Les pièges cochés d'une Offre labellisée : ils remplacent ceux de son fichier."""
+
+    pieges: list[Piege]
+
+
+def _a_pieges(offre: OffreLabellisee) -> OffreAPieges:
+    indices = reperer_pieges(f"{offre.intitule}\n{offre.texte}", offre.lieu)
+    return OffreAPieges(
+        id=offre.id,
+        entreprise=offre.entreprise,
+        intitule=offre.intitule,
+        lieu=offre.lieu,
+        texte=offre.texte,
+        pieges=offre.pieges,
+        indices=[IndiceDePiege(piege=p, extrait=e) for p, e in indices.items()],
+    )
 
 
 def _sans_avis(offre: OffreALabelliser) -> OffreSansAvis:
@@ -211,4 +258,30 @@ def donner_un_label_de_coherence(
     except (LabelDejaDonne, IntegrityError) as erreur:
         session.rollback()
         raise HTTPException(409, "Cette Offre a déjà son Label de cohérence") from erreur
+    return Response(status_code=204)
+
+
+@router.get("/labels/pieges")
+def pieges_du_golden_set(depot: Annotated[Depot, Depends(get_depot)]) -> PiegesDuGoldenSet:
+    """Les Offres labellisées du golden set, pour y cocher les pièges du Protocole."""
+    return PiegesDuGoldenSet(offres=[_a_pieges(o) for o in depot.golden_set().offres])
+
+
+@router.put("/labels/pieges/{id_golden}", status_code=204)
+def marquer_les_pieges(
+    id_golden: str,
+    coches: PiegesCoches,
+    depot: Annotated[Depot, Depends(get_depot)],
+) -> Response:
+    """Remplace les pièges de l'Offre labellisée dans son fichier du golden set, par le service
+    Dépôt ; son Label n'y change pas."""
+    golden = depot.golden_set()
+    if id_golden in golden.illisibles:
+        raise HTTPException(409, "Fichier du golden set illisible, à corriger dans le Dépôt")
+    if id_golden not in {o.id for o in golden.offres}:
+        raise HTTPException(404, "Offre absente du golden set")
+    try:
+        depot.marquer_pieges(id_golden, coches.pieges)
+    except ERREURS_DU_DEPOT as erreur:
+        raise erreur_http(erreur) from erreur
     return Response(status_code=204)

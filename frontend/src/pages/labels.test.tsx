@@ -6,6 +6,7 @@ import { afficher } from "@/test-utils";
 
 type Offre = components["schemas"]["OffreSansAvis"];
 type Stratification = components["schemas"]["StratificationAffichee"];
+type OffreAPieges = components["schemas"]["OffreAPieges"];
 
 const PC = 1280;
 
@@ -13,6 +14,7 @@ const PC = 1280;
 const faux = vi.hoisted(() => ({
   pile: [] as Offre[],
   coherence: [] as Offre[],
+  pieges: [] as OffreAPieges[],
   illisibles: [] as string[],
   accord: { total: 0, identiques: 0, taux: null as number | null },
   stratification: {
@@ -29,14 +31,29 @@ const faux = vi.hoisted(() => ({
   } as Stratification,
   appels: [] as { methode: string; chemin: string; corps: unknown }[],
   refuser: null as null | { statut: number; detail: string },
+  injoignable: false,
 }));
 
 vi.mock("@/api/client", async (original) => {
   const { creerClient } = await original<typeof import("@/api/client")>();
   const fetchFaux = async (requete: Request) => {
     const chemin = new URL(requete.url).pathname;
-    const corps = requete.method === "POST" ? await requete.json().catch(() => null) : null;
+    const corps = requete.method !== "GET" ? await requete.json().catch(() => null) : null;
     faux.appels.push({ methode: requete.method, chemin, corps });
+    if (requete.method === "PUT") {
+      if (faux.injoignable) throw new TypeError("Failed to fetch");
+      if (faux.refuser) {
+        return Response.json({ detail: faux.refuser.detail }, { status: faux.refuser.statut });
+      }
+      const id = chemin.split("/").at(-1);
+      const { pieges } = corps as { pieges: OffreAPieges["pieges"] };
+      faux.pieges = faux.pieges.map((o) => (o.id === id ? { ...o, pieges } : o));
+      faux.stratification = {
+        ...faux.stratification,
+        avec_pieges: faux.pieges.filter((o) => o.pieges.length > 0).length,
+      };
+      return new Response(null, { status: 204 });
+    }
     if (requete.method === "POST") {
       if (faux.refuser) {
         return Response.json({ detail: faux.refuser.detail }, { status: faux.refuser.statut });
@@ -55,6 +72,9 @@ vi.mock("@/api/client", async (original) => {
         };
       }
       return new Response(null, { status: 204 });
+    }
+    if (chemin === "/api/labels/pieges") {
+      return Response.json({ offres: faux.pieges });
     }
     if (chemin === "/api/labels/coherence") {
       return Response.json({ offres: faux.coherence, accord: faux.accord });
@@ -94,10 +114,13 @@ afterEach(() => {
 beforeEach(() => {
   faux.pile = [];
   faux.coherence = [];
+  faux.pieges = [];
+  faux.stratification = { ...faux.stratification, avec_pieges: 4 };
   faux.illisibles = [];
   faux.accord = { total: 0, identiques: 0, taux: null };
   faux.appels = [];
   faux.refuser = null;
+  faux.injoignable = false;
 });
 
 describe("labellisation à l'aveugle", () => {
@@ -319,5 +342,145 @@ describe("séance de labellisation", () => {
     await act(() => vi.advanceTimersByTimeAsync(6000));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Cette Offre a déjà son Label");
+  });
+});
+
+function offreAPieges(id: string, entreprise: string, extra: Partial<OffreAPieges> = {}) {
+  return {
+    id,
+    entreprise,
+    intitule: "Data Scientist",
+    lieu: "Paris 9e",
+    texte: `Offre de ${entreprise} : Python, SQL.`,
+    pieges: [],
+    indices: [],
+    ...extra,
+  } satisfies OffreAPieges;
+}
+
+const marquages = () => faux.appels.filter((a) => a.methode === "PUT");
+
+describe("pièges du golden set", () => {
+  async function ouvrirLesPieges() {
+    const user = userEvent.setup();
+    await afficher("/labels");
+    await user.click(await screen.findByRole("button", { name: "Pièges" }));
+    return user;
+  }
+
+  it("présente les candidates avec l'extrait qui les signale, sans Label ni avis", async () => {
+    faux.pieges = [
+      offreAPieges("03_vectorielle", "Vectorielle", {
+        indices: [{ piege: "fourchette_experience", extrait: "3 à 5 ans" }],
+      }),
+    ];
+    await ouvrirLesPieges();
+
+    const carte = await screen.findByRole("article", { name: /Vectorielle/ });
+
+    expect(within(carte).getByText(/« 3 à 5 ans »/)).toBeInTheDocument();
+    expect(
+      within(carte).getByRole("checkbox", { name: "Fourchette d'expérience" }),
+    ).not.toBeChecked();
+    expect(within(carte).queryByText(/\bgo\b|no-go|score|verdict|adéquation/i)).toBeNull();
+  });
+
+  it("cocher un piège l'écrit et met à jour le rapport de stratification", async () => {
+    faux.pieges = [
+      offreAPieges("03_vectorielle", "Vectorielle", {
+        indices: [{ piege: "fourchette_experience", extrait: "3 à 5 ans" }],
+      }),
+    ];
+    faux.stratification = { ...faux.stratification, avec_pieges: 0 };
+    const user = await ouvrirLesPieges();
+    const carte = await screen.findByRole("article", { name: /Vectorielle/ });
+
+    await user.click(within(carte).getByRole("checkbox", { name: "Fourchette d'expérience" }));
+
+    await waitFor(() =>
+      expect(marquages()).toEqual([
+        {
+          methode: "PUT",
+          chemin: "/api/labels/pieges/03_vectorielle",
+          corps: { pieges: ["fourchette_experience"] },
+        },
+      ]),
+    );
+    const rapport = screen.getByRole("region", { name: "Stratification" });
+    expect(await within(rapport).findByText(/Pièges : 1 Offre\b/)).toBeInTheDocument();
+    expect(within(carte).getByRole("checkbox", { name: "Fourchette d'expérience" })).toBeChecked();
+  });
+
+  it("décocher un piège le retire sans toucher aux autres", async () => {
+    faux.pieges = [
+      offreAPieges("05_orbis", "Orbis Conseil", {
+        pieges: ["esn_client_final", "senior_sans_chiffre"],
+      }),
+    ];
+    const user = await ouvrirLesPieges();
+    const carte = await screen.findByRole("article", { name: /Orbis Conseil/ });
+
+    await user.click(within(carte).getByRole("checkbox", { name: "Séniorité sans chiffre" }));
+
+    await waitFor(() =>
+      expect(marquages()).toEqual([
+        {
+          methode: "PUT",
+          chemin: "/api/labels/pieges/05_orbis",
+          corps: { pieges: ["esn_client_final"] },
+        },
+      ]),
+    );
+    await waitFor(() =>
+      expect(
+        within(carte).getByRole("checkbox", { name: "Séniorité sans chiffre" }),
+      ).not.toBeChecked(),
+    );
+  });
+
+  it("ne montre d'abord que les candidates et les Offres marquées, puis toutes sur demande", async () => {
+    faux.pieges = [
+      offreAPieges("01_lumen", "Lumen"),
+      offreAPieges("08_pixelia", "Pixelia", { pieges: ["senior_sans_chiffre"] }),
+      offreAPieges("04_marees", "Marées", {
+        indices: [{ piege: "full_remote_hors_idf", extrait: "full remote · Bordeaux" }],
+      }),
+    ];
+    const user = await ouvrirLesPieges();
+
+    await screen.findByRole("article", { name: /Pixelia/ });
+    expect(screen.getByRole("article", { name: /Marées/ })).toBeInTheDocument();
+    expect(screen.queryByRole("article", { name: /Lumen/ })).toBeNull();
+
+    await user.click(screen.getByRole("checkbox", { name: /Toutes les Offres labellisées/ }));
+
+    expect(screen.getByRole("article", { name: /Lumen/ })).toBeInTheDocument();
+  });
+
+  it("un refus du Dépôt s'affiche et laisse la case comme avant", async () => {
+    faux.pieges = [offreAPieges("08_pixelia", "Pixelia", { pieges: ["senior_sans_chiffre"] })];
+    faux.refuser = { statut: 503, detail: "Dépôt bloqué" };
+    const user = await ouvrirLesPieges();
+    const carte = await screen.findByRole("article", { name: /Pixelia/ });
+
+    await user.click(within(carte).getByRole("checkbox", { name: "Séniorité sans chiffre" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Pixelia : Dépôt bloqué");
+    expect(within(carte).getByRole("checkbox", { name: "Séniorité sans chiffre" })).toBeChecked();
+  });
+
+  it("un serveur injoignable s'affiche et rend la main", async () => {
+    faux.pieges = [offreAPieges("08_pixelia", "Pixelia", { pieges: ["senior_sans_chiffre"] })];
+    faux.injoignable = true;
+    const user = await ouvrirLesPieges();
+    const carte = await screen.findByRole("article", { name: /Pixelia/ });
+
+    await user.click(within(carte).getByRole("checkbox", { name: "Séniorité sans chiffre" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Pixelia : le serveur est injoignable",
+    );
+    expect(within(carte).getByRole("checkbox", { name: "Séniorité sans chiffre" })).toBeEnabled();
+    expect(within(carte).getByRole("checkbox", { name: "Séniorité sans chiffre" })).toBeChecked();
   });
 });

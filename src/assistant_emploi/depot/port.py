@@ -21,6 +21,7 @@ from assistant_emploi.depot.fichiers import (
     LettreDeCandidature,
     OffreLabellisee,
     OffreSuivie,
+    Piege,
     ReponseEnregistree,
     ReponseValidee,
     SuiviCandidature,
@@ -140,6 +141,15 @@ class FaitNouveau(BaseModel):
 
     fiche_id: str
     fait: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class PiegesMarques(BaseModel):
+    """Les pièges d'une Offre labellisée (#108), à écrire dans son fichier du golden set."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: str
+    pieges: list[Piege]
 
 
 class Prete(BaseModel):
@@ -279,6 +289,11 @@ class Depot(Protocol):
     def ecrire_offre_labellisee(self, offre: OffreLabellisee) -> None:
         """Écrit l'Offre labellisée dans `evaluation/golden_set/`, en un commit ; le dernier
         Label l'emporte. Lève `EcritureRefusee` si son identifiant n'est pas un nom de fichier."""
+        ...
+
+    def marquer_pieges(self, id_golden: str, pieges: list[Piege]) -> None:
+        """Remplace les pièges de l'Offre labellisée `id_golden`, en un commit, sans toucher à
+        son Label ni à son texte. Lève `EcritureRefusee` si le golden set n'a pas cette Offre."""
         ...
 
     def annonces(self) -> dict[str, str]:

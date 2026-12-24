@@ -24,6 +24,7 @@ from assistant_emploi.depot.fichiers import (
     JeuRedaction,
     LettreDeCandidature,
     OffreLabellisee,
+    Piege,
     ReponseEnregistree,
     ReponseValidee,
     SuiviCandidature,
@@ -42,6 +43,7 @@ from assistant_emploi.depot.port import (
     Modifications,
     NouvelleCandidature,
     PdfAJoindre,
+    PiegesMarques,
     Prete,
     SourcesACompiler,
     Transition,
@@ -107,6 +109,10 @@ class ClientDepot:
 
     def ecrire_offre_labellisee(self, offre: OffreLabellisee) -> None:
         self._verifier(self._http.post("/golden-set", json=offre.model_dump(mode="json")))
+
+    def marquer_pieges(self, id_golden: str, pieges: list[Piege]) -> None:
+        corps = PiegesMarques(id=id_golden, pieges=pieges).model_dump(mode="json")
+        self._verifier(self._http.post("/golden-set/pieges", json=corps))
 
     def annonces(self) -> dict[str, str]:
         return self._lire(dict[str, str], "/candidatures/annonces")

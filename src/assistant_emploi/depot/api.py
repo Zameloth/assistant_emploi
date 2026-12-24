@@ -42,6 +42,7 @@ from assistant_emploi.depot.port import (
     Modifications,
     NouvelleCandidature,
     PdfAJoindre,
+    PiegesMarques,
     Prete,
     SourcesACompiler,
     Transition,
@@ -153,6 +154,10 @@ def create_app(service: ServiceDepot) -> FastAPI:
     @app.post("/golden-set", status_code=204)
     def ecrire_offre_labellisee(offre: OffreLabellisee) -> None:
         service.ecrire_offre_labellisee(offre)
+
+    @app.post("/golden-set/pieges", status_code=204)
+    def marquer_pieges(marques: PiegesMarques) -> None:
+        service.marquer_pieges(marques.id, marques.pieges)
 
     @app.get("/candidatures/annonces")
     def annonces() -> dict[str, str]:

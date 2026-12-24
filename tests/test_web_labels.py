@@ -284,3 +284,94 @@ def test_la_pile_des_labels_range_les_offres_a_l_aveugle_hors_de_l_ordre_des_ide
     assert sorted(aveugles) == ids
     assert aveugles != ids  # ni l'ordre des identifiants (collecte, par board), ni son inverse
     assert aveugles != ids[::-1]
+
+
+# --- Pièges du golden set (#108) ------------------------------------------------
+
+
+def _pieges_par_id(client) -> dict[str, dict]:
+    return {o["id"]: o for o in client.get("/api/labels/pieges").json()["offres"]}
+
+
+def test_la_vue_des_pieges_presente_les_offres_labellisees_sans_label_ni_avis(client):
+    reponse = client.get("/api/labels/pieges")
+
+    assert reponse.status_code == 200
+    offres = _pieges_par_id(client)
+    vectorielle = offres["03_vectorielle_ingenieur_ia_3_5_ans"]
+    assert set(vectorielle) == {
+        "id",
+        "entreprise",
+        "intitule",
+        "lieu",
+        "texte",
+        "pieges",
+        "indices",
+    }
+    assert vectorielle["pieges"] == ["fourchette_experience"]
+    assert "3 à 5 ans" in vectorielle["texte"]
+    # Seules les Offres déjà labellisées : celles de la pile n'y sont pas.
+    assert "lumen_analytics_2026_10_14" not in offres
+    assert "atelier_quantique_2026_11_03" not in offres
+    for interdit in ("score", "verdict", "adequation", "label", "motif", "no-go"):
+        assert interdit not in reponse.text.lower()
+
+
+def test_la_vue_des_pieges_signale_les_candidates_avec_leur_extrait(client):
+    offres = _pieges_par_id(client)
+
+    assert offres["03_vectorielle_ingenieur_ia_3_5_ans"]["indices"] == [
+        {"piege": "fourchette_experience", "extrait": "3 à 5 ans"}
+    ]
+    assert offres["05_orbis_conseil_client_final_nomme"]["indices"][0]["piege"] == (
+        "esn_client_final"
+    )
+    assert offres["01_lumen_ml_engineer_junior"]["indices"] == []
+
+
+def test_marquer_un_piege_ecrit_le_golden_set_et_met_a_jour_la_stratification(client, depot):
+    reponse = client.put(
+        "/api/labels/pieges/09_regie_data_sans_client", json={"pieges": ["esn_client_final"]}
+    )
+
+    assert reponse.status_code == 204
+    [relue] = [o for o in depot.golden_set().offres if o.id == "09_regie_data_sans_client"]
+    assert relue.pieges == ["esn_client_final"]
+    assert relue.label.valeur == "no-go"
+    assert client.get("/api/labels").json()["stratification"]["avec_pieges"] == 5
+    assert _pieges_par_id(client)["09_regie_data_sans_client"]["pieges"] == ["esn_client_final"]
+
+
+def test_retirer_un_piege_le_retire_du_golden_set_et_du_rapport(client, depot):
+    client.put("/api/labels/pieges/08_pixelia_senior_sans_chiffre", json={"pieges": []})
+
+    [relue] = [o for o in depot.golden_set().offres if o.id == "08_pixelia_senior_sans_chiffre"]
+    assert relue.pieges == []
+    stratification = client.get("/api/labels").json()["stratification"]
+    assert stratification["avec_pieges"] == 3
+    assert stratification["pieges_manquants"] == ["senior_sans_chiffre"]
+
+
+def test_marquer_les_pieges_d_une_offre_hors_du_golden_set_repond_404(client):
+    reponse = client.put("/api/labels/pieges/99_absente", json={"pieges": []})
+
+    assert reponse.status_code == 404
+
+
+def test_un_piege_inconnu_est_refuse(client, depot):
+    reponse = client.put(
+        "/api/labels/pieges/09_regie_data_sans_client", json={"pieges": ["inconnu"]}
+    )
+
+    assert reponse.status_code == 422
+
+
+def test_marquer_les_pieges_d_un_fichier_illisible_repond_409_lisible(client, tmp_path):
+    (tmp_path / "depot" / "clone" / "evaluation" / "golden_set" / "99_cassee.md").write_text(
+        "cassé\n"
+    )
+
+    reponse = client.put("/api/labels/pieges/99_cassee", json={"pieges": []})
+
+    assert reponse.status_code == 409
+    assert "illisible" in reponse.json()["detail"]

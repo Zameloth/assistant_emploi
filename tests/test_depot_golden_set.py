@@ -152,3 +152,45 @@ def test_un_fichier_mal_edite_est_ignore_et_signale_sans_cacher_les_autres(monte
     assert [o.id for o in golden.offres] == [
         o.id for o in load_golden_set(PERSONA / "evaluation" / "golden_set")
     ]
+
+
+def test_marquer_les_pieges_reecrit_le_frontmatter_sans_toucher_au_label(monter):
+    depot, clone = monter()
+    [avant] = [o for o in depot.golden_set().offres if o.id == "09_regie_data_sans_client"]
+
+    depot.marquer_pieges("09_regie_data_sans_client", ["senior_sans_chiffre", "esn_client_final"])
+
+    [relue] = [
+        o
+        for o in load_golden_set(clone / "evaluation" / "golden_set")
+        if o.id == "09_regie_data_sans_client"
+    ]
+    assert relue.pieges == ["esn_client_final", "senior_sans_chiffre"]
+    assert relue.model_copy(update={"pieges": []}) == avant
+    sujet = subprocess.run(
+        ["git", "-C", str(clone), "log", "-1", "--format=%s"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    assert sujet == "Golden set : pièges de 09_regie_data_sans_client"
+
+
+def test_retirer_le_dernier_piege_efface_la_cle_du_frontmatter(monter):
+    depot, clone = monter()
+
+    depot.marquer_pieges("03_vectorielle_ingenieur_ia_3_5_ans", [])
+
+    fichier = clone / "evaluation" / "golden_set" / "03_vectorielle_ingenieur_ia_3_5_ans.md"
+    assert "pieges" not in fichier.read_text(encoding="utf-8")
+    [relue] = [o for o in depot.golden_set().offres if o.id == fichier.stem]
+    assert relue.pieges == []
+    assert relue.label.valeur == "go"
+
+
+@pytest.mark.parametrize("identifiant", ["99_absente", "../evasion"])
+def test_marquer_les_pieges_d_une_offre_absente_du_golden_set_est_refuse(monter, identifiant):
+    depot, _ = monter()
+
+    with pytest.raises(EcritureRefusee):
+        depot.marquer_pieges(identifiant, ["fourchette_experience"])

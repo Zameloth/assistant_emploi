@@ -717,6 +717,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/labels/pieges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pieges Du Golden Set
+         * @description Les Offres labellisées du golden set, pour y cocher les pièges du Protocole.
+         */
+        get: operations["pieges_du_golden_set_api_labels_pieges_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/labels/pieges/{id_golden}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Marquer Les Pieges
+         * @description Remplace les pièges de l'Offre labellisée dans son fichier du golden set, par le service
+         *     Dépôt ; son Label n'y change pas.
+         */
+        put: operations["marquer_les_pieges_api_labels_pieges__id_golden__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/labels/{offre_id}": {
         parameters: {
             query?: never;
@@ -1561,6 +1602,16 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** IndiceDePiege */
+        IndiceDePiege: {
+            /** Extrait */
+            extrait: string;
+            /**
+             * Piege
+             * @enum {string}
+             */
+            piege: "esn_client_final" | "fourchette_experience" | "full_remote_hors_idf" | "senior_sans_chiffre";
+        };
         /** JeLAiEnvoye */
         JeLAiEnvoye: {
             /** Source */
@@ -1713,6 +1764,27 @@ export interface components {
             /** Question */
             question: string;
         };
+        /**
+         * OffreAPieges
+         * @description Une Offre labellisée, vue pour ses pièges : son texte, ses pièges marqués et les
+         *     candidates repérées par les règles, sans son Label ni l'avis de l'assistant.
+         */
+        OffreAPieges: {
+            /** Entreprise */
+            entreprise: string;
+            /** Id */
+            id: string;
+            /** Indices */
+            indices: components["schemas"]["IndiceDePiege"][];
+            /** Intitule */
+            intitule: string;
+            /** Lieu */
+            lieu: string;
+            /** Pieges */
+            pieges: ("esn_client_final" | "fourchette_experience" | "full_remote_hors_idf" | "senior_sans_chiffre")[];
+            /** Texte */
+            texte: string;
+        };
         /** OffreDuTri */
         OffreDuTri: {
             /** A L Aveugle */
@@ -1804,6 +1876,19 @@ export interface components {
             cv: boolean;
             /** Lettre */
             lettre: boolean;
+        };
+        /**
+         * PiegesCoches
+         * @description Les pièges cochés d'une Offre labellisée : ils remplacent ceux de son fichier.
+         */
+        PiegesCoches: {
+            /** Pieges */
+            pieges: ("esn_client_final" | "fourchette_experience" | "full_remote_hors_idf" | "senior_sans_chiffre")[];
+        };
+        /** PiegesDuGoldenSet */
+        PiegesDuGoldenSet: {
+            /** Offres */
+            offres: components["schemas"]["OffreAPieges"][];
         };
         /** PileDeLabels */
         PileDeLabels: {
@@ -2104,7 +2189,7 @@ export interface components {
             /** No Go Total */
             no_go_total: number;
             /** Pieges Manquants */
-            pieges_manquants: string[];
+            pieges_manquants: ("esn_client_final" | "fourchette_experience" | "full_remote_hors_idf" | "senior_sans_chiffre")[];
         };
         /** SuggestionAffichee */
         SuggestionAffichee: {
@@ -3366,6 +3451,59 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["LabelDeCoherence"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pieges_du_golden_set_api_labels_pieges_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PiegesDuGoldenSet"];
+                };
+            };
+        };
+    };
+    marquer_les_pieges_api_labels_pieges__id_golden__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id_golden: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PiegesCoches"];
             };
         };
         responses: {

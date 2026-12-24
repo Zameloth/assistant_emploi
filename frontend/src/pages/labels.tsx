@@ -21,6 +21,7 @@ import {
   LIBELLES_LABEL,
   RACCOURCIS_LABEL,
 } from "@/components/tri/labels";
+import { PIEGES, PiegesDuGoldenSet } from "@/components/tri/pieges";
 import { dispositionDePile, Jauge, ListeDePile, useClavierDePile } from "@/components/tri/pile";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
@@ -28,13 +29,6 @@ import { cn } from "@/lib/utils";
 type Offre = components["schemas"]["OffreSansAvis"];
 type Stratification = components["schemas"]["StratificationAffichee"];
 type Accord = components["schemas"]["AccordAffiche"];
-
-const PIEGES: Record<string, string> = {
-  esn_client_final: "ESN avec client final nommé",
-  fourchette_experience: "Fourchette d'expérience",
-  full_remote_hors_idf: "Full remote hors Île-de-France",
-  senior_sans_chiffre: "Séniorité sans chiffre",
-};
 
 /** L'Offre à juger : son texte entier, et rien de ce que l'assistant en pense. */
 function Carte({ offre, onSwipe }: { offre: Offre; onSwipe?: (geste: GesteLabel) => void }) {
@@ -51,7 +45,7 @@ function Carte({ offre, onSwipe }: { offre: Offre; onSwipe?: (geste: GesteLabel)
 }
 
 function RapportDeStratification({ rapport }: { rapport: Stratification }) {
-  const manquants = rapport.pieges_manquants.map((p) => PIEGES[p] ?? p).join(", ");
+  const manquants = rapport.pieges_manquants.map((p) => PIEGES[p]).join(", ");
   return (
     <section
       aria-labelledby="titre-stratification"
@@ -305,7 +299,7 @@ function AccordAffichage({ accord }: { accord: Accord }) {
   );
 }
 
-type Mode = "labellisation" | "coherence";
+type Mode = "labellisation" | "coherence" | "pieges";
 
 /** Le chargement de la page : une seule lecture, dont la pile est figée pour la séance. */
 export function PageLabels() {
@@ -334,6 +328,7 @@ export function PageLabels() {
           [
             ["labellisation", "Labellisation"],
             ["coherence", "Cohérence"],
+            ["pieges", "Pièges"],
           ] as const
         ).map(([valeur, libelle]) => (
           <button
@@ -350,19 +345,21 @@ export function PageLabels() {
           </button>
         ))}
       </div>
-      {mode === "labellisation" ? (
+      {mode !== "coherence" && labels.data && (
         <>
-          {labels.data && <RapportDeStratification rapport={labels.data.stratification} />}
-          {labels.data && labels.data.illisibles.length > 0 && (
+          <RapportDeStratification rapport={labels.data.stratification} />
+          {labels.data.illisibles.length > 0 && (
             <p className="text-sm text-destructive">
               Fichiers du golden set illisibles, ignorés : {labels.data.illisibles.join(", ")}
             </p>
           )}
-          {pile && <Labellisation pile={pile} faits={faits} setFaits={setFaits} />}
         </>
-      ) : (
-        <Coherence />
       )}
+      {mode === "labellisation" && pile && (
+        <Labellisation pile={pile} faits={faits} setFaits={setFaits} />
+      )}
+      {mode === "coherence" && <Coherence />}
+      {mode === "pieges" && <PiegesDuGoldenSet />}
     </section>
   );
 }
