@@ -16,7 +16,7 @@ notifications masquent le reste.
 """
 
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
 from sqlalchemy import Engine, Exists, Select, and_, case, func, select
@@ -63,6 +63,10 @@ class OffreResumee:
     texte: str | None
     """Le texte retenu de l'Offre (`OffreCanonique.texte_retenu`) : un texte complet, à défaut
     un extrait d'alerte."""
+    publiee_le: date | None
+    """`OffreCanonique.publiee_le` : vide si aucune Source ne la date."""
+    publiee_le_approximative: bool
+    """Seule Indeed la donne, déduite d'une ancienneté."""
 
 
 @dataclass(frozen=True)
@@ -229,6 +233,8 @@ def _resumee(offre: OffreCanonique) -> OffreResumee:
         ville=offre.ville,
         url=offre.premiere_url,
         texte=offre.texte_retenu,
+        publiee_le=offre.publiee_le,
+        publiee_le_approximative=offre.publiee_le_approximative,
     )
 
 

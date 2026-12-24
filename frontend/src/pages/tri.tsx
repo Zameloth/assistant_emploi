@@ -13,6 +13,7 @@ import {
   TexteDeLOffre,
 } from "@/components/tri/adequation";
 import { CarteGlissante } from "@/components/tri/carte";
+import { DatePublication } from "@/components/tri/publication";
 import {
   BoutonsGestes,
   DialogueMotif,
@@ -95,6 +96,7 @@ function Carte({
       onGauche={onSwipe && (() => onSwipe(aLAveugle ? "no_go" : "ecarter"))}
     >
       <EnTeteOffre offre={offre} alerte={(!aLAveugle && adequation?.alerte_immediate) || false} />
+      <DatePublication offre={offre} />
       {adequation && !aLAveugle && <AdequationDepliee adequation={adequation} />}
       {(avecTexte || aLAveugle) && <TexteDeLOffre offre={offre} />}
       <Link
@@ -125,6 +127,7 @@ function PlusTard({ offres }: { offres: Offre[] }) {
             >
               <span className="font-medium">{o.entreprise}</span>
               <span className="block text-sm text-muted-foreground">{o.titre}</span>
+              <DatePublication offre={o} />
             </Link>
           </li>
         ))}

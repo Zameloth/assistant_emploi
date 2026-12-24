@@ -18,6 +18,10 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Contrat, Mention, Teletravail
 from assistant_emploi.db import Base
 
+SOURCES_A_DATE_APPROXIMATIVE = frozenset({"indeed"})
+"""Les Sources dont la date de publication est déduite d'une ancienneté (« il y a 3 jours »),
+donc approximative."""
+
 
 @dataclass(frozen=True)
 class TexteOffre:
@@ -75,6 +79,17 @@ class OffreCanonique(Base):
         """La date de publication de l'Offre : la plus ancienne que ses Apparitions annoncent ;
         `None` si aucune Source n'en donne."""
         return min((a.publiee_le for a in self.apparitions if a.publiee_le), default=None)
+
+    @property
+    def publiee_le_approximative(self) -> bool:
+        """Vrai quand seules des Sources à date approximative (Indeed) annoncent `publiee_le` :
+        une Source exacte qui donne le même jour l'emporte. Faux sans date."""
+        publiee_le = self.publiee_le
+        return publiee_le is not None and all(
+            a.source in SOURCES_A_DATE_APPROXIMATIVE
+            for a in self.apparitions
+            if a.publiee_le == publiee_le
+        )
 
     @property
     def urls(self) -> list[str]:

@@ -2,7 +2,7 @@
 live set."""
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
@@ -85,6 +85,57 @@ def test_les_offres_a_passer_ou_eliminees_sont_seulement_comptees(client, evalue
 
     assert [o["id"] for o in tri["pile"]] == [a_trier]
     assert (tri["nb_passer"], tri["nb_eliminees"]) == (1, 2)
+
+
+def _apparition_sur(engine, entreprise: str, source: str, publiee_le: date | None) -> None:
+    """Une autre Apparition de l'Offre fictive (même URL), qui annonce `publiee_le`."""
+    with Session(engine) as session, session.begin():
+        enregistrer_offre(
+            session,
+            source=source,
+            entreprise=entreprise,
+            titre="Ingénieur data",
+            ville="Paris",
+            url=f"https://example.com/{entreprise.lower()}/1",
+            vue_le=datetime(2026, 12, 2, tzinfo=UTC),
+            publiee_le=publiee_le,
+        )
+
+
+@pytest.mark.parametrize(
+    ("apparitions", "publiee_le", "approximative"),
+    [
+        pytest.param([], None, False, id="aucune Source ne la date"),
+        pytest.param(
+            [("greenhouse", date(2026, 11, 21)), ("indeed", date(2026, 11, 25))],
+            "2026-11-21",
+            False,
+            id="la plus ancienne, exacte",
+        ),
+        pytest.param(
+            [("greenhouse", date(2026, 11, 25)), ("indeed", date(2026, 11, 21))],
+            "2026-11-21",
+            True,
+            id="la plus ancienne vient d'Indeed",
+        ),
+        pytest.param(
+            [("indeed", date(2026, 11, 21)), ("greenhouse", date(2026, 11, 21))],
+            "2026-11-21",
+            False,
+            id="une Source exacte confirme le jour d'Indeed",
+        ),
+    ],
+)
+def test_la_pile_donne_la_date_de_publication_de_l_offre_approximative_si_indeed_seul_la_donne(
+    client, engine, evaluer, apparitions, publiee_le, approximative
+):
+    evaluer("Pixelia")
+    for source, jour in apparitions:
+        _apparition_sur(engine, "Pixelia", source, jour)
+
+    [offre] = client.get("/api/tri").json()["pile"]
+
+    assert (offre["publiee_le"], offre["publiee_le_approximative"]) == (publiee_le, approximative)
 
 
 def test_la_fiche_de_l_offre_montre_son_adequation_sans_decision_ni_label(client, evaluer):

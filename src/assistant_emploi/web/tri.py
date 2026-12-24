@@ -1,6 +1,7 @@
 """API de l'onglet Tri et de la fiche de l'Offre."""
 
 import logging
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -61,6 +62,11 @@ class OffreAffichee(BaseModel):
 
 
 class OffreDuTri(OffreAffichee):
+    publiee_le: date | None
+    """La date de publication de l'Offre, la plus ancienne que ses Sources annoncent ; vide si
+    aucune ne la donne."""
+    publiee_le_approximative: bool
+    """Seule Indeed la donne, déduite d'une ancienneté : l'affichage le signale."""
     adequation: AdequationAffichee | None
     """Vide pour une Offre d'alerte à l'aveugle : rien ne la remplace, ni score, ni Verdict, ni
     motif du Pré-tri."""
@@ -137,6 +143,8 @@ def _adequation(adequation: AdequationLue) -> AdequationAffichee:
 def _du_tri(offre: OffreATrier) -> OffreDuTri:
     return OffreDuTri(
         **_offre(offre.offre),
+        publiee_le=offre.offre.publiee_le,
+        publiee_le_approximative=offre.offre.publiee_le_approximative,
         adequation=None if offre.a_l_aveugle else _adequation(offre.adequation),
         a_l_aveugle=offre.a_l_aveugle,
     )

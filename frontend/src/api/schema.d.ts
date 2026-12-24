@@ -1722,6 +1722,10 @@ export interface components {
             entreprise: string;
             /** Id */
             id: number;
+            /** Publiee Le */
+            publiee_le: string | null;
+            /** Publiee Le Approximative */
+            publiee_le_approximative: boolean;
             /** Texte */
             texte: string | null;
             /** Titre */

@@ -55,6 +55,8 @@ function offre(id: number, entreprise: string, reste: Partial<Adequation> = {}):
     ville: "Paris",
     url: `https://example.com/${entreprise.toLowerCase()}/1`,
     texte: `Offre de ${entreprise} : Python, SQL.`,
+    publiee_le: null,
+    publiee_le_approximative: false,
     a_l_aveugle: false,
     adequation: {
       score: 72,
@@ -113,6 +115,67 @@ describe("pile de Tri", () => {
     expect(screen.queryByRole("article", { name: /Cobaltix/ })).not.toBeInTheDocument();
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "0 sur 2");
     expect(screen.getByText("0/2")).toBeVisible();
+  });
+});
+
+describe("date de publication", () => {
+  /** L'horloge du navigateur, à l'heure de Paris ; les minuteries restent réelles. */
+  const maintenant = (iso: string) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(iso));
+  };
+
+  it("la carte dit depuis combien de jours l'Offre est publiée", async () => {
+    maintenant("2026-12-24T09:00:00+01:00");
+    faux.pile = [{ ...offre(1, "Pixelia"), publiee_le: "2026-12-12" }];
+    await afficher("/tri");
+
+    const carte = await screen.findByRole("article", { name: /Pixelia/ });
+
+    expect(within(carte).getByText("publiée il y a 12 jours")).toBeInTheDocument();
+  });
+
+  it("la date déduite d'une ancienneté Indeed est signalée approximative", async () => {
+    maintenant("2026-12-24T09:00:00+01:00");
+    faux.pile = [
+      { ...offre(1, "Pixelia"), publiee_le: "2026-12-12", publiee_le_approximative: true },
+    ];
+    await afficher("/tri");
+
+    const carte = await screen.findByRole("article", { name: /Pixelia/ });
+
+    expect(within(carte).getByText("publiée il y a ~12 jours")).toBeInTheDocument();
+  });
+
+  it("les jours se comptent à l'heure de Paris", async () => {
+    // 23 h 30 UTC le 23 : déjà le 24 à Paris.
+    maintenant("2026-12-23T23:30:00Z");
+    faux.pile = [{ ...offre(1, "Pixelia"), publiee_le: "2026-12-23" }];
+    await afficher("/tri");
+
+    const carte = await screen.findByRole("article", { name: /Pixelia/ });
+
+    expect(within(carte).getByText("publiée hier")).toBeInTheDocument();
+  });
+
+  it("chaque Offre de « Plus tard » donne aussi sa date de publication", async () => {
+    maintenant("2026-12-24T09:00:00+01:00");
+    faux.plusTard = [{ ...offre(7, "Ondalis"), publiee_le: "2026-12-04" }];
+    await afficher("/tri");
+
+    const liste = await screen.findByRole("list", { name: "Plus tard" });
+
+    expect(within(liste).getByText("publiée il y a 20 jours")).toBeInTheDocument();
+  });
+
+  it("une date inconnue ne s'affiche pas", async () => {
+    maintenant("2026-12-24T09:00:00+01:00");
+    faux.pile = [offre(1, "Pixelia")];
+    await afficher("/tri");
+
+    const carte = await screen.findByRole("article", { name: /Pixelia/ });
+
+    expect(within(carte).queryByText(/publiée/)).not.toBeInTheDocument();
   });
 });
 

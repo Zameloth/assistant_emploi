@@ -21,6 +21,8 @@ const offreDuTri = (i: number): OffreDuTri => ({
   ville: "Paris",
   url: null,
   texte: TEXTE_LONG,
+  publiee_le: null,
+  publiee_le_approximative: false,
   a_l_aveugle: false,
   adequation: {
     score: 72,
