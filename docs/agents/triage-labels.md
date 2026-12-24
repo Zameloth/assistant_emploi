@@ -13,3 +13,11 @@ The skills speak in terms of five canonical triage roles. This file maps those r
 When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
 
 Edit the "Label in our tracker" column to match whatever vocabulary you actually use.
+
+## Labels propres au dépôt
+
+| Label                | Meaning                                                                    |
+| -------------------- | -------------------------------------------------------------------------- |
+| `needs-manual-check` | Implémenté sur main, il ne reste qu'une vérification manuelle              |
+
+Quand le code d'une issue est livré mais qu'un critère « vérification manuelle » reste à faire, l'issue reste ouverte : `needs-manual-check` remplace `ready-for-agent`, avec un commentaire qui dit ce qu'il reste à vérifier. L'issue est fermée une fois la vérification faite.
