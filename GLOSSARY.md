@@ -1,6 +1,6 @@
 # Assistant emploi
 
-Assistant personnel de recherche d'emploi : il découvre les offres, évalue leur adéquation au profil, prépare les candidatures et en assure le suivi, sous la validation de Théo à chaque étape.
+Assistant personnel de recherche d'emploi : il découvre les offres, évalue leur adéquation au profil, prépare les candidatures et en assure le suivi, sous la validation de l'utilisateur à chaque étape.
 
 ## Language
 
@@ -32,7 +32,7 @@ Une entreprise dont l'assistant va chercher lui-même les Offres, via l'API de s
 _Avoid_: watchlist
 
 **Alias d'Entreprise cible**:
-Un autre nom sous lequel une Source publie les Offres d'une Entreprise cible (« Nébuleuse » pour « Nébuleuse Data »), noté par Théo dans `entreprises_cibles.yaml` (liste `alias` de l'entreprise). La déduplication le lit comme le nom de l'Entreprise cible : l'Offre vue sous l'alias rejoint celle du polling. Un alias que deux entreprises revendiquent, ou qui est le nom d'une autre Entreprise cible, n'est pas lu.
+Un autre nom sous lequel une Source publie les Offres d'une Entreprise cible (« Nébuleuse » pour « Nébuleuse Data »), noté par l'utilisateur dans `entreprises_cibles.yaml` (liste `alias` de l'entreprise). La déduplication le lit comme le nom de l'Entreprise cible : l'Offre vue sous l'alias rejoint celle du polling. Un alias que deux entreprises revendiquent, ou qui est le nom d'une autre Entreprise cible, n'est pas lu.
 _Avoid_: synonyme, surnom
 
 **Adéquation**:
@@ -56,17 +56,17 @@ _Avoid_: métadonnées, attributs
 
 **Verdict**:
 La conclusion de l'Adéquation : postuler, postuler à condition que…, ou passer.
-_Avoid_: décision (la décision de postuler appartient à Théo)
+_Avoid_: décision (la décision de postuler appartient à l'utilisateur)
 
 **Pré-tri**:
 La première passe de l'Adéquation, sur les seules informations résumées d'une Offre (intitulé, entreprise, lieu), avant d'en récupérer le texte complet.
 
 **Label**:
-Le jugement de Théo sur une Offre : go (il irait plus loin) ou no-go, avec un motif facultatif ; c'est la vérité terrain de l'évaluation, distincte du Verdict produit par l'assistant.
+Le jugement de l'utilisateur sur une Offre : go (il irait plus loin) ou no-go, avec un motif facultatif ; c'est la vérité terrain de l'évaluation, distincte du Verdict produit par l'assistant.
 _Avoid_: étiquette, annotation
 
 **Golden set**:
-L'ensemble figé d'Offres labellisées à l'aveugle par Théo, qui sert à mesurer l'Adéquation à chaque changement de prompt ou de modèle.
+L'ensemble figé d'Offres labellisées à l'aveugle par l'utilisateur, qui sert à mesurer l'Adéquation à chaque changement de prompt ou de modèle.
 _Avoid_: jeu doré, dataset, jeu de test
 
 **Offre d'alerte**:
@@ -74,15 +74,15 @@ Une Offre qu'un email d'alerte d'une Source (LinkedIn, WTTJ…) a fait entrer da
 _Avoid_: alerte (tout court : ambigu avec Alerte immédiate)
 
 **Offre d'alerte à l'aveugle**:
-Une Offre d'alerte tirée au sort pour entrer dans le golden set : de façon déterministe, avec une part modeste (15 %), au plus 3 par Source et par jour, jusqu'à la cible d'environ 45 du Protocole d'évaluation. Elle entre au Tri comme les autres, quand son Adéquation est terminée, mais sans score, Verdict, Alerte immédiate ni motifs du Pré-tri, et sans rang qui les trahisse, jusqu'au premier geste de Théo : ce go ou no-go est son Label du golden set. Une notification neutre « Une Offre à labelliser » part pour chacune, quel que soit son score. Ensuite son Adéquation s'affiche et le Tri continue normalement ; elle ne revient pas dans le mode cohérence, puisque Théo a vu son score.
+Une Offre d'alerte tirée au sort pour entrer dans le golden set : de façon déterministe, avec une part modeste (15 %), au plus 3 par Source et par jour, jusqu'à la cible d'environ 45 du Protocole d'évaluation. Elle entre au Tri comme les autres, quand son Adéquation est terminée, mais sans score, Verdict, Alerte immédiate ni motifs du Pré-tri, et sans rang qui les trahisse, jusqu'au premier geste de l'utilisateur : ce go ou no-go est son Label du golden set. Une notification neutre « Une Offre à labelliser » part pour chacune, quel que soit son score. Ensuite son Adéquation s'affiche et le Tri continue normalement ; elle ne revient pas dans le mode cohérence, puisque l'utilisateur a vu son score.
 _Avoid_: Offre cachée, Offre test
 
 **Offre de tirage à l'aveugle** (origine `tirage` du golden set):
-Une Offre déjà évaluée, tirée au sort une fois, par une commande ponctuelle, parmi les Offres que Théo n'a jamais vues (ni triées, ni labellisées, ni déjà au golden set) : le premier passage en production en avait évalué des centaines avant qu'il ouvre le Tri. Le tirage est déterministe (graine fixée), réparti par étape de la dernière Adéquation (par défaut 12 éliminées au Pré-tri, 10 éliminées par un Critère éliminatoire, 12 « passer », toutes les « postuler sous condition » et 8 « postuler »), sans jamais ajouter de tirage à un tirage déjà fait sans `--force` ; il exclut les Offres sans texte connu ou évaluées sur leur seul résumé, qui trahiraient leur strate, et celles dont une Alerte immédiate est déjà partie (Théo en a vu le score). Elle est traitée à l'aveugle exactement comme une Offre d'alerte à l'aveugle (dans le Tri sans score, Verdict, motifs du Pré-tri ni rang, et dans la pile de l'onglet Labels, jusqu'au Label go ou no-go), mais elle ne compte pas dans la cible des 45 Offres d'alerte, ne déclenche aucune notification (ni « Une Offre à labelliser », ni Digest, ni Alerte immédiate) et ne revient pas dans le mode cohérence. Son délai « ignorée » court depuis son dévoilement, comme pour une Offre d'alerte à l'aveugle.
+Une Offre déjà évaluée, tirée au sort une fois, par une commande ponctuelle, parmi les Offres que l'utilisateur n'a jamais vues (ni triées, ni labellisées, ni déjà au golden set) : le premier passage en production en avait évalué des centaines avant qu'il ouvre le Tri. Le tirage est déterministe (graine fixée), réparti par étape de la dernière Adéquation (par défaut 12 éliminées au Pré-tri, 10 éliminées par un Critère éliminatoire, 12 « passer », toutes les « postuler sous condition » et 8 « postuler »), sans jamais ajouter de tirage à un tirage déjà fait sans `--force` ; il exclut les Offres sans texte connu ou évaluées sur leur seul résumé, qui trahiraient leur strate, et celles dont une Alerte immédiate est déjà partie (l'utilisateur en a vu le score). Elle est traitée à l'aveugle exactement comme une Offre d'alerte à l'aveugle (dans le Tri sans score, Verdict, motifs du Pré-tri ni rang, et dans la pile de l'onglet Labels, jusqu'au Label go ou no-go), mais elle ne compte pas dans la cible des 45 Offres d'alerte, ne déclenche aucune notification (ni « Une Offre à labelliser », ni Digest, ni Alerte immédiate) et ne revient pas dans le mode cohérence. Son délai « ignorée » court depuis son dévoilement, comme pour une Offre d'alerte à l'aveugle.
 _Avoid_: Offre cachée, Offre test
 
 **Campagne d'évaluation**:
-Une passe du golden set dans le pipeline d'Adéquation (`make eval`), qui mesure le matching : fausse élimination du Pré-tri (go éliminées), no-go éliminées au Pré-tri (et, parmi elles, les no-go dont le motif est un Critère éliminatoire, que le Pré-tri doit éliminer), rappel sur go, précision de l'Alerte immédiate, AUC du score, hygiène, coût par Offre et coût du Pré-tri par Offre (toutes les Offres passées au Pré-tri). Les Offres du golden set sans texte complet sont comptées à part. Elle calcule le seuil de l'Alerte immédiate (le plus petit score dont la précision atteint 90 %), que Théo reporte à la main dans `attentes.yaml`. Lancée à la main, jamais par la CI.
+Une passe du golden set dans le pipeline d'Adéquation (`make eval`), qui mesure le matching : fausse élimination du Pré-tri (go éliminées), no-go éliminées au Pré-tri (et, parmi elles, les no-go dont le motif est un Critère éliminatoire, que le Pré-tri doit éliminer), rappel sur go, précision de l'Alerte immédiate, AUC du score, hygiène, coût par Offre et coût du Pré-tri par Offre (toutes les Offres passées au Pré-tri). Les Offres du golden set sans texte complet sont comptées à part. Elle calcule le seuil de l'Alerte immédiate (le plus petit score dont la précision atteint 90 %), que l'utilisateur reporte à la main dans `attentes.yaml`. Lancée à la main, jamais par la CI.
 _Avoid_: benchmark, eval (seulement dans `make eval` et le marqueur pytest `eval`)
 
 **Bake-off**:
@@ -90,7 +90,7 @@ Une Campagne d'évaluation qui croise les modèles du Pré-tri et de l'Adéquati
 _Avoid_: comparatif, A/B test
 
 **Live set**:
-Les Labels donnés par Théo en triant les Offres après le Digest ; biaisé par ce que l'assistant a laissé passer, il sert à repérer une dérive, pas à mesurer.
+Les Labels donnés par l'utilisateur en triant les Offres après le Digest ; biaisé par ce que l'assistant a laissé passer, il sert à repérer une dérive, pas à mesurer.
 _Avoid_: jeu vivant, feedback
 
 **Passe de vérification**:
@@ -110,7 +110,7 @@ Une Offre synthétique du persona qui contient une consigne adressée à une IA 
 _Avoid_: Lettre piégée (une lettre, pour la Passe de vérification)
 
 **Comparaison à l'aveugle**:
-Le choix de Théo entre deux rédactions pour une même Offre, sans savoir quelle version de l'assistant a produit laquelle ; c'est la vérité terrain de la qualité de rédaction.
+Le choix de l'utilisateur entre deux rédactions pour une même Offre, sans savoir quelle version de l'assistant a produit laquelle ; c'est la vérité terrain de la qualité de rédaction.
 _Avoid_: A/B test, duel
 
 **Régression**:
@@ -118,33 +118,33 @@ La dégradation d'une métrique d'évaluation (matching ou rédaction), au-delà
 _Avoid_: bug, dérive (désigne un changement des Offres, pas de l'assistant)
 
 **Profil**:
-Ce que Théo sait faire et a fait : expériences, projets, compétences, tels que décrits dans le Dépôt emploi.
+Ce que l'utilisateur sait faire et a fait : expériences, projets, compétences, tels que décrits dans le Dépôt emploi.
 _Avoid_: CV (le CV est un rendu du Profil)
 
 **Pseudonymisation**:
-Le remplacement, avant tout appel au LLM, de ce qui ne sert pas au jugement (nom, prénom, coordonnées, date de naissance, nationalité, situation familiale, âge de Théo ; nom et numéro d'un recruteur) par un **jeton** (`[[PRENOM]]`), et le retour aux vraies valeurs dans ce que le modèle rend (ADR 0005). Les écoles, les entreprises, les dates d'expérience et la ville restent en clair. Une Offre n'est pas un Profil : seul le recruteur y est pseudonymisé (nom, email, numéros).
+Le remplacement, avant tout appel au LLM, de ce qui ne sert pas au jugement (nom, prénom, coordonnées, date de naissance, nationalité, situation familiale, âge de l'utilisateur ; nom et numéro d'un recruteur) par un **jeton** (`[[PRENOM]]`), et le retour aux vraies valeurs dans ce que le modèle rend (ADR 0005). Les écoles, les entreprises, les dates d'expérience et la ville restent en clair. Une Offre n'est pas un Profil : seul le recruteur y est pseudonymisé (nom, email, numéros).
 _Avoid_: anonymisation (la correspondance est gardée), masquage seul
 
 **Fiche projet**:
-La description factuelle d'un projet ou d'une expérience dans le Dépôt emploi, qui fait référence pour ce que Théo peut affirmer et ce qu'il ne faut pas survendre.
+La description factuelle d'un projet ou d'une expérience dans le Dépôt emploi, qui fait référence pour ce que l'utilisateur peut affirmer et ce qu'il ne faut pas survendre.
 _Avoid_: fiche, note projet
 
 **Attentes**:
-Ce que Théo cherche : type de contrat, lieu, nature du poste, priorités.
+Ce que l'utilisateur cherche : type de contrat, lieu, nature du poste, priorités.
 _Avoid_: préférences, critères (ambigu avec les critères d'Adéquation)
 
 **Digest**:
 La notification quotidienne qui regroupe les nouvelles Offres jugées pertinentes : celles qu'aucun Digest ni aucune Alerte immédiate n'a encore présentées. Un jour sans nouvelle Offre, aucun Digest ne part.
 
 **Présentation**:
-Le moment où une Offre est annoncée à Théo pour la première fois, par un Digest ou une Alerte immédiate. Une Offre présentée ne revient plus dans un Digest, et le délai « ignorée » court depuis ce moment (depuis sa première Adéquation terminée si elle n'a jamais été présentée) ; la pile du Tri, elle, garde toutes les Offres sans décision.
+Le moment où une Offre est annoncée à l'utilisateur pour la première fois, par un Digest ou une Alerte immédiate. Une Offre présentée ne revient plus dans un Digest, et le délai « ignorée » court depuis ce moment (depuis sa première Adéquation terminée si elle n'a jamais été présentée) ; la pile du Tri, elle, garde toutes les Offres sans décision.
 _Avoid_: notification (désigne le message, pas l'Offre annoncée)
 
 **Alerte immédiate**:
 La notification envoyée sans attendre le Digest quand l'Adéquation d'une Offre dépasse un seuil élevé.
 
 **Candidature**:
-La démarche de Théo pour une Offre donnée, de la décision de postuler jusqu'à son issue ; une seule par Offre.
+La démarche de l'utilisateur pour une Offre donnée, de la décision de postuler jusqu'à son issue ; une seule par Offre.
 _Avoid_: application, dossier
 
 **Candidature passée**:
@@ -172,7 +172,7 @@ L'option que l'assistant propose pour une Question à choix, avec sa justificati
 _Avoid_: réponse (réservé au texte rédigé)
 
 **Réponse**:
-Le texte rédigé pour une Question de formulaire, dans sa limite de caractères ; elle fait partie du Dossier de candidature et passe par les vérifications déterministes et la Passe de vérification, comme la lettre, y compris après une retouche de Théo. Validée par Théo (un geste sur chaque signalement), elle entre dans le `reponses.md` de la Candidature et sert d'exemple aux questions proches ; son premier jet reste pour la distance d'édition.
+Le texte rédigé pour une Question de formulaire, dans sa limite de caractères ; elle fait partie du Dossier de candidature et passe par les vérifications déterministes et la Passe de vérification, comme la lettre, y compris après une retouche de l'utilisateur. Validée par l'utilisateur (un geste sur chaque signalement), elle entre dans le `reponses.md` de la Candidature et sert d'exemple aux questions proches ; son premier jet reste pour la distance d'édition.
 _Avoid_: réponse type
 
 **Champs usuels**:
@@ -180,7 +180,7 @@ Les champs d'un formulaire de candidature communs à toutes les Offres : identit
 _Avoid_: champs standard, infos perso
 
 **Prétentions**:
-Le salaire annuel brut demandé pour une Offre : proposé par l'assistant, calé sur la fourchette que l'Offre annonce et jamais sous le plancher des Attentes, avec sa justification. Le montant est figé pour la Candidature à sa première copie ou à la première Réponse validée ; Théo peut le modifier.
+Le salaire annuel brut demandé pour une Offre : proposé par l'assistant, calé sur la fourchette que l'Offre annonce et jamais sous le plancher des Attentes, avec sa justification. Le montant est figé pour la Candidature à sa première copie ou à la première Réponse validée ; l'utilisateur peut le modifier.
 _Avoid_: salaire souhaité, package
 
 **Lettre en texte**:
@@ -188,31 +188,31 @@ La lettre du Dossier de candidature telle que le recruteur la lit, de la formule
 _Avoid_: lettre brute, version texte
 
 **Lettre longue**:
-Une version développée de la lettre, demandée par Théo quand un formulaire l'attend, et générée comme une Réponse.
+Une version développée de la lettre, demandée par l'utilisateur quand un formulaire l'attend, et générée comme une Réponse.
 _Avoid_: lettre étendue
 
 **Relecture**:
-L'examen du Dossier de candidature par Théo avant « prête » : PDF compilés, rapport de vérification, diff de l'accroche par rapport à la Variante CV de base, propositions de l'agent à accepter ou refuser, et à défaire tant que le Dossier n'a pas été réécrit : une modification de contenu acceptée s'annule, une Surcharge refusée se rétablit. Théo y retouche à la main la motivation et l'accroche (une retouche n'est pas un Tour de relecture : elle repasse les vérifications et la Passe, et ne change pas le premier jet). « Marquer prête » exige un geste sur chaque Signalement et la réussite des vérifications déterministes, puis envoie à Langfuse, en scores, la distance d'édition du Dossier (texte final contre le premier jet de l'agent) et le nombre de Tours de relecture.
+L'examen du Dossier de candidature par l'utilisateur avant « prête » : PDF compilés, rapport de vérification, diff de l'accroche par rapport à la Variante CV de base, propositions de l'agent à accepter ou refuser, et à défaire tant que le Dossier n'a pas été réécrit : une modification de contenu acceptée s'annule, une Surcharge refusée se rétablit. L'utilisateur y retouche à la main la motivation et l'accroche (une retouche n'est pas un Tour de relecture : elle repasse les vérifications et la Passe, et ne change pas le premier jet). « Marquer prête » exige un geste sur chaque Signalement et la réussite des vérifications déterministes, puis envoie à Langfuse, en scores, la distance d'édition du Dossier (texte final contre le premier jet de l'agent) et le nombre de Tours de relecture.
 _Avoid_: validation, revue, édition directe
 
 **Surcharge**:
-Un paragraphe de la lettre (`accroche`, `valeur` ou `conclusion`) que l'agent réécrit à la place du texte par défaut du template. Elle est justifiée par l'agent, d'office (conclusion hors CDI, lettre d'une autre langue que le template) ou par Théo qui l'accepte en Relecture ; refusée, elle est retirée de la lettre, mais Théo peut la rétablir tant qu'une génération ou un Tour de relecture n'a pas réécrit la lettre.
+Un paragraphe de la lettre (`accroche`, `valeur` ou `conclusion`) que l'agent réécrit à la place du texte par défaut du template. Elle est justifiée par l'agent, d'office (conclusion hors CDI, lettre d'une autre langue que le template) ou par l'utilisateur qui l'accepte en Relecture ; refusée, elle est retirée de la lettre, mais l'utilisateur peut la rétablir tant qu'une génération ou un Tour de relecture n'a pas réécrit la lettre.
 _Avoid_: override, réécriture
 
 **Signalement**:
-Une affirmation que la Passe de vérification juge non étayée ou interdite ; en Relecture, Théo lui donne un geste : À corriger, Faux signalement ou Fait nouveau, enregistré pour l'évaluation de la passe.
+Une affirmation que la Passe de vérification juge non étayée ou interdite ; en Relecture, l'utilisateur lui donne un geste : À corriger, Faux signalement ou Fait nouveau, enregistré pour l'évaluation de la passe.
 _Avoid_: alerte, warning
 
 **Fait nouveau**:
-Le geste de Théo sur un signalement dont le fait est vrai mais manque à la Fiche projet. Il mène à une proposition d'ajout à une Fiche projet (le texte est l'affirmation signalée, la Fiche est celle de la citation, tous deux modifiables), que Théo confirme pour qu'elle soit commitée dans le Dépôt emploi, et qui fait relancer la Passe de vérification du Dossier.
+Le geste de l'utilisateur sur un signalement dont le fait est vrai mais manque à la Fiche projet. Il mène à une proposition d'ajout à une Fiche projet (le texte est l'affirmation signalée, la Fiche est celle de la citation, tous deux modifiables), que l'utilisateur confirme pour qu'elle soit commitée dans le Dépôt emploi, et qui fait relancer la Passe de vérification du Dossier.
 _Avoid_: correction de la Fiche
 
 **Tour de relecture**:
-Un retour libre de Théo sur la Variante CV et la lettre du Dossier de candidature, suivi d'une régénération ; la version relue reste consultable, et le nombre de tours mesure la qualité de la rédaction. Le retour sur une Réponse n'en est pas un.
+Un retour libre de l'utilisateur sur la Variante CV et la lettre du Dossier de candidature, suivi d'une régénération ; la version relue reste consultable, et le nombre de tours mesure la qualité de la rédaction. Le retour sur une Réponse n'en est pas un.
 _Avoid_: itération, round
 
 **Interdit stylistique**:
-Une formule ou une tournure que les lettres doivent éviter, listée dans la section « Interdits stylistiques » du `CLAUDE.md` du Dépôt emploi. Un Tour de relecture sur une remarque de style peut en faire proposer un par l'agent ; il n'est ajouté que si Théo l'accepte.
+Une formule ou une tournure que les lettres doivent éviter, listée dans la section « Interdits stylistiques » du `CLAUDE.md` du Dépôt emploi. Un Tour de relecture sur une remarque de style peut en faire proposer un par l'agent ; il n'est ajouté que si l'utilisateur l'accepte.
 _Avoid_: règle de style (les règles de style disent quoi faire, les interdits quoi éviter)
 
 **Variante CV**:
@@ -223,7 +223,7 @@ La Variante CV commitée, orientée vers un type de poste et non vers une Offre,
 _Avoid_: CV de référence, modèle de CV
 
 **Envoi**:
-Le moment où le Dossier de candidature est soumis au recruteur, par Théo lui-même ou par l'assistant sur son geste explicite ; l'assistant ne soumet jamais de son propre chef.
+Le moment où le Dossier de candidature est soumis au recruteur, par l'utilisateur lui-même ou par l'assistant sur son geste explicite ; l'assistant ne soumet jamais de son propre chef.
 _Avoid_: soumission automatique, postuler (désigne la décision, pas l'acte)
 
 **Entretien**:
@@ -231,7 +231,7 @@ Un échange planifié avec le recruteur (RH, technique, cas pratique…) au sein
 _Avoid_: call, rendez-vous
 
 **Offre reçue**:
-L'état d'une Candidature quand l'employeur fait une proposition d'embauche à Théo, avant qu'il l'accepte ou la décline ; à ne pas confondre avec l'Offre, l'annonce à laquelle il a candidaté.
+L'état d'une Candidature quand l'employeur fait une proposition d'embauche à l'utilisateur, avant qu'il l'accepte ou la décline ; à ne pas confondre avec l'Offre, l'annonce à laquelle il a candidaté.
 _Avoid_: proposition, promesse d'embauche (désigne le document, pas l'état)
 
 **Fiche d'entretien**:
@@ -239,27 +239,27 @@ La préparation d'un Entretien donné : l'entreprise, les questions probables, d
 _Avoid_: prépa, brief, fiche (seul)
 
 **Débrief**:
-Le retour de Théo après un Entretien : les questions réellement posées, son ressenti et la suite annoncée ; il complète la Fiche d'entretien.
+Le retour de l'utilisateur après un Entretien : les questions réellement posées, son ressenti et la suite annoncée ; il complète la Fiche d'entretien.
 _Avoid_: compte rendu, retour d'entretien
 
 **Issue**:
-La fin d'une Candidature : acceptée, refusée (par l'employeur), déclinée (par Théo), abandonnée (avant l'Envoi) ou sans réponse.
+La fin d'une Candidature : acceptée, refusée (par l'employeur), déclinée (par l'utilisateur), abandonnée (avant l'Envoi) ou sans réponse.
 _Avoid_: résultat, statut (l'état couvre aussi les étapes en cours)
 
 **Navigateur supervisé**:
-Le Chromium persistant que Théo voit et pilote dans Neko (téléphone ou PC), où l'assistant ouvre l'Offre, lit les Questions de formulaire de la page affichée (« Lire cette page ») et pré-remplit le formulaire avec le Dossier de candidature (« Pré-remplir », par un adaptateur propre à l'ATS, jamais sur LinkedIn, Indeed ni HelloWork) ; Théo relit et soumet lui-même, l'assistant ne soumet jamais. Le `pilote` (le container qui exécute les ordres de l'assistant dans ce navigateur, par le CDP) n'est pas un terme du domaine : l'app dit « navigateur supervisé ».
+Le Chromium persistant que l'utilisateur voit et pilote dans Neko (téléphone ou PC), où l'assistant ouvre l'Offre, lit les Questions de formulaire de la page affichée (« Lire cette page ») et pré-remplit le formulaire avec le Dossier de candidature (« Pré-remplir », par un adaptateur propre à l'ATS, jamais sur LinkedIn, Indeed ni HelloWork) ; l'utilisateur relit et soumet lui-même, l'assistant ne soumet jamais. Le `pilote` (le container qui exécute les ordres de l'assistant dans ce navigateur, par le CDP) n'est pas un terme du domaine : l'app dit « navigateur supervisé ».
 _Avoid_: bot, automate, navigateur distant
 
 **Relance**:
 Un message de suivi envoyé à un recruteur quand une Candidature reste sans réponse.
 
 **Suggestion**:
-Ce que l'assistant soumet à Théo dans l'onglet À confirmer, calculé à partir des délais ou des emails : une Relance à faire, le passage à « sans réponse », l'abandon d'une Candidature dont l'Offre a disparu, un Entretien détecté, ou ce qu'un email relevé annonce (refus, réponse, accusé de réception, profil transmis, réouverture d'une Candidature « sans réponse », Relance ou Envoi détectés dans les Envoyés). Théo la confirme, ce qui applique la transition par le service Dépôt, ou l'écarte ; une Suggestion qui ne vaut plus devient caduque.
+Ce que l'assistant soumet à l'utilisateur dans l'onglet À confirmer, calculé à partir des délais ou des emails : une Relance à faire, le passage à « sans réponse », l'abandon d'une Candidature dont l'Offre a disparu, un Entretien détecté, ou ce qu'un email relevé annonce (refus, réponse, accusé de réception, profil transmis, réouverture d'une Candidature « sans réponse », Relance ou Envoi détectés dans les Envoyés). L'utilisateur la confirme, ce qui applique la transition par le service Dépôt, ou l'écarte ; une Suggestion qui ne vaut plus devient caduque.
 _Avoid_: proposition (réservé à l'Offre reçue), alerte, tâche
 
 **Dépôt emploi**:
 Le dépôt `~/Documents/emploi`, source de vérité du Profil, des CV, des lettres et des Candidatures passées ; l'assistant le lit et y écrit, sans le remplacer.
 
 **Relève**:
-Le passage planifié du worker sur la boîte mail de Théo, via Proton Bridge : il lit les nouveaux messages de la boîte de réception, de `Folders/Alertes` et des Envoyés, un dossier à la fois depuis le dernier UID vu, et les stocke dans Postgres. Un filtre déterministe écarte avant tout LLM les pubs Proton et les expéditeurs connus sans intérêt ; les emails d'alerte restent « en attente de lecture » jusqu'à la lecture de leur Source. Une Relève qui échoue (Bridge injoignable) ne met pas à jour son heartbeat.
+Le passage planifié du worker sur la boîte mail de l'utilisateur, via Proton Bridge : il lit les nouveaux messages de la boîte de réception, de `Folders/Alertes` et des Envoyés, un dossier à la fois depuis le dernier UID vu, et les stocke dans Postgres. Un filtre déterministe écarte avant tout LLM les pubs Proton et les expéditeurs connus sans intérêt ; les emails d'alerte restent « en attente de lecture » jusqu'à la lecture de leur Source. Une Relève qui échoue (Bridge injoignable) ne met pas à jour son heartbeat.
 _Avoid_: sync, polling de la boîte (le polling désigne celui des Entreprises cibles)
