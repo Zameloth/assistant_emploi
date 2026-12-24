@@ -450,8 +450,7 @@ function TourDeRelecture({
       </p>
       {relecture.erreur_tour && (
         <p className="text-sm text-destructive">
-          La dernière régénération n'a pas abouti, le Dossier est inchangé :{" "}
-          {relecture.erreur_tour}
+          La dernière régénération n'a pas abouti, le Dossier est inchangé : {relecture.erreur_tour}
         </p>
       )}
       {relecture.retour_en_cours !== null ? (
@@ -562,11 +561,13 @@ function Propositions({ relecture, modifiable }: { relecture: RelectureLue; modi
       params: { path: { dossier, modification_id: id } },
     }),
   );
-  const surcharge = useAction(dossier, ({ macro, decision }: { macro: string; decision: Decision }) =>
-    api.POST("/api/candidatures/{dossier}/surcharges/{macro}", {
-      params: { path: { dossier, macro } },
-      body: { decision },
-    }),
+  const surcharge = useAction(
+    dossier,
+    ({ macro, decision }: { macro: string; decision: Decision }) =>
+      api.POST("/api/candidatures/{dossier}/surcharges/{macro}", {
+        params: { path: { dossier, macro } },
+        body: { decision },
+      }),
   );
   if (relecture.modifications_de_contenu.length === 0 && relecture.surcharges.length === 0)
     return null;
@@ -592,7 +593,9 @@ function Propositions({ relecture, modifiable }: { relecture: RelectureLue; modi
                 annuler: () => annulation.action.mutate(m.id),
                 accepter: () => modification.action.mutate({ id: m.id, decision: "acceptee" }),
               })}
-              desactive={!modifiable || modification.action.isPending || annulation.action.isPending}
+              desactive={
+                !modifiable || modification.action.isPending || annulation.action.isPending
+              }
               onDecide={(decision) => modification.action.mutate({ id: m.id, decision })}
             />
             {m.autres_dossiers.length > 0 && (

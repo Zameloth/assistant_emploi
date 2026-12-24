@@ -36,23 +36,33 @@ self.addEventListener("activate", (evenement: EvenementAttente) => {
   evenement.waitUntil(
     caches
       .keys()
-      .then((noms) => Promise.all(noms.filter((nom) => nom !== CACHE).map((nom) => caches.delete(nom))))
+      .then((noms) =>
+        Promise.all(noms.filter((nom) => nom !== CACHE).map((nom) => caches.delete(nom))),
+      )
       .then(() => self.clients.claim()),
   );
 });
 
 // Hors ligne, une navigation affiche la page de repli ; tout le reste passe par le réseau.
-self.addEventListener("fetch", (evenement: Event & { request: Request; respondWith(r: Promise<Response>): void }) => {
-  if (evenement.request.mode !== "navigate") return;
-  evenement.respondWith(
-    fetch(evenement.request).catch(async () => (await caches.match(PAGE_DE_REPLI)) ?? Response.error()),
-  );
-});
+self.addEventListener(
+  "fetch",
+  (evenement: Event & { request: Request; respondWith(r: Promise<Response>): void }) => {
+    if (evenement.request.mode !== "navigate") return;
+    evenement.respondWith(
+      fetch(evenement.request).catch(
+        async () => (await caches.match(PAGE_DE_REPLI)) ?? Response.error(),
+      ),
+    );
+  },
+);
 
-self.addEventListener("push", (evenement: EvenementAttente & { data: { text(): string } | null }) => {
-  const { titre, options } = notificationDuPush(evenement.data?.text() ?? null);
-  evenement.waitUntil(self.registration.showNotification(titre, options));
-});
+self.addEventListener(
+  "push",
+  (evenement: EvenementAttente & { data: { text(): string } | null }) => {
+    const { titre, options } = notificationDuPush(evenement.data?.text() ?? null);
+    evenement.waitUntil(self.registration.showNotification(titre, options));
+  },
+);
 
 self.addEventListener(
   "notificationclick",
@@ -62,7 +72,9 @@ self.addEventListener(
     evenement.waitUntil(
       self.clients
         .matchAll({ type: "window" })
-        .then((fenetres) => clicSurNotification(url, fenetres, (cible) => self.clients.openWindow(cible))),
+        .then((fenetres) =>
+          clicSurNotification(url, fenetres, (cible) => self.clients.openWindow(cible)),
+        ),
     );
   },
 );

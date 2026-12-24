@@ -34,7 +34,10 @@ function Notifications() {
         </p>
       )}
       {etat.data === "inactif" && (
-        <button className={`${BOUTON} mt-2`} onClick={() => executer(async () => void (await activerPush()))}>
+        <button
+          className={`${BOUTON} mt-2`}
+          onClick={() => executer(async () => void (await activerPush()))}
+        >
           Activer les notifications
         </button>
       )}

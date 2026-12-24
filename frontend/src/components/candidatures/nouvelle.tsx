@@ -31,7 +31,10 @@ function refusDe(erreur: unknown, statut: number): Refus {
     return { message: "Colle l'URL ou le texte de l'Offre.", champs: [] };
   }
   if (detail && typeof detail === "object") {
-    const { message, champs_manquants } = detail as { message?: string; champs_manquants?: unknown };
+    const { message, champs_manquants } = detail as {
+      message?: string;
+      champs_manquants?: unknown;
+    };
     return {
       message: message ?? `Échec (${statut})`,
       champs: Array.isArray(champs_manquants) ? champs_manquants.filter(estUnChamp) : [],

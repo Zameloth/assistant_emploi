@@ -2,11 +2,19 @@ import { clicSurNotification, notificationDuPush, type ClientFenetre } from "@/s
 
 describe("réception d'un push", () => {
   it("affiche le titre et le corps, et garde l'URL pour le clic", () => {
-    const donnees = JSON.stringify({ titre: "Digest", corps: "3 nouvelles Offres", url: "/offres/12" });
+    const donnees = JSON.stringify({
+      titre: "Digest",
+      corps: "3 nouvelles Offres",
+      url: "/offres/12",
+    });
 
     expect(notificationDuPush(donnees)).toEqual({
       titre: "Digest",
-      options: { body: "3 nouvelles Offres", data: { url: "/offres/12" }, icon: "/icons/icon-192.png" },
+      options: {
+        body: "3 nouvelles Offres",
+        data: { url: "/offres/12" },
+        icon: "/icons/icon-192.png",
+      },
     });
   });
 
@@ -100,7 +108,11 @@ describe("clic sur une notification", () => {
 
   it("navigue même si focus est refusé", async () => {
     const appels: string[] = [];
-    const sansFocus = fenetre("/tri", { focus: () => Promise.reject(new Error("pas d'activation")) }, appels);
+    const sansFocus = fenetre(
+      "/tri",
+      { focus: () => Promise.reject(new Error("pas d'activation")) },
+      appels,
+    );
 
     await clicSurNotification("/offres/12", [sansFocus], vi.fn());
 

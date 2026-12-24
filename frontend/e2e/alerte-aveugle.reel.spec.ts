@@ -30,7 +30,10 @@ test("une Offre d'alerte tirée n'expose ni score ni Verdict avant le geste, pui
   await page.goto("/tri");
   // Les Offres à l'aveugle sont rangées par hachage, pas par arrivée : on choisit la sienne dans
   // la pile, sans supposer qu'elle est la première.
-  await page.getByRole("list", { name: "Pile" }).getByRole("button", { name: /Verdalia/ }).click();
+  await page
+    .getByRole("list", { name: "Pile" })
+    .getByRole("button", { name: /Verdalia/ })
+    .click();
   const carte = page.getByRole("article", { name: /Verdalia/ });
   await expect(carte).toBeVisible();
 

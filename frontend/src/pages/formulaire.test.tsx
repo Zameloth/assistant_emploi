@@ -28,7 +28,8 @@ vi.mock("@/api/client", async (original) => {
     faux.appels.push({ methode: requete.method, chemin, corps });
     const formulaire = faux.formulaire!;
     if (chemin === "/api/candidatures") return Response.json([carte()]);
-    if (chemin === `/api/candidatures/${DOSSIER}`) return Response.json({ ...carte(), journal: [] });
+    if (chemin === `/api/candidatures/${DOSSIER}`)
+      return Response.json({ ...carte(), journal: [] });
     if (chemin === `/api/candidatures/${DOSSIER}/formulaire`) return Response.json(formulaire);
     if (chemin === "/api/navigateur") return Response.json({ url: faux.neko });
     if (chemin.endsWith("/questions/lecture")) {
@@ -113,7 +114,8 @@ function question(
     validee_le: null,
     premier_jet: reponse,
     retour: null,
-    motifs_de_refus: statut === "generee" ? [] : ["la Réponse n'est pas encore rédigée et vérifiée"],
+    motifs_de_refus:
+      statut === "generee" ? [] : ["la Réponse n'est pas encore rédigée et vérifiée"],
     validable: statut === "generee",
     ...reste,
   };
@@ -148,9 +150,16 @@ function formulaire(): Formulaire {
     },
     lettre_en_texte: "Madame, Monsieur,\n\nJe postule.\n\nCamille Martin",
     questions: [
-      question(1, "Pourquoi Pixelia ?", "Parce que vos modèles de vision m'intéressent.", "generee", 60, {
-        obligatoire: true,
-      }),
+      question(
+        1,
+        "Pourquoi Pixelia ?",
+        "Parce que vos modèles de vision m'intéressent.",
+        "generee",
+        60,
+        {
+          obligatoire: true,
+        },
+      ),
     ],
     lecture_page: null,
     pre_remplissage: null,
@@ -319,7 +328,9 @@ describe("formulaire de candidature", () => {
     const carteQuestion = await screen.findByRole("article", { name: "Pourquoi Pixelia ?" });
     expect(within(carteQuestion).getByRole("button", { name: "Valider" })).toBeDisabled();
     expect(within(carteQuestion).getByText("1 signalement(s) sans geste")).toBeInTheDocument();
-    const signalement = within(carteQuestion).getByRole("group", { name: /moteur de recommandation/ });
+    const signalement = within(carteQuestion).getByRole("group", {
+      name: /moteur de recommandation/,
+    });
     await userEvent.click(within(signalement).getByRole("button", { name: "À corriger" }));
 
     await waitFor(() =>
@@ -362,7 +373,9 @@ describe("formulaire de candidature", () => {
     });
     const signalement = within(carteQuestion).getByRole("group", { name: /pas encore travaillé/ });
     expect(within(signalement).queryByRole("button", { name: "À corriger" })).toBeNull();
-    expect(within(signalement).getByText(/Réponse : Avez-vous de l'expérience/)).toBeInTheDocument();
+    expect(
+      within(signalement).getByText(/Réponse : Avez-vous de l'expérience/),
+    ).toBeInTheDocument();
     expect(within(signalement).queryByText("texte_libre / reponse_1")).toBeNull();
     await userEvent.click(
       within(signalement).getByRole("button", { name: "J'assume cette négation" }),
@@ -378,7 +391,10 @@ describe("formulaire de candidature", () => {
   });
 
   it("une Réponse en cours de rédaction peut être relancée", async () => {
-    faux.formulaire = { ...formulaire(), questions: [question(1, "Pourquoi Pixelia ?", null, "a_generer")] };
+    faux.formulaire = {
+      ...formulaire(),
+      questions: [question(1, "Pourquoi Pixelia ?", null, "a_generer")],
+    };
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 390);
 
     const carteQuestion = await screen.findByRole("article", { name: "Pourquoi Pixelia ?" });
@@ -435,7 +451,11 @@ describe("« Lire cette page » (#65)", () => {
   it("une page déjà lue, ou sans Question, le dit", async () => {
     faux.formulaire = {
       ...formulaire(),
-      lecture_page: lecture({ questions_trouvees: 0, questions_ajoutees: 0, message: "Aucune Question de formulaire sur cette page." }),
+      lecture_page: lecture({
+        questions_trouvees: 0,
+        questions_ajoutees: 0,
+        message: "Aucune Question de formulaire sur cette page.",
+      }),
     };
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 390);
 
@@ -567,7 +587,8 @@ describe("« Pré-remplir » (#95)", () => {
       ...formulaire(),
       pre_remplissage: preRemplissage({
         etat: "echec",
-        message: "Pas de pré-remplissage sur LinkedIn (ses conditions d'utilisation l'interdisent) : remplissez le formulaire vous-même depuis la vue Envoi.",
+        message:
+          "Pas de pré-remplissage sur LinkedIn (ses conditions d'utilisation l'interdisent) : remplissez le formulaire vous-même depuis la vue Envoi.",
       }),
     };
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 390);

@@ -27,7 +27,10 @@ vi.mock("@/api/client", async (original) => {
       return Response.json({ detail: faux.refuser.detail }, { status: faux.refuser.statut });
     }
     if (requete.method === "POST" && chemin === "/api/candidatures") {
-      return Response.json({ dossier: "x", offre_id: (corps as { offre_id: number }).offre_id }, { status: 201 });
+      return Response.json(
+        { dossier: "x", offre_id: (corps as { offre_id: number }).offre_id },
+        { status: 201 },
+      );
     }
     if (requete.method === "POST") return new Response(null, { status: 204 });
     const fiche = chemin.match(/^\/api\/offres\/(\d+)$/);
@@ -138,7 +141,10 @@ describe("couleur du Verdict", () => {
   });
 
   it("chaque Critère pondéré est coloré selon son Appréciation, libellé écrit", async () => {
-    const critere = (nom: "stack" | "ambition" | "trajet", appreciation: "colle" | "inconnu" | "coince") => ({
+    const critere = (
+      nom: "stack" | "ambition" | "trajet",
+      appreciation: "colle" | "inconnu" | "coince",
+    ) => ({
       critere: nom,
       appreciation,
       justification: "…",
@@ -147,7 +153,11 @@ describe("couleur du Verdict", () => {
     });
     faux.pile = [
       offre(1, "Pixelia", {
-        criteres: [critere("stack", "colle"), critere("ambition", "inconnu"), critere("trajet", "coince")],
+        criteres: [
+          critere("stack", "colle"),
+          critere("ambition", "inconnu"),
+          critere("trajet", "coince"),
+        ],
       }),
     ];
     await afficher("/tri");
@@ -197,7 +207,9 @@ describe("couleur du Verdict dans la liste de la pile", () => {
   it("une fois dévoilée, l'Offre à l'aveugle prend la couleur de son Verdict", async () => {
     const user = horlogeFactice();
     faux.pile = [{ ...offre(1, "Pixelia", { verdict: "passer", score: 12 }), a_l_aveugle: true }];
-    faux.fiches[1] = { adequation: offre(1, "Pixelia", { verdict: "passer", score: 12 }).adequation };
+    faux.fiches[1] = {
+      adequation: offre(1, "Pixelia", { verdict: "passer", score: 12 }).adequation,
+    };
     await afficher("/tri", 1280);
 
     await user.click(await screen.findByRole("button", { name: "Go" }));
@@ -273,7 +285,11 @@ describe("gestes et annulation", () => {
 
     await waitFor(() =>
       expect(ecrits()).toEqual([
-        { methode: "POST", chemin: "/api/candidatures", corps: expect.objectContaining({ offre_id: 1 }) },
+        {
+          methode: "POST",
+          chemin: "/api/candidatures",
+          corps: expect.objectContaining({ offre_id: 1 }),
+        },
       ]),
     );
     expect(screen.getByRole("status")).toHaveTextContent(/Je vois plus tard · Cobaltix/);
@@ -311,7 +327,9 @@ describe("gestes et annulation", () => {
 
     await user.click(await screen.findByRole("button", { name: "Pas intéressé" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    await user.click(within(screen.getByRole("status")).getByRole("button", { name: "Ajouter un motif" }));
+    await user.click(
+      within(screen.getByRole("status")).getByRole("button", { name: "Ajouter un motif" }),
+    );
     await act(() => vi.advanceTimersByTimeAsync(6000));
     expect(ecrits()).toEqual([]); // le toast attend le motif
     await user.click(screen.getByRole("radio", { name: "Contrat" }));
@@ -363,7 +381,10 @@ describe("écriture refusée", () => {
   it("l'Offre revient dans la pile et le refus de l'API s'affiche", async () => {
     const user = horlogeFactice();
     faux.pile = [offre(1, "Pixelia"), offre(2, "Cobaltix")];
-    faux.refuser = { statut: 409, detail: "cette Offre a déjà sa Candidature : Pixelia_2026-12-01" };
+    faux.refuser = {
+      statut: 409,
+      detail: "cette Offre a déjà sa Candidature : Pixelia_2026-12-01",
+    };
     await afficher("/tri");
 
     await user.click(await screen.findByRole("button", { name: "Je postule" }));
@@ -398,15 +419,20 @@ describe("fin de pile", () => {
 
     expect(await screen.findByText("La pile est vide.")).toBeInTheDocument();
     const liste = screen.getByRole("list", { name: "Plus tard" });
-    expect(within(liste).getByRole("link", { name: /Ondalis/ })).toHaveAttribute("href", "/offres/7");
-    expect(within(liste).getByRole("link", { name: /Pixelia/ })).toHaveAttribute("href", "/offres/1");
+    expect(within(liste).getByRole("link", { name: /Ondalis/ })).toHaveAttribute(
+      "href",
+      "/offres/7",
+    );
+    expect(within(liste).getByRole("link", { name: /Pixelia/ })).toHaveAttribute(
+      "href",
+      "/offres/1",
+    );
   });
 });
 
 const PC = 1280;
 
 describe("sur PC", () => {
-
   it("la pile est une liste à gauche et le détail, avec le texte de l'Offre, à droite", async () => {
     faux.pile = [offre(1, "Pixelia"), offre(2, "Cobaltix")];
     await afficher("/tri", PC);
@@ -495,7 +521,9 @@ describe("Offre d'alerte à l'aveugle", () => {
       expect(screen.queryByRole("button", { name: interdit })).not.toBeInTheDocument();
     }
     expect(screen.queryByLabelText("Score")).not.toBeInTheDocument();
-    expect(screen.queryByText(/Postuler|Alerte immédiate|Python et SQL au quotidien/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Postuler|Alerte immédiate|Python et SQL au quotidien/),
+    ).not.toBeInTheDocument();
   });
 
   it("le go s'écrit après le toast Annuler comme Label, puis l'Adéquation s'affiche", async () => {
@@ -513,7 +541,9 @@ describe("Offre d'alerte à l'aveugle", () => {
     const carte = await screen.findByRole("article", { name: /Pixelia/ });
     expect(await within(carte).findByText("87")).toBeInTheDocument();
     expect(within(carte).getByText("Postuler")).toBeInTheDocument();
-    expect(ecrits()).toEqual([{ methode: "POST", chemin: "/api/labels/1", corps: { valeur: "go" } }]);
+    expect(ecrits()).toEqual([
+      { methode: "POST", chemin: "/api/labels/1", corps: { valeur: "go" } },
+    ]);
     expect(screen.getByRole("button", { name: "Je postule" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Go" })).not.toBeInTheDocument();
   });
@@ -535,7 +565,9 @@ describe("Offre d'alerte à l'aveugle", () => {
   it("le no-go reçoit son motif facultatif depuis le toast avant d'être écrit", async () => {
     const user = horlogeFactice();
     faux.pile = [aveugle(1, "Pixelia")];
-    faux.fiches[1] = { adequation: offre(1, "Pixelia", { score: 31, verdict: "passer" }).adequation };
+    faux.fiches[1] = {
+      adequation: offre(1, "Pixelia", { score: 31, verdict: "passer" }).adequation,
+    };
     await afficher("/tri");
 
     await user.click(await screen.findByRole("button", { name: "No-go" }));
@@ -566,7 +598,9 @@ describe("Offre d'alerte à l'aveugle", () => {
   it("un second Label pendant le délai remplace le premier : un seul POST, avec la dernière valeur", async () => {
     const user = horlogeFactice();
     faux.pile = [aveugle(1, "Pixelia")];
-    faux.fiches[1] = { adequation: offre(1, "Pixelia", { score: 31, verdict: "passer" }).adequation };
+    faux.fiches[1] = {
+      adequation: offre(1, "Pixelia", { score: 31, verdict: "passer" }).adequation,
+    };
     await afficher("/tri", PC);
     await screen.findByRole("article", { name: /Pixelia/ });
 
@@ -577,7 +611,9 @@ describe("Offre d'alerte à l'aveugle", () => {
     await act(() => vi.advanceTimersByTimeAsync(5100));
 
     expect(await within(screen.getByRole("article")).findByText("31")).toBeInTheDocument();
-    expect(ecrits()).toEqual([{ methode: "POST", chemin: "/api/labels/1", corps: { valeur: "no_go" } }]);
+    expect(ecrits()).toEqual([
+      { methode: "POST", chemin: "/api/labels/1", corps: { valeur: "no_go" } },
+    ]);
   });
 
   it("un 409 « déjà son Label » relit la fiche et dévoile l'Offre au lieu de la bloquer", async () => {

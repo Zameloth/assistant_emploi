@@ -147,9 +147,7 @@ export function PageOffre({ id }: { id: string }) {
       ) : (
         !fiche.a_l_aveugle &&
         fiche.etat_adequation !== "terminee" && (
-          <p className="text-sm text-muted-foreground">
-            {ETATS_ADEQUATION[fiche.etat_adequation]}
-          </p>
+          <p className="text-sm text-muted-foreground">{ETATS_ADEQUATION[fiche.etat_adequation]}</p>
         )
       )}
       {fiche.entreprise_cible && (
@@ -166,7 +164,12 @@ export function PageOffre({ id }: { id: string }) {
         </p>
       )}
       {fiche.url && (
-        <a href={fiche.url} target="_blank" rel="noreferrer" className="text-sm text-primary underline">
+        <a
+          href={fiche.url}
+          target="_blank"
+          rel="noreferrer"
+          className="text-sm text-primary underline"
+        >
           Voir l'Offre en ligne
         </a>
       )}

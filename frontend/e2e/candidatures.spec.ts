@@ -117,7 +117,9 @@ test("les badges des actions en attente s'affichent sur les cartes", async ({ pa
   await page.goto("/candidatures");
 
   const brumeval = page.getByRole("link", { name: /Brumeval/ });
-  await expect(brumeval.getByRole("note", { name: "Suggestion en attente : Relance" })).toBeVisible();
+  await expect(
+    brumeval.getByRole("note", { name: "Suggestion en attente : Relance" }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "1 sans action" }).click();
   await expect(page.getByRole("link", { name: /Cobaltix/ }).getByRole("note")).toHaveCount(0);
 });
@@ -175,9 +177,9 @@ test("à 768 px, le panneau ouvert fait défiler le pipeline sans écraser les c
   // Barre d'onglets, six colonnes et panneau ne tiennent pas ensemble : le pipeline défile…
   expect(await debordeEnLargeur(page)).toBe(true);
   // …mais la page elle-même ne déborde pas, et chaque colonne reste lisible.
-  expect(
-    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-  ).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
   for (const nom of ["En préparation", "Envoyée", "Issues"]) {
     const colonne = (await page.getByRole("region", { name: nom }).boundingBox())!;
     expect(colonne.width).toBeGreaterThanOrEqual(176);

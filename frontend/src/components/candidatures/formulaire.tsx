@@ -74,15 +74,7 @@ function MessageDErreur({ message }: { message: string | null }) {
   ) : null;
 }
 
-function Copier({
-  texte,
-  libelle,
-  apres,
-}: {
-  texte: string;
-  libelle: string;
-  apres?: () => void;
-}) {
+function Copier({ texte, libelle, apres }: { texte: string; libelle: string; apres?: () => void }) {
   const [copie, setCopie] = useState(false);
   return (
     <button
@@ -120,7 +112,13 @@ export function ChampsUsuelsDuProfil({ champs }: { champs: ChampsUsuels }) {
   );
 }
 
-export function Pretentions({ dossier, formulaire }: { dossier: string; formulaire: FormulaireLu }) {
+export function Pretentions({
+  dossier,
+  formulaire,
+}: {
+  dossier: string;
+  formulaire: FormulaireLu;
+}) {
   const { proposition, plancher, retenues, figees } = formulaire.pretentions;
   const [montant, setMontant] = useState(String(retenues));
   const { action, erreur } = useAction(dossier, (valeur: number | null) =>
@@ -374,8 +372,10 @@ function CarteQuestion({
 function NouvelleQuestion({ dossier }: { dossier: string }) {
   const [question, setQuestion] = useState("");
   const [limite, setLimite] = useState("");
-  const { action, erreur } = useAction(dossier, (body: { question: string; limite: number | null }) =>
-    api.POST("/api/candidatures/{dossier}/questions", { params: { path: { dossier } }, body }),
+  const { action, erreur } = useAction(
+    dossier,
+    (body: { question: string; limite: number | null }) =>
+      api.POST("/api/candidatures/{dossier}/questions", { params: { path: { dossier } }, body }),
   );
   const lettreLongue = useAction(dossier, (valeur: number | null) =>
     api.POST("/api/candidatures/{dossier}/lettre-longue", {
@@ -561,7 +561,13 @@ function ResumeDuPreRemplissage({ pre }: { pre: EtatDuPreRemplissage }) {
 /** « Pré-remplir » (#95) : le `pilote` remplit le formulaire de l'onglet de la Candidature (à
  * défaut, de l'onglet actif) avec le Dossier, sans jamais le soumettre ; chaque champ est
  * entouré dans la page selon son état. L'utilisateur relit et soumet lui-même. */
-export function PreRemplir({ dossier, pre }: { dossier: string; pre: EtatDuPreRemplissage | null }) {
+export function PreRemplir({
+  dossier,
+  pre,
+}: {
+  dossier: string;
+  pre: EtatDuPreRemplissage | null;
+}) {
   const { action, erreur } = useAction(dossier, () =>
     api.POST("/api/candidatures/{dossier}/pre-remplissage", {
       params: { path: { dossier } },
@@ -686,11 +692,7 @@ function VueFormulaire({ dossier, surPc }: { dossier: string; surPc: boolean }) 
       <div className="flex items-start justify-between gap-2">
         <div>
           <h2 className="text-lg font-semibold">Formulaire de candidature</h2>
-          <Link
-            to="/candidatures"
-            search={{ dossier }}
-            className="text-sm text-primary underline"
-          >
+          <Link to="/candidatures" search={{ dossier }} className="text-sm text-primary underline">
             Retour à la Candidature
           </Link>
         </div>

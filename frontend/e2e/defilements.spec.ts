@@ -176,7 +176,8 @@ for (const { nom, chemin, geste, largeur } of SURFACES) {
     await page.goto(chemin);
     const carte = page.locator("[data-defilement=carte]");
 
-    if (nom !== "fiche de l'Offre") await carte.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+    if (nom !== "fiche de l'Offre")
+      await carte.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
     await page.getByRole("button", { name: geste, exact: true }).click();
     const toast = page.getByRole("status");
     await expect(toast).toBeVisible();
@@ -195,7 +196,10 @@ for (const { nom, chemin, geste, largeur } of SURFACES) {
     for (const bouton of await boutons.all()) {
       expect(separes(boiteToast, (await bouton.boundingBox())!)).toBe(true);
     }
-    for (const onglet of await page.getByRole("navigation", { name: "Onglets" }).getByRole("link").all()) {
+    for (const onglet of await page
+      .getByRole("navigation", { name: "Onglets" })
+      .getByRole("link")
+      .all()) {
       expect(separes(boiteToast, (await onglet.boundingBox())!)).toBe(true);
     }
     if (nom === "fiche de l'Offre") {

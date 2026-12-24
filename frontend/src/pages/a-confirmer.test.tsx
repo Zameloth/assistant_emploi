@@ -39,7 +39,9 @@ vi.mock("@/api/client", async (original) => {
     const une = /^\/api\/suggestions\/(\d+)$/.exec(chemin);
     if (une) {
       const trouvee = faux.suggestions.find((p) => p.id === Number(une[1]));
-      return trouvee ? Response.json(trouvee) : Response.json({ detail: "inconnue" }, { status: 404 });
+      return trouvee
+        ? Response.json(trouvee)
+        : Response.json({ detail: "inconnue" }, { status: 404 });
     }
     return Response.json(faux.suggestions);
   };
@@ -232,7 +234,14 @@ describe("suggestions venues d'un email", () => {
 describe("emails sans suite", () => {
   it("les liste à part, sans bouton de confirmation", async () => {
     faux.sansSuite = [
-      { id: 7, objet: "Les offres de la semaine", expediteur: "info@actu-emploi.example.com", recu_le: EMAIL.recu_le, dossier: null, entreprise: null },
+      {
+        id: 7,
+        objet: "Les offres de la semaine",
+        expediteur: "info@actu-emploi.example.com",
+        recu_le: EMAIL.recu_le,
+        dossier: null,
+        entreprise: null,
+      },
     ];
     await afficher("/a-confirmer");
 
@@ -301,11 +310,14 @@ describe("suggestion déjà traitée", () => {
     ["confirmee", "Confirmée"],
     ["ecartee", "Écartée"],
     ["caduque", "Caduque"],
-  ] as const)("le détail d'une suggestion %s affiche son statut, sans boutons", async (statut, texte) => {
-    faux.suggestions = [suggestion(5, "sans_reponse", "Brumeval", { statut })];
-    await afficher("/a-confirmer/5");
+  ] as const)(
+    "le détail d'une suggestion %s affiche son statut, sans boutons",
+    async (statut, texte) => {
+      faux.suggestions = [suggestion(5, "sans_reponse", "Brumeval", { statut })];
+      await afficher("/a-confirmer/5");
 
-    expect(await screen.findByText(texte)).toBeInTheDocument();
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
-  });
+      expect(await screen.findByText(texte)).toBeInTheDocument();
+      expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    },
+  );
 });

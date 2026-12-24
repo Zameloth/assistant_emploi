@@ -3,11 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
-import {
-  LIBELLES_SUGGESTION,
-  TYPES_ENTRETIEN,
-  type TypeEntretien,
-} from "@/lib/libelles-suivi";
+import { LIBELLES_SUGGESTION, TYPES_ENTRETIEN, type TypeEntretien } from "@/lib/libelles-suivi";
 
 type Suggestion = components["schemas"]["SuggestionAffichee"];
 
@@ -226,7 +222,9 @@ export function PageAConfirmer() {
         <p className="mt-2 text-muted-foreground">Rien à confirmer.</p>
       )}
       <ul className="mt-4 flex flex-col gap-3">
-        {suggestions.data?.map((p) => <Ligne key={p.id} suggestion={p} />)}
+        {suggestions.data?.map((p) => (
+          <Ligne key={p.id} suggestion={p} />
+        ))}
       </ul>
       <EmailsSansSuite />
     </section>

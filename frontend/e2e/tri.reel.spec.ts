@@ -41,7 +41,9 @@ test("les trois gestes du Tri écrivent la décision et le Label du live set", a
   await swiper(page, page.getByRole("article", { name: /Pixelia/ }), 250);
   await expect(toast).toContainText("Je postule · Pixelia");
   await expect(toast).toBeHidden({ timeout: 10_000 });
-  await expect.poll(async () => (await lire(ids.Pixelia)).label).toEqual({ valeur: "go", motif: null, note: null });
+  await expect
+    .poll(async () => (await lire(ids.Pixelia)).label)
+    .toEqual({ valeur: "go", motif: null, note: null });
   expect((await lire(ids.Pixelia)).decision).toBe("postulee");
   expect(readdirSync(CANDIDATURES).some((d) => d.startsWith("Pixelia_"))).toBe(true);
 
@@ -69,5 +71,7 @@ test("les trois gestes du Tri écrivent la décision et le Label du live set", a
   expect((await lire(ids.Ondalis)).label).toBeNull();
 
   await expect(page.getByText("La pile est vide.")).toBeVisible();
-  await expect(page.getByRole("list", { name: "Plus tard" }).getByRole("link", { name: /Ondalis/ })).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "Plus tard" }).getByRole("link", { name: /Ondalis/ }),
+  ).toBeVisible();
 });

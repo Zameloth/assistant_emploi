@@ -42,7 +42,9 @@ const COLONNE_DE = {
 } as const satisfies Record<Etat, Colonne>;
 
 /** Les états qui rangent leur Candidature dans la colonne des Issues. */
-type Issue = { [E in Etat]: (typeof COLONNE_DE)[E] extends typeof COLONNE_DES_ISSUES ? E : never }[Etat];
+type Issue = {
+  [E in Etat]: (typeof COLONNE_DE)[E] extends typeof COLONNE_DES_ISSUES ? E : never;
+}[Etat];
 
 const ETATS_A_ACTION: Etat[] = ["prete", "en_entretien", "offre_recue"];
 
@@ -144,8 +146,7 @@ function Repli({ libelle, cartes }: { libelle: string; cartes: Candidature[] }) 
 /** Les Issues sans action, regroupées par issue, la plus nombreuse d'abord (à égalité, dans
  * l'ordre de `ISSUES`). */
 function parIssue(cartes: Candidature[]): [Etat, Candidature[]][] {
-  return ISSUES
-    .map((etat): [Etat, Candidature[]] => [etat, cartes.filter((c) => c.etat === etat)])
+  return ISSUES.map((etat): [Etat, Candidature[]] => [etat, cartes.filter((c) => c.etat === etat)])
     .filter(([, groupe]) => groupe.length > 0)
     .sort((a, b) => b[1].length - a[1].length);
 }
@@ -165,7 +166,11 @@ function CartesDeColonne({ nom, cartes }: { nom: Colonne; cartes: Candidature[] 
       </ul>
       {nom === COLONNE_DES_ISSUES
         ? parIssue(sansAction).map(([etat, groupe]) => (
-            <Repli key={etat} libelle={`${LIBELLES_ETAT[etat]} (${groupe.length})`} cartes={groupe} />
+            <Repli
+              key={etat}
+              libelle={`${LIBELLES_ETAT[etat]} (${groupe.length})`}
+              cartes={groupe}
+            />
           ))
         : sansAction.length > 0 && (
             <Repli libelle={`${sansAction.length} sans action`} cartes={sansAction} />
@@ -200,18 +205,18 @@ export function PageCandidatures() {
           {COLONNES.map((nom) => {
             const cartes = (candidatures.data ?? []).filter((c) => COLONNE_DE[c.etat] === nom);
             return (
-            <section
-              key={nom}
-              aria-label={nom}
-              // Largeur minimale lisible : l'écran qui manque de place fait défiler, sur PC aussi.
-              className={cn(
-                "rounded-lg bg-muted/40 p-2",
-                surPc ? "min-w-44 flex-1" : "w-72 shrink-0",
-              )}
-            >
-              <h2 className="mb-2 text-sm font-semibold">{`${nom} (${cartes.length})`}</h2>
-              <CartesDeColonne nom={nom} cartes={cartes} />
-            </section>
+              <section
+                key={nom}
+                aria-label={nom}
+                // Largeur minimale lisible : l'écran qui manque de place fait défiler, sur PC aussi.
+                className={cn(
+                  "rounded-lg bg-muted/40 p-2",
+                  surPc ? "min-w-44 flex-1" : "w-72 shrink-0",
+                )}
+              >
+                <h2 className="mb-2 text-sm font-semibold">{`${nom} (${cartes.length})`}</h2>
+                <CartesDeColonne nom={nom} cartes={cartes} />
+              </section>
             );
           })}
         </div>

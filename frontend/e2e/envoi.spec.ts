@@ -123,7 +123,10 @@ test("sur téléphone, l'utilisateur copie les champs, la lettre et une Réponse
   const envois = await simulerApi(page);
   await page.goto("/a-confirmer");
 
-  await page.getByRole("region", { name: "À envoyer" }).getByRole("link", { name: "Envoi Pixelia" }).click();
+  await page
+    .getByRole("region", { name: "À envoyer" })
+    .getByRole("link", { name: "Envoi Pixelia" })
+    .click();
 
   const vue = page.getByRole("complementary", { name: "Envoi Pixelia" });
   await expect(vue.getByRole("link", { name: "Ouvrir l'Offre" })).toHaveAttribute(

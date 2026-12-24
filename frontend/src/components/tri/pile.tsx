@@ -68,25 +68,25 @@ export function ListeDePile<O extends OffreDeLaListe>({
 }) {
   return (
     <div data-defilement="pile" className="min-h-0 overflow-y-auto">
-    <ul aria-label="Pile" className="flex flex-col gap-1">
-      {pile.map((o) => (
-        <li key={o.id}>
-          <button
-            type="button"
-            aria-current={o.id === courante.id ? "true" : undefined}
-            onClick={() => onChoisir(o)}
-            className={cn(
-              "w-full rounded-md px-3 py-2 text-left hover:bg-muted",
-              o.id === courante.id && "bg-muted font-medium",
-            )}
-          >
-            {avant?.(o)}
-            {o.entreprise}
-            <span className="block text-xs text-muted-foreground">{detail(o)}</span>
-          </button>
-        </li>
-      ))}
-    </ul>
+      <ul aria-label="Pile" className="flex flex-col gap-1">
+        {pile.map((o) => (
+          <li key={o.id}>
+            <button
+              type="button"
+              aria-current={o.id === courante.id ? "true" : undefined}
+              onClick={() => onChoisir(o)}
+              className={cn(
+                "w-full rounded-md px-3 py-2 text-left hover:bg-muted",
+                o.id === courante.id && "bg-muted font-medium",
+              )}
+            >
+              {avant?.(o)}
+              {o.entreprise}
+              <span className="block text-xs text-muted-foreground">{detail(o)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

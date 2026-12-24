@@ -26,9 +26,7 @@ function LigneDuJournal({ evenement }: { evenement: Evenement }) {
   return (
     <li className="border-l-2 border-border pl-3">
       <span className="font-medium">{type + vers + (entretien ? ` (${entretien})` : "")}</span>
-      <span className="ml-2 text-sm text-muted-foreground">
-        {dater(evenement.date)}
-      </span>
+      <span className="ml-2 text-sm text-muted-foreground">{dater(evenement.date)}</span>
       {evenement.note && <span className="block text-sm">{evenement.note}</span>}
     </li>
   );
@@ -92,7 +90,9 @@ export function Panneau({ dossier, surPc }: { dossier: string; surPc: boolean })
       <section aria-label="Journal" className="mt-4">
         <h3 className="text-sm font-semibold">Journal</h3>
         <ol className="mt-1 flex flex-col gap-2">
-          {c?.journal.map((e, i) => <LigneDuJournal key={i} evenement={e} />)}
+          {c?.journal.map((e, i) => (
+            <LigneDuJournal key={i} evenement={e} />
+          ))}
         </ol>
       </section>
       {c?.ouvert && (

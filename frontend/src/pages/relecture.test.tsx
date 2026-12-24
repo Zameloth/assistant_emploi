@@ -28,7 +28,8 @@ vi.mock("@/api/client", async (original) => {
     faux.appels.push({ methode: requete.method, chemin, corps });
     const relecture = faux.relecture!;
     if (chemin === "/api/candidatures") return Response.json([carte()]);
-    if (chemin === `/api/candidatures/${DOSSIER}`) return Response.json({ ...carte(), journal: [] });
+    if (chemin === `/api/candidatures/${DOSSIER}`)
+      return Response.json({ ...carte(), journal: [] });
     if (chemin === `/api/candidatures/${DOSSIER}/relecture`) return Response.json(relecture);
     const geste = /\/signalements\/([^/]+)$/.exec(chemin);
     if (geste) {
@@ -106,13 +107,16 @@ vi.mock("@/api/client", async (original) => {
     }
     const texte = /\/textes\/(motivation|cvaccroche)$/.exec(chemin);
     if (texte) {
-      if (faux.refusEdition) return Response.json({ detail: "une régénération est en cours" }, { status: 409 });
+      if (faux.refusEdition)
+        return Response.json({ detail: "une régénération est en cours" }, { status: 409 });
       faux.relecture = {
         ...relecture,
         [texte[1]]: (corps as { texte: string }).texte,
         passe_a_jour: false,
         prete_possible: false,
-        motifs_de_refus: ["la Passe de vérification ne porte pas sur les brouillons actuels : la relancer"],
+        motifs_de_refus: [
+          "la Passe de vérification ne porte pas sur les brouillons actuels : la relancer",
+        ],
       };
       return new Response(null, { status: 204 });
     }
@@ -166,7 +170,11 @@ function relecture(): Relecture {
       signalement("a2", "une expérience de Kubernetes"),
     ],
     affirmations_etayees: [],
-    rapport: { checks: [{ id: "compilation", status: "ok", details: [] }], avertissements: [], reussi: true },
+    rapport: {
+      checks: [{ id: "compilation", status: "ok", details: [] }],
+      avertissements: [],
+      reussi: true,
+    },
     passe_a_jour: true,
     passe_forcee: false,
     erreur_passe: null,
@@ -300,8 +308,12 @@ describe("écran de Relecture", () => {
     expect(within(rapport).getAllByText("lettre / motivation")).toHaveLength(2);
     expect(within(negation).queryByRole("button", { name: "À corriger" })).toBeNull();
     expect(within(negation).getByText("Négation honnête")).not.toHaveClass("text-destructive");
-    await userEvent.click(within(negation).getByRole("button", { name: "J'assume cette négation" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Marquer prête" })).toBeEnabled());
+    await userEvent.click(
+      within(negation).getByRole("button", { name: "J'assume cette négation" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Marquer prête" })).toBeEnabled(),
+    );
     expect(faux.appels).toContainEqual({
       methode: "PUT",
       chemin: `/api/candidatures/${DOSSIER}/signalements/n1`,
@@ -386,11 +398,15 @@ describe("écran de Relecture", () => {
     expect(within(edition).getByRole("textbox", { name: "Accroche du CV" })).toHaveValue(
       "Ingénieure ML junior, je les livre en production.",
     );
-    expect(within(edition).getByRole("button", { name: "Enregistrer la motivation" })).toBeDisabled();
+    expect(
+      within(edition).getByRole("button", { name: "Enregistrer la motivation" }),
+    ).toBeDisabled();
 
     await userEvent.clear(motivation);
     await userEvent.type(motivation, "Texte retouché.");
-    await userEvent.click(within(edition).getByRole("button", { name: "Enregistrer la motivation" }));
+    await userEvent.click(
+      within(edition).getByRole("button", { name: "Enregistrer la motivation" }),
+    );
 
     expect(faux.appels).toContainEqual({
       methode: "PUT",
@@ -466,9 +482,7 @@ describe("écran de Relecture", () => {
     faux.relecture = {
       ...relecture(),
       tours: 1,
-      interdits_proposes: [
-        { numero: 1, interdit: "« je suis convaincue que »", decision: null },
-      ],
+      interdits_proposes: [{ numero: 1, interdit: "« je suis convaincue que »", decision: null }],
     };
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
 
@@ -488,7 +502,10 @@ describe("écran de Relecture", () => {
     faux.relecture = {
       ...relecture(),
       signalements: [
-        { ...signalement("a1", "j'ai déployé un modèle en production"), fiche_id: "assistant_documentaire" },
+        {
+          ...signalement("a1", "j'ai déployé un modèle en production"),
+          fiche_id: "assistant_documentaire",
+        },
       ],
     };
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
@@ -531,7 +548,11 @@ describe("écran de Relecture", () => {
     await userEvent.click(within(formulaire).getByRole("button", { name: "Abandonner" }));
 
     expect(screen.queryByRole("form", { name: /Fait nouveau/ })).toBeNull();
-    expect(faux.appels.filter((a) => a.chemin.includes("/fait-nouveau") && !a.chemin.endsWith("/apercu"))).toEqual([]);
+    expect(
+      faux.appels.filter(
+        (a) => a.chemin.includes("/fait-nouveau") && !a.chemin.endsWith("/apercu"),
+      ),
+    ).toEqual([]);
   });
 
   it("un Fait nouveau abandonné se repropose sans recharger l'écran", async () => {
@@ -663,7 +684,9 @@ describe("écran de Relecture", () => {
 
     const groupe = await screen.findByRole("group", { name: "Modification de cv/cv_fr_ml.tex" });
     within(groupe).getByText("Acceptée");
-    expect(within(groupe).getByText(/aussi celui du CV de Cobaltix_2026-12-03/)).toBeInTheDocument();
+    expect(
+      within(groupe).getByText(/aussi celui du CV de Cobaltix_2026-12-03/),
+    ).toBeInTheDocument();
     expect(within(groupe).queryByRole("button", { name: "Refuser" })).toBeNull();
     await userEvent.click(within(groupe).getByRole("button", { name: "Annuler" }));
 
@@ -716,7 +739,11 @@ describe("écran de Relecture", () => {
     async (status) => {
       faux.relecture = {
         ...relecture(),
-        rapport: { checks: [{ id: "compilation", status, details: [] }], avertissements: [], reussi: false },
+        rapport: {
+          checks: [{ id: "compilation", status, details: [] }],
+          avertissements: [],
+          reussi: false,
+        },
       };
       await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
 
@@ -745,7 +772,11 @@ describe("écran de Relecture", () => {
     faux.relecture = {
       ...relecture(),
       etat: "abandonnee",
-      rapport: { checks: [{ id: "compilation", status: "echec", details: [] }], avertissements: [], reussi: false },
+      rapport: {
+        checks: [{ id: "compilation", status: "echec", details: [] }],
+        avertissements: [],
+        reussi: false,
+      },
     };
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=relecture`, 1280);
     await screen.findByRole("region", { name: "Rapport de vérification" });

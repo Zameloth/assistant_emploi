@@ -66,9 +66,7 @@ const candidatures = createRoute({
   // `vue=relecture` : le panneau de la Candidature s'élargit en écran de Relecture du Dossier ;
   // `vue=formulaire` : ce qu'il faut pour remplir le formulaire de l'Offre (#62) ;
   // `vue=envoi` : la vue Envoi d'un Dossier « prête » (#63).
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): { dossier?: string; vue?: VueCandidature } =>
+  validateSearch: (search: Record<string, unknown>): { dossier?: string; vue?: VueCandidature } =>
     typeof search.dossier === "string"
       ? {
           dossier: search.dossier,
@@ -91,7 +89,11 @@ const detailAConfirmer = createRoute({
     return <PageDetailAConfirmer id={detailAConfirmer.useParams().id} />;
   },
 });
-const labels = createRoute({ getParentRoute: () => racine, path: "/labels", component: PageLabels });
+const labels = createRoute({
+  getParentRoute: () => racine,
+  path: "/labels",
+  component: PageLabels,
+});
 const reglages = createRoute({
   getParentRoute: () => racine,
   path: "/reglages",
@@ -105,7 +107,16 @@ const offre = createRoute({
   },
 });
 
-const arbre = racine.addChildren([accueil, tri, candidatures, aConfirmer, detailAConfirmer, labels, offre, reglages]);
+const arbre = racine.addChildren([
+  accueil,
+  tri,
+  candidatures,
+  aConfirmer,
+  detailAConfirmer,
+  labels,
+  offre,
+  reglages,
+]);
 
 export function createAppRouter(history: RouterHistory) {
   return createRouter({ routeTree: arbre, history });

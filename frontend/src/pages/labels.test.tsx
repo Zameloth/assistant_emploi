@@ -48,7 +48,11 @@ vi.mock("@/api/client", async (original) => {
       if (chemin.startsWith("/api/labels/coherence/")) {
         const id = Number(chemin.split("/").at(-1));
         faux.coherence = faux.coherence.filter((o) => o.id !== id);
-        faux.accord = { total: faux.accord.total + 1, identiques: faux.accord.identiques + 1, taux: 1 };
+        faux.accord = {
+          total: faux.accord.total + 1,
+          identiques: faux.accord.identiques + 1,
+          taux: 1,
+        };
       }
       return new Response(null, { status: 204 });
     }
@@ -218,7 +222,9 @@ describe("rapport de stratification", () => {
     expect(within(rapport).getByText("Éliminées 5 / 10")).toBeInTheDocument();
     expect(within(rapport).getByText("Total des no-go (information) : 10")).toBeInTheDocument();
     expect(within(rapport).getByText(/Pièges : 4 Offres/)).toBeInTheDocument();
-    expect(within(rapport).getByText(/Pièges manquants : Séniorité sans chiffre/)).toBeInTheDocument();
+    expect(
+      within(rapport).getByText(/Pièges manquants : Séniorité sans chiffre/),
+    ).toBeInTheDocument();
   });
 });
 
@@ -267,7 +273,6 @@ describe("mode cohérence", () => {
     expect(await screen.findByText(/Aucune Offre à re-labelliser/)).toBeInTheDocument();
   });
 });
-
 
 describe("séance de labellisation", () => {
   it("ne réaffiche pas les Offres labellisées après un détour par le mode Cohérence", async () => {

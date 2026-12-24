@@ -26,11 +26,7 @@ async function simulerApi(page: Page, suggestions: Suggestion[]) {
   return appels;
 }
 
-const suggestion = (
-  id: number,
-  type: Suggestion["type"],
-  entreprise: string,
-): Suggestion => ({
+const suggestion = (id: number, type: Suggestion["type"], entreprise: string): Suggestion => ({
   id,
   dossier: `${entreprise}_2026-11-01`,
   type,
@@ -73,7 +69,9 @@ test("écarter une suggestion la retire de l'onglet sans la confirmer", async ({
   expect(appels).toEqual(["ecarter 1"]);
 });
 
-test("un Entretien se confirme depuis /a-confirmer/:id avec sa date et son type", async ({ page }) => {
+test("un Entretien se confirme depuis /a-confirmer/:id avec sa date et son type", async ({
+  page,
+}) => {
   const appels = await simulerApi(page, [suggestion(3, "entretien", "Brumeval")]);
   await page.goto("/a-confirmer/3");
 

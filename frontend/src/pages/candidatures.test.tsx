@@ -111,7 +111,9 @@ describe("onglet Candidatures", () => {
       candidature("B_1", "en_preparation", "Cobaltix"),
       candidature("C_1", "en_preparation", "Dunalis"),
       candidature("D_1", "prete", "Embrun"),
-      candidature("E_1", "envoyee", "Fluvia", { suggestions_en_attente: [{ id: 1, type: "relance" }] }),
+      candidature("E_1", "envoyee", "Fluvia", {
+        suggestions_en_attente: [{ id: 1, type: "relance" }],
+      }),
       candidature("F_1", "envoyee", "Gaudrix"),
       candidature("G_1", "en_entretien", "Hexalis"),
       candidature("H_1", "offre_recue", "Ivoria"),
@@ -167,11 +169,11 @@ describe("onglet Candidatures", () => {
       expect(screen.queryByText(replie)).not.toBeInTheDocument();
     }
     // Les comptes par issue, du plus nombreux au moins nombreux.
-    expect(within(issues).getAllByRole("button").map((b) => b.textContent)).toEqual([
-      "Refusée (2)",
-      "Abandonnée (1)",
-      "Sans réponse (1)",
-    ]);
+    expect(
+      within(issues)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Refusée (2)", "Abandonnée (1)", "Sans réponse (1)"]);
 
     const refusee = within(issues).getByRole("button", { name: "Refusée (2)" });
     expect(refusee).toHaveAttribute("aria-expanded", "false");
@@ -226,7 +228,9 @@ describe("onglet Candidatures", () => {
 
     const panneau = await screen.findByRole("complementary", { name: "Candidature Brumeval" });
     expect(router.state.location.search).toMatchObject({ dossier: "A_1" });
-    const journal = await within(within(panneau).getByRole("region", { name: "Journal" })).findAllByRole("listitem");
+    const journal = await within(
+      within(panneau).getByRole("region", { name: "Journal" }),
+    ).findAllByRole("listitem");
     expect(journal.map((e) => e.textContent)).toEqual([
       expect.stringContaining("Envoi"),
       expect.stringMatching(/Relance.*Mail au recruteur/),
@@ -302,7 +306,9 @@ describe("onglet Candidatures", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Créer" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Il manque l'entreprise et le titre");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Il manque l'entreprise et le titre",
+    );
     expect(screen.queryByLabelText("Ville")).not.toBeInTheDocument();
     faux.creation = { statut: 201, corps: { dossier: "Nouvelle_2026-12-03", offre_id: 5 } };
     await userEvent.type(screen.getByLabelText("Entreprise"), "Brumeval");
@@ -317,7 +323,9 @@ describe("onglet Candidatures", () => {
         ville: "",
       }),
     );
-    await waitFor(() => expect(screen.queryByLabelText("Texte de l'Offre")).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByLabelText("Texte de l'Offre")).not.toBeInTheDocument(),
+    );
   });
 
   it("traite un 502 (page inaccessible) comme un 422 : message et champs à saisir", async () => {
@@ -336,7 +344,9 @@ describe("onglet Candidatures", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Créer" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("La page de l'Offre est inaccessible.");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "La page de l'Offre est inaccessible.",
+    );
     expect(screen.getByLabelText("Entreprise")).toBeInTheDocument();
     expect(screen.getByLabelText("Titre")).toBeInTheDocument();
     expect(screen.getByLabelText("Ville")).toBeInTheDocument();

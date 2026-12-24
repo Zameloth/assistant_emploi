@@ -188,14 +188,17 @@ describe("fiche de l'Offre", () => {
   it.each([
     ["en_cours", "Adéquation en cours"],
     ["absente", "Pas encore évaluée"],
-  ] as const)("une Offre à l'Adéquation %s montre où elle en est, sans score", async (etat, texte) => {
-    faux.fiche = fiche({ etat_adequation: etat, adequation: null });
-    await afficher("/offres/4");
+  ] as const)(
+    "une Offre à l'Adéquation %s montre où elle en est, sans score",
+    async (etat, texte) => {
+      faux.fiche = fiche({ etat_adequation: etat, adequation: null });
+      await afficher("/offres/4");
 
-    expect(await screen.findByText(texte)).toBeInTheDocument();
-    expect(screen.getByText(/Nous cherchons un ingénieur data/)).toBeInTheDocument();
-    expect(screen.queryByLabelText("Score")).not.toBeInTheDocument();
-  });
+      expect(await screen.findByText(texte)).toBeInTheDocument();
+      expect(screen.getByText(/Nous cherchons un ingénieur data/)).toBeInTheDocument();
+      expect(screen.queryByLabelText("Score")).not.toBeInTheDocument();
+    },
+  );
 
   it("une Offre d'une Entreprise cible propose de l'en retirer, d'un geste", async () => {
     const user = userEvent.setup();

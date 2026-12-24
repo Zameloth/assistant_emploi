@@ -6,10 +6,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const racine = new URL("../..", import.meta.url).pathname;
-const schema = execFileSync("uv", ["run", "--project", racine, "python", "-m", "assistant_emploi.web.openapi"], {
-  encoding: "utf8",
-  maxBuffer: 64 * 1024 * 1024,
-});
+const schema = execFileSync(
+  "uv",
+  ["run", "--project", racine, "python", "-m", "assistant_emploi.web.openapi"],
+  {
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  },
+);
 
 const dossier = mkdtempSync(join(tmpdir(), "openapi-"));
 try {

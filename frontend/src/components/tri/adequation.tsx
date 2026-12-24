@@ -112,9 +112,7 @@ export function AdequationDepliee({ adequation }: { adequation: Adequation }) {
         {adequation.criteres.map((c) => (
           <li key={c.critere} className="rounded-md border border-border p-2 text-sm">
             <span className="font-medium">{CRITERES[c.critere] ?? c.critere}</span>
-            <span
-              className={cn("ml-2 text-xs", appreciation(c.appreciation).couleur)}
-            >
+            <span className={cn("ml-2 text-xs", appreciation(c.appreciation).couleur)}>
               {appreciation(c.appreciation).libelle}
             </span>
             <p className="mt-1">{c.justification}</p>

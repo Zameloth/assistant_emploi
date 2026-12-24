@@ -28,7 +28,8 @@ vi.mock("@/api/client", async (original) => {
       : null;
     faux.appels.push({ methode: requete.method, chemin, corps });
     if (chemin === "/api/candidatures") return Response.json([carte()]);
-    if (chemin === `/api/candidatures/${DOSSIER}`) return Response.json({ ...carte(), journal: [] });
+    if (chemin === `/api/candidatures/${DOSSIER}`)
+      return Response.json({ ...carte(), journal: [] });
     if (chemin === `/api/candidatures/${DOSSIER}/formulaire`)
       return faux.sansDossierEnBase
         ? Response.json({ detail: DOSSIER }, { status: 404 })

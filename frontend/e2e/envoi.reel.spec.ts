@@ -17,7 +17,10 @@ test("sur téléphone, l'utilisateur ouvre la vue Envoi depuis la carte, copie, 
 }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/candidatures");
-  await page.getByRole("region", { name: "Prête" }).getByRole("link", { name: /Velmora/ }).click();
+  await page
+    .getByRole("region", { name: "Prête" })
+    .getByRole("link", { name: /Velmora/ })
+    .click();
 
   const vue = page.getByRole("complementary", { name: "Envoi Velmora" });
   await expect(vue.getByRole("link", { name: "Ouvrir l'Offre" })).toHaveAttribute(

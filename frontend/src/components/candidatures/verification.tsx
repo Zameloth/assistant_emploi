@@ -45,7 +45,11 @@ const LIBELLES_STATUT: Record<Signalement["statut"], string> = {
   negation: "Négation honnête",
 };
 
-type Localisation = { document?: string | null; macro?: string | null; texte_libre?: string | null };
+type Localisation = {
+  document?: string | null;
+  macro?: string | null;
+  texte_libre?: string | null;
+};
 
 /** L'emplacement d'un constat : `lettre / motivation`, ou `lieuTexteLibre` (« Réponse : … »)
  * pour un texte libre dont le nom (`reponse_1`) ne dit rien à l'utilisateur, ou rien. */
@@ -124,7 +128,10 @@ export function LigneDeSignalement({
             aria-pressed={signalement.geste === geste}
             disabled={!modifiable || action.isPending}
             onClick={() => action.mutate(geste)}
-            className={cn(BOUTON, signalement.geste === geste && "bg-primary text-primary-foreground")}
+            className={cn(
+              BOUTON,
+              signalement.geste === geste && "bg-primary text-primary-foreground",
+            )}
           >
             {libelle}
           </button>

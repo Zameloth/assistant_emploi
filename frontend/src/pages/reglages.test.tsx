@@ -19,7 +19,9 @@ function navigateurAvecPush(permission: NotificationPermission, abonne = false) 
   if (abonne) etat.souscription = souscription;
   const pushManager = {
     getSubscription: vi.fn(async () => etat.souscription),
-    subscribe: vi.fn(async (_options: PushSubscriptionOptionsInit) => (etat.souscription = souscription)),
+    subscribe: vi.fn(
+      async (_options: PushSubscriptionOptionsInit) => (etat.souscription = souscription),
+    ),
   };
   const requestPermission = vi.fn(async () => {
     return "granted" as NotificationPermission;
@@ -76,7 +78,9 @@ describe("réglages : notifications", () => {
     const options = pushManager.subscribe.mock.calls[0][0];
     expect(options.userVisibleOnly).toBe(true);
     expect(options.applicationServerKey).toBeInstanceOf(Uint8Array);
-    expect(await screen.findByRole("button", { name: "Envoyer une notification de test" })).toBeVisible();
+    expect(
+      await screen.findByRole("button", { name: "Envoyer une notification de test" }),
+    ).toBeVisible();
   });
 
   it("un appareil déjà abonné propose la notification de test et dit combien d'appareils l'ont reçue", async () => {
@@ -84,7 +88,9 @@ describe("réglages : notifications", () => {
     const appels = serveur();
     await afficher("/reglages");
 
-    await userEvent.click(await screen.findByRole("button", { name: "Envoyer une notification de test" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Envoyer une notification de test" }),
+    );
 
     expect(await screen.findByRole("status")).toHaveTextContent("1 appareil(s) notifié(s).");
     expect(appels.some((a) => a.methode === "POST" && a.chemin === "/api/push/test")).toBe(true);
@@ -117,7 +123,9 @@ describe("réglages : notifications", () => {
     const appels = serveur();
     await afficher("/reglages");
 
-    await userEvent.click(await screen.findByRole("button", { name: "Désactiver les notifications" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Désactiver les notifications" }),
+    );
 
     expect(await screen.findByRole("button", { name: "Activer les notifications" })).toBeVisible();
     expect(souscription.unsubscribe).toHaveBeenCalledOnce();

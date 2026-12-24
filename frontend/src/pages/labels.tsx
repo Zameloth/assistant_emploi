@@ -267,8 +267,8 @@ function Coherence() {
   return (
     <>
       <p className="text-sm text-muted-foreground">
-        Les Offres que tu as labellisées il y a au moins deux semaines, sans ton Label d'alors :
-        ton accord avec toi-même est le plafond que le modèle peut espérer atteindre.
+        Les Offres que tu as labellisées il y a au moins deux semaines, sans ton Label d'alors : ton
+        accord avec toi-même est le plafond que le modèle peut espérer atteindre.
       </p>
       {coherence.data && <AccordAffichage accord={coherence.data.accord} />}
       {erreur && (

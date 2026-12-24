@@ -247,8 +247,7 @@ export function PageTri() {
   });
 
   const pourUnLabel = motifPour?.suspendu !== undefined && estUnLabel(motifPour.suspendu.geste);
-  const dernierGeste = (id: number) =>
-    faits.filter((f) => f.offre.id === id).at(-1)?.geste;
+  const dernierGeste = (id: number) => faits.filter((f) => f.offre.id === id).at(-1)?.geste;
   const plusTard = [
     ...(tri.data?.plus_tard ?? []),
     ...pileInitiale.filter((o) => dernierGeste(o.id) === "plus_tard"),

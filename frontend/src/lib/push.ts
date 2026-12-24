@@ -19,7 +19,10 @@ export async function etatPush(): Promise<EtatPush> {
 
 /** `applicationServerKey` attend les octets de la clé publique VAPID, servie en base64url. */
 function cleEnOctets(cle: string): Uint8Array<ArrayBuffer> {
-  const base64 = cle.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(cle.length / 4) * 4, "=");
+  const base64 = cle
+    .replace(/-/g, "+")
+    .replace(/_/g, "/")
+    .padEnd(Math.ceil(cle.length / 4) * 4, "=");
   return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 }
 
@@ -37,7 +40,9 @@ export async function activerPush(): Promise<EtatPush> {
   if ((await Notification.requestPermission()) !== "granted") return "refuse";
   const { data } = await api.GET("/api/push/cle-publique");
   if (!data) throw new Error("Clé publique VAPID indisponible");
-  const souscription = await (await registration()).pushManager.subscribe({
+  const souscription = await (
+    await registration()
+  ).pushManager.subscribe({
     userVisibleOnly: true,
     applicationServerKey: cleEnOctets(data.cle),
   });
@@ -52,7 +57,11 @@ export async function activerPush(): Promise<EtatPush> {
   return "actif";
 }
 
-export async function envoyerNotificationDeTest(): Promise<{ envoyees: number; purgees: number; echecs: number }> {
+export async function envoyerNotificationDeTest(): Promise<{
+  envoyees: number;
+  purgees: number;
+  echecs: number;
+}> {
   const { data } = await api.POST("/api/push/test");
   if (!data) throw new Error("Envoi de la notification de test impossible");
   return data;

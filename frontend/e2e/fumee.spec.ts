@@ -30,7 +30,10 @@ test("sur téléphone la barre est en bas, sur PC elle est sur le côté", async
   expect((await barre.boundingBox())!.x).toBe(0);
 });
 
-test("le manifeste est installable en mode standalone, avec ses icônes", async ({ page, request }) => {
+test("le manifeste est installable en mode standalone, avec ses icônes", async ({
+  page,
+  request,
+}) => {
   await page.goto("/tri");
   const href = await page.locator('link[rel="manifest"]').getAttribute("href");
 
@@ -52,7 +55,10 @@ test("un onglet cliqué change de page", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Labels" })).toBeVisible();
 });
 
-test("le service worker s'installe et sert la page de repli hors ligne", async ({ page, context }) => {
+test("le service worker s'installe et sert la page de repli hors ligne", async ({
+  page,
+  context,
+}) => {
   await page.goto("/tri");
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
   await page.reload(); // la page est alors contrôlée par le service worker

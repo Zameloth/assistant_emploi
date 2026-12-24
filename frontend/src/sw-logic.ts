@@ -41,7 +41,9 @@ export function notificationDuPush(charge: string | null) {
 /** La fenêtre au premier plan si l'on peut la reconnaître, sinon la première. */
 function fenetreCible(fenetres: readonly ClientFenetre[]): ClientFenetre | undefined {
   return (
-    fenetres.find((f) => f.focused) ?? fenetres.find((f) => f.visibilityState === "visible") ?? fenetres[0]
+    fenetres.find((f) => f.focused) ??
+    fenetres.find((f) => f.visibilityState === "visible") ??
+    fenetres[0]
   );
 }
 
