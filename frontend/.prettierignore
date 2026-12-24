@@ -1,0 +1,4 @@
+# Généré par `npm run gen:api` (openapi-typescript), vérifié tel quel par la CI.
+src/api/schema.d.ts
+package-lock.json
+.e2e-depot/

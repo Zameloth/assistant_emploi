@@ -74,6 +74,9 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
         working-directory: frontend
+      - name: Formatage Prettier
+        run: npm run format:check
+        working-directory: frontend
       - name: Client TypeScript à jour avec l'OpenAPI
         run: |
           npm run gen:api

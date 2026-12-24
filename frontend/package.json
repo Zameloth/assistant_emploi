@@ -26,6 +26,7 @@
     "@vitejs/plugin-react": "6.3.1",
     "jsdom": "31.0.1",
     "openapi-typescript": "7.13.0",
+    "prettier": "3.10.3",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
     "vite": "8.4.1",
@@ -38,7 +39,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "gen:api": "node scripts/gen-api.mjs"
+    "gen:api": "node scripts/gen-api.mjs",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "engines": {
     "node": ">=24"
