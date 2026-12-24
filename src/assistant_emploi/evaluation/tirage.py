@@ -3,15 +3,15 @@
     python -m assistant_emploi.evaluation.tirage [--dry-run] [--force] [--graine N] [--pre-tri N]
 
 Le premier passage en production a évalué des centaines d'Offres des Entreprises cibles avant que
-Théo n'en voie une seule. Pour que la campagne d'évaluation (#69) mesure les fausses éliminations
-du Pré-tri et départage les modèles, cette commande ponctuelle tire au sort, parmi ces Offres
-jamais vues, de quoi remplir le golden set : chaque Offre tirée devient une Offre du golden set
-d'origine `tirage` (une Offre de tirage à l'aveugle), traitée à l'aveugle comme une Offre d'alerte
-(`evaluation.alerte_aveugle`) mais hors de la cible des 45, sans notification et sans retour au
-mode cohérence.
+l'utilisateur n'en voie une seule. Pour que la campagne d'évaluation (#69) mesure les fausses
+éliminations du Pré-tri et départage les modèles, cette commande ponctuelle tire au sort, parmi ces
+Offres jamais vues, de quoi remplir le golden set : chaque Offre tirée devient une Offre du golden
+set d'origine `tirage` (une Offre de tirage à l'aveugle), traitée à l'aveugle comme une Offre
+d'alerte (`evaluation.alerte_aveugle`) mais hors de la cible des 45, sans notification et sans
+retour au mode cohérence.
 
 Le tirage est réparti par étape de la dernière Adéquation terminée (l'étape ne montre rien à
-Théo) et déterministe : les candidates sont classées par un hachage de la graine et de leur
+l'utilisateur) et déterministe : les candidates sont classées par un hachage de la graine et de leur
 identifiant, les premières sont retenues. Une strate plus petite que son effectif donne moins
 d'Offres. Ne sont tirables que les Offres ni triées, ni labellisées, ni déjà au golden set, dont
 un texte est connu, dont l'Adéquation ne s'est pas faite sur le seul résumé et dont aucune
@@ -91,11 +91,11 @@ class RapportTirage:
     exclues_sans_texte_complet: int
     """Les Offres d'une strate écartées faute de texte : leur Adéquation s'est faite sur leur seul
     résumé, ou aucun texte n'est connu (une Offre LinkedIn éliminée au Pré-tri arrive avec son
-    résumé, ce qui trahirait sa strate). Théo ne pourrait pas les juger. Un extrait d'alerte (texte
-    partiel) est un texte : ces Offres restent tirables, dans toutes les strates."""
+    résumé, ce qui trahirait sa strate). L'utilisateur ne pourrait pas les juger. Un extrait
+    d'alerte (texte partiel) est un texte : ces Offres restent tirables, dans toutes les strates."""
     exclues_deja_alertees: int
     """Les Offres d'une strate écartées parce qu'une Alerte immédiate (dont le titre dit le score)
-    est déjà partie pour l'une de leurs Adéquations : Théo en a vu le score."""
+    est déjà partie pour l'une de leurs Adéquations : l'utilisateur en a vu le score."""
     deja_tirees: int
     """Les Offres de tirage déjà au golden set avant ce tirage."""
 

@@ -48,8 +48,8 @@ class EntreeVerification(BaseModel):
     justifications: dict[str, str] = {}
     """Justification d'une surcharge de `accroche`, `valeur` ou `conclusion`, par macro."""
     decisions_surcharges: dict[str, DecisionSurProposition] = {}
-    """Les décisions de Théo en Relecture sur les surcharges, par macro : une surcharge acceptée
-    vaut justification."""
+    """Les décisions de l'utilisateur en Relecture sur les surcharges, par macro : une surcharge
+    acceptée vaut justification."""
     compilations: list[ResultatCompilation] | None = None
     """Résultats de `Depot.compiler` ; absents, la compilation n'est pas évaluée."""
     template_lettre: TemplateLettre | None = None

@@ -65,7 +65,7 @@ class OffreDuTri(OffreAffichee):
     """Vide pour une Offre d'alerte à l'aveugle : rien ne la remplace, ni score, ni Verdict, ni
     motif du Pré-tri."""
     a_l_aveugle: bool
-    """Offre d'alerte tirée au sort : Théo donne d'abord son Label (go ou no-go, `POST
+    """Offre d'alerte tirée au sort : l'utilisateur donne d'abord son Label (go ou no-go, `POST
     /labels/{id}`), puis l'Adéquation s'affiche."""
 
 
@@ -90,7 +90,8 @@ class FicheAffichee(OffreAffichee):
     a_l_aveugle: bool
     decision: DecisionTri | None
     label: LabelAffiche | None
-    """Le Label du live set, absent tant que Théo n'a dit ni « Pas intéressé » ni « Je postule »."""
+    """Le Label du live set, absent tant que l'utilisateur n'a dit ni « Pas intéressé » ni « Je
+    postule »."""
     dossier: str | None
     """Le dossier de la Candidature de l'Offre, si elle en a une."""
     entreprise_cible: str | None

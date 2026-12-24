@@ -252,7 +252,7 @@ type MacroRetouchable =
  * relire et laisse « Relancer la vérification ». */
 const DELAI_DE_VERIFICATION = 5 * 60 * 1000;
 
-/** La Passe attend de revenir sur le texte que Théo vient de retoucher : seulement depuis une
+/** La Passe attend de revenir sur le texte que l'utilisateur vient de retoucher : seulement depuis une
  * retouche de cet écran, tant que la Passe n'est ni à jour ni en échec. */
 function verificationAttendue(lue: RelectureLue | null | undefined, depuis: number | null) {
   return (

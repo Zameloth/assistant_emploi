@@ -1,11 +1,12 @@
-"""Le formulaire de candidature (#62) : ce que Théo recopie ou colle dans le formulaire d'une
-Offre, depuis le téléphone ou le PC. Champs usuels, prétentions, lettre en texte, et la liste
+"""Le formulaire de candidature (#62) : ce que l'utilisateur recopie ou colle dans le formulaire
+d'une Offre, depuis le téléphone ou le PC. Champs usuels, prétentions, lettre en texte, et la liste
 des Questions de formulaire avec leurs Réponses, ouverte jusqu'à l'Issue.
 
-Une Question est collée par Théo ou pré-chargée depuis l'ATS de l'Offre ; sa Réponse est
-générée dans le worker (`redaction.reponses`), puis validée par Théo, qui peut la retoucher :
-validée, elle entre dans `reponses.md` de la Candidature par le service Dépôt (ADR 0001), où
-elle servira d'exemple aux questions proches. La lettre longue se demande comme une Réponse.
+Une Question est collée par l'utilisateur ou pré-chargée depuis l'ATS de l'Offre ; sa Réponse est
+générée dans le worker (`redaction.reponses`), puis validée par l'utilisateur, qui peut la
+retoucher : validée, elle entre dans `reponses.md` de la Candidature par le service Dépôt (ADR
+0001), où elle servira d'exemple aux questions proches. La lettre longue se demande comme une
+Réponse.
 
 Repris par la vue Envoi (#63) et la lecture des Questions dans le DOM (#65) : `lire_formulaire`
 est la vue complète, `ajouter_questions` l'entrée unique de la liste.
@@ -95,11 +96,11 @@ class QuestionLue(BaseModel):
     ajoutee_le: datetime
     statut: StatutReponse
     reponse: str | None
-    """Le texte actuel : rédigé par l'agent, puis retouché par Théo."""
+    """Le texte actuel : rédigé par l'agent, puis retouché par l'utilisateur."""
     premier_jet: str | None
     """Le texte tel que l'agent l'a rédigé en dernier, que les retouches ne changent pas."""
     retour: str | None
-    """Le retour libre de Théo donné avec la dernière régénération."""
+    """Le retour libre de l'utilisateur donné avec la dernière régénération."""
     caracteres: int | None
     """La longueur de la Réponse, à comparer à `limite`."""
     erreur: str | None
@@ -107,7 +108,7 @@ class QuestionLue(BaseModel):
     """Les vérifications déterministes du texte actuel ; absent tant qu'il n'est pas vérifié."""
     signalements: list[Signalement]
     """Les affirmations non étayées ou interdites que la Passe de vérification a trouvées dans
-    le texte actuel, chacune avec le geste de Théo s'il y en a un."""
+    le texte actuel, chacune avec le geste de l'utilisateur s'il y en a un."""
     erreur_passe: str | None
     validee_le: datetime | None
     motifs_de_refus: list[str]
@@ -126,7 +127,7 @@ class PretentionsDuFormulaire(BaseModel):
     plancher: int
     figees: int | None
     """Le montant retenu pour la Candidature : figé à la première copie ou à la première
-    Réponse validée, ou modifié par Théo ; la proposition peut changer ensuite (Attentes,
+    Réponse validée, ou modifié par l'utilisateur ; la proposition peut changer ensuite (Attentes,
     texte de l'Offre), lui non."""
     retenues: int
     """Ce qu'il faut écrire dans le formulaire : `figees`, sinon la proposition."""
@@ -167,7 +168,7 @@ class EtatDuPreRemplissage(BaseModel):
     ats: str | None = None
     champs: list[ChampPreRempli] = []
     """Chaque champ qui a un état : rempli, à vérifier, obligatoire non rempli, ou laissé tel
-    que Théo l'avait saisi ; dans l'ordre de la page."""
+    que l'utilisateur l'avait saisi ; dans l'ordre de la page."""
     message: str | None = None
     """Pourquoi le pré-remplissage a échoué ou a été refusé."""
     repli: str | None = None
@@ -192,9 +193,9 @@ class Formulaire(BaseModel):
     """Absente tant que la lettre n'est pas écrite."""
     questions: list[QuestionLue]
     lecture_page: LecturePage | None
-    """La dernière « Lire cette page », absente si Théo ne l'a jamais demandée."""
+    """La dernière « Lire cette page », absente si l'utilisateur ne l'a jamais demandée."""
     pre_remplissage: EtatDuPreRemplissage | None
-    """Le dernier « Pré-remplir », absent si Théo ne l'a jamais demandé."""
+    """Le dernier « Pré-remplir », absent si l'utilisateur ne l'a jamais demandé."""
 
 
 class PretentionsModifiees(BaseModel):
@@ -204,7 +205,7 @@ class PretentionsModifiees(BaseModel):
 
 class ReponseRetouchee(BaseModel):
     reponse: str
-    """Le texte retouché par Théo : il repasse les vérifications avant d'être validable."""
+    """Le texte retouché par l'utilisateur : il repasse les vérifications avant d'être validable."""
 
 
 class GesteSurReponse(BaseModel):
@@ -217,7 +218,7 @@ class LimiteModifiee(BaseModel):
 
 class RegenerationDemandee(BaseModel):
     retour: str | None = None
-    """Ce que Théo veut voir changer, en texte libre."""
+    """Ce que l'utilisateur veut voir changer, en texte libre."""
 
 
 class LettreLongueDemandee(BaseModel):
@@ -225,7 +226,8 @@ class LettreLongueDemandee(BaseModel):
 
 
 class NouvelleQuestion(BaseModel):
-    """Une Question collée par Théo, avec la limite de caractères du champ s'il y en a une."""
+    """Une Question collée par l'utilisateur, avec la limite de caractères du champ s'il y en a
+    une."""
 
     question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     limite: int | None = Field(default=None, ge=1)
@@ -323,7 +325,7 @@ def _motifs_de_refus(
 ) -> list[str]:
     """Les mêmes garde-fous que « Marquer prête » pour le Dossier (#17) : une vérification
     déterministe en échec bloque sans exception, la Passe de vérification doit porter sur le
-    texte actuel, et chaque signalement attend un geste de Théo."""
+    texte actuel, et chaque signalement attend un geste de l'utilisateur."""
     if ligne.statut in ("a_generer", "a_verifier"):
         return ["la Réponse n'est pas encore rédigée et vérifiée"]
     if ligne.statut == "echec" or not ligne.reponse:
@@ -347,7 +349,7 @@ def _motifs_de_refus(
 def _a_regarder(
     passe: RapportPasse | None, rapport: RapportVerification | None
 ) -> list[Affirmation]:
-    """Ce qui attend un geste de Théo : les signalements de la Passe, et les mentions niées
+    """Ce qui attend un geste de l'utilisateur : les signalements de la Passe, et les mentions niées
     honnêtement des vérifications déterministes (#86)."""
     return [
         *(passe.signalements if passe else []),
@@ -421,7 +423,7 @@ def ajouter_question(
     moment: datetime,
     nature: NatureQuestion = "question",
 ) -> QuestionLue:
-    """Le geste de Théo qui colle une Question (ou demande la lettre longue). Lève
+    """Le geste de l'utilisateur qui colle une Question (ou demande la lettre longue). Lève
     `DossierInconnu`, `FormulaireClos`, `QuestionEnDouble`."""
     verifier_ouvert(depot, dossier)
     question = QuestionAts(question=nouvelle.question, limite=nouvelle.limite)
@@ -460,7 +462,7 @@ def regenerer(
     session: Session, depot: Depot, dossier: str, question_id: int, retour: str | None = None
 ) -> None:
     """Remet la Réponse à générer (après un échec, ou pour une autre rédaction), avec le
-    `retour` libre de Théo s'il en donne un (la vue Envoi, #63) ; une Réponse déjà validée
+    `retour` libre de l'utilisateur s'il en donne un (la vue Envoi, #63) ; une Réponse déjà validée
     reste dans `reponses.md` jusqu'à la validation suivante. Possible aussi pendant une
     rédaction : elle est alors refaite. L'appelant met la génération en file après avoir validé
     la session."""
@@ -474,8 +476,8 @@ def modifier_limite(
     session: Session, depot: Depot, dossier: str, question_id: int, limite: int | None
 ) -> QuestionLue:
     """Corrige la limite de caractères du champ (lue dans le formulaire, #65, ou saisie par
-    Théo) : la Réponse est remise à générer pour la tenir. L'appelant met la génération en file
-    après avoir validé la session."""
+    l'utilisateur) : la Réponse est remise à générer pour la tenir. L'appelant met la génération en
+    file après avoir validé la session."""
     regenerer(session, depot, dossier, question_id)
     ligne = _question(session, dossier, question_id)
     ligne.limite = limite
@@ -491,8 +493,8 @@ def retirer_question(session: Session, dossier: str, question_id: int) -> None:
 
 def modifier_pretentions(session: Session, dossier: str, montant: int | None) -> None:
     """Fige `montant` pour la Candidature (la proposition copiée, ou un autre montant), ou
-    revient à la proposition (`None`). Théo décide : un montant sous le plancher est gardé tel
-    quel. Lève `DossierInconnu`."""
+    revient à la proposition (`None`). L'utilisateur décide : un montant sous le plancher est gardé
+    tel quel. Lève `DossierInconnu`."""
     ligne = session.get(DossierEnBase, dossier, with_for_update=True)
     if ligne is None:
         raise DossierInconnu(dossier)
@@ -502,7 +504,7 @@ def modifier_pretentions(session: Session, dossier: str, montant: int | None) ->
 def retoucher_reponse(
     session: Session, depot: Depot, dossier: str, question_id: int, texte: str
 ) -> QuestionLue:
-    """Remplace le texte de la Réponse par celui que Théo a retouché : il repasse les
+    """Remplace le texte de la Réponse par celui que l'utilisateur a retouché : il repasse les
     vérifications déterministes et la Passe de vérification (`a_verifier`) avant d'être
     validable ; le premier jet reste. L'appelant met la vérification en file après avoir validé
     la session. Lève `QuestionInconnue`, `FormulaireClos`, `ReponseRefusee`."""
@@ -534,7 +536,7 @@ def enregistrer_geste_sur_reponse(
     *,
     moment: datetime,
 ) -> None:
-    """Le geste de Théo sur un signalement de la Passe de vérification de la Réponse, comme
+    """Le geste de l'utilisateur sur un signalement de la Passe de vérification de la Réponse, comme
     en Relecture (#60). Lève `QuestionInconnue`, `SignalementInconnu`, `FormulaireClos`."""
     verifier_ouvert(depot, dossier)
     ligne = _question(session, dossier, question_id)

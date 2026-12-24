@@ -426,7 +426,7 @@ def test_une_entreprise_cassee_retiree_du_fichier_ne_compte_plus(engine, entrepr
         {LEVER_EU: Reponse(404), GH: Reponse(200, _json("greenhouse_board.json"))}
     )
     poller_entreprises_cibles(depot, engine, client, horloge)
-    depot.retirer_entreprise_cible("lever", "cadence-exemple")  # Théo, à la main
+    depot.retirer_entreprise_cible("lever", "cadence-exemple")  # L'utilisateur, à la main
     horloge.avancer(timedelta(hours=2))
 
     poller_entreprises_cibles(depot, engine, client, horloge)
@@ -944,7 +944,7 @@ def test_un_alias_retire_du_fichier_est_oublie_au_polling_suivant(engine, entrep
     client = ClientEnregistre({GH: Reponse(200, _json("greenhouse_board.json"))})
     poller_entreprises_cibles(depot, engine, client, horloge)
 
-    def sans_alias(racine):  # Théo retire les alias, à la main
+    def sans_alias(racine):  # L'utilisateur retire les alias, à la main
         (racine / "entreprises_cibles.yaml").write_text(ROBOTIQUE, encoding="utf-8")
         return ["entreprises_cibles.yaml"]
 

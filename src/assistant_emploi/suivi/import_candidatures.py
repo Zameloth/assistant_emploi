@@ -74,9 +74,9 @@ class PlanImport:
     deja_importees: list[str] = field(default_factory=list)
     """Les dossiers dont le `suivi.yaml` porte déjà le drapeau `importee` : laissés tels quels."""
     ecarts: list[str] = field(default_factory=list)
-    """Ce qui mérite l'œil de Théo sans bloquer l'import."""
+    """Ce qui mérite l'œil de l'utilisateur sans bloquer l'import."""
     non_importables: list[str] = field(default_factory=list)
-    """Les lignes sans dossier ni date : ni importées, ni bloquantes (décision de Théo)."""
+    """Les lignes sans dossier ni date : ni importées, ni bloquantes (décision de l'utilisateur)."""
     anomalies: list[str] = field(default_factory=list)
     """Ce qui empêche l'import réel de partir : il faut corriger l'inventaire ou les dossiers."""
 
@@ -187,8 +187,9 @@ def planifier_import(
     aujourd_hui: dt.date,
 ) -> PlanImport:
     """Le plan d'import : chaque ligne de l'inventaire rapprochée de son dossier (nom
-    normalisé, sans le suffixe de date), et ce qui empêche ou mérite l'œil de Théo. Un dossier
-    qui a déjà un `suivi.yaml` est déjà importé (ou créé par l'assistant) : jamais réécrit."""
+    normalisé, sans le suffixe de date), et ce qui empêche ou mérite l'œil de l'utilisateur. Un
+    dossier qui a déjà un `suivi.yaml` est déjà importé (ou créé par l'assistant) : jamais
+    réécrit."""
     plan = PlanImport()
     if passees.inventaire is None:
         plan.anomalies.append(f"{CANDIDATURES}/{INVENTAIRE} introuvable")

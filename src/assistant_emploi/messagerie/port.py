@@ -1,4 +1,4 @@
-"""Port `Messagerie` : lire les dossiers de la boîte mail de Théo, par UID croissant.
+"""Port `Messagerie` : lire les dossiers de la boîte mail de l'utilisateur, par UID croissant.
 
 L'adaptateur réel parle IMAP à Proton Bridge ; le factice lit des `.eml` synthétiques. La Relève
 (`releve.relever`) passe par ce port et ne connaît ni IMAP ni Bridge.

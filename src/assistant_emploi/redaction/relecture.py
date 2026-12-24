@@ -1,5 +1,5 @@
-"""La Relecture du Dossier de candidature (#60) : ce que Théo relit avant « prête », ses gestes
-sur les signalements de la Passe de vérification, et les conditions de « Marquer prête ».
+"""La Relecture du Dossier de candidature (#60) : ce que l'utilisateur relit avant « prête », ses
+gestes sur les signalements de la Passe de vérification, et les conditions de « Marquer prête ».
 
 « Marquer prête » exige un geste sur chaque signalement de la passe à jour des brouillons (et
 sur chaque mention niée honnêtement d'un sujet de la liste « pas d'expérience »), et
@@ -105,7 +105,8 @@ class PreteRefusee(ValueError):
 
 
 class Signalement(Affirmation):
-    """Une affirmation signalée par la Passe de vérification, et le geste de Théo s'il y en a."""
+    """Une affirmation signalée par la Passe de vérification, et le geste de l'utilisateur s'il y en
+    a."""
 
     geste: Geste | None = None
 
@@ -128,7 +129,8 @@ class Segment(BaseModel):
 
 class Surcharge(BaseModel):
     """Une surcharge de la lettre (`\\accroche`, `\\valeur`, `\\conclusion`), justifiée ou non
-    par l'agent : une proposition que Théo accepte ou refuse ; son acceptation la justifie."""
+    par l'agent : une proposition que l'utilisateur accepte ou refuse ; son acceptation la
+    justifie."""
 
     macro: str
     valeur: str | None
@@ -166,7 +168,7 @@ class VersionPrecedente(BaseModel):
 
 class PropositionInterdit(BaseModel):
     """L'ajout aux interdits stylistiques du `CLAUDE.md` proposé par l'agent à un Tour de
-    relecture, que Théo accepte ou refuse."""
+    relecture, que l'utilisateur accepte ou refuse."""
 
     numero: int
     """Le Tour de relecture qui l'a proposé."""
@@ -183,8 +185,8 @@ class FicheChoisissable(BaseModel):
 
 class PropositionFaitNouveau(BaseModel):
     """L'ajout à une Fiche projet que le geste Fait nouveau propose (#115) : le texte est
-    l'affirmation signalée, la Fiche est celle de la citation du signalement ; Théo retouche
-    l'un et l'autre avant de confirmer. Rien n'est écrit sans sa confirmation."""
+    l'affirmation signalée, la Fiche est celle de la citation du signalement ; l'utilisateur
+    retouche l'un et l'autre avant de confirmer. Rien n'est écrit sans sa confirmation."""
 
     affirmation_id: str
     texte: str
@@ -220,8 +222,8 @@ class Relecture(BaseModel):
     accroche: DiffAccroche | None
     """Absent tant que la Variante CV n'est pas écrite."""
     motivation: str | None
-    """Le texte actuel de `\\motivation`, que Théo édite directement (#114) ; absent tant que
-    la lettre n'est pas écrite."""
+    """Le texte actuel de `\\motivation`, que l'utilisateur édite directement (#114) ; absent tant
+    que la lettre n'est pas écrite."""
     cvaccroche: str | None
     """Le texte actuel de `\\cvaccroche`, qu'il édite de même."""
     modifications_de_contenu: list[ModificationLue]
@@ -342,7 +344,7 @@ def _faits_nouveaux(
     session: Session, dossier: str, signalements: list[Signalement], fiches: list[FicheProjet]
 ) -> list[PropositionFaitNouveau]:
     """Une proposition par signalement au geste Fait nouveau, et par Fait nouveau déjà commité :
-    celle-ci porte le texte et la Fiche tels que Théo les a confirmés."""
+    celle-ci porte le texte et la Fiche tels que l'utilisateur les a confirmés."""
     confirmes = {
         affirmation_id: (fiche_id, texte)
         for affirmation_id, fiche_id, texte in session.execute(
@@ -379,7 +381,7 @@ def _faits_nouveaux(
 
 
 def _a_regarder(lu: DossierLu) -> list[Affirmation]:
-    """Ce qui attend un geste de Théo : les signalements de la Passe, et les mentions niées
+    """Ce qui attend un geste de l'utilisateur : les signalements de la Passe, et les mentions niées
     honnêtement des vérifications déterministes (#86)."""
     return [
         *(lu.passe.signalements if lu.passe else []),
@@ -640,8 +642,8 @@ def decider_surcharge(
 ) -> bool:
     """Accepte ou refuse une surcharge de la lettre, justifiée ou non par l'agent. Refusée, elle
     est retirée du brouillon de la lettre, qui reprend le paragraphe du template. Acceptée sans
-    justification de l'agent, le geste de Théo la justifie. Rend vrai quand les brouillons sont
-    à recompiler et revérifier, ce que l'appelant met en file : un refus, un rétablissement, ou
+    justification de l'agent, le geste de l'utilisateur la justifie. Rend vrai quand les brouillons
+    sont à recompiler et revérifier, ce que l'appelant met en file : un refus, un rétablissement, ou
     une acceptation que le rapport signale encore comme non justifiée. Une surcharge refusée se
     rétablit en l'acceptant : sa valeur, gardée au refus (`valeurs_surcharges_refusees`), est
     réécrite dans la lettre ; caduque après une génération ou un Tour de relecture, elle ne se
@@ -692,8 +694,8 @@ def _signalee_non_justifiee(lu: DossierLu, macro: str) -> bool:
 
 
 def demander_un_tour(session: Session, depot: Depot, dossier: str, retour: str) -> int:
-    """Enregistre le retour libre de Théo sur le Dossier : un Tour de relecture commence, que
-    la régénération dans le worker (`GenerateurDossier.regenerer`) termine. Un nouveau retour
+    """Enregistre le retour libre de l'utilisateur sur le Dossier : un Tour de relecture commence,
+    que la régénération dans le worker (`GenerateurDossier.regenerer`) termine. Un nouveau retour
     pendant une régénération la remplace : seule la dernière demande enregistre sa version.
     Renvoie le numéro de la demande. La version relue est figée ici, au premier retour d'un
     tour (un retour qui en remplace un autre garde la sienne, comme le tour qui suit une
@@ -722,7 +724,8 @@ def demander_un_tour(session: Session, depot: Depot, dossier: str, retour: str) 
 
 
 MacroRetouchable = Literal["motivation", "cvaccroche"]
-"""Les textes que Théo retouche à la main dans la Relecture ; `\\jobtitle` n'est pas de ceux-là."""
+"""Les textes que l'utilisateur retouche à la main dans la Relecture ; `\\jobtitle` n'est pas de
+ceux-là."""
 
 _INPUT_SEUL = re.compile(r"\\input\{[^{}]*\}")
 
@@ -730,8 +733,8 @@ _INPUT_SEUL = re.compile(r"\\input\{[^{}]*\}")
 def retoucher_un_texte(
     session: Session, depot: Depot, dossier: str, macro: MacroRetouchable, texte: str
 ) -> bool:
-    """Retouche de `\\motivation` (lettre) ou de `\\cvaccroche` (Variante CV) par Théo, comme
-    la retouche d'une Réponse : le Dépôt réécrit le brouillon, sous le verrou de la ligne du
+    """Retouche de `\\motivation` (lettre) ou de `\\cvaccroche` (Variante CV) par l'utilisateur,
+    comme la retouche d'une Réponse : le Dépôt réécrit le brouillon, sous le verrou de la ligne du
     Dossier, que prennent aussi un retour libre et « prête » : une retouche ne se mêle donc pas
     à une régénération qui commence, et ne s'intercale pas avant « prête ». Ce n'est pas un Tour
     de relecture : ni le compteur de tours, ni le numéro de demande, ni `premier_jet` (la
@@ -1074,8 +1077,8 @@ def enregistrer_geste(
     *,
     moment: datetime,
 ) -> None:
-    """Enregistre (ou remplace) le geste de Théo sur un signalement de la dernière passe, tant
-    que la Candidature est en préparation, en un upsert : deux premiers gestes simultanés ne
+    """Enregistre (ou remplace) le geste de l'utilisateur sur un signalement de la dernière passe,
+    tant que la Candidature est en préparation, en un upsert : deux premiers gestes simultanés ne
     se heurtent pas. Lève `RelectureTerminee`, `DossierInconnu`, `SignalementInconnu` ou
     `PropositionRefusee` (le Fait nouveau est commité et la Passe forcée n'a pas encore tourné).
     L'appelant valide la session."""

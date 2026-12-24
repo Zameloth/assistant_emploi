@@ -14,10 +14,10 @@ tenue par le code : une Réponse trop longue est refusée à l'agent, qui la ré
 `RELANCES` refus, la Réponse passe en échec, jamais au-delà de la limite. La lettre longue est
 une Réponse qui développe la lettre du Dossier, donnée en texte.
 
-Le texte rédigé (ou retouché par Théo) passe en `a_verifier` : les vérifications
+Le texte rédigé (ou retouché par l'utilisateur) passe en `a_verifier` : les vérifications
 déterministes (`verifier_texte_libre`) et la Passe de vérification portent sur lui, puis la
-Réponse attend la validation de Théo (`generee`). Chaque écriture n'a lieu que si la demande
-n'a pas changé entre-temps (une régénération, une retouche) : le travail d'une demande plus
+Réponse attend la validation de l'utilisateur (`generee`). Chaque écriture n'a lieu que si la
+demande n'a pas changé entre-temps (une régénération, une retouche) : le travail d'une demande plus
 ancienne n'enregistre rien.
 
 Une erreur transitoire du fournisseur, pendant la rédaction ou la passe, fait reprendre le
@@ -299,7 +299,7 @@ class GenerateurReponse:
     ) -> QuestionLue:
         """Les rapports du texte actuel. `garder` : la passe a échoué de façon transitoire, la
         Question reste à vérifier pour la reprise ; `fin` : sans reprise restante, elle attend
-        Théo, sans passe (ce qui bloque sa validation)."""
+        l'utilisateur, sans passe (ce qui bloque sa validation)."""
 
         def ecrire(ligne: QuestionEnBase) -> None:
             if rapport is not None:
@@ -385,7 +385,7 @@ def _message(
     ]
     if question.retour:
         lignes = [
-            "## Retour de Théo sur la Réponse précédente",
+            "## Retour de l'utilisateur sur la Réponse précédente",
             "",
             question.retour,
             "",

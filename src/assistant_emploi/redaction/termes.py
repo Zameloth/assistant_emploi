@@ -158,11 +158,11 @@ def occurrences_de_termes(termes_recherches: list[str], texte: str) -> list[Occu
     Le « : » ne ferme pas la proposition après le terme (« no experience with X: I have years of
     it » échoue). Chaque occurrence porte la phrase entière qui la contient (jusqu'à `. ! ?` ou
     un saut de ligne, parenthèses comprises) et son rang parmi les occurrences du texte : de quoi
-    montrer à Théo ce qu'il approuve et lier son geste au texte exact.
+    montrer à l'utilisateur ce qu'il approuve et lier son geste au texte exact.
 
     Limite connue : une contradiction dans une autre proposition de la phrase (« je n'ai pas
     d'expérience en X, j'en ai la maîtrise complète ») n'est pas détectée ; l'avertissement
-    exige un geste de Théo, qui voit la phrase entière.
+    exige un geste de l'utilisateur, qui voit la phrase entière.
     En cas de doute, l'occurrence n'est pas niée : c'est le côté sûr, elle fait échouer la
     vérification.
     """

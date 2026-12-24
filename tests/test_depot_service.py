@@ -1,6 +1,7 @@
 """Le cœur du service Dépôt sur un dépôt git nu local, qui joue le rôle du Dépôt emploi distant.
 
-Un second clone, « le poste de Théo », pousse en parallèle comme Théo le fait (ADR 0001).
+Un second clone, « le poste de l'utilisateur », pousse en parallèle comme l'utilisateur le fait (ADR
+0001).
 """
 
 import subprocess
@@ -93,7 +94,7 @@ def test_un_distant_qui_ne_repond_pas_donne_une_erreur_et_libere_le_verrou(dista
 
 @pytest.fixture
 def poste(distant, tmp_path) -> Path:
-    """Le poste de Théo : un autre clone, qui pousse sans passer par le service."""
+    """Le poste de l'utilisateur : un autre clone, qui pousse sans passer par le service."""
     _git(tmp_path, "clone", str(distant), "poste")
     return tmp_path / "poste"
 
@@ -268,7 +269,8 @@ def test_une_ecriture_doublee_par_un_changement_contraire_est_sauvee_sur_la_bran
 
 
 def _provoquer_un_conflit(service: ServiceDepot, poste: Path, distant: Path) -> None:
-    """Un commit du service reste local, Théo pousse un changement contraire, puis on tire."""
+    """Un commit du service reste local, l'utilisateur pousse un changement contraire, puis on
+    tire."""
     with _pushs_refuses(distant):
         service.ecrire("Seuil à 70", _remplacer("attentes.yaml", _attentes_avec_seuil(70)))
     _pousser_depuis_le_poste(poste, "attentes.yaml", _attentes_avec_seuil(65))

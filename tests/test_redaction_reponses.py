@@ -366,7 +366,7 @@ def test_le_retour_libre_de_theo_est_donne_a_la_regeneration_avec_la_reponse_pre
 
     question = asyncio.run(generateur(modele).repondre(question_id))
 
-    retour = modele.message.split("## Retour de Théo sur la Réponse précédente")[1]
+    retour = modele.message.split("## Retour de l'utilisateur sur la Réponse précédente")[1]
     assert "Cite le jeu de 60 questions." in retour and COURTE in retour
     assert (question.retour, question.reponse) == (
         "Cite le jeu de 60 questions.",

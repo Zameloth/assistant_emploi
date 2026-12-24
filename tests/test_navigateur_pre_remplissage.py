@@ -140,7 +140,7 @@ def test_greenhouse_place_les_champs_usuels_les_pretentions_et_les_reponses():
         (7, "Pour la qualité de vos produits de données.", "a_verifier"),
         # Même libellé que la Question, Réponse validée, champ d'une ligne.
         (8, "Lumen Analytics", "rempli"),
-        # Réponse pas encore validée par Théo.
+        # Réponse pas encore validée par l'utilisateur.
         (10, "Un détecteur d'anomalies sur des capteurs.", "a_verifier"),
         (11, "48000", "a_verifier"),
     ]

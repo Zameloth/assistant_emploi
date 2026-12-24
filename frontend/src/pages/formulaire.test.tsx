@@ -212,7 +212,7 @@ describe("formulaire de candidature", () => {
     );
   });
 
-  it("Théo modifie les prétentions", async () => {
+  it("L'utilisateur modifie les prétentions", async () => {
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 390);
 
     const pretentions = await screen.findByRole("region", { name: "Prétentions" });

@@ -43,7 +43,7 @@ class CandidatureInconnue(LookupError):
 
 
 class EcrituresBloquees(RuntimeError):
-    """Un conflit au rebase attend Théo : aucune écriture n'est faite tant qu'il dure."""
+    """Un conflit au rebase attend l'utilisateur : aucune écriture n'est faite tant qu'il dure."""
 
 
 class EcritureRefusee(ValueError):
@@ -225,7 +225,8 @@ class Depot(Protocol):
 
     def retirer_entreprise_cible(self, ats: str, slug: str) -> bool:
         """Retire l'Entreprise cible de cet ATS et de ce slug de `entreprises_cibles.yaml` en un
-        commit ; Faux (sans commit) si elle n'y est pas. Seul un geste de Théo l'appelle."""
+        commit ; Faux (sans commit) si elle n'y est pas. Seul un geste de l'utilisateur
+        l'appelle."""
         ...
 
     def coordonnees(self) -> Coordonnees: ...
@@ -236,7 +237,7 @@ class Depot(Protocol):
 
     def ajouter_interdit_stylistique(self, interdit: str) -> bool:
         """Ajoute l'interdit en dernière puce des interdits stylistiques du `CLAUDE.md`, en un
-        commit : la proposition d'un Tour de relecture que Théo accepte (#61). Faux (sans
+        commit : la proposition d'un Tour de relecture que l'utilisateur accepte (#61). Faux (sans
         commit) s'il y figure déjà."""
         ...
 
@@ -244,7 +245,7 @@ class Depot(Protocol):
 
     def ajouter_fait_nouveau(self, fiche_id: str, fait: str) -> bool:
         """Ajoute le fait en dernière puce de la section « Faits ajoutés en Relecture » de la
-        Fiche projet, en un commit : un Fait nouveau que Théo confirme (#115). Faux (sans
+        Fiche projet, en un commit : un Fait nouveau que l'utilisateur confirme (#115). Faux (sans
         commit) s'il y figure déjà. Lève `EcritureRefusee` si le fait est vide ou si la Fiche
         n'existe pas."""
         ...
@@ -360,10 +361,10 @@ class Depot(Protocol):
         self, dossier: str, *, fichier: str, avant: str, apres: str
     ) -> str | None:
         """Remplace `avant` par `apres` dans un fichier de contenu du CV, en un commit : la
-        proposition de l'agent pour la Candidature, acceptée par Théo. Rend le commit. Idempotente :
-        déjà appliquée (`apres` présent, `avant` absent), elle ne change rien et rend `None`. Lève
-        `EcritureRefusee` hors d'un fichier de contenu ou de « en préparation », ou si ni `avant`
-        ni `apres` n'y figurent mot pour mot."""
+        proposition de l'agent pour la Candidature, acceptée par l'utilisateur. Rend le commit.
+        Idempotente : déjà appliquée (`apres` présent, `avant` absent), elle ne change rien et rend
+        `None`. Lève `EcritureRefusee` hors d'un fichier de contenu ou de « en préparation », ou si
+        ni `avant` ni `apres` n'y figurent mot pour mot."""
         ...
 
     def inverser_modification_de_contenu(self, dossier: str, *, fichier: str, commit: str) -> str:

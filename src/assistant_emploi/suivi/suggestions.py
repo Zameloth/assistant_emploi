@@ -1,6 +1,6 @@
 """Les suggestions de l'assistant : calcul des délais, file « À confirmer », confirmation.
 
-Une suggestion ne change rien tant que Théo ne la confirme pas ; la confirmer passe par le
+Une suggestion ne change rien tant que l'utilisateur ne la confirme pas ; la confirmer passe par le
 service Dépôt, seul écrivain du Dépôt emploi (ADR 0001).
 """
 
@@ -262,7 +262,7 @@ def _instant(moment: datetime) -> datetime:
 
 def _deja_suggeree(session: Session, dossier: str, type_: TypeSuggestion) -> bool:
     """Une suggestion par Candidature et par type, écartée ou non : l'assistant ne revient
-    pas sur une décision de Théo."""
+    pas sur une décision de l'utilisateur."""
     return (
         session.scalar(
             select(SuggestionEnBase.id).where(
@@ -290,7 +290,7 @@ def suggerer_entretien(
     type_entretien: TypeEntretien | None = None,
 ) -> SuggestionResumee:
     """Suggère d'enregistrer un Entretien (annoncé par un email relevé, par exemple), avec la
-    date et le type que l'email laisse deviner, que Théo corrige à la confirmation."""
+    date et le type que l'email laisse deviner, que l'utilisateur corrige à la confirmation."""
     ligne = _creer(session, dossier, "entretien", horloge)
     ligne.date_entretien = date_entretien
     ligne.type_entretien = type_entretien
@@ -340,7 +340,7 @@ def confirmer_suggestion(
     type_entretien: TypeEntretien | None = None,
 ) -> None:
     """Confirme la suggestion par le service Dépôt : la transition qu'elle porte, l'Entretien
-    saisi, ou la Relance que Théo a faite lui-même (événement `relance` du journal).
+    saisi, ou la Relance que l'utilisateur a faite lui-même (événement `relance` du journal).
 
     Lève `SuggestionInconnue`, `SuggestionDejaTraitee`, `SuggestionCaduque` (la Candidature
     a changé d'état : la suggestion est marquée `caduque`, à valider par l'appelant, et rien

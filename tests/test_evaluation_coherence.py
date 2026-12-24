@@ -1,5 +1,5 @@
 """Le mode cohérence : 10 Offres du golden set labellisées il y a au moins deux semaines,
-re-présentées sans leur Label, et l'accord de Théo avec lui-même."""
+re-présentées sans leur Label, et l'accord de l'utilisateur avec lui-même."""
 
 import dataclasses
 import datetime as dt

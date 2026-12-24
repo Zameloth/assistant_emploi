@@ -248,7 +248,8 @@ def construire_app(
     async def evaluer_offre(offre_id: int, reevaluer: bool = False) -> None:
         """Pré-tri, texte complet et Adéquation complète d'une Offre ; idempotent. Une
         réévaluation (rattrapage du texte des Offres LinkedIn) n'envoie aucune notification :
-        ni la neutre d'une Offre à l'aveugle, que Théo a déjà reçue, ni une Alerte immédiate."""
+        ni la neutre d'une Offre à l'aveugle, que l'utilisateur a déjà reçue, ni une Alerte
+        immédiate."""
         if reevaluer:
             await pipeline_adequation().evaluer(offre_id, reevaluer=True)
             return
@@ -288,8 +289,8 @@ def construire_app(
         name=NOM_TRAVAIL_REGENERATION_DOSSIER, retry=REPRISE_GENERATION_DOSSIER, pass_context=True
     )
     async def regenerer_dossier(contexte: JobContext, dossier: str) -> None:
-        """Termine un Tour de relecture : régénère le Dossier avec le retour libre de Théo. Une
-        erreur transitoire du fournisseur est reprise comme à la génération ; tout autre échec
+        """Termine un Tour de relecture : régénère le Dossier avec le retour libre de l'utilisateur.
+        Une erreur transitoire du fournisseur est reprise comme à la génération ; tout autre échec
         est noté sur le Dossier. Si la Passe de vérification a échoué, elle est remise en file
         seule."""
         # La dernière tentative que procrastinate permet n'accorde aucune reprise : le tour est
@@ -321,7 +322,7 @@ def construire_app(
         """« Lire cette page » (#65), après le `pilote` : tire les Questions de la page lue
         (heuristiques, puis tri à l'étage `triage`), les ajoute à la Candidature et met la
         Réponse de chacune des nouvelles en file ; ou note que la lecture a échoué. Sans
-        reprise : un tri indisponible est noté dans la lecture, Théo la relance."""
+        reprise : un tri indisponible est noté dans la lecture, l'utilisateur la relance."""
 
         def noter_l_echec() -> None:
             moment = processus.horloge_du_processus().maintenant()

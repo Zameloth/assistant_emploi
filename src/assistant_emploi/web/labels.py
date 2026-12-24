@@ -38,8 +38,8 @@ router = APIRouter()
 
 
 class OffreSansAvis(BaseModel):
-    """Une Offre à labelliser : ce que Théo lit pour se faire son avis, et rien de l'avis de
-    l'assistant."""
+    """Une Offre à labelliser : ce que l'utilisateur lit pour se faire son avis, et rien de l'avis
+    de l'assistant."""
 
     id: int
     entreprise: str

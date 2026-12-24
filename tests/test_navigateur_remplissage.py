@@ -139,7 +139,7 @@ def test_remplit_la_page_greenhouse_sans_soumettre_ni_naviguer(navigateur, valeu
         "resume": ["CV Camille.pdf"],
         "cover_letter": ["Lettre Camille.pdf"],
     }
-    # La page voit chaque saisie, comme si Théo l'avait tapée (événement `input`).
+    # La page voit chaque saisie, comme si l'utilisateur l'avait tapée (événement `input`).
     assert etat["etat_de_l_application"]["question_4000102"] == valeurs.reponses[0].texte
     assert [(c.libelle, c.etat) for c in resultat.champs] == [
         ("First Name", "rempli"),
@@ -174,7 +174,7 @@ def test_un_champ_deja_saisi_par_theo_n_est_pas_ecrase(navigateur, valeurs):
     resultat = asyncio.run(_cdp(navigateur).pre_remplir(None, valeurs))
     etat = _etat(navigateur, onglet)
 
-    # Même après l'analyse du CV, qui l'écrase, la saisie de Théo est rétablie.
+    # Même après l'analyse du CV, qui l'écrase, la saisie de l'utilisateur est rétablie.
     assert etat["valeurs"]["last_name"] == "Martin-Durand"
     assert etat["valeurs"]["question_4000104"] == "Lumen Analytics"
     assert etat["valeurs"]["first_name"] == "Camille"

@@ -1,4 +1,4 @@
-"""Le live set : les Labels que Théo donne en triant les Offres (GLOSSARY.md)."""
+"""Le live set : les Labels que l'utilisateur donne en triant les Offres (GLOSSARY.md)."""
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -27,8 +27,8 @@ def noter_label(
     note: str | None = None,
 ) -> None:
     """Note le Label de l'Offre ; le dernier geste l'emporte (un Label par Offre). Une note sans
-    motif vaut motif « autre ». `adequation_id` : l'Adéquation que Théo avait sous les yeux.
-    L'appelant valide la session."""
+    motif vaut motif « autre ». `adequation_id` : l'Adéquation que l'utilisateur avait sous les
+    yeux. L'appelant valide la session."""
     if valeur == "go" and (motif or note):
         raise ValueError("seul un no-go porte un motif")
     note = (note or "").strip() or None

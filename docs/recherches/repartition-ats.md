@@ -21,7 +21,7 @@ Légende : **[V]** vérifié sur la page ou la redirection, **[D]** déduit (emp
 2. **Workday**, y compris derrière Phenom : c'est l'ATS d'entreprise le plus fréquent dans les alertes, et celui de 3 grands groupes cibles. Son parcours est long (compte par tenant, plusieurs étapes), donc c'est là que le pré-remplissage fait gagner le plus de temps.
 3. **Formulaire HelloWork** : 24 Offres, un formulaire court et homogène.
 4. **SuccessFactors, Talentsoft, Taleo** : les grands groupes français.
-5. **Le reste** : un remplissage générique (correspondance des libellés de champs par le LLM, sans adaptateur dédié), relu par Théo.
+5. **Le reste** : un remplissage générique (correspondance des libellés de champs par le LLM, sans adaptateur dédié), relu par l'utilisateur.
 
 **À trancher hors de cette note** : la Candidature simplifiée de LinkedIn et « Postuler sur Indeed » représentent 19 Offres, mais leurs CGU interdisent l'automatisation. Pour celles-ci, la vue Envoi (champs à copier) semble plus prudente qu'un pré-remplissage piloté par CDP.
 

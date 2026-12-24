@@ -37,7 +37,7 @@ function DiffDeFiche({ diff }: { diff: string }) {
 }
 
 /** La proposition d'ajout à une Fiche projet du geste Fait nouveau (#115) : le texte est
- * l'affirmation signalée, la Fiche celle de la citation ; Théo retouche, voit le diff, puis
+ * l'affirmation signalée, la Fiche celle de la citation ; l'utilisateur retouche, voit le diff, puis
  * confirme (le commit dans le Dépôt emploi) ou abandonne (rien n'est écrit). */
 function FormulaireDeFaitNouveau({
   relecture,

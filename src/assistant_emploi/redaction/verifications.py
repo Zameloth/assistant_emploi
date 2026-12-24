@@ -279,7 +279,7 @@ def _ecart_de_langue(entree: EntreeVerification) -> tuple[TemplateLettre, Langue
 
 
 def _justifiee(entree: EntreeVerification, macro: str) -> bool:
-    """Une surcharge est justifiée par l'agent, par Théo qui l'a acceptée en Relecture, ou
+    """Une surcharge est justifiée par l'agent, par l'utilisateur qui l'a acceptée en Relecture, ou
     d'office par la situation.
 
     Hors CDI, `\\conclusion` doit être adaptée. Quand la lettre n'est pas dans la langue du
@@ -428,7 +428,7 @@ def _entreprise_poste(
             continue
         if macro == "entreprise" and not attendu.strip():
             # L'Offre n'a pas d'entreprise connue (France Travail) : un nom n'a rien à contredire
-            # (Théo le relit), mais une valeur de remplacement n'est pas un nom.
+            # (l'utilisateur le relit), mais une valeur de remplacement n'est pas un nom.
             coherent = not entreprise_de_remplacement(ecrit)
         elif macro == "entreprise":
             coherent = entreprise_coherente(attendu, ecrit)

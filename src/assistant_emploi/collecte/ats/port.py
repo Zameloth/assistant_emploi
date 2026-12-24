@@ -49,7 +49,7 @@ class OffreAts:
 @dataclass(frozen=True)
 class QuestionAts:
     """Une Question de formulaire telle qu'une source la donne pour une Offre (#62) : l'ATS,
-    Théo qui la colle, ou plus tard le DOM du formulaire (#65)."""
+    L'utilisateur qui la colle, ou plus tard le DOM du formulaire (#65)."""
 
     question: str
     cle: str | None = None

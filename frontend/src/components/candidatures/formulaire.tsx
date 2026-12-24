@@ -560,7 +560,7 @@ function ResumeDuPreRemplissage({ pre }: { pre: EtatDuPreRemplissage }) {
 
 /** « Pré-remplir » (#95) : le `pilote` remplit le formulaire de l'onglet de la Candidature (à
  * défaut, de l'onglet actif) avec le Dossier, sans jamais le soumettre ; chaque champ est
- * entouré dans la page selon son état. Théo relit et soumet lui-même. */
+ * entouré dans la page selon son état. L'utilisateur relit et soumet lui-même. */
 export function PreRemplir({ dossier, pre }: { dossier: string; pre: EtatDuPreRemplissage | null }) {
   const { action, erreur } = useAction(dossier, () =>
     api.POST("/api/candidatures/{dossier}/pre-remplissage", {

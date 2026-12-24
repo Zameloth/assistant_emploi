@@ -146,7 +146,7 @@ export interface paths {
         /**
          * Formulaire
          * @description Ce qu'il faut pour remplir le formulaire de l'Offre : champs usuels, prétentions
-         *     proposées (ou retenues par Théo), lettre en texte, Questions et Réponses.
+         *     proposées (ou retenues par l'utilisateur), lettre en texte, Questions et Réponses.
          */
         get: operations["formulaire_api_candidatures__dossier__formulaire_get"];
         put?: never;
@@ -257,8 +257,8 @@ export interface paths {
          * Pre Remplir
          * @description « Pré-remplir » (#95) : le `pilote` remplira le formulaire de l'onglet de la
          *     Candidature, ou à défaut de l'onglet actif, avec les champs usuels, les Prétentions, les
-         *     Réponses et les PDF du Dossier, sans jamais le soumettre ; Théo relit et soumet lui-même.
-         *     `pre_remplissage` du formulaire en suit l'état, champ par champ. Refusé (409) après
+         *     Réponses et les PDF du Dossier, sans jamais le soumettre ; l'utilisateur relit et soumet
+         *     lui-même. `pre_remplissage` du formulaire en suit l'état, champ par champ. Refusé (409) après
          *     l'Issue ; le pilote refuse LinkedIn, Indeed et HelloWork.
          */
         post: operations["pre_remplir_api_candidatures__dossier__pre_remplissage_post"];
@@ -283,8 +283,8 @@ export interface paths {
          *     qu'une vérification déterministe échoue ou que la Passe de vérification n'est pas à jour.
          *     Accepté, la distance d'édition et le nombre de Tours de relecture partent en scores à
          *     Langfuse. L'envoi se fait une fois la session validée et la réponse rendue (tâche de fond) :
-         *     ni transaction ouverte pendant un appel externe, ni attente de Théo sur un Langfuse lent, et
-         *     son échec, journalisé, ne bloque pas « prête ».
+         *     ni transaction ouverte pendant un appel externe, ni attente de l'utilisateur sur un Langfuse
+         *     lent, et son échec, journalisé, ne bloque pas « prête ».
          */
         post: operations["prete_api_candidatures__dossier__prete_post"];
         delete?: never;
@@ -303,7 +303,7 @@ export interface paths {
         get?: never;
         /**
          * Retenir Des Pretentions
-         * @description Retient les prétentions de Théo à la place de la proposition ; `null` y revient.
+         * @description Retient les prétentions de l'utilisateur à la place de la proposition ; `null` y revient.
          */
         put: operations["retenir_des_pretentions_api_candidatures__dossier__pretentions_put"];
         post?: never;
@@ -324,7 +324,7 @@ export interface paths {
         put?: never;
         /**
          * Ajouter
-         * @description Ajoute une Question de formulaire collée par Théo, avec la limite de caractères du
+         * @description Ajoute une Question de formulaire collée par l'utilisateur, avec la limite de caractères du
          *     champ, et met la génération de sa Réponse en file. Refusé (409) après l'Issue.
          */
         post: operations["ajouter_api_candidatures__dossier__questions_post"];
@@ -393,7 +393,7 @@ export interface paths {
         /**
          * Regenerer La Reponse
          * @description Remet en file la génération de la Réponse (après un échec, pour une autre, ou si elle
-         *     semble bloquée), avec le retour libre de Théo s'il en donne un.
+         *     semble bloquée), avec le retour libre de l'utilisateur s'il en donne un.
          */
         post: operations["regenerer_la_reponse_api_candidatures__dossier__questions__question_id__generation_post"];
         delete?: never;
@@ -412,7 +412,7 @@ export interface paths {
         get?: never;
         /**
          * Retoucher
-         * @description Remplace le texte de la Réponse par celui que Théo a retouché, et met en file ses
+         * @description Remplace le texte de la Réponse par celui que l'utilisateur a retouché, et met en file ses
          *     vérifications : il n'est validable qu'une fois vérifié. Refusé (409) au-delà de la limite,
          *     pendant une rédaction ou après l'Issue.
          */
@@ -434,8 +434,8 @@ export interface paths {
         get?: never;
         /**
          * Geste Sur Reponse
-         * @description Le geste de Théo sur un signalement de la Réponse (À corriger, Faux signalement, Fait
-         *     nouveau), comme en Relecture.
+         * @description Le geste de l'utilisateur sur un signalement de la Réponse (À corriger, Faux signalement,
+         *     Fait nouveau), comme en Relecture.
          */
         put: operations["geste_sur_reponse_api_candidatures__dossier__questions__question_id__signalements__affirmation_id__put"];
         post?: never;
@@ -499,9 +499,10 @@ export interface paths {
         put?: never;
         /**
          * Donner Un Retour
-         * @description Le retour libre de Théo sur le Dossier : un Tour de relecture, dont la régénération de la
-         *     Variante CV et de la lettre tourne dans le worker. Un retour donné pendant une régénération
-         *     la remplace. Refusé (409) une fois la Relecture terminée, ou avant « prêt à relire ».
+         * @description Le retour libre de l'utilisateur sur le Dossier : un Tour de relecture, dont la régénération
+         *     de la Variante CV et de la lettre tourne dans le worker. Un retour donné pendant une
+         *     régénération la remplace. Refusé (409) une fois la Relecture terminée, ou avant « prêt à relire
+         *     ».
          */
         post: operations["donner_un_retour_api_candidatures__dossier__retour_post"];
         delete?: never;
@@ -520,8 +521,8 @@ export interface paths {
         get?: never;
         /**
          * Faire Un Geste
-         * @description Le geste de Théo sur un signalement : À corriger, Faux signalement ou Fait nouveau. Il
-         *     se change tant que la Candidature est en préparation.
+         * @description Le geste de l'utilisateur sur un signalement : À corriger, Faux signalement ou Fait nouveau.
+         *     Il se change tant que la Candidature est en préparation.
          */
         put: operations["faire_un_geste_api_candidatures__dossier__signalements__affirmation_id__put"];
         post?: never;
@@ -1091,7 +1092,7 @@ export interface components {
          *
          *     `id` identifie l'affirmation dans son rapport (hash de l'emplacement et du fragment). Il
          *     n'est pas stable d'une passe à l'autre : le modèle ne découpe pas toujours le même texte
-         *     en affirmations de la même façon. Pour garder un geste de Théo après une édition, #61
+         *     en affirmations de la même façon. Pour garder un geste de l'utilisateur après une édition, #61
          *     devra le reporter par position ou recouvrement du fragment dans le texte.
          */
         Affirmation: {
@@ -1461,7 +1462,7 @@ export interface components {
         };
         /**
          * FaitNouveauDemande
-         * @description La Fiche projet choisie et le texte, tels que Théo les a retouchés.
+         * @description La Fiche projet choisie et le texte, tels que l'utilisateur les a retouchés.
          */
         FaitNouveauDemande: {
             /** Fiche Id */
@@ -1703,7 +1704,8 @@ export interface components {
         };
         /**
          * NouvelleQuestion
-         * @description Une Question collée par Théo, avec la limite de caractères du champ s'il y en a une.
+         * @description Une Question collée par l'utilisateur, avec la limite de caractères du champ s'il y en a
+         *     une.
          */
         NouvelleQuestion: {
             /** Limite */
@@ -1762,8 +1764,8 @@ export interface components {
         };
         /**
          * OffreSansAvis
-         * @description Une Offre à labelliser : ce que Théo lit pour se faire son avis, et rien de l'avis de
-         *     l'assistant.
+         * @description Une Offre à labelliser : ce que l'utilisateur lit pour se faire son avis, et rien de l'avis
+         *     de l'assistant.
          */
         OffreSansAvis: {
             /** Entreprise */
@@ -1836,8 +1838,8 @@ export interface components {
         /**
          * PropositionFaitNouveau
          * @description L'ajout à une Fiche projet que le geste Fait nouveau propose (#115) : le texte est
-         *     l'affirmation signalée, la Fiche est celle de la citation du signalement ; Théo retouche
-         *     l'un et l'autre avant de confirmer. Rien n'est écrit sans sa confirmation.
+         *     l'affirmation signalée, la Fiche est celle de la citation du signalement ; l'utilisateur
+         *     retouche l'un et l'autre avant de confirmer. Rien n'est écrit sans sa confirmation.
          */
         PropositionFaitNouveau: {
             /** Affirmation Id */
@@ -1852,7 +1854,7 @@ export interface components {
         /**
          * PropositionInterdit
          * @description L'ajout aux interdits stylistiques du `CLAUDE.md` proposé par l'agent à un Tour de
-         *     relecture, que Théo accepte ou refuse.
+         *     relecture, que l'utilisateur accepte ou refuse.
          */
         PropositionInterdit: {
             /** Decision */
@@ -2042,7 +2044,8 @@ export interface components {
         };
         /**
          * Signalement
-         * @description Une affirmation signalée par la Passe de vérification, et le geste de Théo s'il y en a.
+         * @description Une affirmation signalée par la Passe de vérification, et le geste de l'utilisateur s'il y en
+         *     a.
          */
         Signalement: {
             /** Affirmation */
@@ -2148,7 +2151,8 @@ export interface components {
         /**
          * Surcharge
          * @description Une surcharge de la lettre (`\accroche`, `\valeur`, `\conclusion`), justifiée ou non
-         *     par l'agent : une proposition que Théo accepte ou refuse ; son acceptation la justifie.
+         *     par l'agent : une proposition que l'utilisateur accepte ou refuse ; son acceptation la
+         *     justifie.
          */
         Surcharge: {
             /** Decision */

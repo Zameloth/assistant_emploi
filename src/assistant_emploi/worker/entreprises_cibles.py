@@ -53,7 +53,7 @@ def ajouter_entreprise_de_l_offre(
         return None  # seule une Offre qui passe le Pré-tri fait une Entreprise cible
     acces = premier_acces(urls)
     if acces is None or _a_un_etat(engine, acces):
-        # Un état existe : l'entreprise est suivie, déjà ajoutée, ou retirée par Théo.
+        # Un état existe : l'entreprise est suivie, déjà ajoutée, ou retirée par l'utilisateur.
         return None
     cle = cle_entreprise(acces.ats, acces.slug)
     if any(

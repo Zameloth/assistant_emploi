@@ -250,7 +250,8 @@ def test_l_adresse_du_navigateur_supervise_est_donnee_a_l_ecran_partage(creer_ap
 
 
 def test_le_tri_de_la_page_n_attend_pas_un_long_travail_de_la_file_par_defaut():
-    """Théo attend devant l'écran : la file `interactif` a sa propre boucle dans le worker."""
+    """L'utilisateur attend devant l'écran : la file `interactif` a sa propre boucle dans le
+    worker."""
     app = construire_app_du_worker(InMemoryConnector(), Heartbeats(Mock(), HorlogeReelle()), ())
     trie = asyncio.Event()
 

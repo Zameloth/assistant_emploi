@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict
 
 EtatChamp = Literal["rempli", "a_verifier", "obligatoire_non_rempli", "deja_saisi"]
-"""`deja_saisi` : Théo l'avait rempli avant l'ordre, il n'a pas été touché."""
+"""`deja_saisi` : l'utilisateur l'avait rempli avant l'ordre, il n'a pas été touché."""
 
 SorteChamp = Literal["texte", "long", "fichier", "choix"]
 """`texte` : un champ d'une ligne ; `long` : une zone de texte ou un éditeur riche ; `choix` :
@@ -82,7 +82,7 @@ class ChampDuFormulaire(BaseModel):
     rempli: bool = False
     """Une valeur saisie, ou un fichier joint."""
     touche: bool = False
-    """Théo y a tapé pendant le pré-remplissage : il n'est plus à remplir."""
+    """L'utilisateur y a tapé pendant le pré-remplissage : il n'est plus à remplir."""
 
     @property
     def nomme(self) -> bool:
@@ -263,7 +263,7 @@ def _usuel_par_libelle(champ: ChampDuFormulaire, valeurs: ValeursDuDossier) -> C
     if reseau is not None and (lien := getattr(valeurs, reseau)):
         return Consigne(index=champ.index, cle=champ.cle, valeur=lien, etat="rempli")
     if _PRETENTIONS.search(libelle) and valeurs.pretentions is not None:
-        # Le format attendu (brut annuel, k€, fourchette) varie : Théo vérifie.
+        # Le format attendu (brut annuel, k€, fourchette) varie : l'utilisateur vérifie.
         return Consigne(
             index=champ.index, cle=champ.cle, valeur=str(valeurs.pretentions), etat="a_verifier"
         )
@@ -322,9 +322,9 @@ def bilan(
     consignes: list[Consigne],
     fichiers: list[Fichier],
 ) -> list[ChampPreRempli]:
-    """L'état de chaque champ de l'inventaire final qui en a un : laissé tel que Théo l'avait
-    saisi, rempli ou à vérifier d'après sa consigne (s'il a bien reçu sa valeur), obligatoire
-    et encore vide. Les autres champs, facultatifs et vides, n'en ont pas."""
+    """L'état de chaque champ de l'inventaire final qui en a un : laissé tel que l'utilisateur
+    l'avait saisi, rempli ou à vérifier d'après sa consigne (s'il a bien reçu sa valeur),
+    obligatoire et encore vide. Les autres champs, facultatifs et vides, n'en ont pas."""
     saisis = {c.cle for c in deja_saisis if c.rempli}
     prevus: dict[str, EtatChamp] = {c.cle: c.etat for c in consignes}
     prevus.update({f.cle: "rempli" for f in fichiers})

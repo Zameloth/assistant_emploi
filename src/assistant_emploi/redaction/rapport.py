@@ -53,8 +53,8 @@ class Detail(BaseModel):
     """Le nom du texte libre concerné (`document` vaut alors `texte_libre`)."""
     extrait: str | None = None
     cle: str | None = None
-    """L'identité d'un constat qui attend un geste de Théo (`terme_en_negation`) : un hash de
-    l'emplacement, du texte entier et du rang de l'occurrence, qui change avec le texte."""
+    """L'identité d'un constat qui attend un geste de l'utilisateur (`terme_en_negation`) : un hash
+    de l'emplacement, du texte entier et du rang de l'occurrence, qui change avec le texte."""
     fiche_id: str | None = None
     passage: str | None = None
 
@@ -68,8 +68,8 @@ class Check(BaseModel):
 class RapportVerification(BaseModel):
     checks: list[Check]
     avertissements: list[Detail] = []
-    """Ce que Théo doit voir en Relecture sans que cela bloque « prête » (lettre anglaise dans
-    un template français…)."""
+    """Ce que l'utilisateur doit voir en Relecture sans que cela bloque « prête » (lettre anglaise
+    dans un template français…)."""
 
     @computed_field
     @property
@@ -78,8 +78,8 @@ class RapportVerification(BaseModel):
         return all(c.status == CheckStatus.OK for c in self.checks)
 
     def signalements_de_negation(self, passe: "RapportPasse | None" = None) -> list["Affirmation"]:
-        """Les avertissements `terme_en_negation`, présentés comme des signalements : Théo les
-        regarde et y fait un geste (le même mécanisme que ceux de la Passe) avant « prête » ou
+        """Les avertissements `terme_en_negation`, présentés comme des signalements : l'utilisateur
+        les regarde et y fait un geste (le même mécanisme que ceux de la Passe) avant « prête » ou
         la validation d'une Réponse. L'identifiant est la `cle` de l'avertissement, qui change avec
         le texte. Une phrase que la `passe` signale déjà ne l'est pas deux fois : un seul geste."""
         signalements: dict[str, Affirmation] = {}
@@ -120,8 +120,9 @@ class StatutAffirmation(StrEnum):
     consigne de la fiche sur ce qu'il ne faut pas affirmer)."""
     NEGATION = "negation"
     """Un sujet de la liste « pas d'expérience » nié honnêtement (`terme_en_negation`) : un
-    avertissement des vérifications déterministes que Théo doit regarder, comme un signalement
-    de la Passe, avant « prête » ; voir `RapportVerification.signalements_de_negation`."""
+    avertissement des vérifications déterministes que l'utilisateur doit regarder, comme un
+    signalement de la Passe, avant « prête » ; voir
+    `RapportVerification.signalements_de_negation`."""
 
 
 class Affirmation(BaseModel):
@@ -129,7 +130,7 @@ class Affirmation(BaseModel):
 
     `id` identifie l'affirmation dans son rapport (hash de l'emplacement et du fragment). Il
     n'est pas stable d'une passe à l'autre : le modèle ne découpe pas toujours le même texte
-    en affirmations de la même façon. Pour garder un geste de Théo après une édition, #61
+    en affirmations de la même façon. Pour garder un geste de l'utilisateur après une édition, #61
     devra le reporter par position ou recouvrement du fragment dans le texte.
     """
 
@@ -173,7 +174,7 @@ class RapportPasse(BaseModel):
     """Le rapport de la Passe de vérification : chaque affirmation factuelle et son statut.
 
     Il signale sans bloquer : `signalements` est ce que l'écran de Relecture présente en tête,
-    chacun en attente d'un geste de Théo (À corriger, Faux signalement, Fait nouveau).
+    chacun en attente d'un geste de l'utilisateur (À corriger, Faux signalement, Fait nouveau).
     """
 
     affirmations: list[Affirmation]
@@ -211,4 +212,5 @@ class RapportPasse(BaseModel):
 
 
 DecisionSurProposition = Literal["acceptee", "refusee"]
-"""La décision de Théo sur une proposition de l'agent (modification de contenu, surcharge)."""
+"""La décision de l'utilisateur sur une proposition de l'agent (modification de contenu,
+surcharge)."""

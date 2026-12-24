@@ -703,7 +703,7 @@ def test_une_erreur_transitoire_du_fournisseur_n_est_reprise_qu_une_fois(
 def test_l_offre_est_entre_ses_balises_et_le_retour_du_candidat_hors_balises(
     engine, service, generateur
 ):
-    """Le contenu tiers est balisé (#121) : l'Offre est une donnée, le retour de Théo une
+    """Le contenu tiers est balisé (#121) : l'Offre est une donnée, le retour de l'utilisateur une
     demande."""
     dossier = _je_postule(engine, service)
     asyncio.run(generateur(AgentJoue(_ecritures(dossier), SORTIE)).generer(dossier))
@@ -1222,7 +1222,8 @@ def test_la_redaction_lit_le_texte_complet_meme_plus_court_qu_une_description_pa
     assert "Description partielle" not in agent.message
 
 
-# --- Tours de relecture (#61) : un retour libre de Théo, puis `GenerateurDossier.regenerer` ---
+# --- Tours de relecture (#61) : un retour libre de l'utilisateur, puis
+# `GenerateurDossier.regenerer` ---
 
 RETOUR = "Le paragraphe de motivation est trop vague : parle du jeu d'évaluation."
 MOTIVATION_DU_TOUR = (

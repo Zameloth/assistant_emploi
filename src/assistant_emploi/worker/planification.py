@@ -318,7 +318,7 @@ TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (
     TachePlanifiee("detection_transitions", "8-58/10 6-22 * * *", _detection_transitions),
     # Les délais se comptent en jours : une fois par heure en journée suffit.
     TachePlanifiee("suggestions", "25 7-20 * * *", _suggestions),
-    # Un délai en jours : une passe par jour, avant le réveil de Théo.
+    # Un délai en jours : une passe par jour, avant le réveil de l'utilisateur.
     TachePlanifiee("offres_ignorees", "10 6 * * *", _offres_ignorees),
     # Cas rare (fichier poussé à la main, base restaurée) : un rattrapage toutes les 10 minutes.
     TachePlanifiee("devoilement_des_labels", "4-54/10 6-22 * * *", _devoilement_des_labels),

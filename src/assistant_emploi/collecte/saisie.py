@@ -1,11 +1,11 @@
 """Enregistrement d'une Offre saisie à la main : texte collé ou URL, avec extraction au besoin.
 
-C'est le chemin commun de `POST /offres` et de `POST /candidatures` : les champs que Théo a
+C'est le chemin commun de `POST /offres` et de `POST /candidatures` : les champs que l'utilisateur a
 saisis l'emportent ; ceux qui manquent à une Offre inconnue (entreprise, titre, ville) viennent,
 dans l'ordre, de l'API de l'ATS que l'URL révèle, du bloc JSON-LD de la page, puis du modèle
 (sur le texte collé ou le texte de la page). Le contrat et le télétravail suivent les mêmes
-sources ; quand Théo a tout saisi, seuls l'ATS et le JSON-LD les donnent (jamais le modèle).
-L'Offre passe ensuite par la déduplication en cascade comme une Offre saisie en entier.
+sources ; quand l'utilisateur a tout saisi, seuls l'ATS et le JSON-LD les donnent (jamais le
+modèle). L'Offre passe ensuite par la déduplication en cascade comme une Offre saisie en entier.
 Une Offre déjà connue (même URL, même clé) ne déclenche ni extraction ni appel réseau.
 """
 
@@ -138,9 +138,9 @@ async def enregistrer_offre_saisie(
 async def _completer_par_le_structure(
     session: Session, result: Result, extraction: Extraction, url: str, entreprise: str
 ) -> None:
-    """Théo a tout saisi : l'URL ne sert plus qu'à trouver, sans le modèle, le contrat et le
-    télétravail que l'API de l'ATS ou le JSON-LD de la page donnent. Un échec de lecture n'empêche
-    rien : l'Offre est déjà créée."""
+    """L'utilisateur a tout saisi : l'URL ne sert plus qu'à trouver, sans le modèle, le contrat et
+    le télétravail que l'API de l'ATS ou le JSON-LD de la page donnent. Un échec de lecture
+    n'empêche rien : l'Offre est déjà créée."""
     try:
         structuree, _, _ = await _lire_url(extraction, url, entreprise)
     except ExtractionImpossible as echec:

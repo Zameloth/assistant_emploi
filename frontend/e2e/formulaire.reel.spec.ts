@@ -9,7 +9,7 @@ const CLONE = ".e2e-depot/depot/clone";
 
 test.use({ viewport: { width: 390, height: 844 } });
 
-test("sur téléphone, Théo valide une Réponse vérifiée, en retouche une, puis colle une Question", async ({
+test("sur téléphone, l'utilisateur valide une Réponse vérifiée, en retouche une, puis colle une Question", async ({
   page,
 }) => {
   await page.goto(`/candidatures?dossier=${DOSSIER}`);

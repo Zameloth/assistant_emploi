@@ -6,9 +6,9 @@ fenêtre de temps configurable. La clé floue ne rapproche jamais deux ID diffé
 Source (deux annonces d'un même ESN au même titre générique, dans la même ville) : elle ne
 rapproche que des Sources différentes, ou une Offre sans ID de Source.
 
-Ce garde vaut pour toutes les Sources, Indeed compris (décision de Théo) : une Offre republiée
-sous un nouvel ID (observé chez Indeed, à quelques jours d'écart) devient une seconde Offre
-canonique, avec son Adéquation et sa notification. On accepte ces rares doublons plutôt que de
+Ce garde vaut pour toutes les Sources, Indeed compris (décision de l'utilisateur) : une Offre
+republiée sous un nouvel ID (observé chez Indeed, à quelques jours d'écart) devient une seconde
+Offre canonique, avec son Adéquation et sa notification. On accepte ces rares doublons plutôt que de
 perdre des annonces distinctes au titre générique (HelloWork, France Travail). Quand plusieurs
 Offres canoniques partagent la clé floue, la plus ancienne (`id` croissant) qui passe les gardes
 l'emporte.

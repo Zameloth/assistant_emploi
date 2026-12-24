@@ -1,4 +1,4 @@
-"""Relecture : les gestes de Théo sur les signalements de la Passe de vérification, ses
+"""Relecture : les gestes de l'utilisateur sur les signalements de la Passe de vérification, ses
 décisions sur les surcharges justifiées de la lettre, et la Variante CV de base de l'accroche.
 
 Revision ID: 0015

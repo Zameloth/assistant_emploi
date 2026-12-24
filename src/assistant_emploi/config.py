@@ -65,7 +65,7 @@ class Settings(BaseSettings):
     # Le dossier privé où « Enregistrer cette page » range ses instantanés du DOM (#95) : le
     # volume `instantanes` du `pilote`, hors du dépôt public.
     instantanes_dir: Path = Path("/instantanes")
-    # Adresse de l'interface de neko vue par le navigateur de Théo (ex.
+    # Adresse de l'interface de neko vue par le navigateur de l'utilisateur (ex.
     # `https://aspire.example.ts.net:8445`, servie par `tailscale serve`) : l'écran partagé du
     # formulaire l'ouvre dans une iframe (#65). Vide : pas d'écran partagé.
     neko_url: str | None = None

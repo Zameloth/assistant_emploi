@@ -14,8 +14,8 @@ part pour chacune, quel que soit son score : « Une Offre à labelliser », avec
 l'entreprise, et un tap vers `/tri`. Elle suit les mêmes règles d'envoi (une seule fois, notée
 envoyée seulement si un appareil l'a reçue, Offre alors présentée).
 
-Une Offre de tirage à l'aveugle (#103), déjà évaluée avant que Théo ouvre le Tri, n'en a aucune,
-ni neutre ni Alerte immédiate, même une fois dévoilée.
+Une Offre de tirage à l'aveugle (#103), déjà évaluée avant que l'utilisateur ouvre le Tri, n'en a
+aucune, ni neutre ni Alerte immédiate, même une fois dévoilée.
 """
 
 from sqlalchemy.orm import Session
@@ -44,12 +44,12 @@ def envoyer_alerte_immediate(
     commite. Fuite de timing acceptée : une Offre d'alerte éliminée au Pré-tri est notifiée plus
     tôt (voir `evaluation.alerte_aveugle`)."""
     if est_un_tirage(session, offre_id):
-        return None  # Théo ne l'a pas vue arriver : aucune notification, même dévoilée
+        return None  # L'utilisateur ne l'a pas vue arriver : aucune notification, même dévoilée
     adequation = derniere_adequation(session, offre_id)
     if adequation is None or not adequation.terminee:
         return None
     a_l_aveugle = est_a_l_aveugle(session, offre_id)
-    # Une Offre d'alerte dévoilée n'a plus d'Alerte : Théo vient de voir son score.
+    # Une Offre d'alerte dévoilée n'a plus d'Alerte : l'utilisateur vient de voir son score.
     if not a_l_aveugle and (
         not adequation.alerte_immediate or est_une_offre_d_alerte(session, offre_id)
     ):

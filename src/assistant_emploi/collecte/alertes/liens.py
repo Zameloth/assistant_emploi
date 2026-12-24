@@ -17,7 +17,7 @@ désigne un hôte reconnu par `analyser_url`, sans jamais charger cette page, ou
 `SAUTS_MAX` sauts ; requêtes espacées, User-Agent générique, adresses non publiques refusées),
 `LiensDeSuiviEnCache` (cache persistant en base autour d'un autre adaptateur : un lien n'est
 résolu qu'une fois, même d'une lecture à l'autre) et `LiensDeSuiviFactice` (table, sans réseau).
-Décision de Théo : la résolution est acceptée, même si elle compte comme un clic.
+Décision de l'utilisateur : la résolution est acceptée, même si elle compte comme un clic.
 """
 
 import hashlib

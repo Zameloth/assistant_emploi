@@ -4,17 +4,17 @@ Une Offre d'alerte est une Offre qu'un email d'alerte d'une Source (LinkedIn, WT
 entrer dans l'assistant, par opposition à une Entreprise cible que l'assistant poll lui-même ou
 à une Offre collée à la main (à ne pas confondre avec l'Alerte immédiate, la notification). Le
 Protocole d'évaluation (#9) veut environ 45 d'entre elles dans le golden set, y compris des
-Offres que Théo ignorerait.
+Offres que l'utilisateur ignorerait.
 
 À son entrée, chaque Offre d'alerte est tirée ou non au sort, de façon déterministe (un hachage
 de son identifiant), tant que la cible n'est pas atteinte et dans la limite de quelques Offres
 par Source et par jour (pour que le golden set couvre plusieurs Sources et plusieurs jours). Une
 Offre tirée devient une Offre du golden set d'origine `alerte` : elle entre au Tri comme les
 autres, à la fin de son Adéquation, mais sans rien montrer de cette Adéquation jusqu'au premier
-geste de Théo, qui est son Label du golden set. Aucune Offre n'est retardée.
+geste de l'utilisateur, qui est son Label du golden set. Aucune Offre n'est retardée.
 
-Fuite de timing acceptée (décision de Théo) : l'Offre éliminée au Pré-tri a une Adéquation plus
-courte, donc elle est notifiée et entre au Tri plus tôt que celle qui passe ; le mécanisme ne
+Fuite de timing acceptée (décision de l'utilisateur) : l'Offre éliminée au Pré-tri a une Adéquation
+plus courte, donc elle est notifiée et entre au Tri plus tôt que celle qui passe ; le mécanisme ne
 change pas, seul un observateur qui chronomètre les notifications peut le déduire.
 
 Les Offres de tirage à l'aveugle (#103, `evaluation.tirage`) sont à l'aveugle exactement de la
@@ -79,7 +79,7 @@ def tirer_pour_l_aveugle(
 ) -> bool:
     """Tire au sort une Offre d'alerte nouvellement créée, de la Source `source` (celle de
     l'Apparition ; la casse est sans effet) : vrai si elle est tirée (elle est alors ajoutée au
-    golden set), y compris si elle l'était déjà, même si Théo a depuis donné son Label.
+    golden set), y compris si elle l'était déjà, même si l'utilisateur a depuis donné son Label.
     Une fois `cible` Offres d'alerte tirées, ou
     `par_source_et_jour` pour cette Source aujourd'hui, plus aucune ne l'est. Une Offre déjà vue
     (Adéquation terminée, présentée, triée ou labellisée au Tri) n'est jamais tirée : son score
@@ -109,9 +109,9 @@ def tirer_pour_l_aveugle(
 def devoiler_les_labellisees(session: Session, depot: Depot, horloge: Horloge) -> list[int]:
     """Dévoile les Offres à l'aveugle (d'alerte ou de tirage) dont le fichier de Label existe dans
     le Dépôt emploi : le Dépôt l'emporte (ADR 0001), que la base ait manqué le dévoilement (commit
-    perdu, base restaurée) ou que Théo ait écrit le fichier à la main. Renvoie les identifiants des
-    Offres d'alerte, dont l'appelant remet l'Adéquation en file (l'Entreprise cible différée) ; il
-    valide la session.
+    perdu, base restaurée) ou que l'utilisateur ait écrit le fichier à la main. Renvoie les
+    identifiants des Offres d'alerte, dont l'appelant remet l'Adéquation en file (l'Entreprise cible
+    différée) ; il valide la session.
     Le Dépôt n'est lu que s'il reste des Offres à l'aveugle."""
     aveugles = list(
         session.scalars(
@@ -168,7 +168,7 @@ def attend_son_entreprise_cible(origine: OrigineGolden) -> bool:
 
 
 def est_a_l_aveugle(session: Session, offre_id: int) -> bool:
-    """L'Offre est une Offre d'alerte tirée, ou de tirage, sans le Label de Théo."""
+    """L'Offre est une Offre d'alerte tirée, ou de tirage, sans le Label de l'utilisateur."""
     return offre_id in a_l_aveugle(session, [offre_id])
 
 

@@ -1,9 +1,9 @@
-"""Le golden set : les Offres que Théo labellise à l'aveugle (GLOSSARY.md).
+"""Le golden set : les Offres que l'utilisateur labellise à l'aveugle (GLOSSARY.md).
 
 Les Labels vivent dans `evaluation/golden_set/` du Dépôt emploi, écrits par le service Dépôt ;
 Postgres ne garde que les Offres à labelliser (leur texte, déjà dans l'Offre canonique) et le
-Label donné une seconde fois pour le mode cohérence. Rien ici ne lit une Adéquation : Théo ne
-voit jamais ni score ni Verdict.
+Label donné une seconde fois pour le mode cohérence. Rien ici ne lit une Adéquation : l'utilisateur
+ne voit jamais ni score ni Verdict.
 """
 
 import hashlib
@@ -195,9 +195,9 @@ def offres_du_golden_set(session: Session) -> list[OffreALabelliser]:
 
 def offres_a_labelliser(session: Session, golden: GoldenSet) -> list[OffreALabelliser]:
     """La pile de l'onglet Labels : les Offres dont le fichier n'existe pas encore dans le golden
-    set du Dépôt (un fichier illisible compte : Théo le corrige à la main). Les Candidatures
-    passées d'abord, dans l'ordre où elles ont été ajoutées, puis les Offres à l'aveugle (d'alerte
-    ou de tirage) dans l'ordre de `ordre_a_l_aveugle`."""
+    set du Dépôt (un fichier illisible compte : l'utilisateur le corrige à la main). Les
+    Candidatures passées d'abord, dans l'ordre où elles ont été ajoutées, puis les Offres à
+    l'aveugle (d'alerte ou de tirage) dans l'ordre de `ordre_a_l_aveugle`."""
     existants = {offre.id for offre in golden.offres} | set(golden.illisibles)
     a_l_aveugle = set(
         session.scalars(
@@ -295,7 +295,7 @@ class Stratification:
     go: int
     no_go: int
     """Les no-go qui ne tiennent pas à un Critère éliminatoire : des Offres qui pourraient passer
-    mais que Théo ne veut pas. Cible disjointe de celle des éliminées."""
+    mais que l'utilisateur ne veut pas. Cible disjointe de celle des éliminées."""
     eliminees: int
     """Les no-go motivés par un Critère éliminatoire (vérité terrain du Pré-tri)."""
     no_go_total: int

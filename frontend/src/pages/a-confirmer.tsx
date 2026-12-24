@@ -18,7 +18,7 @@ const STATUTS: Record<Suggestion["statut"], string> = {
   caduque: "Caduque",
 };
 
-/** Théo relance lui-même (brouillon et envoi : #56) : on note qu'il l'a fait. */
+/** L'utilisateur relance lui-même (brouillon et envoi : #56) : on note qu'il l'a fait. */
 const libelleConfirmer = (type: Suggestion["type"]) =>
   type === "relance" ? "Je l'ai relancé moi-même" : "Confirmer";
 

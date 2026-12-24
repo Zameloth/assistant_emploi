@@ -90,10 +90,10 @@ async def passer_golden_set(
     """Passe chaque Offre du golden set dans le pipeline de production (Pré-tri, texte, Adéquation
     complète), un après l'autre. Le socle LLM suit `reglages` (`LLM_MODE`, modèles, efforts) ;
     `fabrique_socle` le remplace (tests). Aucun ATS ni page LinkedIn n'est lu : l'Offre est jugée
-    sur le texte du golden set, celui que Théo a labellisé. Avec `nom_du_run`, la trace de chaque
-    Offre porte les attributs de l'expérience Langfuse de ce nom (liée à ce `dataset`). `noter`
-    reçoit la passe finie. `prompts` remplace les prompts du pipeline (par défaut ceux du dépôt) :
-    le coût du Pré-tri se compte sur le prompt de Pré-tri que le pipeline utilise."""
+    sur le texte du golden set, celui que l'utilisateur a labellisé. Avec `nom_du_run`, la trace de
+    chaque Offre porte les attributs de l'expérience Langfuse de ce nom (liée à ce `dataset`).
+    `noter` reçoit la passe finie. `prompts` remplace les prompts du pipeline (par défaut ceux du
+    dépôt) : le coût du Pré-tri se compte sur le prompt de Pré-tri que le pipeline utilise."""
     horloge = horloge or HorlogeReelle()
     prompts = prompts or PromptsAdequation.par_defaut()
     marqueurs = Marqueurs.depuis_reglages(reglages, prompts)

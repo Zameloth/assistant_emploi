@@ -37,8 +37,8 @@ class DigestEnvoye(Base):
 
 
 class PresentationOffre(Base):
-    """La première présentation d'une Offre à Théo, par un Digest ou une Alerte immédiate : elle
-    ne revient plus dans un Digest, et le délai « ignorée » court depuis ce moment."""
+    """La première présentation d'une Offre à l'utilisateur, par un Digest ou une Alerte immédiate :
+    elle ne revient plus dans un Digest, et le délai « ignorée » court depuis ce moment."""
 
     __tablename__ = "presentation_offre"
 

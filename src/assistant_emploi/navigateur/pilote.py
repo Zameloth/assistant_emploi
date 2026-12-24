@@ -96,7 +96,7 @@ def construire_app(connector: BaseConnector, cdp: Cdp) -> App:
     ) -> tuple[T | None, str | None, str | None]:
         """Fait `agir` sur l'onglet de la Candidature ; s'il n'y en a pas, ou s'il est fermé,
         sur l'onglet actif, avec la raison du repli (`replis` : sans onglet, onglet fermé).
-        Renvoie le résultat, le repli, et à défaut le message d'échec pour Théo."""
+        Renvoie le résultat, le repli, et à défaut le message d'échec pour l'utilisateur."""
         sans_onglet, onglet_ferme = replis
         onglet = ouverts.get(dossier, onglet)
         repli = sans_onglet if onglet is None else None
@@ -117,8 +117,8 @@ def construire_app(connector: BaseConnector, cdp: Cdp) -> App:
 
     @app.task(name=NOM_TRAVAIL_LIRE_PAGE)
     async def lire_page(dossier: str, onglet: str | None = None) -> None:
-        # Sans reprise : Théo est devant la page et relance la lecture lui-même ; l'échec est
-        # noté tout de suite dans son formulaire.
+        # Sans reprise : l'utilisateur est devant la page et relance la lecture lui-même ; l'échec
+        # est noté tout de suite dans son formulaire.
         page, repli, erreur = await sur_l_onglet(
             dossier,
             onglet,
@@ -135,8 +135,8 @@ def construire_app(connector: BaseConnector, cdp: Cdp) -> App:
 
     @app.task(name=NOM_TRAVAIL_PRE_REMPLIR)
     async def pre_remplir(dossier: str, valeurs: dict, onglet: str | None = None) -> None:
-        # Sans reprise, comme la lecture : Théo est devant la page. Jamais de soumission : le
-        # port ne fait que saisir, joindre et entourer les champs.
+        # Sans reprise, comme la lecture : l'utilisateur est devant la page. Jamais de soumission :
+        # le port ne fait que saisir, joindre et entourer les champs.
         a_remplir = ValeursDuDossier.model_validate(valeurs)
         resultat, repli, erreur = await sur_l_onglet(
             dossier,
@@ -155,7 +155,7 @@ def construire_app(connector: BaseConnector, cdp: Cdp) -> App:
     @app.task(name=NOM_TRAVAIL_FERMER_ONGLET, retry=REPRISE_CDP)
     async def fermer_onglet(onglet: str) -> None:
         # `onglet` ne vient que d'un `creer_onglet` du pilote, retenu pour la Candidature : un
-        # onglet ouvert à la main par Théo n'a jamais d'ordre de fermeture.
+        # onglet ouvert à la main par l'utilisateur n'a jamais d'ordre de fermeture.
         await cdp.fermer_onglet(onglet)
         for dossier in [d for d, o in ouverts.items() if o == onglet]:
             del ouverts[dossier]

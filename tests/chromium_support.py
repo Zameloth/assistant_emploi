@@ -198,7 +198,7 @@ async def ouvrir(navigateur: Navigateur, page: str, *, script_avant: str | None 
 
 
 async def taper(navigateur: Navigateur, cible: str, identifiant: str, texte: str) -> None:
-    """Théo tape `texte` dans le champ `identifiant` : focus, puis `Input.insertText`, qui
+    """L'utilisateur tape `texte` dans le champ `identifiant` : focus, puis `Input.insertText`, qui
     émet des événements `input` de confiance (`isTrusted`), comme une vraie frappe."""
     ws = _ws_de(navigateur, cible)
     await _commande(

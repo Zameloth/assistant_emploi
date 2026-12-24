@@ -111,8 +111,8 @@ def test_une_reevaluation_de_rattrapage_ne_notifie_rien_meme_a_l_aveugle(
     engine, evaluer, a_l_aveugle, push
 ):
     """Le rattrapage du texte (#105) refait des Adéquations : une notification neutre en plus
-    redirait à Théo « une Offre à labelliser » qu'il a déjà reçue, et un Verdict postuler tardif
-    ne mérite pas une Alerte immédiate."""
+    redirait à l'utilisateur « une Offre à labelliser » qu'il a déjà reçue, et un Verdict postuler
+    tardif ne mérite pas une Alerte immédiate."""
     aveugle = a_l_aveugle(evaluer("Pixelia", score=91.0, alerte=True))
     ordinaire = evaluer("Cobaltix", score=91.0, alerte=True)
 

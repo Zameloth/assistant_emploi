@@ -1,4 +1,4 @@
-"""Les Labels du live set : le jugement de Théo sur une Offre, donné en la triant.
+"""Les Labels du live set : le jugement de l'utilisateur sur une Offre, donné en la triant.
 
 Biaisé par ce que l'assistant a laissé passer, le live set sert à repérer une dérive, pas à
 mesurer (GLOSSARY.md). Le golden set, lui, vit dans le Dépôt emploi.
@@ -21,7 +21,7 @@ MotifNoGo = NomCritereEliminatoire | Literal["autre"]
 
 
 class Label(Base):
-    """Un Label par Offre : le dernier geste de Théo l'emporte."""
+    """Un Label par Offre : le dernier geste de l'utilisateur l'emporte."""
 
     __tablename__ = "label"
 
@@ -31,9 +31,10 @@ class Label(Base):
     motif: Mapped[MotifNoGo | None] = mapped_column(String(16))
     """Pour un no-go seulement, et facultatif."""
     note: Mapped[str | None] = mapped_column(Text)
-    """La précision libre de Théo."""
+    """La précision libre de l'utilisateur."""
     adequation_id: Mapped[int | None] = mapped_column(ForeignKey("adequation.id"))
-    """L'Adéquation que Théo avait sous les yeux : à comparer au Label pour voir une dérive."""
+    """L'Adéquation que l'utilisateur avait sous les yeux : à comparer au Label pour voir une
+    dérive."""
     donne_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
@@ -50,9 +51,9 @@ class OffreGolden(Base):
     origine: Mapped[OrigineGolden] = mapped_column(String(16), server_default="candidature")
     """`candidature` : l'`annonce.md` d'une Candidature passée ; `alerte` : une Offre d'alerte
     tirée au sort, labellisée à l'aveugle depuis le Tri (#87) ; `tirage` : une Offre de tirage à
-    l'aveugle, déjà évaluée, tirée au sort par la commande ponctuelle parmi celles que Théo n'a
-    jamais vues (#103), traitée à l'aveugle comme une Offre d'alerte mais hors de la cible des 45
-    et sans notification."""
+    l'aveugle, déjà évaluée, tirée au sort par la commande ponctuelle parmi celles que l'utilisateur
+    n'a jamais vues (#103), traitée à l'aveugle comme une Offre d'alerte mais hors de la cible des
+    45 et sans notification."""
     source: Mapped[str | None] = mapped_column(String)
     """La Source de l'Offre d'alerte au tirage (plafond par Source et par jour) ; vide sinon."""
     tiree_le_jour: Mapped[date | None] = mapped_column(Date)
@@ -64,7 +65,7 @@ class OffreGolden(Base):
 
 class LabelCoherence(Base):
     """Le Label donné une seconde fois, à l'aveugle, à une Offre du golden set : il ne remplace
-    pas le Label du golden set, il sert à mesurer l'accord de Théo avec lui-même."""
+    pas le Label du golden set, il sert à mesurer l'accord de l'utilisateur avec lui-même."""
 
     __tablename__ = "label_coherence"
 

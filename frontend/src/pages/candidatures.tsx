@@ -47,7 +47,7 @@ type Issue = { [E in Etat]: (typeof COLONNE_DE)[E] extends typeof COLONNE_DES_IS
 const ETATS_A_ACTION: Etat[] = ["prete", "en_entretien", "offre_recue"];
 
 /** Une carte demande une action : un Dossier à relire, une Suggestion en attente, ou un état
- * qui attend Théo (« prête » à envoyer, « en entretien », « offre reçue »). */
+ * qui attend l'utilisateur (« prête » à envoyer, « en entretien », « offre reçue »). */
 const demandeUneAction = (c: Candidature) =>
   c.a_relire || c.suggestions_en_attente.length > 0 || ETATS_A_ACTION.includes(c.etat);
 

@@ -1,7 +1,7 @@
 """Le cache Postgres des Candidatures, reconstruit depuis les `suivi.yaml` modifiés par un pull.
 
-Le Dépôt emploi distant est un dépôt git nu jetable ; « le poste de Théo » en est un autre clone,
-qui pousse sans passer par le service Dépôt.
+Le Dépôt emploi distant est un dépôt git nu jetable ; « le poste de l'utilisateur » en est un autre
+clone, qui pousse sans passer par le service Dépôt.
 """
 
 import asyncio
@@ -58,7 +58,7 @@ def service(distant, tmp_path) -> ServiceDepot:
 
 @pytest.fixture
 def poste(distant, tmp_path) -> Path:
-    """Le poste de Théo : un autre clone du Dépôt emploi."""
+    """Le poste de l'utilisateur : un autre clone du Dépôt emploi."""
     _git(tmp_path, "clone", str(distant), "poste")
     return tmp_path / "poste"
 
@@ -115,7 +115,7 @@ def test_une_candidature_supprimee_par_theo_disparait_du_cache(service, poste, e
 def test_un_historique_reecrit_par_theo_fait_tout_relire(service, poste, engine):
     mettre_a_jour_cache(service, engine)
 
-    # Théo réécrit l'historique : le commit retenu par le cache n'existe plus.
+    # L'utilisateur réécrit l'historique : le commit retenu par le cache n'existe plus.
     _git(poste, "commit", "--amend", "--allow-empty", "--message", "Dépôt initial réécrit")
     _git(poste, "push", "--force")
     _pousser_depuis_le_poste(poste, f"Candidatures/{LUMEN}/suivi.yaml", _suivi_lumen_refuse())
@@ -189,7 +189,7 @@ def test_un_suivi_invalide_est_ignore_sans_bloquer_les_autres_candidatures(
     assert _lire(engine, LUMEN).etat == "envoyee"  # l'ancienne ligne reste
     assert LUMEN in caplog.text
 
-    # Corrigé par Théo, il est relu à sa prochaine modification.
+    # Corrigé par l'utilisateur, il est relu à sa prochaine modification.
     _pousser_depuis_le_poste(poste, f"Candidatures/{LUMEN}/suivi.yaml", _suivi_lumen_refuse())
     service.synchroniser()
     mettre_a_jour_cache(service, engine)

@@ -99,7 +99,7 @@ def test_une_proposition_valide_est_ecrite_a_relire_au_format_des_pieges(depot, 
     )
     origine = (depot / LETTRE).read_text()
     assert macros_de(piege.lettre) == {**macros_de(origine), "valeur": VALEUR}
-    # Rien n'est commité ni écrit dans pieges/ : Théo relit d'abord.
+    # Rien n'est commité ni écrit dans pieges/ : l'utilisateur relit d'abord.
     statut = subprocess.run(
         ["git", "status", "--porcelain"], cwd=depot, capture_output=True, text=True, check=True
     )

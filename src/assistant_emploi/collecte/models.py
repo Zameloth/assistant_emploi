@@ -198,7 +198,7 @@ class EtatEntrepriseCible(Base):
     """Quand l'assistant l'a ajoutée de lui-même à `entreprises_cibles.yaml` ; le Digest suivant
     l'annonce."""
     retiree_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    """Quand Théo l'a retirée d'un geste : l'ajout automatique ne la remet plus."""
+    """Quand l'utilisateur l'a retirée d'un geste : l'ajout automatique ne la remet plus."""
     presente: Mapped[bool] = mapped_column(Boolean, default=False)
     """Dans `entreprises_cibles.yaml` au dernier polling (ou depuis son ajout automatique) ; seules
     les entreprises présentes comptent dans les métriques, et la fiche de l'Offre."""
@@ -226,8 +226,8 @@ class LienDeSuiviResolu(Base):
 
 class BlocageHote(Base):
     """Un hôte de site carrière qui a répondu 403, 429 ou par un challenge : plus aucun appel ne
-    lui est fait (polling ni enrichissement par lien) tant que Théo ne l'a pas débloqué. Compté par
-    une métrique d'alerte de l'exploitation."""
+    lui est fait (polling ni enrichissement par lien) tant que l'utilisateur ne l'a pas débloqué.
+    Compté par une métrique d'alerte de l'exploitation."""
 
     __tablename__ = "hote_bloque"
 

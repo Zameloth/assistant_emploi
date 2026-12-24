@@ -401,8 +401,8 @@ async def _remplir(
     valeurs: ValeursDuDossier,
 ) -> list[ChampPreRempli]:
     """Le pré-remplissage d'un cadre, dans l'ordre de l'adaptateur : les fichiers d'abord (le
-    CV, dont l'analyse par l'ATS écrase les champs), l'attente, la saisie de Théo rétablie si
-    la page l'a écrasée, puis les textes dans les champs qu'il n'avait pas saisis ; enfin le
+    CV, dont l'analyse par l'ATS écrase les champs), l'attente, la saisie de l'utilisateur rétablie
+    si la page l'a écrasée, puis les textes dans les champs qu'il n'avait pas saisis ; enfin le
     bilan, montré par un contour sur chaque champ."""
     monde = await session.monde(cadre)
     await session.evaluer_dans(monde, SCRIPT_DE_REMPLISSAGE)
@@ -422,13 +422,13 @@ async def _remplir(
     saisis = {c.cle for c in avant if c.rempli}
 
     def a_remplir(champ: ChampDuFormulaire) -> bool:
-        """Ni saisi par Théo avant l'ordre, ni tapé par lui depuis ; un champ rempli sans clé
-        sûre (ni id ni name) n'est jamais écrasé, faute de savoir qui l'a rempli."""
+        """Ni saisi par l'utilisateur avant l'ordre, ni tapé par lui depuis ; un champ rempli sans
+        clé sûre (ni id ni name) n'est jamais écrasé, faute de savoir qui l'a rempli."""
         return champ.cle not in saisis and not champ.touche and (champ.nomme or not champ.rempli)
 
     consignes = adaptateur.consignes([c for c in await inventorier() if a_remplir(c)], valeurs)
     for consigne in consignes:
-        # `remplir` refuse encore un champ que Théo vient de taper.
+        # `remplir` refuse encore un champ que l'utilisateur vient de taper.
         await session.evaluer_dans(
             monde, f"__ae.remplir({consigne.index}, {json.dumps(consigne.valeur)})"
         )

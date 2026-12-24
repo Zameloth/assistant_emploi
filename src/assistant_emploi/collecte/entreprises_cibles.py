@@ -1,7 +1,7 @@
 """L'Entreprise cible que révèle le lien d'une Offre, et son retrait d'un geste.
 
-Il n'y a jamais de retrait automatique : seul le geste de Théo sur la fiche de l'Offre (ou sa
-main dans `entreprises_cibles.yaml`) retire une Entreprise cible. L'ajout automatique, qui dépend
+Il n'y a jamais de retrait automatique : seul le geste de l'utilisateur sur la fiche de l'Offre (ou
+sa main dans `entreprises_cibles.yaml`) retire une Entreprise cible. L'ajout automatique, qui dépend
 aussi de l'Adéquation, est dans `assistant_emploi.worker.entreprises_cibles`.
 """
 
@@ -68,8 +68,8 @@ def _annuler_le_retrait(engine: Engine, acces: AccesAts, avant: datetime | None)
 
 def entreprise_cible_de_l_offre(session: Session, offre_id: int) -> str | None:
     """Le nom de l'Entreprise cible que le lien de l'Offre révèle, si elle est au fichier d'après
-    le dernier polling et que Théo ne l'a pas retirée. Lu en base : la fiche n'attend pas le
-    service Dépôt."""
+    le dernier polling et que l'utilisateur ne l'a pas retirée. Lu en base : la fiche n'attend pas
+    le service Dépôt."""
     offre = session.get_one(OffreCanonique, offre_id)
     acces = premier_acces(offre.urls)
     if acces is None:

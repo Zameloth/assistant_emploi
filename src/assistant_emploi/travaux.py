@@ -21,7 +21,7 @@ NOM_TRAVAIL_VERIFICATION_DOSSIER = "redaction.verifier_dossier"
 """Relance les vérifications et la Passe de vérification d'un Dossier édité ; argument :
 `dossier`."""
 NOM_TRAVAIL_REGENERATION_DOSSIER = "redaction.regenerer_dossier"
-"""Régénère le Dossier de candidature après un retour libre de Théo (Tour de relecture) ;
+"""Régénère le Dossier de candidature après un retour libre de l'utilisateur (Tour de relecture) ;
 argument : `dossier`."""
 NOM_TRAVAIL_REPONSE = "redaction.repondre"
 """Génère et vérifie la Réponse à une Question de formulaire ; argument : `question_id`."""
@@ -59,8 +59,8 @@ FILE_NAVIGATEUR = "navigateur"
 FILE_PAR_DEFAUT = "default"
 """La file de tous les autres travaux du worker, qui les prend un par un."""
 FILE_INTERACTIF = "interactif"
-"""La file des travaux courts que Théo attend devant l'écran (le tri des Questions de la page
-lue). Le worker la lit dans une seconde boucle : un long travail de la file `default` (une
+"""La file des travaux courts que l'utilisateur attend devant l'écran (le tri des Questions de la
+page lue). Le worker la lit dans une seconde boucle : un long travail de la file `default` (une
 génération de Dossier, une Relève) ne la retarde pas."""
 NOM_TRAVAIL_LECTURE_ALERTES = "collecte.lecture_alertes"
 """Lit les emails d'alerte en attente de lecture ; sans argument."""

@@ -82,7 +82,7 @@ async def formulaire(
     depot: Annotated[Depot, Depends(get_depot)],
 ) -> Formulaire:
     """Ce qu'il faut pour remplir le formulaire de l'Offre : champs usuels, prétentions
-    proposées (ou retenues par Théo), lettre en texte, Questions et Réponses."""
+    proposées (ou retenues par l'utilisateur), lettre en texte, Questions et Réponses."""
     try:
         return await run_in_threadpool(lire_formulaire, session, depot, dossier)
     except _ERREURS as erreur:
@@ -98,7 +98,7 @@ async def ajouter(
     horloge: Annotated[Horloge, Depends(get_horloge)],
     job_queue: Annotated[App, Depends(get_job_queue)],
 ) -> QuestionLue:
-    """Ajoute une Question de formulaire collée par Théo, avec la limite de caractères du
+    """Ajoute une Question de formulaire collée par l'utilisateur, avec la limite de caractères du
     champ, et met la génération de sa Réponse en file. Refusé (409) après l'Issue."""
     try:
         question = await run_in_threadpool(
@@ -149,8 +149,8 @@ async def pre_remplir(
 ) -> EtatDuPreRemplissage:
     """« Pré-remplir » (#95) : le `pilote` remplira le formulaire de l'onglet de la
     Candidature, ou à défaut de l'onglet actif, avec les champs usuels, les Prétentions, les
-    Réponses et les PDF du Dossier, sans jamais le soumettre ; Théo relit et soumet lui-même.
-    `pre_remplissage` du formulaire en suit l'état, champ par champ. Refusé (409) après
+    Réponses et les PDF du Dossier, sans jamais le soumettre ; l'utilisateur relit et soumet
+    lui-même. `pre_remplissage` du formulaire en suit l'état, champ par champ. Refusé (409) après
     l'Issue ; le pilote refuse LinkedIn, Indeed et HelloWork."""
 
     def demander():
@@ -177,7 +177,7 @@ async def retenir_des_pretentions(
     body: PretentionsModifiees,
     session: Annotated[Session, Depends(get_session)],
 ) -> None:
-    """Retient les prétentions de Théo à la place de la proposition ; `null` y revient."""
+    """Retient les prétentions de l'utilisateur à la place de la proposition ; `null` y revient."""
     try:
         await run_in_threadpool(modifier_pretentions, session, dossier, body.montant)
     except _ERREURS as erreur:
@@ -195,7 +195,7 @@ async def retoucher(
     depot: Annotated[Depot, Depends(get_depot)],
     job_queue: Annotated[App, Depends(get_job_queue)],
 ) -> QuestionLue:
-    """Remplace le texte de la Réponse par celui que Théo a retouché, et met en file ses
+    """Remplace le texte de la Réponse par celui que l'utilisateur a retouché, et met en file ses
     vérifications : il n'est validable qu'une fois vérifié. Refusé (409) au-delà de la limite,
     pendant une rédaction ou après l'Issue."""
     try:
@@ -223,8 +223,8 @@ async def geste_sur_reponse(
     depot: Annotated[Depot, Depends(get_depot)],
     horloge: Annotated[Horloge, Depends(get_horloge)],
 ) -> None:
-    """Le geste de Théo sur un signalement de la Réponse (À corriger, Faux signalement, Fait
-    nouveau), comme en Relecture."""
+    """Le geste de l'utilisateur sur un signalement de la Réponse (À corriger, Faux signalement,
+    Fait nouveau), comme en Relecture."""
     try:
         await run_in_threadpool(
             lambda: enregistrer_geste_sur_reponse(
@@ -307,7 +307,7 @@ async def regenerer_la_reponse(
     body: RegenerationDemandee | None = None,
 ) -> None:
     """Remet en file la génération de la Réponse (après un échec, pour une autre, ou si elle
-    semble bloquée), avec le retour libre de Théo s'il en donne un."""
+    semble bloquée), avec le retour libre de l'utilisateur s'il en donne un."""
     retour = body.retour if body else None
     try:
         await run_in_threadpool(regenerer, session, depot, dossier, question_id, retour)

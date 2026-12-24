@@ -16,7 +16,7 @@ class AucunePageOuverte(LookupError):
 
 
 class OngletFerme(LookupError):
-    """L'onglet demandé n'est plus ouvert dans le navigateur supervisé (fermé par Théo, ou
+    """L'onglet demandé n'est plus ouvert dans le navigateur supervisé (fermé par l'utilisateur, ou
     Chromium relancé)."""
 
 

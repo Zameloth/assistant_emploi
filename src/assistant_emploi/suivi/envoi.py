@@ -64,7 +64,8 @@ def lire_envoi(session: Session, depot: Depot, dossier: str) -> VueEnvoi:
 
 class JeLAiEnvoye(BaseModel):
     source: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-    """La Source par laquelle Théo a soumis le Dossier (pré-remplie par `source_suggeree`)."""
+    """La Source par laquelle l'utilisateur a soumis le Dossier (pré-remplie par
+    `source_suggeree`)."""
 
 
 def marquer_envoyee(

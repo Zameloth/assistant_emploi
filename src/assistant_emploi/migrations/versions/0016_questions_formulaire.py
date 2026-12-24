@@ -1,4 +1,4 @@
-"""Questions de formulaire et leurs Réponses, et les prétentions retenues par Théo (#62).
+"""Questions de formulaire et leurs Réponses, et les prétentions retenues par l'utilisateur (#62).
 
 Revision ID: 0016
 Revises: 0015

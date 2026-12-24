@@ -307,7 +307,7 @@ def test_une_offre_dont_l_alerte_immediate_est_partie_n_est_jamais_tiree_et_est_
         libre = evaluer_offre_fictive(session, "Libre", verdict="postuler", score=80.0)
         alertee = evaluer_offre_fictive(session, "Alertée", verdict="postuler", score=95.0)
         # Une ré-évaluation plus récente : l'Alerte est partie avec l'ancienne Adéquation, dont
-        # le titre disait le score à Théo.
+        # le titre disait le score à l'utilisateur.
         evaluer_offre_fictive(
             session,
             "Alertée",

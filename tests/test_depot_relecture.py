@@ -461,8 +461,8 @@ def test_une_modification_hors_d_un_fichier_de_contenu_ou_introuvable_est_refuse
 
 
 def test_l_abandon_lit_l_etat_apres_avoir_tire_le_depot(depot, clone, tmp_path):
-    """Théo a passé la Candidature à « prête » depuis son poste : l'abandon qui suit ne la voit
-    pas « en préparation », et ne supprime rien."""
+    """L'utilisateur a passé la Candidature à « prête » depuis son poste : l'abandon qui suit ne la
+    voit pas « en préparation », et ne supprime rien."""
     dossier = _candidature(depot)
     _brouillons_compiles(depot, clone, dossier)
     poste = tmp_path / "poste"
@@ -618,8 +618,8 @@ def test_un_fait_pour_une_fiche_inexistante_est_refuse(depot, clone, fiche):
 def test_une_fiche_supprimee_sur_le_distant_est_refusee_apres_la_synchronisation(
     depot, clone, tmp_path
 ):
-    """Théo a supprimé la Fiche depuis son PC : le clone ne le sait pas encore, il l'apprend en
-    tirant le distant au moment d'écrire."""
+    """L'utilisateur a supprimé la Fiche depuis son PC : le clone ne le sait pas encore, il
+    l'apprend en tirant le distant au moment d'écrire."""
     ailleurs = tmp_path / "ailleurs"
     _git(tmp_path, "clone", str(tmp_path / "depot" / "distant.git"), str(ailleurs))
     _git(ailleurs, "rm", f"projets/{FICHE}.md")

@@ -74,7 +74,7 @@
     return net(valeur(el)) !== "";
   };
 
-  // Les champs de texte que Théo tape pendant le pré-remplissage (dans Neko, pendant l'attente
+  // Les champs de texte que l'utilisateur tape pendant le pré-remplissage (dans Neko, pendant l'attente
   // de l'analyse du CV) : une vraie frappe émet des `input` de confiance, nos saisies non. Un
   // fichier joint par `DOM.setFileInputFiles` en émet un aussi : seuls les textes comptent.
   const touches = new WeakSet();
@@ -134,7 +134,7 @@
     el.dispatchEvent(new Event("change", { bubbles: true }));
   };
 
-  // Retient les textes déjà saisis (par Théo) : `restaurer` les remet si la page les écrase,
+  // Retient les textes déjà saisis (par l'utilisateur) : `restaurer` les remet si la page les écrase,
   // comme l'analyse du CV de Greenhouse. Un champ sans id ni name n'a pas de clé sûre d'un
   // inventaire à l'autre : il n'est ni retenu ni rétabli.
   const memoriser = () => {

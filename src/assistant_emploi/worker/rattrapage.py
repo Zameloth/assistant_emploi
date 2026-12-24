@@ -88,7 +88,7 @@ def offres_jugees_sur_un_extrait(engine: Engine) -> list[int]:
             .where(
                 OffreCanonique.id.in_(jugees_sur_un_extrait),
                 # Le golden set (Candidatures passées, aveugle, tirage) garde l'Adéquation que
-                # Théo labellise.
+                # l'utilisateur labellise.
                 ~exists().where(OffreGolden.offre_id == OffreCanonique.id),
                 # Décidée dans le Tri, ou déjà en Candidature : la réévaluer ne servirait à rien.
                 ~exists().where(

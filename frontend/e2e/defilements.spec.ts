@@ -79,7 +79,7 @@ async function simulerApi(page: Page) {
 
 const haut = async (el: Locator) => Math.round((await el.boundingBox())!.y);
 
-/** Fait défiler la zone à la molette, comme le ferait Théo. */
+/** Fait défiler la zone à la molette, comme le ferait l'utilisateur. */
 async function defiler(page: Page, zone: Locator, dy: number) {
   const boite = (await zone.boundingBox())!;
   await page.mouse.move(boite.x + boite.width / 2, boite.y + boite.height / 2);

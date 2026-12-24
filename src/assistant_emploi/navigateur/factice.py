@@ -27,8 +27,8 @@ class CdpFactice:
         pre_remplissage: list[ChampPreRempli] | None = None,
     ) -> None:
         """`joignable` : les réponses successives de `joignable()` ; épuisées, il répond oui
-        (ou non, si `en_panne`). `page` : l'onglet que Théo a ouvert à la main, affiché tant
-        que l'app n'en ouvre pas d'autre ; sans elle, aucune page n'est ouverte. `pages` : ce
+        (ou non, si `en_panne`). `page` : l'onglet que l'utilisateur a ouvert à la main, affiché
+        tant que l'app n'en ouvre pas d'autre ; sans elle, aucune page n'est ouverte. `pages` : ce
         qu'affiche un onglet ouvert par l'app, selon son URL. `pre_remplissage` : l'état des
         champs que rend un pré-remplissage réussi."""
         self._en_panne = en_panne
@@ -43,7 +43,7 @@ class CdpFactice:
         self.fermes: list[str] = []
         """Les onglets fermés par `fermer_onglet`."""
         self.affiche: str | None = None
-        """L'onglet de l'app affiché ; `None` quand c'est celui de Théo (`page`)."""
+        """L'onglet de l'app affiché ; `None` quand c'est celui de l'utilisateur (`page`)."""
         self.sondes = 0
         self._champs_pre_remplis = pre_remplissage or []
         self.pre_remplissages: list[tuple[str | None, ValeursDuDossier]] = []
@@ -111,15 +111,15 @@ class CdpFactice:
             self.fermes.append(onglet)
 
     def fermer_a_la_main(self, onglet: str) -> None:
-        """Théo ferme l'onglet lui-même."""
+        """L'utilisateur ferme l'onglet lui-même."""
         del self.ouverts[onglet]
 
     def naviguer_a_la_main(self, onglet: str, url: str) -> None:
-        """Théo navigue dans l'onglet : il garde son identifiant."""
+        """L'utilisateur navigue dans l'onglet : il garde son identifiant."""
         self.ouverts[onglet] = url
 
     def afficher_a_la_main(self, page: PageLue) -> None:
-        """Théo ouvre et affiche un onglet lui-même."""
+        """L'utilisateur ouvre et affiche un onglet lui-même."""
         self._page = page
         self.affiche = None
 

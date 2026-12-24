@@ -1,6 +1,6 @@
-"""Le mode cohérence : Théo re-labellise à l'aveugle 10 Offres du golden set, labellisées il y a
-deux semaines ou plus, sans voir son Label d'alors. Son accord avec lui-même est le plafond que
-le modèle peut espérer atteindre (GLOSSARY.md, Protocole d'évaluation du matching).
+"""Le mode cohérence : l'utilisateur re-labellise à l'aveugle 10 Offres du golden set, labellisées
+il y a deux semaines ou plus, sans voir son Label d'alors. Son accord avec lui-même est le plafond
+que le modèle peut espérer atteindre (GLOSSARY.md, Protocole d'évaluation du matching).
 
 Le Label d'alors reste celui du golden set ; le nouveau est gardé à part (`LabelCoherence`).
 """
@@ -26,7 +26,7 @@ from assistant_emploi.suivi.candidatures import OffreInconnue
 
 NB_OFFRES = 10
 DELAI = timedelta(days=14)
-"""Un Label n'est re-présenté qu'après ce délai : Théo ne s'en souvient plus."""
+"""Un Label n'est re-présenté qu'après ce délai : l'utilisateur ne s'en souvient plus."""
 
 
 @dataclass(frozen=True)
@@ -60,8 +60,8 @@ def offres_de_coherence(
         for o in golden.offres
         if o.label.donne_le is not None and o.label.donne_le <= limite
     }
-    # Pas les Offres d'alerte ni de tirage à l'aveugle : Théo a vu leur score juste après leur
-    # Label, il ne les relit plus à l'aveugle.
+    # Pas les Offres d'alerte ni de tirage à l'aveugle : l'utilisateur a vu leur score juste après
+    # leur Label, il ne les relit plus à l'aveugle.
     vues_a_l_aveugle = set(
         session.scalars(
             select(OffreGolden.id_golden).where(OffreGolden.origine.in_(ORIGINES_A_L_AVEUGLE))
@@ -99,7 +99,7 @@ def relabelliser(
 
 
 def accord_de_coherence(session: Session, golden: GoldenSet) -> Accord:
-    """L'accord de Théo avec lui-même sur les Offres déjà re-labellisées."""
+    """L'accord de l'utilisateur avec lui-même sur les Offres déjà re-labellisées."""
     avant = {o.id: o.label.valeur for o in golden.offres}
     relabellisees = session.scalars(select(LabelCoherence)).all()
     identiques = sum(avant.get(r.id_golden) == valeur_du_fichier(r.valeur) for r in relabellisees)

@@ -1,5 +1,5 @@
-"""La distance d'édition (#14, #114) : combien Théo a retouché de ce que l'agent avait écrit, et
-les scores que la Relecture en tire pour Langfuse."""
+"""La distance d'édition (#14, #114) : combien l'utilisateur a retouché de ce que l'agent avait
+écrit, et les scores que la Relecture en tire pour Langfuse."""
 
 import re
 

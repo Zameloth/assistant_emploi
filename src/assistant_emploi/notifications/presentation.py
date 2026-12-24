@@ -1,5 +1,5 @@
-"""La présentation d'une Offre à Théo : la première fois qu'un Digest ou une Alerte immédiate
-la lui annonce. Une Offre présentée ne revient plus dans un Digest."""
+"""La présentation d'une Offre à l'utilisateur : la première fois qu'un Digest ou une Alerte
+immédiate la lui annonce. Une Offre présentée ne revient plus dans un Digest."""
 
 from collections.abc import Iterable
 from datetime import datetime

@@ -93,7 +93,7 @@ def test_la_facade_donne_les_attentes(facade):
 
 def test_les_descriptions_des_outils_ne_nomment_personne(facade):
     """Les descriptions partent chez le fournisseur avec les outils (#120) : ni le nom de
-    Théo ni celui du persona."""
+    l'utilisateur ni celui du persona."""
 
     async def descriptions(client):
         return [outil.description or "" for outil in (await client.list_tools()).tools]

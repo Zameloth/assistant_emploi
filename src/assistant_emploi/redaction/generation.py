@@ -13,8 +13,8 @@ avec leurs deux rapports, l'horodatage du SLO, le premier jet (`\\motivation`, `
 `\\jobtitle` tels qu'écrits avant toute édition) et la trace Langfuse du run. Après une
 édition directe, `reverifier` relance les deux vérifications sur les brouillons, sans rien
 rédiger. Les modifications de fichiers de contenu que l'agent propose sont stockées à part avec
-leur diff, jamais écrites dans le Dépôt. Après un retour libre de Théo, `regenerer` termine le
-Tour de relecture (#61) : l'agent reprend la version relue avec le retour, et peut proposer un
+leur diff, jamais écrites dans le Dépôt. Après un retour libre de l'utilisateur, `regenerer` termine
+le Tour de relecture (#61) : l'agent reprend la version relue avec le retour, et peut proposer un
 interdit stylistique (`SortieRegeneration`).
 
 Reprises : seule l'attente de l'Adéquation, avant tout appel au LLM, est reprise sans limite
@@ -168,7 +168,7 @@ class SortieRegeneration(SortieRedaction):
 
 @dataclass(frozen=True)
 class _Tour:
-    """Le retour libre de Théo et la version qu'il a relue, que la régénération reprend."""
+    """Le retour libre de l'utilisateur et la version qu'il a relue, que la régénération reprend."""
 
     retour: str
     avant: Brouillons
@@ -301,7 +301,7 @@ class GenerateurDossier:
 
     async def regenerer(self, dossier: str, *, reprise_permise: bool = True) -> DossierLu:
         """Termine le Tour de relecture en cours : l'agent réécrit la Variante CV et la lettre
-        avec le retour libre de Théo, puis les vérifications et la Passe de vérification
+        avec le retour libre de l'utilisateur, puis les vérifications et la Passe de vérification
         suivent, comme à la génération. Le tour est enregistré avec la version relue, figée à
         la demande (sans son PDF), et le premier jet devient la nouvelle version de l'agent.
 
@@ -398,7 +398,7 @@ class GenerateurDossier:
         self, dossier: str, offre_id: int, offre: OffreVisee, tour: _Tour | None = None
     ) -> tuple[ContexteRedaction, _Redaction, RapportVerification]:
         """Le contexte lu au Dépôt, le run de l'agent, puis les vérifications déterministes :
-        une nouvelle version n'a encore aucune décision de Théo sur ses surcharges."""
+        une nouvelle version n'a encore aucune décision de l'utilisateur sur ses surcharges."""
         contexte = await asyncio.to_thread(self._depot.contexte_redaction, dossier)
         redaction = await self._rediger(dossier, offre_id, offre, contexte, tour)
         rapport = await self._verifier(
@@ -421,7 +421,7 @@ class GenerateurDossier:
         tour: _Tour | None = None,
     ) -> _Redaction:
         """Le run de l'agent : il écrit et compile les brouillons par ses outils. Pendant un
-        Tour de relecture, il reprend la version relue avec le retour de Théo."""
+        Tour de relecture, il reprend la version relue avec le retour de l'utilisateur."""
         assert offre.langue is not None
         agent = self._socle.agent(
             self._prompt,
@@ -846,7 +846,7 @@ def _exemples(contexte: ContexteRedaction) -> str:
 
 def _message(offre: OffreVisee, jour: date, tour: _Tour | None = None) -> str:
     """Le contenu variable de la requête : l'Offre, après le préfixe ; pendant un Tour de
-    relecture, la version relue et le retour de Théo à la suite."""
+    relecture, la version relue et le retour de l'utilisateur à la suite."""
     assert offre.langue is not None
     date_envoi = f"{jour.day} {_MOIS[offre.langue][jour.month - 1]} {jour.year}"
     lignes = [

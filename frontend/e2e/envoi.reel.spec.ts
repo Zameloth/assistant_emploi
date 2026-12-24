@@ -11,7 +11,7 @@ const CLONE = ".e2e-depot/depot/clone";
 
 test.use({ viewport: { width: 390, height: 844 } });
 
-test("sur téléphone, Théo ouvre la vue Envoi depuis la carte, copie, puis tape « Je l'ai envoyé »", async ({
+test("sur téléphone, l'utilisateur ouvre la vue Envoi depuis la carte, copie, puis tape « Je l'ai envoyé »", async ({
   page,
   context,
 }) => {

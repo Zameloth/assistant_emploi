@@ -200,7 +200,8 @@ def test_une_seule_candidature_par_offre_survit_a_la_reconstruction_du_cache(
 def test_une_candidature_creee_par_theo_avec_l_url_d_une_offre_connue_y_est_rattachee(
     client, depot, engine, offre_id
 ):
-    # Théo crée lui-même le dossier, sans passer par l'API ; l'URL porte un paramètre de suivi.
+    # L'utilisateur crée lui-même le dossier, sans passer par l'API ; l'URL porte un paramètre de
+    # suivi.
     depot.creer_candidature(
         NouvelleCandidature(
             offre=OffreSuivie(

@@ -42,7 +42,7 @@ class ModificationLue(BaseModel):
 
 
 class PremierJet(BaseModel):
-    """Les textes de l'agent avant toute édition de Théo (#14 : distance d'édition)."""
+    """Les textes de l'agent avant toute édition de l'utilisateur (#14 : distance d'édition)."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -52,7 +52,7 @@ class PremierJet(BaseModel):
 
 
 class TourLu(BaseModel):
-    """Un Tour de relecture : le retour de Théo et la version qu'il relisait (#61)."""
+    """Un Tour de relecture : le retour de l'utilisateur et la version qu'il relisait (#61)."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -102,7 +102,7 @@ class DossierLu(BaseModel):
     variante_cv_de_base: str | None
     """La Variante CV de base de l'accroche, fixée à la génération."""
     decisions_surcharges: dict[str, DecisionSurProposition]
-    """La décision de Théo sur chaque surcharge de la lettre, par macro ; acceptée, elle la
+    """La décision de l'utilisateur sur chaque surcharge de la lettre, par macro ; acceptée, elle la
     justifie."""
     valeurs_surcharges_refusees: dict[str, str]
     """La valeur gardée de chaque surcharge refusée, par macro, que son acceptation rétablit."""
@@ -113,7 +113,8 @@ class DossierLu(BaseModel):
     demande: int
     """Le numéro du dernier retour, lu avec lui (`retour_en_cours`)."""
     version_relue: Brouillons | None
-    """La version que Théo relisait quand il a donné le retour en cours, figée à la demande."""
+    """La version que l'utilisateur relisait quand il a donné le retour en cours, figée à la
+    demande."""
     erreur_tour: str | None
     """La cause de l'échec de la dernière régénération."""
     retour_en_echec: str | None
@@ -241,8 +242,8 @@ def lire_dossier(session: Session, dossier: str) -> DossierLu | None:
 
 def clore_le_tour(ligne: DossierEnBase, cause: str, *, version_relue_remise: bool = True) -> None:
     """Clôt le Tour de relecture en cours sans nouvelle version : le Dossier est libéré, la
-    cause notée, et le retour gardé pour que Théo le redonne. Si la version relue n'a pas pu
-    être remise dans le Dépôt, elle reste figée : le tour suivant repartira d'elle, et la
+    cause notée, et le retour gardé pour que l'utilisateur le redonne. Si la version relue n'a pas
+    pu être remise dans le Dépôt, elle reste figée : le tour suivant repartira d'elle, et la
     cause le dit. L'appelant commite."""
     ligne.retour_en_echec = ligne.retour_en_cours
     ligne.retour_en_cours = None

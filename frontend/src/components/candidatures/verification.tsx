@@ -4,7 +4,7 @@ import type { components } from "@/api/schema";
 import { cn } from "@/lib/utils";
 
 /** Ce que la Relecture du Dossier (#60) et les Réponses du formulaire (#62) partagent : les
- * signalements de la Passe de vérification, chacun attendant un geste de Théo, et les
+ * signalements de la Passe de vérification, chacun attendant un geste de l'utilisateur, et les
  * vérifications déterministes en échec. */
 
 type Signalement = components["schemas"]["Relecture"]["signalements"][number];
@@ -18,7 +18,7 @@ const GESTES: [Geste, string][] = [
   ["fait_nouveau", "Fait nouveau"],
 ];
 
-/** Une négation honnête n'est pas une faute à corriger : Théo l'assume, ce qui s'enregistre
+/** Une négation honnête n'est pas une faute à corriger : l'utilisateur l'assume, ce qui s'enregistre
  * comme le geste existant le plus proche (le signalement n'est pas à corriger). */
 const GESTE_DE_NEGATION: [Geste, string][] = [["faux_signalement", "J'assume cette négation"]];
 
@@ -48,7 +48,7 @@ const LIBELLES_STATUT: Record<Signalement["statut"], string> = {
 type Localisation = { document?: string | null; macro?: string | null; texte_libre?: string | null };
 
 /** L'emplacement d'un constat : `lettre / motivation`, ou `lieuTexteLibre` (« Réponse : … »)
- * pour un texte libre dont le nom (`reponse_1`) ne dit rien à Théo, ou rien. */
+ * pour un texte libre dont le nom (`reponse_1`) ne dit rien à l'utilisateur, ou rien. */
 function emplacement(
   { document, macro, texte_libre }: Localisation,
   lieuTexteLibre?: string,

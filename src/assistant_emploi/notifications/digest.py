@@ -90,13 +90,13 @@ def envoyer_digest(
     si le Digest du jour est déjà parti. L'appelant commite."""
     jour = horloge.aujourd_hui()
     # Les Offres de tirage à l'aveugle (#103) n'ont pas de Digest : à l'aveugle, ou dévoilées,
-    # Théo les a vues au Tri.
+    # l'utilisateur les a vues au Tri.
     ecartees = offres_presentees(session) | offres_tirage(session)
     nouvelles = [o for o in lire_tri(session).pile if o.offre.id not in ecartees]
     if not nouvelles or session.get(DigestEnvoye, jour) is not None:
         return None
     # Les Offres à l'aveugle ne sont ni citées ni classées : leur score est un secret jusqu'au
-    # geste de Théo ; une seule ligne les compte, quel que soit leur Verdict.
+    # geste de l'utilisateur ; une seule ligne les compte, quel que soit leur Verdict.
     meilleures = [o for o in nouvelles if not o.a_l_aveugle][:NB_OFFRES_CITEES]
     nb_a_labelliser = sum(o.a_l_aveugle for o in nouvelles)
     nb = len(nouvelles)

@@ -170,7 +170,7 @@ def test_un_navigateur_injoignable_fait_echouer_la_lecture():
 
 
 def test_lire_un_onglet_donne_lit_celui_la_meme_s_il_n_est_pas_affiche():
-    """L'onglet garde son `targetId` quand Théo y navigue : c'est lui qui est lu."""
+    """L'onglet garde son `targetId` quand l'utilisateur y navigue : c'est lui qui est lu."""
 
     async def scenario(faux, cdp):
         faux.cibles = [

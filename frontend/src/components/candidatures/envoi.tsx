@@ -32,7 +32,7 @@ const cheminDuPdf = (dossier: string, document: Pdf["document"]) =>
   `/api/candidatures/${encodeURIComponent(dossier)}/envoi/pdf/${document}`;
 
 /** Un PDF à joindre par la feuille de partage : il est chargé d'avance, car iOS n'ouvre la
- * feuille que dans le geste même de Théo, sans attente réseau entre les deux. */
+ * feuille que dans le geste même de l'utilisateur, sans attente réseau entre les deux. */
 function PdfAPartager({ dossier, pdf }: { dossier: string; pdf: Pdf }) {
   const fichier = useQuery({
     queryKey: ["envoi", dossier, "pdf", pdf.document],
@@ -52,7 +52,7 @@ function PdfAPartager({ dossier, pdf }: { dossier: string; pdf: Pdf }) {
       disabled={!fichier.data}
       onClick={() => {
         if (fichier.data) {
-          // Théo qui ferme la feuille sans choisir rejette la promesse : rien à signaler.
+          // L'utilisateur qui ferme la feuille sans choisir rejette la promesse : rien à signaler.
           navigator.share({ files: [fichier.data] }).catch(() => {});
         }
       }}
@@ -100,7 +100,7 @@ function PdfsAJoindre({ dossier, pdfs }: { dossier: string; pdfs: Pdf[] }) {
 }
 
 /** « Ouvrir dans le navigateur supervisé » (#64) : l'ordre part dans la file du `pilote`, qui
- * ouvre l'Offre dans un nouvel onglet de Neko, où Théo la voit. */
+ * ouvre l'Offre dans un nouvel onglet de Neko, où l'utilisateur la voit. */
 function OuvrirDansLeNavigateurSupervise({ dossier }: { dossier: string }) {
   const [erreur, setErreur] = useState<string | null>(null);
   const ouvrir = useMutation({
@@ -197,7 +197,7 @@ function JeLAiEnvoye({ dossier, sourceSuggeree }: { dossier: string; sourceSugge
   );
 }
 
-/** La vue Envoi d'un Dossier « prête » (#63), dans l'ordre où Théo s'en sert sur le
+/** La vue Envoi d'un Dossier « prête » (#63), dans l'ordre où l'utilisateur s'en sert sur le
  * téléphone : ouvrir l'Offre, joindre les PDF, copier les champs, la lettre et les Réponses,
  * puis « Je l'ai envoyé ». Latérale sur PC, plein écran sur téléphone. */
 export function Envoi({ dossier, surPc }: { dossier: string; surPc: boolean }) {

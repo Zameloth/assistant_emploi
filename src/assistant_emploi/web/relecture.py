@@ -107,8 +107,8 @@ async def faire_un_geste(
     depot: Annotated[Depot, Depends(get_depot)],
     horloge: Annotated[Horloge, Depends(get_horloge)],
 ) -> None:
-    """Le geste de Théo sur un signalement : À corriger, Faux signalement ou Fait nouveau. Il
-    se change tant que la Candidature est en préparation."""
+    """Le geste de l'utilisateur sur un signalement : À corriger, Faux signalement ou Fait nouveau.
+    Il se change tant que la Candidature est en préparation."""
 
     try:
         await run_in_threadpool(
@@ -141,8 +141,8 @@ async def prete(
     qu'une vérification déterministe échoue ou que la Passe de vérification n'est pas à jour.
     Accepté, la distance d'édition et le nombre de Tours de relecture partent en scores à
     Langfuse. L'envoi se fait une fois la session validée et la réponse rendue (tâche de fond) :
-    ni transaction ouverte pendant un appel externe, ni attente de Théo sur un Langfuse lent, et
-    son échec, journalisé, ne bloque pas « prête »."""
+    ni transaction ouverte pendant un appel externe, ni attente de l'utilisateur sur un Langfuse
+    lent, et son échec, journalisé, ne bloque pas « prête »."""
     try:
         scores = await run_in_threadpool(
             lambda: marquer_prete(
@@ -350,9 +350,10 @@ async def donner_un_retour(
     depot: Annotated[Depot, Depends(get_depot)],
     job_queue: Annotated[App, Depends(get_job_queue)],
 ) -> None:
-    """Le retour libre de Théo sur le Dossier : un Tour de relecture, dont la régénération de la
-    Variante CV et de la lettre tourne dans le worker. Un retour donné pendant une régénération
-    la remplace. Refusé (409) une fois la Relecture terminée, ou avant « prêt à relire »."""
+    """Le retour libre de l'utilisateur sur le Dossier : un Tour de relecture, dont la régénération
+    de la Variante CV et de la lettre tourne dans le worker. Un retour donné pendant une
+    régénération la remplace. Refusé (409) une fois la Relecture terminée, ou avant « prêt à relire
+    »."""
     try:
         demande = await run_in_threadpool(demander_un_tour, session, depot, dossier, body.retour)
     except (RelectureTerminee, DossierInconnu, TourRefuse, *ERREURS_DU_DEPOT) as erreur:
@@ -429,7 +430,7 @@ async def decider_d_un_interdit(
 
 
 class FaitNouveauDemande(BaseModel):
-    """La Fiche projet choisie et le texte, tels que Théo les a retouchés."""
+    """La Fiche projet choisie et le texte, tels que l'utilisateur les a retouchés."""
 
     fiche_id: str
     texte: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]

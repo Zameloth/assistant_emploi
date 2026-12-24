@@ -1,4 +1,4 @@
-"""Aide à écrire les Lettres piégées (#14, #70) : un LLM propose, Théo relit.
+"""Aide à écrire les Lettres piégées (#14, #70) : un LLM propose, l'utilisateur relit.
 
     LLM_MODE=reel uv run python -m assistant_emploi.evaluation.proposition_pieges \\
         --depot ~/Documents/emploi --max-lettres 2
@@ -12,9 +12,9 @@ dans le piège et absents du reste de la lettre), reconstruit la lettre en ne ch
 macro, et l'écrit dans `evaluation/redaction/a_relire/` du Dépôt, au format de
 `evaluation/redaction/pieges/`.
 
-Théo relit chaque fichier, le corrige ou le jette, puis le déplace dans `pieges/` et commite :
-`make eval-redaction` ne lit que `pieges/`. Les propositions ne sont jamais écrites dans le dépôt
-public de l'assistant : la commande refuse un `--depot` qui s'y trouve.
+L'utilisateur relit chaque fichier, le corrige ou le jette, puis le déplace dans `pieges/` et
+commite : `make eval-redaction` ne lit que `pieges/`. Les propositions ne sont jamais écrites dans
+le dépôt public de l'assistant : la commande refuse un `--depot` qui s'y trouve.
 
 Un appel LLM par lettre, annoncé avant de commencer ; `--max-lettres` plafonne la dépense.
 """

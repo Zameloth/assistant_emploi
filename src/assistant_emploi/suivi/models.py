@@ -61,7 +61,7 @@ StatutSuggestion = Literal["en_attente", "confirmee", "ecartee", "caduque"]
 
 
 class SuggestionEnBase(Base):
-    """Une suggestion de l'assistant, que Théo confirme ou écarte dans « À confirmer ».
+    """Une suggestion de l'assistant, que l'utilisateur confirme ou écarte dans « À confirmer ».
 
     Stockée en base seulement : une confirmation s'écrit dans le Dépôt emploi, une suggestion
     écartée n'y laisse rien. `dossier` n'est pas une clé étrangère : le cache des Candidatures
@@ -78,7 +78,7 @@ class SuggestionEnBase(Base):
     creee_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     traitee_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     date_entretien: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    """Pour un Entretien : la date proposée, puis celle que Théo a saisie."""
+    """Pour un Entretien : la date proposée, puis celle que l'utilisateur a saisie."""
     type_entretien: Mapped[TypeEntretien | None] = mapped_column(String)
     message_id: Mapped[int | None] = mapped_column(
         ForeignKey("message_releve.id", ondelete="SET NULL"), index=True

@@ -376,7 +376,7 @@ def test_un_retrait_a_la_main_du_fichier_n_est_pas_annule_par_l_ajout_automatiqu
     client = ClientEnregistre({GH_ORME: Reponse(200, {"jobs": []})})
     orme = evaluer("Orme Conseil", url=URL_ORME)
     ajouter_entreprise_de_l_offre(depot, engine, client, orme, LE_7_DECEMBRE)
-    depot.retirer_entreprise_cible("greenhouse", "ormeconseil")  # Théo, dans le fichier
+    depot.retirer_entreprise_cible("greenhouse", "ormeconseil")  # L'utilisateur, dans le fichier
     poller_entreprises_cibles(depot, engine, client, LE_7_DECEMBRE)
     autre = evaluer(
         "Orme Conseil", url="https://job-boards.greenhouse.io/ormeconseil/jobs/4099999999"

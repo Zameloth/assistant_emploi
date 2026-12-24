@@ -342,7 +342,8 @@ def test_un_refus_pour_source_non_fiable_est_journalise_sans_l_en_tete(caplog):
 
 
 def test_en_mode_tailscale_sans_sources_d_identite_le_demarrage_est_refuse():
-    """Échec fermé : oublier SOURCES_IDENTITE ne laisse jamais n'importe quel pair se dire Théo."""
+    """Échec fermé : oublier SOURCES_IDENTITE ne laisse jamais n'importe quel pair se dire
+    l'utilisateur."""
     with pytest.raises(RuntimeError, match=r"SOURCES_IDENTITE.*\*"):
         _client(auth_mode="tailscale", tailscale_login=LOGIN, sources_identite="")
 

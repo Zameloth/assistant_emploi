@@ -1,7 +1,7 @@
 """Lire un `annonce.md` de Candidature passée pour en faire une Offre à labelliser à l'aveugle.
 
-Ces annonces portent parfois l'avis de Théo (« Points forts », « Manques à préparer »…) : il
-ne doit jamais arriver dans le texte de l'Offre ni dans le golden set. Les rubriques connues sont
+Ces annonces portent parfois l'avis de l'utilisateur (« Points forts », « Manques à préparer »…) :
+il ne doit jamais arriver dans le texte de l'Offre ni dans le golden set. Les rubriques connues sont
 coupées ; si un marqueur d'appréciation reste, l'annonce est refusée pour un nettoyage à la main.
 """
 

@@ -7,7 +7,7 @@
   `intervalle_min` secondes sans lui.
 - Le User-Agent est honnête : il nomme l'outil et son dépôt, jamais un navigateur.
 - Un 403, un 429 ou une page de challenge (Cloudflare, Incapsula, captcha) **bloque l'hôte** :
-  pas de nouvelle tentative, aucun autre appel à cet hôte tant que Théo ne l'a pas débloqué
+  pas de nouvelle tentative, aucun autre appel à cet hôte tant que l'utilisateur ne l'a pas débloqué
   (`python -m assistant_emploi.collecte.sites_carriere debloquer <hôte>`). Le blocage est gardé
   (`Blocages`) et compté par une métrique d'alerte de l'exploitation.
 

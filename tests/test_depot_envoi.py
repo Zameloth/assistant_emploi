@@ -168,7 +168,7 @@ def test_le_suivi_yaml_ecrit_l_envoi_en_clair_sans_ancre_yaml(depot, clone):
 
 
 def _depuis_le_poste(tmp_path: Path, modifier) -> None:
-    """Théo modifie le Dépôt emploi depuis son poste et pousse : `modifier(racine)`."""
+    """L'utilisateur modifie le Dépôt emploi depuis son poste et pousse : `modifier(racine)`."""
     poste = tmp_path / "poste"
     subprocess.run(
         ["git", "clone", "-q", str(tmp_path / "depot" / "distant.git"), str(poste)], check=True

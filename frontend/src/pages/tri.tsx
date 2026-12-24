@@ -165,7 +165,7 @@ export function PageTri() {
   const [choisie, setChoisie] = useState<number | null>(null);
   const [motifPour, setMotifPour] = useState<DemandeDeMotif | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
-  // Les Offres à l'aveugle dont Théo a donné le Label : leur Adéquation est maintenant lue.
+  // Les Offres à l'aveugle dont l'utilisateur a donné le Label : leur Adéquation est maintenant lue.
   const [devoilees, setDevoilees] = useState<Record<number, Offre>>({});
   const gestes = useGestesDifferes<Offre, GesteDuTri>({
     ecrire,

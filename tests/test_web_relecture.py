@@ -1295,7 +1295,7 @@ def test_un_retour_qui_ne_peut_pas_etre_mis_en_file_libere_le_dossier(
 def test_un_interdit_en_attente_reste_decidable_apres_la_relecture(
     client, preparer, engine, clone, fin
 ):
-    """Il porte sur tout le Dépôt emploi, pas sur la Candidature (décision de Théo)."""
+    """Il porte sur tout le Dépôt emploi, pas sur la Candidature (décision de l'utilisateur)."""
     dossier = preparer()
     _tour(engine, dossier, 1, motivation=MOTIVATION, interdit=INTERDIT)
     _tous_les_gestes(client, dossier)

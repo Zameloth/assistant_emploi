@@ -40,7 +40,8 @@ def _vers_l_app(app) -> httpx.MockTransport:
 
 @pytest.fixture
 def persona(tmp_path) -> Path:
-    """Une copie du persona, dont `entreprises_cibles.yaml` porte un commentaire de Théo."""
+    """Une copie du persona, dont `entreprises_cibles.yaml` porte un commentaire de
+    l'utilisateur."""
     copie = shutil.copytree(PERSONA, tmp_path / "persona")
     fichier = copie / "entreprises_cibles.yaml"
     fichier.write_text(
@@ -95,7 +96,8 @@ def test_l_ajout_d_une_entreprise_cible_est_commite_et_pousse(depot, distant, pe
     assert "Orme Conseil" in message
     assert fichiers == ["entreprises_cibles.yaml"]
     ecrit = _git(distant, "show", "main:entreprises_cibles.yaml")
-    assert ecrit.startswith(avant)  # les entrées et commentaires de Théo restent tels quels
+    # Les entrées et commentaires de l'utilisateur restent tels quels.
+    assert ecrit.startswith(avant)
     assert ecrit.removeprefix(avant) == (
         '- nom: "Orme Conseil"\n  acces:\n    type: ats\n    ats: greenhouse\n'
         '    slug: "ormeconseil"\n  ajout: automatique\n'

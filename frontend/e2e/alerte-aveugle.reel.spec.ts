@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 // Contre le vrai backend (`serveur-reel.py`) : Verdalia est une Offre d'alerte tirée au sort,
 // évaluée « passer » (score 38) ; elle arrive en tête de la pile de Tri, sans rien de son
-// Adéquation, jusqu'au premier geste de Théo (son Label du golden set).
+// Adéquation, jusqu'au premier geste de l'utilisateur (son Label du golden set).
 // Ce fichier passe avant `labels.reel.spec.ts` et `tri.reel.spec.ts` : il labellise Verdalia
 // (go) puis l'écarte, pour laisser leurs piles comme elles les attendent.
 test.use({ viewport: { width: 1280, height: 800 } });

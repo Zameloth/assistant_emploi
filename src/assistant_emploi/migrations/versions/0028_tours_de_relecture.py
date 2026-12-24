@@ -1,4 +1,4 @@
-"""Tours de relecture : le retour libre de Théo et la version précédente du Dossier (#61).
+"""Tours de relecture : le retour libre de l'utilisateur et la version précédente du Dossier (#61).
 
 Revision ID: 0028
 Revises: 0027

@@ -180,7 +180,7 @@ services:
         condition: service_healthy
     command: ["python", "-m", "assistant_emploi.worker"]
 
-  # Navigateur supervisé (#64) : Chromium persistant, streamé en WebRTC vers Théo. Sa policy
+  # Navigateur supervisé (#64) : Chromium persistant, streamé en WebRTC vers l'utilisateur. Sa policy
   # (docker/neko/policies.json) et sa commande (docker/neko/chromium.conf) remplacent celles de
   # l'image : DevTools à 1 (l'image impose 2, qui bloque le CDP), sélecteur de fichiers et popups
   # autorisés, profil persistant sans --bwsi, CDP sur 127.0.0.1:9222, fr-FR.

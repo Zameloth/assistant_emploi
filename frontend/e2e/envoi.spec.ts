@@ -115,7 +115,7 @@ async function simulerApi(page: Page) {
   return envois;
 }
 
-test("sur téléphone, Théo copie les champs, la lettre et une Réponse, puis tape « Je l'ai envoyé »", async ({
+test("sur téléphone, l'utilisateur copie les champs, la lettre et une Réponse, puis tape « Je l'ai envoyé »", async ({
   page,
   context,
 }) => {

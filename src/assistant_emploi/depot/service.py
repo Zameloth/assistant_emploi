@@ -247,8 +247,8 @@ class ServiceDepot:
 
         Sur un conflit au rebase, rien n'est forcé ni perdu : les commits locaux sont sauvés sur
         une nouvelle branche `assistant/conflit-<sha>` poussée au distant, puis le clone revient
-        sur l'amont pour que les lectures suivent Théo. Les écritures restent bloquées tant que
-        cette branche existe sur le distant. Lève `CommandeGitEchouee` si le distant est
+        sur l'amont pour que les lectures suivent l'utilisateur. Les écritures restent bloquées tant
+        que cette branche existe sur le distant. Lève `CommandeGitEchouee` si le distant est
         injoignable.
         """
         with self._verrou:
@@ -278,8 +278,8 @@ class ServiceDepot:
     ) -> Ecriture:
         """Tire, applique `modification`, commite les chemins qu'elle renvoie et pousse.
 
-        Renvoie le commit qui porte l'écriture et s'il est poussé. Si Théo a poussé entre le
-        pull et le push, le commit est rebasé et repoussé aussitôt ; un autre refus
+        Renvoie le commit qui porte l'écriture et s'il est poussé. Si l'utilisateur a poussé entre
+        le pull et le push, le commit est rebasé et repoussé aussitôt ; un autre refus
         (authentification, réseau) le laisse en attente de la synchronisation suivante. Seuls
         les chemins renvoyés sont commités ; tout autre changement de fichier suivi est annulé,
         et une modification qui lève ne laisse rien. Ce que git ne sait pas défaire (un
@@ -432,7 +432,8 @@ class ServiceDepot:
     def ajouter_fait_nouveau(self, fiche_id: str, fait: str) -> bool:
         """Ajoute le fait à la Fiche projet, en un commit ; Faux (sans commit) s'il y figure
         déjà. Lève `EcritureRefusee` s'il est vide ou si la Fiche n'existe pas : l'existence est
-        contrôlée sous le verrou, après la synchronisation, car Théo a pu la supprimer ailleurs."""
+        contrôlée sous le verrou, après la synchronisation, car l'utilisateur a pu la supprimer
+        ailleurs."""
         if not fait.strip():
             raise EcritureRefusee("fait nouveau vide")
         ajoute: list[bool] = []
@@ -521,7 +522,7 @@ class ServiceDepot:
         """L'inventaire et les dossiers de `Candidatures/` (les fichiers à sa racine sont
         ignorés), chacun avec le jour de son premier commit, après une synchronisation (le
         distant tiré, les commits en attente poussés) : le plan d'import et son `--dry-run`
-        voient ce que Théo vient de pousser. Lève
+        voient ce que l'utilisateur vient de pousser. Lève
         `CommandeGitEchouee` si le distant est injoignable."""
         with self._lecture():
             self.synchroniser()
@@ -807,9 +808,10 @@ class ServiceDepot:
         self, dossier: str, *, fichier: str, avant: str, apres: str
     ) -> str | None:
         """Remplace `avant` par `apres` dans le fichier de contenu du CV (`cv/fr_content.tex`…),
-        en un commit : la modification que l'agent a proposée pour la Candidature et que Théo
-        accepte. Rend le commit, `None` si elle était déjà appliquée. Lève `EcritureRefusee`
-        hors d'un fichier de contenu suivi, ou si `avant` n'y figure pas mot pour mot."""
+        en un commit : la modification que l'agent a proposée pour la Candidature et que
+        l'utilisateur accepte. Rend le commit, `None` si elle était déjà appliquée. Lève
+        `EcritureRefusee` hors d'un fichier de contenu suivi, ou si `avant` n'y figure pas mot pour
+        mot."""
 
         def changer(_racine: Path, texte: str) -> str | None:
             if avant and avant in texte:
@@ -1182,7 +1184,8 @@ class ServiceDepot:
         )
 
     def _branche_de_conflit_distante(self) -> str | None:
-        """La première branche `assistant/conflit-*` du distant que Théo n'a pas fusionnée."""
+        """La première branche `assistant/conflit-*` du distant que l'utilisateur n'a pas
+        fusionnée."""
         refs = self._git(
             "for-each-ref",
             "--format=%(refname:lstrip=3)",

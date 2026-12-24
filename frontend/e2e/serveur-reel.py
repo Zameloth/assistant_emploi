@@ -303,12 +303,12 @@ with Session(engine) as session, session.begin():
 with Session(engine) as session, session.begin():
     importer_annonces(session, depot, horloge)
     # L'Offre d'alerte tirée au sort (#87) : évaluée « passer », elle arrive pourtant en tête du
-    # Tri, sans score, jusqu'au premier geste de Théo.
+    # Tri, sans score, jusqu'au premier geste de l'utilisateur.
     verdalia = evaluer_offre_fictive(session, "Verdalia", verdict="passer", score=38.0)
     ajouter_a_labelliser(session, verdalia, f"alerte_{verdalia}", horloge, origine="alerte")
     # L'Offre `tirage` (#103) : déjà évaluée « passer », tirée par la commande ponctuelle (la
     # seule « passer » encore tirable ; Verdalia est déjà au golden set), elle arrive au Tri
-    # derrière Verdalia, sans score ni Verdict, jusqu'au geste de Théo.
+    # derrière Verdalia, sans score ni Verdict, jusqu'au geste de l'utilisateur.
     evaluer_offre_fictive(session, "Zephyrine", verdict="passer", score=41.0)
     tirer_pour_le_golden_set(
         session,

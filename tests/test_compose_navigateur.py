@@ -99,7 +99,7 @@ def _montage(service: dict, cible: str) -> dict:
 
 def test_seuls_les_pdf_des_candidatures_sont_montes_en_lecture_seule_au_meme_chemin(rendu):
     """Exception à l'ADR 0001 : ni le Profil, ni les Fiches projet, ni `.git` ne sont montés
-    dans le navigateur, que Théo pilote depuis un sélecteur de fichiers."""
+    dans le navigateur, que l'utilisateur pilote depuis un sélecteur de fichiers."""
     services = rendu["services"]
     cible = CANDIDATURES_DANS_LE_NAVIGATEUR  # dans le home de neko, où s'ouvre le sélecteur
 

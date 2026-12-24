@@ -1,17 +1,18 @@
-"""Le Tri : la pile des Offres évaluées à trier, les gestes de Théo et la tâche « ignorée ».
+"""Le Tri : la pile des Offres évaluées à trier, les gestes de l'utilisateur et la tâche « ignorée
+».
 
-La pile est faite des Offres dont une Adéquation est terminée et sur lesquelles Théo n'a rien
-décidé ; le Digest n'en annonce que les nouvelles, sans la restreindre. Le délai « ignorée »
+La pile est faite des Offres dont une Adéquation est terminée et sur lesquelles l'utilisateur n'a
+rien décidé ; le Digest n'en annonce que les nouvelles, sans la restreindre. Le délai « ignorée »
 court depuis la première présentation de l'Offre (Digest ou Alerte immédiate), ou, si elle n'a
 jamais été présentée, depuis sa première Adéquation terminée.
 
 Les Labels du live set sont écrits par `evaluation.live_set`.
 
-Une Offre d'alerte tirée au sort (`evaluation.alerte_aveugle`) est à l'aveugle tant que Théo n'a
-pas donné son Label du golden set : elle est toujours dans la pile, en tête et dans l'ordre d'un
-hachage de son identifiant golden, quel que soit son Verdict, et n'entre dans aucun décompte. Ni
-son score, ni son Verdict, ni son rang ne doivent la trahir ; l'API et les notifications masquent
-le reste.
+Une Offre d'alerte tirée au sort (`evaluation.alerte_aveugle`) est à l'aveugle tant que
+l'utilisateur n'a pas donné son Label du golden set : elle est toujours dans la pile, en tête et
+dans l'ordre d'un hachage de son identifiant golden, quel que soit son Verdict, et n'entre dans
+aucun décompte. Ni son score, ni son Verdict, ni son rang ne doivent la trahir ; l'API et les
+notifications masquent le reste.
 """
 
 from dataclasses import dataclass
@@ -48,8 +49,8 @@ EtatAdequation = Literal["absente", "en_cours", "terminee"]
 
 
 class OffreAAveugle(Exception):
-    """L'Offre est une Offre d'alerte dont Théo n'a pas encore donné le Label : son premier geste
-    est go ou no-go, jamais un geste du Tri."""
+    """L'Offre est une Offre d'alerte dont l'utilisateur n'a pas encore donné le Label : son premier
+    geste est go ou no-go, jamais un geste du Tri."""
 
 
 @dataclass(frozen=True)
@@ -72,8 +73,8 @@ class OffreATrier:
     a_l_aveugle: bool = False
     ordre_a_l_aveugle: str = ""
     """Sa clé de rang tant qu'elle est à l'aveugle (`evaluation.golden_set.ordre_a_l_aveugle`)."""
-    """Offre d'alerte tirée dont Théo n'a pas encore donné le Label : son Adéquation ne se montre
-    pas."""
+    """Offre d'alerte tirée dont l'utilisateur n'a pas encore donné le Label : son Adéquation ne se
+    montre pas."""
 
 
 @dataclass(frozen=True)
@@ -104,8 +105,8 @@ class FicheOffre:
 def selection_du_tri() -> Select[tuple[OffreCanonique, datetime]]:
     """Les Offres candidates au Tri, avec la date où elles y sont entrées : celle de leur
     première présentation, ou à défaut de leur première Adéquation terminée. Pour une Offre à
-    l'aveugle (d'alerte ou de tirage) dévoilée, celle de son dévoilement : c'est alors que Théo la
-    voit, quelle que soit l'ancienneté de son Adéquation."""
+    l'aveugle (d'alerte ou de tirage) dévoilée, celle de son dévoilement : c'est alors que
+    l'utilisateur la voit, quelle que soit l'ancienneté de son Adéquation."""
     evaluees = offres_evaluees().subquery()
     entree = case(
         (

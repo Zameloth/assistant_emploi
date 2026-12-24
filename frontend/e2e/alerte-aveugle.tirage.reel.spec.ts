@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 // Contre le vrai backend (`serveur-reel.py`) : Zephyrine est une Offre `tirage`, déjà évaluée
 // « passer » (score 41) puis tirée au sort par la commande ponctuelle (#103). Elle arrive au Tri
-// sans rien de son Adéquation, jusqu'au premier geste de Théo (son Label du golden set).
+// sans rien de son Adéquation, jusqu'au premier geste de l'utilisateur (son Label du golden set).
 // Ce fichier passe après `alerte-aveugle.reel.spec.ts` (Verdalia) et avant `labels.reel.spec.ts`,
 // dont le rapport de stratification compte son go : il l'écarte ensuite, pour laisser la pile du
 // Tri comme `tri.reel.spec.ts` l'attend.

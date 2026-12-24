@@ -1,6 +1,6 @@
 """La détection des transitions : les messages relevés deviennent des Suggestions « À
-confirmer », jamais une transition appliquée (ADR 0001 : seule la confirmation de Théo écrit
-dans le Dépôt emploi)."""
+confirmer », jamais une transition appliquée (ADR 0001 : seule la confirmation de l'utilisateur
+écrit dans le Dépôt emploi)."""
 
 import asyncio
 import logging

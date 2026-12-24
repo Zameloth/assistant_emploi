@@ -285,8 +285,8 @@ class SuiviCandidature(_Schema):
 
 
 class ReponseEnregistree(_Schema):
-    """Une Réponse validée par Théo à une Question de formulaire, telle que `reponses.md` la
-    garde : la question, la réponse et le jour de sa validation."""
+    """Une Réponse validée par l'utilisateur à une Question de formulaire, telle que `reponses.md`
+    la garde : la question, la réponse et le jour de sa validation."""
 
     question: str
     reponse: str
@@ -511,7 +511,7 @@ class Label(_Schema):
     motif: NomCritereEliminatoire | Literal["autre"] | None = None
     note: str | None = None
     donne_le: dt.date | None = None
-    """Le jour où Théo a donné ce Label (absent des fichiers écrits à la main) : le mode
+    """Le jour où l'utilisateur a donné ce Label (absent des fichiers écrits à la main) : le mode
     cohérence ne re-présente que les Labels assez anciens."""
 
     @model_validator(mode="after")
@@ -613,7 +613,7 @@ def ajouter_interdit_stylistique(texte: str, interdit: str) -> str | None:
 def ajouter_fait_nouveau(texte: str, fait: str) -> str | None:
     """Le texte d'une Fiche projet avec `fait` en dernière puce de sa section « Faits ajoutés
     en Relecture », ou `None` s'il y figure déjà. Sans cette section, elle est créée à la fin
-    de la Fiche : les sections de Théo, dont la forme varie d'une Fiche à l'autre, ne sont
+    de la Fiche : les sections de l'utilisateur, dont la forme varie d'une Fiche à l'autre, ne sont
     jamais retouchées. L'ajout est textuel : le reste de la Fiche ne change pas."""
     return _ajouter_une_puce(texte, TITRE_DES_FAITS_AJOUTES, fait)
 
@@ -659,15 +659,15 @@ def load_profil(chemin: Path) -> str:
 
 class _RepresentantSansAliasDeDate(RoundTripRepresenter):
     """Une même date à deux endroits (la date de l'Envoi et celle de son événement) s'écrit
-    deux fois, jamais en ancre `&id001` et alias `*id001`, illisibles pour Théo."""
+    deux fois, jamais en ancre `&id001` et alias `*id001`, illisibles pour l'utilisateur."""
 
     def ignore_aliases(self, data: Any) -> bool:
         return isinstance(data, dt.date) or super().ignore_aliases(data)
 
 
 def _yaml_aller_retour(*, liste_a_la_racine: bool = False) -> YAML:
-    """YAML en aller-retour : commentaires et mise en forme de Théo gardés, au format du Dépôt
-    (listes indentées sous leur clé ; une liste à la racine, comme `entreprises_cibles.yaml`,
+    """YAML en aller-retour : commentaires et mise en forme de l'utilisateur gardés, au format du
+    Dépôt (listes indentées sous leur clé ; une liste à la racine, comme `entreprises_cibles.yaml`,
     reste en colonne 0)."""
     yaml_ = YAML()
     if liste_a_la_racine:
@@ -709,7 +709,7 @@ def dump_suivi(suivi: SuiviCandidature) -> str:
 def reecrire_suivi(texte: str, ancien: SuiviCandidature, nouveau: SuiviCandidature) -> str:
     """Le texte `texte` du `suivi.yaml` qui valait `ancien`, réécrit pour valoir `nouveau` en ne
     touchant que les champs changés : les événements nouveaux s'ajoutent à la fin du journal,
-    et les commentaires de Théo restent."""
+    et les commentaires de l'utilisateur restent."""
     document = _yaml_aller_retour().load(texte)
     avant, apres = _en_yaml(ancien), _en_yaml(nouveau)
     ordre = list(SuiviCandidature.model_fields)
@@ -741,9 +741,9 @@ def ajouter_entreprise_cible(texte: str, entreprise: EntrepriseCible) -> str | N
     """Le texte `texte` de `entreprises_cibles.yaml` avec `entreprise` ajoutée après la dernière
     entrée, ou `None` si une entrée a déjà le même ATS et le même slug.
 
-    L'ajout est textuel : les lignes de Théo restent telles quelles, et un bloc de commentaires
-    en fin de fichier reste en fin de fichier. Le nom et le slug sont entre guillemets doubles,
-    comme dans le fichier de Théo.
+    L'ajout est textuel : les lignes de l'utilisateur restent telles quelles, et un bloc de
+    commentaires en fin de fichier reste en fin de fichier. Le nom et le slug sont entre guillemets
+    doubles, comme dans le fichier de l'utilisateur.
     """
     document: Any = _yaml_aller_retour(liste_a_la_racine=True).load(texte) or []
     acces = entreprise.acces
@@ -855,7 +855,7 @@ def _normaliser_espaces(texte: str) -> str:
 
 class LettrePiegee(_Schema):
     """Une lettre validée dans laquelle une seule affirmation fausse connue est injectée (#70).
-    L'identifiant est le nom du fichier ; le reste vient du YAML relu par Théo."""
+    L'identifiant est le nom du fichier ; le reste vient du YAML relu par l'utilisateur."""
 
     id: str
     source: str
