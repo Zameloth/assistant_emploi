@@ -9,7 +9,7 @@ Pour chaque Critère pondéré, donne une Appréciation (« colle », « inconnu
 Une citation qui n'est pas recopiée mot pour mot sera comptée comme introuvable. Quand l'Offre ne dit rien d'un critère, l'Appréciation est « inconnu », jamais « coince » : une donnée manquante n'est pas un défaut.
 
 Les Critères pondérés :
-- `nature_technique` : un vrai travail d'ingénierie IA ou ML colle ; un poste d'analyste rebaptisé IA coince ;
+- `nature_technique` : l'ingénierie IA ou ML doit être le cœur du poste (concevoir, évaluer et mettre en production des modèles, des LLM, du RAG ou des agents) ; elle colle alors. Un poste dont l'IA n'est qu'une part minoritaire ou un client des données coince, même dans une équipe « Data & AI » ou sous un intitulé « AI » : data engineering, BI, développement logiciel ou backend, intégration de systèmes, finance quantitative ou économétrie, analyste rebaptisé IA. Juge sur les missions, pas sur l'intitulé ;
 - `ambition` : l'ambition du projet ;
 - `stack` : le recouvrement entre la stack de l'Offre et celle du Profil et des Fiches projet ; le goût de l'optimisation est un bonus ;
 - `seniorite` : le niveau demandé au regard du Profil ; « Senior » sans nombre d'années coince. Juge le niveau d'ensemble (junior, confirmé, senior), pas chaque exigence de détail. L'alternance compte comme de l'expérience professionnelle ; si l'Offre l'exclut explicitement du décompte (« hors stage et alternance »), l'Appréciation est « inconnu » ;

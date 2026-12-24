@@ -273,14 +273,14 @@ def test_chaque_offre_a_sa_trace_d_experience_marquee_du_run_des_prompts_des_mod
     assert attributs["langfuse.trace.metadata.version_prompt_pre_tri"] == "v2"
     assert attributs["langfuse.trace.metadata.modele_adequation"] == reglages.llm_modele_redaction
     assert attributs["langfuse.trace.metadata.effort_adequation"] == "low"
-    assert attributs["langfuse.trace.metadata.version_prompt_adequation"] == "v4"
+    assert attributs["langfuse.trace.metadata.version_prompt_adequation"] == "v5"
     assert set(attributs["langfuse.trace.tags"]) == {
         "campagne-matching",
         f"modele-pre-tri:{reglages.llm_modele_triage}",
         "effort-pre-tri:low",
         f"modele-adequation:{reglages.llm_modele_redaction}",
         "effort-adequation:low",
-        "prompt:v2+v4",
+        "prompt:v2+v5",
     }
     # Le lien trace <-> expérience de Langfuse v4 : des attributs OTel d'expérience (le POST
     # `dataset-run-items` n'écrit plus rien en mode `events_only`).
