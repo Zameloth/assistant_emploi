@@ -163,6 +163,14 @@ _Avoid_: kit, package
 Une question posée par le formulaire de candidature d'une Offre, au-delà des champs usuels (identité, liens, disponibilité, prétentions).
 _Avoid_: question type, champ libre
 
+**Question à choix**:
+Une Question de formulaire dont la réponse se prend parmi des options du formulaire (liste, boutons, cases) ; elle reçoit un Choix proposé, pas une Réponse.
+_Avoid_: QCM, question fermée
+
+**Choix proposé**:
+L'option que l'assistant propose pour une Question à choix, avec sa justification, sa source (Attentes, Profil, Offre) et son doute éventuel ; sans base pour choisir, il n'y en a pas.
+_Avoid_: réponse (réservé au texte rédigé)
+
 **Réponse**:
 Le texte rédigé pour une Question de formulaire, dans sa limite de caractères ; elle fait partie du Dossier de candidature et passe par les vérifications déterministes et la Passe de vérification, comme la lettre, y compris après une retouche de Théo. Validée par Théo (un geste sur chaque signalement), elle entre dans le `reponses.md` de la Candidature et sert d'exemple aux questions proches ; son premier jet reste pour la distance d'édition.
 _Avoid_: réponse type
