@@ -22,6 +22,7 @@ import httpx
 
 from assistant_emploi.collecte.ats.texte import extraire_ville, normaliser_contrat
 from assistant_emploi.collecte.extraction import IndicesPage, OffreExtraite
+from assistant_emploi.collecte.url import url_sans_identifiant_de_compte
 
 _IGNORES = {"script", "style", "noscript", "svg", "template", "head"}
 _BLOCS = {
@@ -342,7 +343,7 @@ class PagesHttpx:
             try:
                 async with self._client.stream("GET", url, follow_redirects=False) as reponse:
                     if reponse.is_redirect and (suite := reponse.headers.get("location")):
-                        url = urljoin(url, suite)
+                        url = url_sans_identifiant_de_compte(urljoin(url, suite))
                         continue
                     return await self._lire(reponse, url, hote)
             except httpx.TimeoutException as erreur:

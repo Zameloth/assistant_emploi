@@ -559,3 +559,27 @@ def test_un_titre_d_une_autre_offre_ne_cree_jamais_d_offre_et_demande_le_texte(m
     assert "collez le texte" in detail["message"]
     assert detail["champs_manquants"] == ["entreprise", "titre"]
     assert compter(OffreCanonique) == 0
+
+
+def test_l_identifiant_de_compte_d_une_url_thales_collee_n_est_ni_journalise_ni_stocke(
+    monter, engine, caplog
+):
+    caplog.set_level("INFO", logger="assistant_emploi")
+    offre = "https://careers.thalesgroup.com/fr/fr/job/R0900001/Data-Scientist-F-H"
+    pages = PagesSimulees(PageInaccessible("403"))  # l'échec est journalisé avec l'URL
+
+    reponse = monter(ExtracteurSimule(COMPLETE), pages).post(
+        "/api/offres",
+        json={
+            "url": offre + "?utm_source=x&userId=fictif",
+            "entreprise": "Thales",
+            "titre": "Data Scientist",
+            "ville": "Paris",
+        },
+    )
+
+    assert reponse.status_code == 201
+    assert offre in caplog.text
+    assert "userId" not in caplog.text
+    with Session(engine) as session:
+        assert session.scalars(select(Apparition)).one().url == offre

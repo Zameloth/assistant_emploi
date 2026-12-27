@@ -70,10 +70,12 @@ _FRANCE_TRAVAIL_CHEMIN = re.compile(r"^/offres/recherche/detail/([0-9A-Za-z]+)/?
 # Chemin d'une Offre Welcome to the Jungle (WTTJ) : `/<langue>/companies/<entreprise>/jobs/<slug>`,
 # où mène le lien de suivi de ses emails (la page elle-même n'est jamais chargée).
 _WTTJ_CHEMIN = re.compile(r"^/[a-z]{2}/companies/([^/]+)/jobs/([^/]+)/?$", re.IGNORECASE)
-# Chemins des Offres des sites carrière de trois grands groupes, où mènent leurs emails d'alerte
+# Chemins des Offres des sites carrière de quatre grands groupes, où mènent leurs emails d'alerte
 # (aucun n'est un ATS supporté : leur clé est une clé de Source).
 # Orange : la référence, éventuellement suivie du slug du titre (où mène la redirection des emails).
 _ORANGE_CHEMIN = re.compile(r"^/fr/fr/job/(IOS-\d{4}-\d+)(?:/[^/]*)?/?$", re.IGNORECASE)
+# Thales : la référence, puis le slug du titre (où mène la redirection des emails).
+_THALES_CHEMIN = re.compile(r"^/fr/fr/job/(R\d+)(?:/[^/]*)?/?$", re.IGNORECASE)
 _CREDIT_AGRICOLE_CHEMIN = re.compile(r"^/fr/[^/]+/(\d{4}-\d+)/?$")
 LOREAL_TENANT = "3456"
 """L'identifiant de L'Oréal dans le moteur de carrières de son site : il précède l'ID de l'Offre
@@ -83,6 +85,7 @@ _LOREAL_CHEMIN = re.compile(rf"^/fr/emploi/[^/]+/[^/]+/{LOREAL_TENANT}/(\d+)/?$"
 
 
 _HOTES_WTTJ = {"welcometothejungle.com", "www.welcometothejungle.com"}
+_HOTE_THALES = "careers.thalesgroup.com"
 
 
 def construire_cle_ats(ats: str, slug: str, identifiant: str) -> str:
@@ -135,6 +138,8 @@ def analyser_url(url: str) -> ReferenceUrl | None:
         return ReferenceUrl(source="francetravail", cle_source=f"francetravail:{m[1]}")
     if host in {"orange.jobs", "www.orange.jobs"} and (m := _ORANGE_CHEMIN.match(path)):
         return ReferenceUrl(source="orange", cle_source=f"orange:{m[1].upper()}")
+    if host == _HOTE_THALES and (m := _THALES_CHEMIN.match(path)):
+        return ReferenceUrl(source="thales", cle_source=f"thales:{m[1].upper()}")
     if _est_domaine(host, "groupecreditagricole.jobs") and (
         m := _CREDIT_AGRICOLE_CHEMIN.match(path)
     ):
@@ -146,7 +151,7 @@ def analyser_url(url: str) -> ReferenceUrl | None:
     return None
 
 
-_HOTES_D_OFFRES = {"hellowork.com", "www.hellowork.com"} | _HOTES_WTTJ
+_HOTES_D_OFFRES = {"hellowork.com", "www.hellowork.com", _HOTE_THALES} | _HOTES_WTTJ
 """Les hôtes où une Source publie ses Offres, et où mènent les liens de suivi de ses emails."""
 
 
@@ -161,14 +166,32 @@ _PARAMETRES_DE_SUIVI = ("utm_",)
 _PARAMETRES_DE_SUIVI_EXACTS = {"gclid", "fbclid", "trk", "trackingid"}
 
 
+def _est_sur_le_site_thales(url: str) -> bool:
+    """Même sans schéma (`careers.thalesgroup.com/…`), comme une URL peut être collée à la main."""
+    url = url.strip()
+    morceaux = urlparse(url if "//" in url.split("?")[0] else f"//{url}")
+    return (morceaux.hostname or "").rstrip(".").lower() == _HOTE_THALES
+
+
+def url_sans_identifiant_de_compte(url: str) -> str:
+    """L'URL telle qu'elle peut être gardée ou journalisée : une URL du site carrière de Thales
+    est réduite à son chemin (`normaliser_url`), car celle où mènent ses emails porte un
+    `userId` propre au compte ; toute autre URL est rendue telle quelle."""
+    return normaliser_url(url) if _est_sur_le_site_thales(url) else url
+
+
 def normaliser_url(url: str) -> str:
     """URL comparable : sans fragment ni paramètres de suivi, hôte en minuscules. Une Offre WTTJ
     perd toute sa requête (son ID est dans le chemin ; `sp_ref`, `q`, `o`… varient entre l'URL d'un
-    email et celle collée depuis le navigateur) et est toujours en https sur l'hôte `www`."""
+    email et celle collée depuis le navigateur) et est toujours en https sur l'hôte `www`. Une URL
+    du site carrière de Thales, Offre ou non, perd aussi toute sa requête : elle peut porter un
+    identifiant de compte (`userId`)."""
     parsed = urlparse(url.strip())
     reference = analyser_url(url)
     if reference is not None and reference.source == "wttj":
         parsed = parsed._replace(scheme="https", netloc="www.welcometothejungle.com", query="")
+    elif _est_sur_le_site_thales(url):
+        parsed = parsed._replace(query="")
     parametres = [
         (cle, valeur)
         for cle, valeur in parse_qsl(parsed.query, keep_blank_values=True)

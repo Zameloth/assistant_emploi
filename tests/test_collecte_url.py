@@ -1,6 +1,11 @@
 import pytest
 
-from assistant_emploi.collecte.url import ReferenceUrl, analyser_url, normaliser_url
+from assistant_emploi.collecte.url import (
+    ReferenceUrl,
+    analyser_url,
+    normaliser_url,
+    url_sans_identifiant_de_compte,
+)
 
 
 def test_url_greenhouse_donne_un_id_ats():
@@ -118,6 +123,16 @@ def test_url_ats_supportes_donnent_un_id_ats(url, source, cle_ats):
             "orange:IOS-2026-9001",
         ),
         (
+            "https://careers.thalesgroup.com/fr/fr/job/R0900001/Data-Scientist-F-H",
+            "thales",
+            "thales:R0900001",
+        ),
+        (
+            "https://careers.thalesgroup.com/fr/fr/job/r0900001/?utm_source=x&userId=fictif",
+            "thales",
+            "thales:R0900001",
+        ),
+        (
             "https://www.groupecreditagricole.jobs/fr/nos-offres-emploi/2026-900001/",
             "credit_agricole",
             "credit_agricole:2026-900001",
@@ -167,6 +182,8 @@ def test_url_de_source_donne_un_id_source(url, source, cle_source):
         "https://candidat.francetravail.fr/offres/recherche?motsCles=data",
         "https://candidat.francetravail.fr/rechercheoffre/alertesemploi",
         "https://orange.jobs/fr/fr/search",
+        "https://careers.thalesgroup.com/fr/fr/search-results",
+        "https://careers.thalesgroup.com/fr/fr/job/Data-Scientist-F-H",
         "https://www.groupecreditagricole.jobs/?LCID=1036",
         "https://careers.loreal.com/fr/search-jobs",
         "https://www.welcometothejungle.com/fr/companies/acme-fictif",
@@ -239,6 +256,31 @@ def test_normaliser_url_d_une_offre_wttj_ignore_toute_la_requete():
 
     assert normaliser_url(collee) == normaliser_url(alerte + "?sp_ref=x&utm_source=y")
     assert "?" not in normaliser_url(collee)
+
+
+@pytest.mark.parametrize("parametre", ["userId", "userid", "autreIdentifiant"])
+@pytest.mark.parametrize("chemin", ["/fr/fr/job/R0900001/Data-Scientist-F-H", "/fr/fr/profil"])
+def test_normaliser_url_du_site_thales_ne_garde_que_le_chemin(parametre, chemin):
+    # L'URL d'arrivée d'un email porte un identifiant de compte.
+    base = f"https://careers.thalesgroup.com{chemin}"
+
+    assert normaliser_url(f"{base}?utm_source=x&{parametre}=fictif#apply") == base
+
+
+@pytest.mark.parametrize(
+    "prefixe",
+    ["https://careers.thalesgroup.com", "careers.thalesgroup.com", "//Careers.Thalesgroup.com"],
+)
+def test_une_url_thales_collee_meme_sans_schema_perd_son_identifiant_de_compte(prefixe):
+    url = url_sans_identifiant_de_compte(prefixe + "/fr/fr/job/R0900001/x?userId=fictif")
+
+    assert url.lower() == prefixe.lower() + "/fr/fr/job/r0900001/x"
+
+
+def test_une_url_d_un_autre_site_est_gardee_telle_quelle():
+    url = "https://Example.com/offre/?id=7&next=careers.thalesgroup.com"
+
+    assert url_sans_identifiant_de_compte(url) == url
 
 
 def test_l_id_de_la_source_d_une_url_linkedin_est_donne_par_la_reference():

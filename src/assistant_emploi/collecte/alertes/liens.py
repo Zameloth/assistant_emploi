@@ -1,11 +1,12 @@
-"""La résolution des liens de suivi des emails d'alerte (HelloWork, WTTJ) vers l'URL de l'Offre.
+"""La résolution des liens de suivi des emails d'alerte (HelloWork, WTTJ, Thales) vers l'URL de
+l'Offre.
 
 La lecture des alertes l'appelle entre le lecteur et l'enregistrement des Offres, hors de toute
 transaction (`lecture._lire_un_message`), pour une Offre vue qui n'a qu'un `lien_de_suivi` ; un
-lecteur ne la fait jamais. Pour WTTJ, rien ne se décode du lien SendGrid : le réseau est la seule
-voie (le `Location` seul : la page WTTJ n'est jamais demandée). Pour HelloWork, c'est un repli : son
-lecteur décode l'URL de l'Offre du lien lui-même, et ne laisse au réseau que les liens au format
-inconnu.
+lecteur ne la fait jamais. Pour WTTJ et Thales, rien ne se décode du lien SendGrid : le réseau est
+la seule voie (le `Location` seul : la page de l'Offre n'est jamais demandée). Pour HelloWork,
+c'est un repli : son lecteur décode l'URL de l'Offre du lien lui-même, et ne laisse au réseau que
+les liens au format inconnu.
 
 Un lien de suivi porte des identifiants, et souvent l'adresse du destinataire : il n'est jamais
 écrit dans un journal, une erreur ou la base (seuls son hôte et son empreinte le sont).

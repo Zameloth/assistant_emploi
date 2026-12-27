@@ -3,6 +3,7 @@ indeed.com
 emails.hellowork.com
 offre.francetravail.fr
 careeralert.orange.com
+careeralerts.thalesgroup.com
 profils.org
 tbjobalerts.com
 welcometothejungle.com

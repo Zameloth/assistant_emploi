@@ -16,7 +16,11 @@ from assistant_emploi.collecte.dedup import (
     dedupliquer,
 )
 from assistant_emploi.collecte.models import AliasEntrepriseCible, Apparition, OffreCanonique
-from assistant_emploi.collecte.url import analyser_url, normaliser_url
+from assistant_emploi.collecte.url import (
+    analyser_url,
+    normaliser_url,
+    url_sans_identifiant_de_compte,
+)
 from assistant_emploi.collecte.vocabulaire import INCONNUS, ChampsCollectes, Mention
 
 
@@ -156,6 +160,7 @@ def enregistrer_offre(
     """
     if vue_le.tzinfo is None:
         raise ValueError("vue_le doit porter un fuseau horaire")
+    url = url_sans_identifiant_de_compte(url) if url else None
     reference = analyser_url(url) if url else None
     entrante = OffreEntrante(
         entreprise=entreprise,

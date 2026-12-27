@@ -8,9 +8,9 @@ stocké des emails d'alerte) :
 
 Seuls les messages de `Folders/Alertes` en attente de lecture sont lus. Le lecteur est choisi par
 l'expéditeur exact (`LECTEURS`) et appelé hors de toute transaction, comme la résolution des liens
-de suivi de ses Offres (`LiensDeSuivi`, HelloWork, WTTJ) ; puis une transaction courte par message
-enregistre ses Offres et son statut de fin de lecture ensemble : un message en erreur n'a laissé
-aucune Apparition, et le lire à nouveau n'en double aucune.
+de suivi de ses Offres (`LiensDeSuivi` : HelloWork, WTTJ, Thales) ; puis une transaction courte
+par message enregistre ses Offres et son statut de fin de lecture ensemble : un message en erreur
+n'a laissé aucune Apparition, et le lire à nouveau n'en double aucune.
 """
 
 import logging
@@ -42,6 +42,7 @@ from assistant_emploi.collecte.alertes.liens import (
 from assistant_emploi.collecte.alertes.linkedin import lire_linkedin
 from assistant_emploi.collecte.alertes.loreal import lire_loreal
 from assistant_emploi.collecte.alertes.orange import lire_orange
+from assistant_emploi.collecte.alertes.thales import lire_thales
 from assistant_emploi.collecte.alertes.wttj import lire_wttj
 from assistant_emploi.collecte.ats.texte import extraire_ville, lieu_hors_france
 from assistant_emploi.collecte.dedup import FENETRE_PAR_DEFAUT
@@ -78,10 +79,12 @@ LECTEURS: Final[Mapping[str, Lecteur]] = {
     ),
     # Les entreprises suivies ; le lien de suivi SendGrid de chaque Offre passe par `LiensDeSuivi`.
     "alerts@welcometothejungle.com": Lecteur("wttj", lire_wttj),
-    # Les alertes des sites carrière de trois grands groupes.
+    # Les alertes des sites carrière de quatre grands groupes ; seule Thales, dont l'email ne porte
+    # pas la référence des Offres, passe par `LiensDeSuivi`.
     "jobs@careeralert.orange.com": Lecteur("orange", lire_orange),
     "groupecreditagricole@profils.org": Lecteur("credit_agricole", lire_credit_agricole),
     "no-reply@tbjobalerts.com": Lecteur("loreal", lire_loreal),
+    "opportunities@careeralerts.thalesgroup.com": Lecteur("thales", lire_thales),
 }
 """Le lecteur de chaque expéditeur d'alertes, par adresse exacte (en minuscules). Un expéditeur
 absent, inconnu ou sans intérêt (`EXPEDITEURS_SANS_INTERET`), laisse son message `sans_lecteur`."""
@@ -151,7 +154,7 @@ def lire_alertes(
     reconnue, gabarit changé ?) ; l'erreur d'un message n'arrête pas la lecture des suivants. Un
     email reconnu sans Offre à lire (que des annonces sponsorisées) est `lu`, avec zéro Offre.
 
-    Le lien de suivi d'une Offre vue (HelloWork, WTTJ) est résolu par `liens` avant
+    Le lien de suivi d'une Offre vue (HelloWork, WTTJ, Thales) est résolu par `liens` avant
     l'enregistrement, hors de toute transaction ; sans `liens`, par le réseau, avec le cache
     persistant. Un lien expiré ou indisponible laisse l'Offre sans URL : la clé floue la déduplique.
     """

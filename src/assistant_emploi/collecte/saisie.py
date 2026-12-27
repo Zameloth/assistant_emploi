@@ -29,6 +29,7 @@ from assistant_emploi.collecte.extraction import (
 )
 from assistant_emploi.collecte.page import PageInaccessible, Pages
 from assistant_emploi.collecte.service import InformationsManquantes, Result, enregistrer_offre
+from assistant_emploi.collecte.url import url_sans_identifiant_de_compte
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +100,7 @@ async def enregistrer_offre_saisie(
     (page inaccessible ou vide, corps de l'Offre introuvable, modèle indisponible) et que la saisie
     ne suffit pas."""
     saisis = {"entreprise": entreprise, "titre": titre, "ville": ville}
+    url = url_sans_identifiant_de_compte(url) if url else None  # avant tout journal
 
     def enregistrer(extraite: OffreExtraite, requis: tuple[str, ...]) -> Result:
         return enregistrer_offre(

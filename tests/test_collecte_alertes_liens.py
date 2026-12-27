@@ -172,6 +172,27 @@ def test_un_lien_wttj_qui_mene_a_une_page_qui_n_est_pas_une_offre_n_est_pas_dema
     assert chaine.urls == [LIEN_WTTJ]
 
 
+LIEN_THALES = "https://u00000000.ct.sendgrid.net/ls/click?upn=u001.fixture"
+
+
+def test_un_lien_thales_donne_l_url_de_l_offre_sans_identifiant_de_compte_ni_charger_la_page():
+    offre = "https://careers.thalesgroup.com/fr/fr/job/R0900001/Data-Scientist-F-H"
+    chaine = _Chaine(
+        {LIEN_THALES: _redirection(offre + "?utm_source=x&utm_medium=email&userId=fictif")}
+    )
+
+    assert _liens(chaine).resoudre(LIEN_THALES) == offre
+    assert chaine.urls == [LIEN_THALES]
+
+
+def test_un_lien_thales_qui_mene_a_une_page_qui_n_est_pas_une_offre_n_est_pas_demande():
+    accueil = "https://careers.thalesgroup.com/fr/fr?userId=fictif"
+    chaine = _Chaine({LIEN_THALES: _redirection(accueil)})
+
+    assert _liens(chaine).resoudre(LIEN_THALES) is None
+    assert chaine.urls == [LIEN_THALES]
+
+
 def _panne_reseau(requete: httpx.Request) -> httpx.Response:
     raise httpx.ConnectError("injoignable")
 

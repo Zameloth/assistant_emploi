@@ -223,6 +223,24 @@ def test_le_type_de_contenu_est_verifie_avant_de_lire_le_corps():
         _recuperer(handler, "https://carrieres.exemple.example/offre.pdf")
 
 
+def test_l_identifiant_de_compte_thales_d_une_redirection_n_est_ni_demande_ni_cite():
+    # Un lien de suivi collé à la main mène à une URL qui porte le `userId` du compte.
+    offre = "https://careers.thalesgroup.com/fr/fr/job/R0900001/x"
+    demandees: list[str] = []
+
+    def handler(request):
+        demandees.append(str(request.url))
+        if request.url.host == "suivi.exemple.example":
+            return httpx.Response(302, headers={"location": offre + "?userId=fictif"})
+        return httpx.Response(200, content=b"%PDF", headers={"content-type": "application/pdf"})
+
+    with pytest.raises(PageInaccessible) as erreur:
+        _recuperer(handler, "https://suivi.exemple.example/c")
+
+    assert demandees[-1] == offre
+    assert offre in str(erreur.value) and "userId" not in str(erreur.value)
+
+
 def test_les_redirections_sont_suivies_et_limitees():
     def handler(request):
         if request.url.path == "/fin":

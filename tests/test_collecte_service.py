@@ -32,6 +32,25 @@ def test_une_offre_inconnue_cree_une_offre_canonique_et_une_apparition(session, 
     assert result.apparition.offre_id == result.offre.id
 
 
+def test_l_identifiant_de_compte_d_une_url_thales_n_est_pas_stocke(session):
+    offre = "https://careers.thalesgroup.com/fr/fr/job/R0900001/Data-Scientist-F-H"
+
+    apparition = enregistrer_offre(
+        session,
+        entreprise="Thales",
+        titre="Data Scientist",
+        url=offre + "?utm_source=x&userId=fictif",
+        vue_le=T0,
+    ).apparition
+    session.commit()
+
+    assert (apparition.source, apparition.url, apparition.url_normalisee) == (
+        "thales",
+        offre,
+        offre,
+    )
+
+
 def test_la_meme_offre_sur_une_autre_source_ajoute_une_apparition(session, compter):
     premiere = enregistrer_offre(
         session,

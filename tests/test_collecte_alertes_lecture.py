@@ -932,6 +932,54 @@ def test_les_alertes_des_grands_groupes_donnent_des_offres_reconnues_par_leur_cl
     assert villes["loreal:90000000001"] == "Ville-Fictive"
 
 
+def _thales(jour: int) -> bytes:
+    """L'email Thales synthétique à 5 Offres, reçu le `jour` de décembre 2026 : ses liens de suivi
+    changent d'un email à l'autre, pas ses Offres."""
+    eml = (FIXTURES.parent / "thales" / "alerte.eml").read_bytes()
+    return (
+        eml.replace(b"Thu, 24 Dec 2026", f"{jour:02d} Dec 2026".encode())
+        .replace(b"-thales-001@", f"-thales-{jour:03d}@".encode())
+        .replace(b"upn=fixture", f"upn=j{jour:02d}fixture".encode())
+    )
+
+
+def _resolutions_thales(jour: int) -> dict[str, str | LienIndisponible | None]:
+    return {
+        f"https://u00000000.ct.sendgrid.example.com/ls/click?upn=j{jour:02d}fixture{n:02d}": (
+            f"https://careers.thalesgroup.com/fr/fr/job/R090000{n}/offre-{n}"
+        )
+        for n in range(1, 6)
+    }
+
+
+def test_les_memes_offres_thales_dans_deux_emails_ne_sont_pas_dupliquees(engine, boite, horloge):
+    _relever(boite, engine, horloge, _thales(7), _thales(8))
+    liens = LiensDeSuiviFactice(_resolutions_thales(7) | _resolutions_thales(8))
+    en_file: list[int] = []
+
+    lire_alertes(engine, horloge, mettre_en_file=en_file.extend, liens=liens)
+
+    # Deux Offres de même titre et de même ville restent distinctes : leur référence diffère.
+    offres = _offres(engine)
+    assert [(o.entreprise, o.titre, o.ville) for o in offres] == [
+        ("Thales", "Data Scientist F/H", "Ville-Fictive"),
+        ("Thales", "Ingénieur IA & Machine Learning F/H", "Bourg-Exemple"),
+        ("Thales", "Ingénieur Vision par ordinateur F/H", "Paris"),
+        ("Thales", "Chercheur en apprentissage automatique F/H", "Ville-Fictive"),
+        ("Thales", "Data Scientist F/H", "Ville-Fictive"),
+    ]
+    assert en_file == [o.id for o in offres]
+    assert [(a.source, a.cle_source) for a in _apparitions(engine)] == [
+        ("thales", f"thales:R090000{n}") for n in range(1, 6)
+    ] * 2
+    # Seuls les liens des titres sont suivis : ni « Postuler », ni le pied d'email.
+    assert liens.appels == [*_resolutions_thales(7), *_resolutions_thales(8)]
+    assert [(m.statut, m.source_lecture, m.offres_nouvelles) for m in _messages(engine)] == [
+        ("lu", "thales", 5),
+        ("lu", "thales", 0),
+    ]
+
+
 def _wttj(jour: int = 7) -> bytes:
     """Un email WTTJ synthétique à 4 Offres, reçu le `jour` de décembre 2026 (autre Message-ID)."""
     eml = (FIXTURES_WTTJ / "alerte.eml").read_bytes()
