@@ -28,6 +28,7 @@ from assistant_emploi.collecte.alertes.francetravail import lire_francetravail
 from assistant_emploi.collecte.alertes.hellowork import lire_hellowork
 from assistant_emploi.collecte.alertes.indeed import lire_indeed
 from assistant_emploi.collecte.alertes.lecteur import (
+    CartesLues,
     LireAlerte,
     MessageAlerte,
     OffreVue,
@@ -82,8 +83,26 @@ LECTEURS: Final[Mapping[str, Lecteur]] = {
     "no-reply@tbjobalerts.com": Lecteur("loreal", lire_loreal),
 }
 """Le lecteur de chaque expéditeur d'alertes, par adresse exacte (en minuscules). Un expéditeur
-absent, inconnu ou connu sans intérêt (les recommandations Indeed de `no-reply@indeed.com` et
-`donotreply@match.indeed.com`, sans ID stable), laisse son message `sans_lecteur`."""
+absent, inconnu ou sans intérêt (`EXPEDITEURS_SANS_INTERET`), laisse son message `sans_lecteur`."""
+
+
+EXPEDITEURS_SANS_INTERET: Final[frozenset[str]] = frozenset(
+    {
+        # Les recommandations Indeed, sans ID stable.
+        "donotreply@match.indeed.com",
+        "no-reply@indeed.com",
+        # France Travail : enquêtes, actualisation et annonces, courriers de l'espace personnel.
+        "enquetefrancetravail@satisfaction.francetravail.fr",
+        "nepasrepondre@email.francetravail.fr",
+        "nepasrepondre@message.francetravail.fr",
+        # Le vivier de talents, sans Offre ; les alertes viennent de `no-reply@tbjobalerts.com`.
+        "noreply@careers.loreal-group.com",
+    }
+)
+"""Les expéditeurs connus sans intérêt (en minuscules) : leurs emails sans lecteur ne comptent pas
+dans `/metrics`, donc n'alertent pas (rien à voir avec `MESSAGERIE_EXPEDITEURS_ECARTES`, le
+filtre de la boîte de réception). Tout autre expéditeur sans lecteur est à lire ou à ajouter
+ici."""
 
 
 DELAI_ALERTE_RECENTE = DELAI_PREMIER_PASSAGE
@@ -126,10 +145,10 @@ def lire_alertes(
     tirée pour l'aveugle ni mise en file ; les autres sont tirées, puis partent en Adéquation par
     `mettre_en_file`, après le commit de leur message.
 
-    Fin de lecture du message : `lu` (avec ses Offres vues et nouvelles), `sans_lecteur`, ou
-    `en_erreur` si le lecteur lève (`AucuneOffre` : aucune carte reconnue, gabarit changé ?) ;
-    l'erreur d'un message n'arrête pas la lecture des suivants. Un email reconnu sans Offre à
-    lire (que des annonces sponsorisées) est `lu`, avec zéro Offre.
+    Fin de lecture du message : `lu` (avec ses Offres vues et nouvelles, et ses cartes
+    ignorées), `sans_lecteur`, ou `en_erreur` si le lecteur lève (`AucuneOffre` : aucune carte
+    reconnue, gabarit changé ?) ; l'erreur d'un message n'arrête pas la lecture des suivants. Un
+    email reconnu sans Offre à lire (que des annonces sponsorisées) est `lu`, avec zéro Offre.
 
     Le lien de suivi d'une Offre vue (HelloWork, WTTJ) est résolu par `liens` avant
     l'enregistrement, hors de toute transaction ; sans `liens`, par le réseau, avec le cache
@@ -198,14 +217,15 @@ def _lire_un_message(
         _noter_fin(engine, horloge, message_id, "sans_lecteur")
         return []
     try:
-        offres = lecteur.lire(alerte)
-        offres = [_resoudre_le_lien(offre, liens, message_id) for offre in offres]
+        lues = lecteur.lire(alerte)
+        offres = [_resoudre_le_lien(offre, liens, message_id) for offre in lues.offres]
+        lues = replace(lues, offres=offres)
     except Exception as erreur:
         logger.exception("Lecture de l'alerte %s (%s) en échec", message_id, lecteur.source)
         _noter_fin(engine, horloge, message_id, "en_erreur", lecteur.source, erreur)
         return []
     return _enregistrer_les_offres(
-        engine, horloge, message_id, lecteur, alerte.recu_le, offres, fenetre
+        engine, horloge, message_id, lecteur, alerte.recu_le, lues, fenetre
     )
 
 
@@ -255,7 +275,7 @@ def _enregistrer_les_offres(
     message_id: int,
     lecteur: Lecteur,
     vue_le: datetime,
-    offres: list[OffreVue],
+    lues: CartesLues,
     fenetre: timedelta,
 ) -> list[int]:
     """Enregistre les Offres vues du message et le marque `lu`, en une transaction ; renvoie les
@@ -272,7 +292,7 @@ def _enregistrer_les_offres(
         a_evaluer: list[int] = []
         try:
             with session.begin_nested():  # une erreur n'annule que les Offres de ce message
-                for offre in offres:
+                for offre in lues.offres:
                     resultat = _enregistrer_offre_vue(
                         session, offre, source, vue_le, fenetre, lecteur.champs_requis
                     )
@@ -299,7 +319,8 @@ def _enregistrer_les_offres(
             message.erreur_lecture = f"{type(erreur).__name__} : {erreur}"
             return []
         message.statut = "lu"
-        message.offres_vues = len(offres)
+        message.offres_vues = len(lues.offres)
+        message.cartes_ignorees = lues.ignorees
         message.offres_nouvelles = len(creees)
         return a_evaluer
 

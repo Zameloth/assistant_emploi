@@ -32,7 +32,7 @@ def _message(nom: str) -> MessageAlerte:
 
 
 def test_une_alerte_donne_titre_contrat_entite_lieu_url_et_description_complete():
-    premiere, seconde = lire_credit_agricole(_message("alerte.eml"))
+    premiere, seconde = lire_credit_agricole(_message("alerte.eml")).offres
 
     assert (premiere.titre, premiere.entreprise, premiere.lieu) == (
         "Data Scientist confirmé H/F",
@@ -51,7 +51,7 @@ def test_une_alerte_donne_titre_contrat_entite_lieu_url_et_description_complete(
 
 
 def test_la_description_complete_est_gardee_comme_texte_de_l_offre():
-    premiere, seconde = lire_credit_agricole(_message("alerte.eml"))
+    premiere, seconde = lire_credit_agricole(_message("alerte.eml")).offres
 
     assert premiere.texte == (
         "À propos de l'équipe Data\n"
@@ -75,7 +75,7 @@ def test_une_entite_sans_direction_est_gardee_entiere():
         "Assurances Fictives<br>", "Assurances Fictives-Groupe<br>"
     )
 
-    _, seconde = lire_credit_agricole(replace(_message("alerte.eml"), corps_html=html))
+    _, seconde = lire_credit_agricole(replace(_message("alerte.eml"), corps_html=html)).offres
 
     assert seconde.entreprise == "Assurances Fictives-Groupe"
 
@@ -83,7 +83,9 @@ def test_une_entite_sans_direction_est_gardee_entiere():
 def test_un_bloc_sans_lieu_ne_prend_pas_la_description_pour_lieu():
     html = (_message("alerte.eml").corps_html or "").replace("France</span>", "</span>")
 
-    premiere, seconde = lire_credit_agricole(replace(_message("alerte.eml"), corps_html=html))
+    premiere, seconde = lire_credit_agricole(
+        replace(_message("alerte.eml"), corps_html=html)
+    ).offres
 
     assert (premiere.entreprise, premiere.lieu) == ("Banque Fictive", "")
     assert premiere.texte is not None
@@ -97,9 +99,10 @@ def test_un_bloc_illisible_est_ignore_et_signale_sans_son_contenu(caplog):
     html = (_message("alerte.eml").corps_html or "").replace("- 2026-900002", "- 2026-999999")
 
     with caplog.at_level(logging.WARNING):
-        offres = lire_credit_agricole(replace(_message("alerte.eml"), corps_html=html))
+        lues = lire_credit_agricole(replace(_message("alerte.eml"), corps_html=html))
 
-    assert [o.titre for o in offres] == ["Data Scientist confirmé H/F"]
+    assert [o.titre for o in lues.offres] == ["Data Scientist confirmé H/F"]
+    assert lues.ignorees == 1
     assert [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING] == [
         "Alerte Crédit Agricole : 1 bloc ignoré (gabarit changé ?)"
     ]
@@ -110,7 +113,7 @@ def test_le_contenu_des_styles_et_des_scripts_n_est_pas_du_texte():
         "Bonne réception,", "Bonne réception,<style>p { color: red }</style><script>x()</script>"
     )
 
-    premiere, _ = lire_credit_agricole(replace(_message("alerte.eml"), corps_html=html))
+    premiere, _ = lire_credit_agricole(replace(_message("alerte.eml"), corps_html=html)).offres
 
     assert premiere.titre == "Data Scientist confirmé H/F"
 
@@ -124,7 +127,7 @@ def test_seule_la_propriete_color_fait_d_un_span_un_en_tete(propriete):
         f'<span style="{propriete}: #595959">Contrôler la qualité des données</span>',
     )
 
-    _, seconde = lire_credit_agricole(replace(_message("alerte.eml"), corps_html=html))
+    _, seconde = lire_credit_agricole(replace(_message("alerte.eml"), corps_html=html)).offres
 
     assert (seconde.entreprise, seconde.lieu) == ("Assurances Fictives", "France")
     assert seconde.texte is not None
@@ -142,13 +145,15 @@ def test_un_contrat_inconnu_ou_absent_reste_inconnu():
     html = _message("alerte.eml").corps_html or ""
     inconnu = html.replace("(CDI)", "(Statut particulier)").replace("(CDD)", "")
 
-    premiere, seconde = lire_credit_agricole(replace(_message("alerte.eml"), corps_html=inconnu))
+    premiere, seconde = lire_credit_agricole(
+        replace(_message("alerte.eml"), corps_html=inconnu)
+    ).offres
 
     assert premiere.collectes == ChampsCollectes()
     assert (seconde.titre, seconde.collectes) == ("Analyste Données H/F", ChampsCollectes())
 
 
 def test_la_description_est_un_texte_partiel_tant_que_sa_completude_n_est_pas_demontree():
-    offres = lire_credit_agricole(_message("alerte.eml"))
+    offres = lire_credit_agricole(_message("alerte.eml")).offres
 
     assert offres and all(o.texte_partiel for o in offres)

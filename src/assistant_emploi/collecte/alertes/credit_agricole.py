@@ -28,7 +28,12 @@ import re
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
-from assistant_emploi.collecte.alertes.lecteur import AucuneOffre, MessageAlerte, OffreVue
+from assistant_emploi.collecte.alertes.lecteur import (
+    AucuneOffre,
+    CartesLues,
+    MessageAlerte,
+    OffreVue,
+)
 from assistant_emploi.collecte.ats.texte import normaliser_contrat
 from assistant_emploi.collecte.url import analyser_url
 from assistant_emploi.collecte.vocabulaire import ChampsCollectes
@@ -132,7 +137,7 @@ def _offre(url: str, reference: str, morceaux: list[_Morceau]) -> OffreVue | Non
     )
 
 
-def lire_credit_agricole(message: MessageAlerte) -> list[OffreVue]:
+def lire_credit_agricole(message: MessageAlerte) -> CartesLues:
     blocs = _Blocs()
     blocs.feed(message.corps_html or "")
     blocs.close()
@@ -149,4 +154,4 @@ def lire_credit_agricole(message: MessageAlerte) -> list[OffreVue]:
         )
     if not offres:
         raise AucuneOffre("aucune Offre Crédit Agricole dans l'email (gabarit changé ?)")
-    return offres
+    return CartesLues(offres, ignores)

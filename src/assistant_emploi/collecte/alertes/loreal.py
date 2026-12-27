@@ -12,7 +12,12 @@ import logging
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
-from assistant_emploi.collecte.alertes.lecteur import AucuneOffre, MessageAlerte, OffreVue
+from assistant_emploi.collecte.alertes.lecteur import (
+    AucuneOffre,
+    CartesLues,
+    MessageAlerte,
+    OffreVue,
+)
 from assistant_emploi.collecte.url import analyser_url
 
 logger = logging.getLogger(__name__)
@@ -86,7 +91,7 @@ def _ville(segment: str) -> str:
     return "-".join(mot.capitalize() for mot in segment.split("-"))
 
 
-def lire_loreal(message: MessageAlerte) -> list[OffreVue]:
+def lire_loreal(message: MessageAlerte) -> CartesLues:
     liens = _Liens()
     liens.feed(message.corps_html or "")
     liens.close()
@@ -100,7 +105,8 @@ def lire_loreal(message: MessageAlerte) -> list[OffreVue]:
         )
     if not liens.offres:
         raise AucuneOffre("aucune Offre L'Oréal dans l'email (gabarit changé ?)")
-    return [
+    offres = [
         OffreVue(titre=titre, entreprise=ENTREPRISE, lieu=_ville(ville), url=url)
         for url, ville, titre in liens.offres
     ]
+    return CartesLues(offres, perdues)

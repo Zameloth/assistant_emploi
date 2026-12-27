@@ -45,7 +45,7 @@ def _offre(identifiant: int) -> str:
 
 
 def test_une_alerte_donne_toutes_ses_offres_avec_l_url_decodee_du_lien_de_suivi():
-    offres = lire_hellowork(_message("alerte.eml"))
+    offres = lire_hellowork(_message("alerte.eml")).offres
 
     assert offres == [
         OffreVue(
@@ -76,13 +76,13 @@ def test_une_alerte_donne_toutes_ses_offres_avec_l_url_decodee_du_lien_de_suivi(
 
 
 def test_l_adresse_du_destinataire_codee_dans_le_lien_n_est_jamais_gardee():
-    offres = lire_hellowork(_message("alerte.eml"))
+    offres = lire_hellowork(_message("alerte.eml")).offres
 
     assert "camille.martin" not in repr(offres)
 
 
 def test_une_recommandation_sur_le_profil_se_lit_comme_une_alerte():
-    offres = lire_hellowork(_message("recommandation.eml"))
+    offres = lire_hellowork(_message("recommandation.eml")).offres
 
     assert [(o.titre, o.entreprise, o.lieu, o.salaire_affiche, o.url) for o in offres] == [
         ("Data Engineer H/F", "Brume Logistique", "Nantes - 44", "48 000 € / an", _offre(7100011)),
@@ -133,7 +133,7 @@ SEPARATEUR = "\U0001faa2"
     ],
 )
 def test_un_lien_forge_qui_ne_se_decode_pas_passe_par_le_repli_sans_lever(lien):
-    (offre,) = lire_hellowork(_carte_unique(lien))
+    (offre,) = lire_hellowork(_carte_unique(lien)).offres
 
     assert (offre.url, offre.lien_de_suivi) == (None, lien)
 
@@ -148,7 +148,7 @@ def test_un_lien_forge_qui_ne_se_decode_pas_passe_par_le_repli_sans_lever(lien):
     ],
 )
 def test_l_url_decodee_est_reconstruite_de_l_id_seul(texte):
-    (offre,) = lire_hellowork(_carte_unique(_lien_code(texte)))
+    (offre,) = lire_hellowork(_carte_unique(_lien_code(texte))).offres
 
     assert offre.url == "https://www.hellowork.com/fr-fr/emplois/123.html"
     assert "camille" not in repr(offre.url)

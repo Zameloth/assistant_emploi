@@ -15,7 +15,12 @@ le lien de suivi SendGrid n'est jamais résolu, le lecteur ne fait aucune requê
 import logging
 from html.parser import HTMLParser
 
-from assistant_emploi.collecte.alertes.lecteur import AucuneOffre, MessageAlerte, OffreVue
+from assistant_emploi.collecte.alertes.lecteur import (
+    AucuneOffre,
+    CartesLues,
+    MessageAlerte,
+    OffreVue,
+)
 from assistant_emploi.collecte.url import analyser_url
 
 logger = logging.getLogger(__name__)
@@ -76,7 +81,7 @@ def _offre(carte: dict[str, str]) -> OffreVue | None:
     )
 
 
-def lire_orange(message: MessageAlerte) -> list[OffreVue]:
+def lire_orange(message: MessageAlerte) -> CartesLues:
     cartes = _Cartes()
     cartes.feed(message.corps_html or "")
     cartes.close()
@@ -91,4 +96,4 @@ def lire_orange(message: MessageAlerte) -> list[OffreVue]:
         )
     if not offres:
         raise AucuneOffre("aucune carte d'Offre Orange dans l'email (gabarit changé ?)")
-    return offres
+    return CartesLues(offres, ignorees)

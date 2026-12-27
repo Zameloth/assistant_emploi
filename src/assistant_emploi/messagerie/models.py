@@ -72,6 +72,9 @@ class MessageReleve(Base):
     """Les Offres que l'email d'alerte montrait, une fois lu."""
     offres_nouvelles: Mapped[int | None] = mapped_column(Integer)
     """Parmi elles, celles que l'assistant ne connaissait pas (Offres canoniques créées)."""
+    cartes_ignorees: Mapped[int | None] = mapped_column(Integer)
+    """Les cartes de l'email lu que le lecteur a ignorées, faute de titre ou de référence ; vide
+    aussi pour un email lu avant que leur nombre soit gardé."""
     erreur_lecture: Mapped[str | None] = mapped_column(Text)
     """Pourquoi la lecture est `en_erreur` ; vide sinon."""
 

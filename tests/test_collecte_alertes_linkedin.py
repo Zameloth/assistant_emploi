@@ -27,7 +27,7 @@ def _message(nom: str) -> MessageAlerte:
 
 
 def test_un_email_a_une_offre_donne_son_titre_son_entreprise_son_lieu_et_son_mode():
-    (offre,) = lire_linkedin(_message("une_offre.eml"))
+    (offre,) = lire_linkedin(_message("une_offre.eml")).offres
 
     assert offre == OffreVue(
         titre="Data Scientist junior (H/F)",
@@ -40,7 +40,7 @@ def test_un_email_a_une_offre_donne_son_titre_son_entreprise_son_lieu_et_son_mod
 
 
 def test_un_email_a_plus_de_30_offres_les_donne_toutes_dans_l_ordre():
-    offres = lire_linkedin(_message("plus_de_30_offres.eml"))
+    offres = lire_linkedin(_message("plus_de_30_offres.eml")).offres
 
     assert len(offres) == 32
     assert [o.url for o in offres] == [

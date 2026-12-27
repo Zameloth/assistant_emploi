@@ -1,6 +1,7 @@
 """L'interface d'un lecteur d'alertes : ce qu'il reçoit (le message stocké) et ce qu'il rend
-(les Offres vues). Un lecteur est une fonction pure, sans base ni réseau : chaque Source
-(LinkedIn, Indeed, France Travail…) a le sien, choisi par l'expéditeur exact du message.
+(les Offres vues, et le nombre de cartes ignorées). Un lecteur est une fonction pure, sans base ni
+réseau : chaque Source (LinkedIn, Indeed, France Travail…) a le sien, choisi par
+l'expéditeur exact du message.
 
 La lecture l'appelle hors de toute transaction (`lecture._lire_un_message`). C'est là, entre le
 lecteur et l'enregistrement des Offres, que la lecture résout les liens de suivi (`lien_de_suivi`
@@ -61,12 +62,22 @@ class OffreVue:
     """Le salaire tel que l'email l'affiche (« 45 000 - 55 000 € / an »), gardé sur l'Apparition."""
 
 
+@dataclass(frozen=True)
+class CartesLues:
+    """Ce qu'un lecteur rend d'un email qu'il comprend."""
+
+    offres: list[OffreVue]
+    ignorees: int = 0
+    """Les cartes d'Offre reconnues mais ignorées, faute de titre ou de référence : l'email est lu
+    quand même, et `/metrics` expose leur nombre."""
+
+
 class AucuneOffre(ValueError):
     """Le lecteur ne reconnaît aucune carte d'Offre dans l'email : son gabarit a sans doute
     changé. Un email reconnu qui ne montre aucune Offre à lire (que des annonces sponsorisées)
-    n'est pas cette erreur : le lecteur rend alors une liste vide."""
+    n'est pas cette erreur : le lecteur ne rend alors aucune Offre."""
 
 
-LireAlerte = Callable[[MessageAlerte], list[OffreVue]]
+LireAlerte = Callable[[MessageAlerte], CartesLues]
 """Un lecteur : il lève une exception (`AucuneOffre` si aucune carte) sur un email qu'il ne
-comprend pas, et rend une liste vide pour un email qu'il comprend mais qui n'a rien à lire."""
+comprend pas, et ne rend aucune Offre pour un email qu'il comprend mais qui n'a rien à lire."""

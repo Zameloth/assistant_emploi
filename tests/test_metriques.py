@@ -46,7 +46,7 @@ def heartbeats(engine_du_processus, horloge):
 
 @pytest.fixture
 def lire(heartbeats, client_web):
-    """Lit `/metrics` comme Prometheus : {(métrique, tâche): valeur}."""
+    """Lit les métriques des tâches comme Prometheus : {(métrique, tâche): valeur}."""
 
     def _lire() -> dict[tuple[str, str], float]:
         reponse = client_web().get("/metrics")
@@ -56,6 +56,7 @@ def lire(heartbeats, client_web):
             (e.name, e.labels["tache"]): e.value
             for famille in text_string_to_metric_families(reponse.text)
             for e in famille.samples
+            if "tache" in e.labels
         }
 
     return _lire

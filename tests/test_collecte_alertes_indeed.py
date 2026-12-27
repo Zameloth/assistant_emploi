@@ -31,7 +31,7 @@ def _message(nom: str) -> MessageAlerte:
 
 
 def test_un_email_a_une_offre_donne_son_titre_son_entreprise_son_lieu_et_son_url_sans_suivi():
-    (offre,) = lire_indeed(_message("une_offre.eml"))
+    (offre,) = lire_indeed(_message("une_offre.eml")).offres
 
     assert (offre.titre, offre.entreprise, offre.lieu) == (
         "Data Scientist junior (H/F)",
@@ -42,13 +42,13 @@ def test_un_email_a_une_offre_donne_son_titre_son_entreprise_son_lieu_et_son_url
 
 
 def test_la_candidature_simplifiee_est_une_mention_et_l_employeur_reactif_est_ignore():
-    (offre,) = lire_indeed(_message("une_offre.eml"))
+    (offre,) = lire_indeed(_message("une_offre.eml")).offres
 
     assert offre.mentions == ("candidature_simplifiee",)
 
 
 def test_l_anciennete_donne_une_date_de_publication_approximative_depuis_la_date_du_message():
-    offres = lire_indeed(_message("plusieurs_offres.eml"))  # reçu le 8 décembre 2026
+    offres = lire_indeed(_message("plusieurs_offres.eml")).offres  # reçu le 8 décembre 2026
 
     assert [(o.titre, o.publiee_le) for o in offres] == [
         ("Ingénieur Machine Learning", date(2026, 12, 8)),  # « Publié à l'instant »
@@ -58,7 +58,7 @@ def test_l_anciennete_donne_une_date_de_publication_approximative_depuis_la_date
 
 
 def test_les_offres_sponsorisees_sont_ecartees_et_le_salaire_n_est_pas_un_lieu():
-    offres = lire_indeed(_message("plusieurs_offres.eml"))
+    offres = lire_indeed(_message("plusieurs_offres.eml")).offres
 
     assert [o.titre for o in offres] == [
         "Ingénieur Machine Learning",
@@ -85,7 +85,7 @@ def _message_html(corps_html: str) -> MessageAlerte:
 
 
 def test_un_email_de_seules_sponsorisees_est_reconnu_et_ne_donne_aucune_offre():
-    assert lire_indeed(_message("que_des_sponsorisees.eml")) == []
+    assert lire_indeed(_message("que_des_sponsorisees.eml")).offres == []
 
 
 def test_un_email_sans_aucune_carte_indeed_leve_aucune_offre():
@@ -117,7 +117,7 @@ def test_le_pied_de_l_email_n_est_pas_lu_comme_la_fin_de_la_derniere_carte():
         "<p>Candidature simplifiée</p><p>il y a 9 jours</p>"
     )
 
-    (offre,) = lire_indeed(_message_html(html))
+    (offre,) = lire_indeed(_message_html(html)).offres
 
     assert offre.mentions == ()
     assert offre.publiee_le == date(2026, 12, 7)
@@ -131,7 +131,7 @@ def test_la_date_de_publication_est_comptee_a_paris_pour_un_email_recu_tard_en_u
     )
     message = replace(_message_html(html), recu_le=datetime(2026, 12, 7, 23, 30, tzinfo=UTC))
 
-    (offre,) = lire_indeed(message)
+    (offre,) = lire_indeed(message).offres
 
     assert offre.publiee_le == date(2026, 12, 5)
 
@@ -143,6 +143,8 @@ def test_un_lien_rc_clk_sans_jk_est_signale_au_journal(caplog):
     )
 
     with caplog.at_level("WARNING"):
-        assert lire_indeed(_message_html(html)) == []  # la sponsorisée suffit à « reconnaître »
+        lues = lire_indeed(_message_html(html))
 
+    # La sponsorisée suffit à « reconnaître » l'email.
+    assert (lues.offres, lues.ignorees) == ([], 1)
     assert "sans jk" in caplog.text

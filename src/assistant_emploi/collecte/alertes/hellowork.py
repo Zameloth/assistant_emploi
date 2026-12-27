@@ -22,7 +22,12 @@ import re
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
-from assistant_emploi.collecte.alertes.lecteur import AucuneOffre, MessageAlerte, OffreVue
+from assistant_emploi.collecte.alertes.lecteur import (
+    AucuneOffre,
+    CartesLues,
+    MessageAlerte,
+    OffreVue,
+)
 from assistant_emploi.collecte.ats.texte import normaliser_contrat
 from assistant_emploi.collecte.url import analyser_url
 from assistant_emploi.collecte.vocabulaire import ChampsCollectes
@@ -137,10 +142,10 @@ def _offre(carte: _Carte) -> OffreVue:
     )
 
 
-def lire_hellowork(message: MessageAlerte) -> list[OffreVue]:
+def lire_hellowork(message: MessageAlerte) -> CartesLues:
     cartes = _Cartes()
     cartes.feed(message.corps_html or "")
     cartes.close()
     if not cartes.cartes:
         raise AucuneOffre("aucune carte d'Offre HelloWork dans l'email (gabarit changé ?)")
-    return [_offre(carte) for carte in cartes.cartes]
+    return CartesLues([_offre(carte) for carte in cartes.cartes])

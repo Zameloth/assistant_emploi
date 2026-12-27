@@ -15,7 +15,12 @@ from html.parser import HTMLParser
 from typing import Final
 from urllib.parse import parse_qs, urlparse
 
-from assistant_emploi.collecte.alertes.lecteur import AucuneOffre, MessageAlerte, OffreVue
+from assistant_emploi.collecte.alertes.lecteur import (
+    AucuneOffre,
+    CartesLues,
+    MessageAlerte,
+    OffreVue,
+)
 from assistant_emploi.collecte.vocabulaire import Mention
 from assistant_emploi.horloge import PARIS
 
@@ -110,7 +115,7 @@ def _publiee_le(paragraphes: list[str], recu_le: date) -> date | None:
     return None
 
 
-def lire_indeed(message: MessageAlerte) -> list[OffreVue]:
+def lire_indeed(message: MessageAlerte) -> CartesLues:
     cartes = _Cartes()
     cartes.feed(message.corps_html or "")
     cartes.close()
@@ -139,4 +144,4 @@ def lire_indeed(message: MessageAlerte) -> list[OffreVue]:
                 publiee_le=_publiee_le(carte.paragraphes, recu_le),
             )
         )
-    return offres
+    return CartesLues(offres, ignorees=cartes.sans_jk)

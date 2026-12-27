@@ -31,7 +31,7 @@ def _message(nom: str) -> MessageAlerte:
 
 
 def test_une_alerte_donne_ses_offres_avec_l_url_construite_de_la_reference():
-    offres = lire_orange(_message("alerte.eml"))
+    offres = lire_orange(_message("alerte.eml")).offres
 
     assert offres == [
         OffreVue(
@@ -87,11 +87,12 @@ def test_une_carte_sans_reference_ou_titre_valide_est_ecartee_et_signalee_sans_c
     html = _carte("IOS-2026-7001", "Data Analyst F/H") + carte_invalide
 
     with caplog.at_level(logging.WARNING):
-        offres = lire_orange(replace(_message("alerte.eml"), corps_html=html))
+        lues = lire_orange(replace(_message("alerte.eml"), corps_html=html))
 
-    assert [(o.titre, o.url) for o in offres] == [
+    assert [(o.titre, o.url) for o in lues.offres] == [
         ("Data Analyst F/H", "https://orange.jobs/fr/fr/job/IOS-2026-7001")
     ]
+    assert lues.ignorees == 1
     assert [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING] == [
         "Alerte Orange : 1 carte ignorée (référence ou titre illisible)"
     ]
@@ -108,6 +109,6 @@ def test_un_email_dont_aucune_carte_est_lisible_leve_aucune_offre():
 def test_l_url_est_construite_de_la_reference_validee(ecrite):
     html = _carte(ecrite)
 
-    (offre,) = lire_orange(replace(_message("alerte.eml"), corps_html=html))
+    (offre,) = lire_orange(replace(_message("alerte.eml"), corps_html=html)).offres
 
     assert offre.url == "https://orange.jobs/fr/fr/job/IOS-2026-7001"

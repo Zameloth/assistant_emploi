@@ -11,11 +11,16 @@ from sqlalchemy.orm import Session
 
 from assistant_emploi.db import get_session
 from assistant_emploi.exploitation.metriques import exposition
+from assistant_emploi.horloge import Horloge
+from assistant_emploi.web.candidatures import get_horloge
 
 router = APIRouter()
 
 
 @router.get("/metrics", include_in_schema=False)
-def metrics(session: Annotated[Session, Depends(get_session)]) -> Response:
+def metrics(
+    session: Annotated[Session, Depends(get_session)],
+    horloge: Annotated[Horloge, Depends(get_horloge)],
+) -> Response:
     # `headers` et non `media_type` : Starlette ajouterait un second `charset`.
-    return Response(exposition(session), headers={"content-type": CONTENT_TYPE_LATEST})
+    return Response(exposition(session, horloge), headers={"content-type": CONTENT_TYPE_LATEST})

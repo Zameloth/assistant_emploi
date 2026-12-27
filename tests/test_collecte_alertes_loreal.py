@@ -31,7 +31,7 @@ def _message(nom: str) -> MessageAlerte:
 
 
 def test_une_alerte_donne_ses_offres_avec_l_entreprise_fixee_et_la_ville_de_l_url():
-    offres = lire_loreal(_message("alerte.eml"))
+    offres = lire_loreal(_message("alerte.eml")).offres
 
     assert offres == [
         OffreVue(
@@ -64,7 +64,7 @@ def test_une_offre_liee_deux_fois_n_est_lue_qu_une_fois():
     html = f'<a href="{lien}"><img src="x.png"></a><a href="{lien}">Data Analyst</a>'
     html += f'<a href="{lien}">Voir l\'offre</a>'
 
-    offres = lire_loreal(replace(_message("alerte.eml"), corps_html=html))
+    offres = lire_loreal(replace(_message("alerte.eml"), corps_html=html)).offres
 
     assert [o.titre for o in offres] == ["Data Analyst"]
 
@@ -74,7 +74,7 @@ def test_un_lien_generique_vers_l_offre_n_est_jamais_son_titre():
     html = f'<a href="{lien}">Voir l\'offre</a><a href="{lien}">Data Analyst</a>'
     html += f'<a href="{lien}">Postuler maintenant</a>'
 
-    offres = lire_loreal(replace(_message("alerte.eml"), corps_html=html))
+    offres = lire_loreal(replace(_message("alerte.eml"), corps_html=html)).offres
 
     assert [o.titre for o in offres] == ["Data Analyst"]
 
@@ -95,7 +95,7 @@ def test_un_lien_generique_ecrit_autrement_n_est_pas_un_titre_non_plus(generique
     lien = "https://careers.loreal.com/fr/emploi/ville-fictive/data-analyst/3456/90000000001"
     html = f'<a href="{lien}">{generique}</a><a href="{lien}">Data Analyst</a>'
 
-    offres = lire_loreal(replace(_message("alerte.eml"), corps_html=html))
+    offres = lire_loreal(replace(_message("alerte.eml"), corps_html=html)).offres
 
     assert [o.titre for o in offres] == ["Data Analyst"]
 
@@ -108,9 +108,10 @@ def test_une_offre_dont_le_seul_lien_est_generique_est_perdue_et_signalee_sans_c
     )
 
     with caplog.at_level(logging.WARNING):
-        offres = lire_loreal(replace(_message("alerte.eml"), corps_html=html))
+        lues = lire_loreal(replace(_message("alerte.eml"), corps_html=html))
 
-    assert [o.titre for o in offres] == ["Data Analyst"]
+    assert [o.titre for o in lues.offres] == ["Data Analyst"]
+    assert lues.ignorees == 1
     assert [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING] == [
         "Alerte L'Oréal : 1 Offre sans titre ignorée (lien générique seulement)"
     ]

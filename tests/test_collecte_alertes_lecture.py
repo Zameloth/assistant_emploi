@@ -301,12 +301,21 @@ def test_la_derniere_lecture_reussie_et_les_messages_en_erreur_se_lisent_par_sou
     with Session(engine) as session:
         lectures = lectures_par_source(session)
 
+    recu_le = datetime(2026, 12, 7, 7, 0, tzinfo=UTC)
     assert lectures == [
-        LectureSource("exemple", derniere_lecture_reussie_le=None, messages_en_erreur=1),
+        LectureSource(
+            "exemple",
+            derniere_lecture_reussie_le=None,
+            messages_en_erreur=1,
+            dernier_email_recu_le=recu_le,
+        ),
         LectureSource(
             "linkedin",
             derniere_lecture_reussie_le=INSTANT.astimezone(UTC),
+            messages_lus=1,
             messages_en_erreur=1,
+            offres_vues=1,
+            dernier_email_recu_le=datetime(2026, 12, 7, 8, 12, tzinfo=UTC),
         ),
     ]
 

@@ -13,12 +13,20 @@ jobs/<slug>`, d'où la clé de Source `wttj:<entreprise>/<slug>` ; le lecteur, f
 fait jamais. La page WTTJ n'est jamais chargée (voir `liens.LiensDeSuiviHttp`).
 """
 
+import logging
 import re
 from html.parser import HTMLParser
 
-from assistant_emploi.collecte.alertes.lecteur import AucuneOffre, MessageAlerte, OffreVue
+from assistant_emploi.collecte.alertes.lecteur import (
+    AucuneOffre,
+    CartesLues,
+    MessageAlerte,
+    OffreVue,
+)
 from assistant_emploi.collecte.ats.texte import normaliser_contrat
 from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Contrat
+
+logger = logging.getLogger(__name__)
 
 _SEPARATEUR = re.compile(r"\s[-–—]\s")
 """Le tiret entouré d'espaces ; « Saint-Denis » n'en a pas."""
@@ -108,11 +116,14 @@ def _offre(carte: _Carte) -> OffreVue | None:
     )
 
 
-def lire_wttj(message: MessageAlerte) -> list[OffreVue]:
+def lire_wttj(message: MessageAlerte) -> CartesLues:
     cartes = _Cartes()
     cartes.feed(message.corps_html or "")
     cartes.close()
     offres = [offre for carte in cartes.cartes if (offre := _offre(carte)) is not None]
+    if ignorees := len(cartes.cartes) - len(offres):
+        # Sans le contenu des cartes : seulement leur nombre.
+        logger.warning("Alerte WTTJ : %d carte(s) ignorée(s) (gabarit changé ?)", ignorees)
     if not offres:
         raise AucuneOffre("aucune carte d'Offre WTTJ dans l'email (gabarit changé ?)")
-    return offres
+    return CartesLues(offres, ignorees)
