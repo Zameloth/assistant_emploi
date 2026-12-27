@@ -34,6 +34,7 @@ from assistant_emploi.collecte.models import (
     OffreCanonique,
 )
 from assistant_emploi.collecte.service import en_utc, enregistrer_offre
+from assistant_emploi.collecte.sites_carriere.politesse import HoteBloque
 from assistant_emploi.collecte.sites_carriere.port import Board, SiteCarriere
 from assistant_emploi.depot.fichiers import AccesAts, EntrepriseCible
 from assistant_emploi.depot.port import Depot
@@ -213,12 +214,19 @@ def _poller_un_site(
         liste = site.lister(url, entreprise=entreprise.nom, connues=partial(_connues, engine))
     except ErreurAts as erreur:
         logger.warning("Polling de %s : %s", entreprise.nom, erreur)
-        _noter(engine, entreprise, board, maintenant, erreur=str(erreur))
+        _noter(
+            engine,
+            entreprise,
+            board,
+            maintenant,
+            erreur=str(erreur),
+            hote_bloquant=_hote_bloquant(erreur),
+        )
         return [], []
     cles = [o.cle_ats for o in liste.offres]
     deja = _connues(engine, cles)
     offres: list[OffreAts] = []
-    erreur_detail: str | None = None
+    erreur_detail: ErreurAts | None = None
     for listee in liste.offres:
         if listee.cle_ats in deja or listee.cle_ats in {o.cle_ats for o in offres}:
             continue
@@ -226,7 +234,7 @@ def _poller_un_site(
             offre = site.detailler(listee, entreprise=entreprise.nom)
         except ErreurAts as erreur:  # hôte bloqué en cours de route : on garde ce qui est lu
             logger.warning("Polling de %s : %s", entreprise.nom, erreur)
-            erreur_detail = str(erreur)
+            erreur_detail = erreur
             break
         if offre is not None:
             offres.append(offre)
@@ -243,7 +251,14 @@ def _poller_un_site(
     if lue_en_entier and liste.offres:  # une liste partielle ne compte jamais une absence
         _suivre_presence(engine, board, set(cles), horloge, lectures_avant_disparition)
     if erreur_detail is not None:
-        _noter(engine, entreprise, board, maintenant, erreur=erreur_detail)
+        _noter(
+            engine,
+            entreprise,
+            board,
+            maintenant,
+            erreur=str(erreur_detail),
+            hote_bloquant=_hote_bloquant(erreur_detail),
+        )
     else:
         _noter(
             engine,
@@ -441,6 +456,10 @@ def _etag(engine: Engine, board: Board) -> str | None:
         return etat.etag if etat else None
 
 
+def _hote_bloquant(erreur: ErreurAts) -> str | None:
+    return erreur.hote if isinstance(erreur, HoteBloque) else None
+
+
 def _noter(
     engine: Engine,
     entreprise: EntrepriseCible,
@@ -451,9 +470,11 @@ def _noter(
     cassee: bool | None = None,
     etag: str | None = None,
     vide: bool | None = None,
+    hote_bloquant: str | None = None,
 ) -> None:
-    """Note le polling ; `cassee`, `etag` et `vide` absents (le board n'a pas été lu) laissent
-    ce qu'ils décrivent tel qu'il était."""
+    """Note le polling ; `hote_bloquant` (l'hôte dont le blocage est l'erreur) reste noté jusqu'à
+    la prochaine lecture réussie ; `cassee`, `etag` et `vide` absents (le board n'a pas été lu)
+    laissent ce qu'ils décrivent tel qu'il était."""
     maintenant = maintenant.astimezone(UTC)  # SQLite garde l'heure sans son fuseau
     with Session(engine) as session, session.begin():
         etat = session.get(EtatEntrepriseCible, board.cle)
@@ -471,6 +492,8 @@ def _noter(
         etat.presente = True
         etat.dernier_polling_le = maintenant
         etat.erreur = erreur
+        if erreur is None or hote_bloquant is not None:
+            etat.hote_bloquant = hote_bloquant
         if cassee is not None:
             etat.cassee = cassee
         if cassee is False and etat.premiere_lecture_le is None:  # le board a été lu

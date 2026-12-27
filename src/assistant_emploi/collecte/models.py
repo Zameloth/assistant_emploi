@@ -203,6 +203,9 @@ class EtatEntrepriseCible(Base):
     dernier_polling_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     erreur: Mapped[str | None] = mapped_column(Text)
     """L'erreur du dernier polling ; vide s'il a réussi."""
+    hote_bloquant: Mapped[str | None] = mapped_column(String)
+    """L'hôte de site carrière dont le blocage a empêché la lecture ; vide depuis la dernière
+    lecture réussie. S'il est en pause, l'Entreprise cible jamais lue n'est pas une panne."""
     cassee: Mapped[bool] = mapped_column(Boolean, default=False)
     """Le board répond 404 : le slug n'existe plus chez l'ATS (alimente une métrique d'alerte)."""
     etag: Mapped[str | None] = mapped_column(String)
@@ -251,3 +254,7 @@ class BlocageHote(Base):
     motif: Mapped[str] = mapped_column(Text)
     """Le statut ou le challenge, et le chemin qui l'a reçu."""
     bloque_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    en_pause_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """Quand l'utilisateur a accepté ce blocage, pour une durée indéterminée : il n'alerte plus,
+    mais l'hôte reste bloqué. Le déblocage y met fin, la ligne disparaît."""
+    motif_pause: Mapped[str | None] = mapped_column(Text)

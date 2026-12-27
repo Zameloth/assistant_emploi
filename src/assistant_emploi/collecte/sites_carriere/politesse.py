@@ -123,8 +123,18 @@ class BlocagesEnBase:
             session.expunge_all()
             return lignes
 
+    def mettre_en_pause(self, hote: str, motif: str) -> bool:
+        """Note que l'utilisateur accepte ce blocage : il n'alerte plus, l'hôte reste bloqué. Faux
+        si l'hôte n'était pas bloqué."""
+        with Session(self._engine) as session, session.begin():
+            ligne = session.get(BlocageHote, hote)
+            if ligne is None:
+                return False
+            ligne.en_pause_le, ligne.motif_pause = self._maintenant(), motif
+            return True
+
     def debloquer(self, hote: str) -> bool:
-        """Retire le blocage ; faux si l'hôte n'était pas bloqué."""
+        """Retire le blocage, et la pause avec lui ; faux si l'hôte n'était pas bloqué."""
         with Session(self._engine) as session, session.begin():
             resultat = session.execute(delete(BlocageHote).where(BlocageHote.hote == hote))
             return bool(resultat.rowcount)  # type: ignore[attr-defined]

@@ -294,6 +294,36 @@ def test_la_commande_liste_puis_debloque_un_hote(engine, capsys):
     assert BlocagesEnBase(engine).lister() == []
 
 
+def test_la_commande_met_en_pause_un_hote_bloque_et_la_liste_le_montre(engine, capsys):
+    from assistant_emploi.collecte.sites_carriere.__main__ import main
+    from assistant_emploi.collecte.sites_carriere.politesse import BlocagesEnBase
+
+    hote = "helios.wd3.myworkdayjobs.com"
+    BlocagesEnBase(engine).bloquer(hote, "429 sur /robots.txt")
+
+    assert main(["pause", "Helios.WD3.myworkdayjobs.com", "#146"], engine=engine) == 0
+    capsys.readouterr()
+    assert main([], engine=engine) == 0
+    ligne = capsys.readouterr().out
+    assert "429 sur /robots.txt" in ligne and "en pause depuis le" in ligne and "#146" in ligne
+    assert BlocagesEnBase(engine).motif(hote) == "429 sur /robots.txt"  # toujours bloqué
+
+
+def test_la_commande_refuse_la_pause_d_un_hote_non_bloque_ou_sans_motif(engine):
+    from assistant_emploi.collecte.sites_carriere.__main__ import main
+    from assistant_emploi.collecte.sites_carriere.politesse import BlocagesEnBase
+
+    hote = "helios.wd3.myworkdayjobs.com"
+    assert main(["pause", hote, "#146"], engine=engine) == 1
+    assert BlocagesEnBase(engine).lister() == []
+
+    BlocagesEnBase(engine).bloquer(hote, "429 sur /robots.txt")
+    for sans_motif in (["pause", hote], ["pause", hote, " "]):
+        with pytest.raises(SystemExit):
+            main(sans_motif, engine=engine)
+    assert BlocagesEnBase(engine).lister()[0].en_pause_le is None
+
+
 def test_un_robots_txt_redirige_est_suivi():
     # RFC 9309 : au moins cinq redirections suivies pour lire le robots.txt.
     transport = _Transport(
