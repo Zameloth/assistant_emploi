@@ -216,6 +216,19 @@ class CandidatureImportee(BaseModel):
     suivi: SuiviCandidature
 
 
+@dataclass(frozen=True)
+class EtatDepot:
+    branche_conflit: str | None
+    """La branche `assistant/conflit-<sha>` qui garde les commits en conflit, ou None."""
+
+    commits_en_attente: int
+    """Les commits locaux pas encore poussés (repris à la synchronisation suivante)."""
+
+    @property
+    def bloque(self) -> bool:
+        return self.branche_conflit is not None
+
+
 class Depot(Protocol):
     """Port `Depot` : lecture du Dépôt emploi, dont le service Dépôt est le seul détenteur.
 
@@ -223,6 +236,10 @@ class Depot(Protocol):
     lui-même, côté service), `depot_factice` (le persona monté dans un dépôt git temporaire).
     Les écritures arrivent avec chaque fonctionnalité, en méthodes typées.
     """
+
+    def etat(self) -> EtatDepot:
+        """L'état de la synchronisation avec le distant : conflit, commits en attente."""
+        ...
 
     def attentes(self) -> Attentes: ...
 

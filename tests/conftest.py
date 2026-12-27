@@ -34,6 +34,10 @@ from assistant_emploi.web.app import create_app
 
 RACINE = Path(__file__).resolve().parents[1]
 
+DEPOT_INJOIGNABLE = "http://127.0.0.1:9"
+"""Refuse la connexion aussitôt : sans port `Depot` donné, `/metrics` interroge le service Dépôt
+des réglages, dont le nom d'hôte par défaut (`depot`) partirait en résolution DNS."""
+
 
 @pytest.fixture
 def engine(tmp_path, monkeypatch):
@@ -74,7 +78,12 @@ def liens_de_suivi_sans_reseau(monkeypatch):
 @pytest.fixture
 def settings_dev(tmp_path) -> Settings:
     """Réglages de l'app en mode `dev` (identité fixe), sans lire le `.env` local."""
-    return Settings(_env_file=None, auth_mode="dev", frontend_dist=tmp_path / "sans-spa")
+    return Settings(
+        _env_file=None,
+        auth_mode="dev",
+        frontend_dist=tmp_path / "sans-spa",
+        depot_api_url=DEPOT_INJOIGNABLE,
+    )
 
 
 @pytest.fixture
@@ -99,6 +108,7 @@ def creer_app(tmp_path):
         config.setdefault("frontend_dist", tmp_path / "sans-spa")
         # Le TestClient se présente comme `testclient` : toute source, sauf test contraire.
         config.setdefault("sources_identite", "*")
+        config.setdefault("depot_api_url", DEPOT_INJOIGNABLE)
         settings = Settings(_env_file=None, **config)
         return create_app(job_queue=App(connector=InMemoryConnector()), settings=settings)
 

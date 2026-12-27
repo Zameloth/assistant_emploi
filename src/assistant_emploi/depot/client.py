@@ -36,6 +36,7 @@ from assistant_emploi.depot.port import (
     CommitInconnu,
     EcritureRefusee,
     EcrituresBloquees,
+    EtatDepot,
     FaitNouveau,
     InterditStylistique,
     InversionDeModification,
@@ -52,12 +53,19 @@ from assistant_emploi.depot.port import (
 )
 from assistant_emploi.texte import Langue
 
+DELAI_ETAT = 2.0
+"""Le délai de `/etat`, en secondes, court : `/metrics` de web l'attend, et Prometheus abandonne le
+scrape entier après 10 s."""
+
 
 class ClientDepot:
     """`http` pointe sur le service Dépôt (`base_url`, par exemple `http://depot:8000`)."""
 
     def __init__(self, http: httpx.Client) -> None:
         self._http = http
+
+    def etat(self) -> EtatDepot:
+        return self._valider(EtatDepot, self._http.get("/etat", timeout=DELAI_ETAT))
 
     def attentes(self) -> Attentes:
         return self._lire(Attentes, "/attentes")

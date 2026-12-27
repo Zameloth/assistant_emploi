@@ -77,6 +77,7 @@ from assistant_emploi.depot.port import (
     DossierExistant,
     EcritureRefusee,
     EcrituresBloquees,
+    EtatDepot,
     Modifications,
     NouvelleCandidature,
     PdfAJoindre,
@@ -132,19 +133,6 @@ _HORS_NOM_DE_DOSSIER = re.compile(r"[^A-Za-z0-9]+")
 
 PREFIXE_CONFLIT = "assistant/conflit-"
 REFUS_NON_FAST_FORWARD = ("(fetch first)", "(non-fast-forward)")
-
-
-@dataclass(frozen=True)
-class Etat:
-    branche_conflit: str | None = None
-    """La branche `assistant/conflit-<sha>` qui garde les commits en conflit, ou None."""
-
-    commits_en_attente: int = 0
-    """Les commits locaux pas encore poussés (repris à la synchronisation suivante)."""
-
-    @property
-    def bloque(self) -> bool:
-        return self.branche_conflit is not None
 
 
 @dataclass(frozen=True)
@@ -213,7 +201,7 @@ class ServiceDepot:
         self._timeout = timeout
         self._compilation = compilation or ConfigCompilation()
         self._verrou = threading.RLock()
-        self._etat = Etat()
+        self._etat = EtatDepot(branche_conflit=None, commits_en_attente=0)
 
     @classmethod
     def ouvrir(
@@ -233,7 +221,7 @@ class ServiceDepot:
         service._garantir_candidatures()
         return service
 
-    def etat(self) -> Etat:
+    def etat(self) -> EtatDepot:
         return self._etat
 
     def clone_valide(self) -> bool:
@@ -267,7 +255,7 @@ class ServiceDepot:
                 non_sauvee = None
                 self._pousser()
             self._garantir_candidatures()
-            self._etat = Etat(
+            self._etat = EtatDepot(
                 branche_conflit=non_sauvee or self._branche_de_conflit_distante(),
                 commits_en_attente=self._en_attente(),
             )
@@ -1198,7 +1186,7 @@ class ServiceDepot:
             ) from erreur
         if racine_git.resolve() != self._racine.resolve():
             raise CloneInvalide(f"{self._racine} n'est pas la racine d'un clone git")
-        self._etat = Etat(
+        self._etat = EtatDepot(
             branche_conflit=self._branche_de_conflit_distante(),
             commits_en_attente=self._en_attente(),
         )
