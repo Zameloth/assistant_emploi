@@ -27,7 +27,7 @@ from assistant_emploi.messagerie.detection import detecter_transitions
 from assistant_emploi.messagerie.filtre import Filtre
 from assistant_emploi.messagerie.imap import messagerie_depuis_reglages
 from assistant_emploi.messagerie.port import Messagerie
-from assistant_emploi.messagerie.releve import relever
+from assistant_emploi.messagerie.releve import CRON_RELEVE, relever
 from assistant_emploi.notifications.digest import envoyer_digest
 from assistant_emploi.suivi.cache import mettre_a_jour_cache
 from assistant_emploi.suivi.suggestions import actualiser_suggestions
@@ -344,9 +344,7 @@ TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (
         _cache_des_candidatures,
         passages_manques=10,
     ),
-    # Relève IMAP toutes les 10 minutes de 6 h à 22 h 55 : le cron évite de lui-même la
-    # sauvegarde, et un mail reçu la nuit est relevé à 6 h 05.
-    TachePlanifiee("releve_imap", "5-55/10 6-22 * * *", _releve_imap, passages_manques=5),
+    TachePlanifiee("releve_imap", CRON_RELEVE, _releve_imap, passages_manques=5),
     # Trois minutes après chaque Relève : la détection lit ce qu'elle vient de stocker.
     TachePlanifiee(
         "detection_transitions", "8-58/10 6-22 * * *", _detection_transitions, passages_manques=5

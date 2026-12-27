@@ -13,6 +13,7 @@ from prometheus_client.parser import text_string_to_metric_families
 from sqlalchemy.exc import OperationalError
 
 from assistant_emploi.collecte.alertes import lecture
+from assistant_emploi.collecte.alertes.lecteur import CartesLues
 from assistant_emploi.collecte.alertes.lecture import (
     LECTEURS,
     Lecteur,
@@ -26,6 +27,7 @@ from assistant_emploi.messagerie.releve import relever
 
 LUS = "assistant_alertes_emails_lus_total"
 EN_ERREUR = "assistant_alertes_emails_en_erreur"
+EN_ECHEC = "assistant_alertes_emails_en_echec_total"
 OFFRES = "assistant_alertes_offres_vues_total"
 IGNOREES = "assistant_alertes_cartes_ignorees_total"
 SANS_LECTEUR = "assistant_alertes_emails_sans_lecteur"
@@ -129,6 +131,57 @@ def test_un_email_en_erreur_se_compte_jusqu_a_sa_remise_en_lecture(
     assert lire()[EN_ERREUR, "linkedin"] == 0
 
 
+def test_un_echec_de_lecture_reste_compte_une_seule_fois_apres_relecture(
+    recevoir, lire, engine_du_processus, horloge
+):
+    """Le compteur du SLO : contrairement à `emails_en_erreur`, il ne redescend pas."""
+    recevoir(_eml(ORANGE), _eml(LOREAL))
+    assert lire()[EN_ECHEC, "grands_groupes"] == 2
+    assert lire()[EN_ECHEC, "linkedin"] == 0
+
+    remettre_en_lecture(engine_du_processus)
+    assert lire()[EN_ECHEC, "grands_groupes"] == 2
+    lire_alertes(engine_du_processus, horloge)  # toujours illisibles : les mêmes emails
+    assert lire()[EN_ECHEC, "grands_groupes"] == 2
+
+    remettre_en_lecture(engine_du_processus)
+    corrige = Lecteur("orange", lambda alerte: CartesLues([]))
+    lire_alertes(engine_du_processus, horloge, lecteurs={ORANGE: corrige, LOREAL: corrige})
+    metriques = lire()
+    assert metriques[LUS, "grands_groupes"] == 2
+    assert metriques[EN_ERREUR, "grands_groupes"] == 0
+    assert metriques[EN_ECHEC, "grands_groupes"] == 2
+
+
+def test_un_echec_reste_compte_si_le_lecteur_est_retire(
+    recevoir, lire, engine_du_processus, horloge
+):
+    """Un compteur qui baisse ferait recompter tous les échecs à Prometheus."""
+    recevoir(_eml(LINKEDIN))
+    remettre_en_lecture(engine_du_processus)
+    lire_alertes(engine_du_processus, horloge, lecteurs={})
+
+    metriques = lire()
+
+    assert metriques[EN_ECHEC, "linkedin"] == 1
+    assert metriques[EN_ERREUR, "linkedin"] == 0
+
+
+def test_un_echec_de_source_retiree_est_aussi_sans_lecteur(
+    recevoir, lire, engine_du_processus, horloge
+):
+    ancien = {"alertes@jobs.example.net": Lecteur("ancien", LECTEURS[ORANGE].lire)}
+    recevoir(_eml("alertes@jobs.example.net"), lire=False)
+    lire_alertes(engine_du_processus, horloge, lecteurs=ancien)
+    remettre_en_lecture(engine_du_processus)
+    lire_alertes(engine_du_processus, horloge)
+
+    metriques = lire()
+
+    assert metriques[EN_ECHEC, "grands_groupes"] == 1
+    assert metriques[SANS_LECTEUR, None] == 1
+
+
 def test_une_erreur_imprevue_se_compte_aussi_pour_la_source_de_l_expediteur(
     recevoir, lire, monkeypatch
 ):
@@ -140,7 +193,7 @@ def test_une_erreur_imprevue_se_compte_aussi_pour_la_source_de_l_expediteur(
 
     recevoir((FIXTURES / "linkedin" / "une_offre.eml").read_bytes())
 
-    assert lire()[EN_ERREUR, "linkedin"] == 1
+    assert lire()[EN_ERREUR, "linkedin"] == lire()[EN_ECHEC, "linkedin"] == 1
 
 
 def test_une_carte_ignoree_se_compte_alors_que_son_email_est_lu(recevoir, lire):

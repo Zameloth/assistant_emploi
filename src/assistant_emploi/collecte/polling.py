@@ -594,5 +594,6 @@ def _enregistrer_nouvelles(
             if resultat.creee:
                 motif = _motif_d_ecart(offre, vue_le, premier_passage=premier_passage)
                 resultat.offre.ecartee_du_pre_tri = motif
+                resultat.offre.attendue_depuis = None if motif else vue_le.astimezone(UTC)
                 creees.append((resultat.offre.id, motif))
     return creees

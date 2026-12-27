@@ -61,6 +61,7 @@ def evaluer_offre_fictive(
         Adequation(
             offre_id=offre.id,
             evaluee_le=evaluee_le,
+            terminee_le=evaluee_le if etape == "terminee" or elimination == "pre_tri" else None,
             etape="terminee" if elimination == "pre_tri" else etape,
             version_prompt_pre_tri="pre_tri.v2",
             modele_pre_tri="factice",

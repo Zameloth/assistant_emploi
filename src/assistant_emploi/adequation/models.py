@@ -30,6 +30,10 @@ class Adequation(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     offre_id: Mapped[int] = mapped_column(ForeignKey("offre_canonique.id"), index=True)
     evaluee_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    """La date du Pré-tri."""
+    terminee_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """Quand l'évaluation s'est terminée, donc quand l'Offre est entrée au Tri : l'arrivée du SLO
+    de fraîcheur. Vide avant la fin, et pour les évaluations d'avant #144."""
     etape: Mapped[EtapeAdequation] = mapped_column(String(16))
 
     # Pré-tri : sur les seules informations résumées (intitulé, entreprise, lieu).

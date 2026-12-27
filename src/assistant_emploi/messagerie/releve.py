@@ -1,13 +1,14 @@
 """La Relève : lire les nouveaux messages de chaque dossier et les stocker."""
 
 from dataclasses import dataclass
-from datetime import UTC
+from datetime import UTC, datetime
 from typing import Final
 
+from croniter import croniter
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from assistant_emploi.horloge import Horloge
+from assistant_emploi.horloge import PARIS, Horloge
 from assistant_emploi.messagerie.filtre import Filtre
 from assistant_emploi.messagerie.models import CurseurReleve, MessageReleve, StatutMessage
 from assistant_emploi.messagerie.port import (
@@ -19,6 +20,15 @@ from assistant_emploi.messagerie.port import (
     Lot,
     Messagerie,
 )
+
+CRON_RELEVE: Final = "5-55/10 6-22 * * *"
+"""Toutes les 10 minutes de 6 h à 22 h 55 (Paris) : le cron évite de lui-même la sauvegarde, et un
+mail reçu la nuit est relevé à 6 h 05."""
+
+
+def premiere_releve_apres(instant: datetime) -> datetime:
+    """La première Relève prévue après `instant`, qu'elle ait réussi ou non."""
+    return croniter(CRON_RELEVE, instant.astimezone(PARIS)).get_next(datetime)
 
 
 @dataclass(frozen=True)

@@ -377,9 +377,11 @@ class PipelineAdequation:
         eliminations = evaluer_criteres_eliminatoires(
             champs, contexte.attentes.criteres_eliminatoires
         )
+        maintenant = self._horloge.maintenant().astimezone(UTC)
         ligne = Adequation(
             offre_id=offre.id,
-            evaluee_le=self._horloge.maintenant().astimezone(UTC),
+            evaluee_le=maintenant,
+            terminee_le=maintenant if eliminations else None,
             etape="terminee" if eliminations else "pre_tri_fait",
             version_prompt_pre_tri=prompt.version,
             modele_pre_tri=self._socle.nom_du_modele(prompt, etage=Etage.TRIAGE),
@@ -596,6 +598,7 @@ class PipelineAdequation:
         with Session(self._engine) as session, session.begin():
             ligne = session.get_one(Adequation, adequation_id)
             ligne.etape = "terminee"
+            ligne.terminee_le = self._horloge.maintenant().astimezone(UTC)
             ligne.champs = jugement.champs.model_dump(mode="json")
             ligne.eliminations = [asdict(e) for e in jugement.eliminations]
             ligne.etape_elimination = "texte_complet" if jugement.eliminations else None

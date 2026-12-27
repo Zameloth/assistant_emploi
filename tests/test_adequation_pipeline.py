@@ -10,7 +10,7 @@ import logging
 import os
 import re
 import shutil
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -50,7 +50,7 @@ from assistant_emploi.db import get_session
 from assistant_emploi.depot.facade_mcp import creer_facade_mcp
 from assistant_emploi.depot.factice import depot_factice
 from assistant_emploi.depot.fichiers import Poids, load_golden_set
-from assistant_emploi.horloge import PARIS, HorlogeReglable
+from assistant_emploi.horloge import PARIS, HorlogeReglable, en_utc
 from assistant_emploi.llm import Etage, JournalCouts, Prompt, SocleLLM
 from assistant_emploi.redaction.donnees_personnelles import pseudonymes_des_reglages
 from assistant_emploi.suivi.cache import mettre_a_jour_cache
@@ -766,6 +766,33 @@ def test_un_echec_de_l_adequation_complete_garde_le_pre_tri_et_la_relance_repart
     assert retablie.appels == ["adequation_complete"]
     assert (adequation.id, adequation.etape) == (interrompue.id, "terminee")
     assert adequation.complete.verdict == "postuler"
+
+
+def test_l_adequation_est_datee_de_sa_fin_et_non_de_son_pre_tri(engine, facade):
+    """Interrompue après le Pré-tri, elle n'entre au Tri qu'à la reprise."""
+    offre_id = _offre(engine, titre="ML Engineer junior")
+    horloge = HorlogeReglable(INSTANT)
+    modeles = FauxModeles(
+        {"pre_tri": PRE_TRI_RETENUE, "adequation_complete": ADEQUATION_POSTULER},
+        en_panne=frozenset({"adequation_complete"}),
+    )
+    pipeline = PipelineAdequation(
+        engine=engine,
+        socle=SocleLLM(modeles, JournalCouts(engine)),
+        contexte=ContexteMcp(facade),
+        registre_ats={},
+        horloge=horloge,
+    )
+    with pytest.raises(PanneDuModele):
+        _evaluer_avec(pipeline, offre_id)
+    horloge.avancer(timedelta(hours=3))
+    modeles.en_panne.clear()
+    _evaluer_avec(pipeline, offre_id)
+
+    with Session(engine) as session:
+        ligne = session.scalars(select(Adequation)).one()
+        assert en_utc(ligne.evaluee_le) == INSTANT
+        assert en_utc(ligne.terminee_le) == INSTANT + timedelta(hours=3)
 
 
 def test_une_reevaluation_interrompue_reprend_au_lieu_de_repayer_un_pre_tri(engine, pipeline):

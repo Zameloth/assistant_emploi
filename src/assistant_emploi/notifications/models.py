@@ -23,7 +23,7 @@ class AbonnementPush(Base):
 
 
 class DigestEnvoye(Base):
-    """Un Digest envoyé : un par jour au plus ; leur nombre alimente le SLO « Digest à l'heure »."""
+    """Un Digest envoyé : un par jour au plus ; `/metrics` expose leur nombre."""
 
     __tablename__ = "digest_envoye"
 

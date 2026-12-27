@@ -66,8 +66,12 @@ class MessageReleve(Base):
     ecart_detection: Mapped[EcartDetection | None] = mapped_column(String)
     lu_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     """Quand la lecture des alertes a lu l'email d'alerte (`lu`, `sans_lecteur` ou `en_erreur`)."""
+    echec_lecture_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """La première erreur de lecture de l'email d'alerte, gardée même s'il est lu ensuite : ce que
+    compte le SLO « lecture des alertes »."""
     source_lecture: Mapped[str | None] = mapped_column(String)
-    """La Source du lecteur de l'email d'alerte ; vide sans lecteur."""
+    """La Source du lecteur de l'email d'alerte ; vide sans lecteur, sauf si une lecture a échoué
+    avant que le lecteur ne soit retiré."""
     offres_vues: Mapped[int | None] = mapped_column(Integer)
     """Les Offres que l'email d'alerte montrait, une fois lu."""
     offres_nouvelles: Mapped[int | None] = mapped_column(Integer)

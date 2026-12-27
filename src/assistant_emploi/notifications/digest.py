@@ -132,7 +132,8 @@ def envoyer_digest(
 
 
 def compter_digests_envoyes(session: Session) -> int:
-    """Le nombre de Digests envoyés depuis le début : le compteur du SLO « Digest à l'heure »."""
+    """Le nombre de Digests envoyés depuis le début, pour `/metrics` : le SLO « Digest à
+    l'heure », lui, se mesure au heartbeat de la tâche."""
     return session.scalar(select(func.count()).select_from(DigestEnvoye)) or 0
 
 

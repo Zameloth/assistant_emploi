@@ -307,6 +307,7 @@ def test_la_derniere_lecture_reussie_et_les_messages_en_erreur_se_lisent_par_sou
             "exemple",
             derniere_lecture_reussie_le=None,
             messages_en_erreur=1,
+            messages_en_echec=1,
             dernier_email_recu_le=recu_le,
         ),
         LectureSource(
@@ -314,6 +315,7 @@ def test_la_derniere_lecture_reussie_et_les_messages_en_erreur_se_lisent_par_sou
             derniere_lecture_reussie_le=INSTANT.astimezone(UTC),
             messages_lus=1,
             messages_en_erreur=1,
+            messages_en_echec=1,
             offres_vues=1,
             dernier_email_recu_le=datetime(2026, 12, 7, 8, 12, tzinfo=UTC),
         ),

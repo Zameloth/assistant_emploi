@@ -51,6 +51,7 @@ from assistant_emploi.evaluation.alerte_aveugle import tirer_pour_l_aveugle
 from assistant_emploi.horloge import Horloge, en_utc
 from assistant_emploi.messagerie.models import MessageReleve, StatutMessage
 from assistant_emploi.messagerie.port import ALERTES
+from assistant_emploi.messagerie.releve import premiere_releve_apres
 
 logger = logging.getLogger(__name__)
 
@@ -264,9 +265,20 @@ def _noter_fin(
         message = session.get_one(MessageReleve, message_id)
         if message.statut != "en_attente_de_lecture":
             return  # une autre lecture l'a déjà fini
-        message.statut, message.source_lecture = statut, source
+        message.statut = statut
+        if source is not None or message.echec_lecture_le is None:
+            # Un échec déjà compté garde sa Source, même si son lecteur a été retiré.
+            message.source_lecture = source
         message.lu_le = horloge.maintenant().astimezone(UTC)
-        message.erreur_lecture = f"{type(erreur).__name__} : {erreur}" if erreur else None
+        if erreur is not None:
+            _noter_l_erreur(message, erreur)
+
+
+def _noter_l_erreur(message: MessageReleve, erreur: Exception) -> None:
+    message.statut = "en_erreur"
+    message.erreur_lecture = f"{type(erreur).__name__} : {erreur}"
+    if message.echec_lecture_le is None:  # seule la première erreur date l'échec
+        message.echec_lecture_le = message.lu_le
 
 
 def _enregistrer_les_offres(
@@ -281,7 +293,10 @@ def _enregistrer_les_offres(
     """Enregistre les Offres vues du message et le marque `lu`, en une transaction ; renvoie les
     Offres créées à mettre en file. Une erreur d'enregistrement met le message `en_erreur`."""
     source = lecteur.source
-    ancienne = horloge.maintenant() - vue_le > DELAI_ALERTE_RECENTE
+    maintenant = horloge.maintenant()
+    ancienne = maintenant - vue_le > DELAI_ALERTE_RECENTE
+    # Un email daté du futur n'est pas attendu plus tard que sa lecture.
+    attendue_depuis = min(premiere_releve_apres(vue_le), maintenant).astimezone(UTC)
     with Session(engine) as session, session.begin():
         message = session.get_one(MessageReleve, message_id)
         if message.statut != "en_attente_de_lecture":
@@ -309,14 +324,14 @@ def _enregistrer_les_offres(
                     if resultat.offre.ecartee_du_pre_tri:
                         # Elle n'ira jamais au Tri : elle n'est pas non plus tirée pour l'aveugle.
                         continue
+                    resultat.offre.attendue_depuis = attendue_depuis
                     # Le tirage précède la mise en file : aucune notification ne part avant
                     # qu'il ait caché l'Adéquation d'une Offre tirée.
                     tirer_pour_l_aveugle(session, resultat.offre.id, source, horloge)
                     a_evaluer.append(resultat.offre.id)
         except Exception as erreur:
             logger.exception("Enregistrement de l'alerte %s (%s) en échec", message_id, source)
-            message.statut = "en_erreur"
-            message.erreur_lecture = f"{type(erreur).__name__} : {erreur}"
+            _noter_l_erreur(message, erreur)
             return []
         message.statut = "lu"
         message.offres_vues = len(lues.offres)
