@@ -482,8 +482,13 @@ def signaler_le_push(reglages: Settings) -> None:
         )
 
 
+def _declarer_les_taches() -> None:
+    Heartbeats(get_engine(), HorlogeReelle()).declarer(TACHES_PLANIFIEES)
+
+
 async def lancer() -> None:
     app = construire_app_depuis_l_environnement()
+    await asyncio.to_thread(_declarer_les_taches)
     signaler_le_push(Settings())
     with traces_du_processus(Settings()):
         async with app.open_async():

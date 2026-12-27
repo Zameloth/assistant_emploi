@@ -69,11 +69,10 @@ def test_healthz_est_exempte_de_lauthentification():
     assert reponse.status_code == 200
 
 
-def test_metrics_est_exempte_de_lauthentification():
-    # La route /metrics arrive avec #21 : ici on vérifie seulement que l'auth ne la barre pas.
+def test_metrics_est_exempte_de_lauthentification(engine_du_processus):
     reponse = _strict().get("/metrics")
 
-    assert reponse.status_code == 404
+    assert reponse.status_code == 200
 
 
 def test_les_exemptions_sont_une_liste_fixe():

@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from assistant_emploi.adequation.factice import evaluer_offre_fictive
 from assistant_emploi.collecte.alertes.liens import LiensDeSuiviFactice
 from assistant_emploi.config import Settings
+from assistant_emploi.db import get_engine
 from assistant_emploi.depot.api import create_app as create_app_depot
 from assistant_emploi.depot.brouillons import prefixe_contenu
 from assistant_emploi.depot.client import ClientDepot
@@ -43,6 +44,14 @@ def engine(tmp_path, monkeypatch):
     engine = create_engine(url)
     yield engine
     engine.dispose()
+
+
+@pytest.fixture
+def engine_du_processus(engine):
+    """La même base, que `get_engine()` (web, worker) lit aussi : son cache est vidé autour."""
+    get_engine.cache_clear()
+    yield engine
+    get_engine.cache_clear()
 
 
 @pytest.fixture(autouse=True)

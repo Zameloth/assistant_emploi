@@ -24,7 +24,7 @@ Les migrations ne tournent jamais au démarrage de `web` : le service `migrate` 
 
 ### Messagerie (Proton Bridge)
 
-Le container `bridge` est un Proton Mail Bridge headless dont rien ne dépend : `up --wait` réussit sans compte connecté, et la Relève IMAP échoue alors sans bruit (son heartbeat vieillit). Premier login, à faire une fois à la main :
+Le container `bridge` est un Proton Mail Bridge headless dont rien ne dépend : `up --wait` réussit sans compte connecté, et la Relève IMAP échoue alors (son heartbeat vieillit ; sur aspire, l'alerte `BridgeInjoignable` part). Premier login, à faire une fois à la main :
 
 ```sh
 docker compose stop bridge          # un seul Bridge à la fois sur le compte
@@ -68,7 +68,7 @@ Le dernier `up` n'attend que les services dont l'app dépend : un Bridge en éch
 
 Le `.env` d'aspire contient `COMPOSE_FILE=compose.yml:compose.aspire.yml`. Toutes les commandes de `self-host` (déploiement, sauvegarde, état, retrait) lisent ainsi `compose.aspire.yml` par-dessus le compose local :
 
-- `web` rejoint le réseau externe `sondes-projets`, sous l'alias `assistant-emploi-web`, pour que blackbox sonde `/healthz`. Seul blackbox est sur ce réseau ;
+- `web` rejoint le réseau externe `sondes-projets`, sous l'alias `assistant-emploi-web`, pour que blackbox sonde `/healthz` et que Prometheus lise `/metrics`. Eux seuls sont sur ce réseau ;
 - le réseau du Projet a un sous-réseau fixé (`10.144.73.0/24`), et web ne croit l'en-tête `Tailscale-User-Login` que de sa passerelle, par où arrive le port publié que sert `tailscale serve` (`SOURCES_IDENTITE`, amendements de l'ADR 0003). Ce sous-réseau est hors des plages que Docker attribue par défaut ; s'il en chevauche un autre, `up` échoue sans rien ouvrir. Les containers perdent aussi `NET_RAW` et l'élévation par setuid ;
 - `worker` rejoint le réseau externe `langfuse` (`LANGFUSE_BASE_URL=http://langfuse-web:3000`) ;
 - `neko` et `pilote` (navigateur supervisé) sont durcis et redémarrent comme les autres ; `pilote` partage le réseau de neko, donc n'a pas de `networks`. L'interface de neko est sur `127.0.0.1:8445`. Le `.env` d'aspire doit donner `TAILSCALE_IP` (l'IP Tailscale de l'hôte, où neko publie son port WebRTC UDP 52000), `NEKO_PASSWORD` et `NEKO_PASSWORD_ADMIN` (deux mots de passe distincts, sans lesquels le compose refuse de se lire). Neko monte `Candidatures/` du clone et attend donc le service Dépôt ; neko et `pilote` se recréent ensemble : `up -d` ou `up -d neko pilote`, jamais `up -d neko` seul (`pilote` garderait l'ancien container de neko, ne pourrait plus redémarrer, et les ordres du navigateur s'accumuleraient). Un simple redémarrage de neko est rattrapé : `pilote` sort après une minute sans CDP et Docker le relance ;

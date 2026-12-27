@@ -97,6 +97,9 @@ class TachePlanifiee:
     delai_max_hors_sauvegarde: bool = False
     """Vrai : le passage entier (`delai_max` après le départ) doit éviter la fenêtre de sauvegarde,
     et pas seulement son départ."""
+    passages_manques: int = 2
+    """Le nombre de passages manqués de suite qui déclenche l'alerte `TacheEnRetard` (pour
+    `releve_imap`, `BridgeInjoignable`), une fois écoulé le `delai_max` du dernier."""
 
     def __post_init__(self) -> None:
         verifier_hors_fenetre_de_sauvegarde(
@@ -165,7 +168,12 @@ async def _digest(app: App) -> None:
 
 def tache_digest(heure: time) -> TachePlanifiee:
     """Le Digest quotidien à `heure` (Paris) ; refusée dans la fenêtre de sauvegarde."""
-    return TachePlanifiee("digest", f"{heure.minute} {heure.hour} * * *", _digest)
+    return TachePlanifiee(
+        "digest",
+        f"{heure.minute} {heure.hour} * * *",
+        _digest,
+        passages_manques=1,  # un Digest manqué se voit le jour même
+    )
 
 
 class LinkedInBloque(RuntimeError):
@@ -296,32 +304,65 @@ async def _polling_entreprises_cibles(app: App) -> None:
     )
 
 
+# `passages_manques` : environ une heure d'échecs pour une tâche fréquente. Celles de 3 h et de 4 h
+# ont neuf passages par nuit : dix, soit une nuit entière manquée, puis le début de la suivante.
 TACHES_PLANIFIEES: tuple[TachePlanifiee, ...] = (
     TachePlanifiee(nom="demo", cron="0,30 8-20 * * *", executer=_demo),
     # Reprise toutes les 5 minutes, sauf de 3 h 43 à 4 h 16 : les trois crons se complètent
     # autour de la fenêtre de sauvegarde. Le worker reprend aussi les travaux à son démarrage.
     TachePlanifiee(
-        "reprise_travaux_abandonnes", "2-57/5 0-2,5-23 * * *", reprendre_travaux_abandonnes
+        "reprise_travaux_abandonnes",
+        "2-57/5 0-2,5-23 * * *",
+        reprendre_travaux_abandonnes,
+        passages_manques=12,
     ),
-    TachePlanifiee("reprise_travaux_abandonnes_3h", "2-42/5 3 * * *", reprendre_travaux_abandonnes),
     TachePlanifiee(
-        "reprise_travaux_abandonnes_4h", "17-57/5 4 * * *", reprendre_travaux_abandonnes
+        "reprise_travaux_abandonnes_3h",
+        "2-42/5 3 * * *",
+        reprendre_travaux_abandonnes,
+        passages_manques=10,
+    ),
+    TachePlanifiee(
+        "reprise_travaux_abandonnes_4h",
+        "17-57/5 4 * * *",
+        reprendre_travaux_abandonnes,
+        passages_manques=10,
     ),
     # Le service Dépôt tire toutes les 5 minutes : le cache suit, autour de la sauvegarde.
-    TachePlanifiee("cache_candidatures", "1-56/5 0-2,5-23 * * *", _cache_des_candidatures),
-    TachePlanifiee("cache_candidatures_3h", "1-41/5 3 * * *", _cache_des_candidatures),
-    TachePlanifiee("cache_candidatures_4h", "16-56/5 4 * * *", _cache_des_candidatures),
+    TachePlanifiee(
+        "cache_candidatures", "1-56/5 0-2,5-23 * * *", _cache_des_candidatures, passages_manques=12
+    ),
+    TachePlanifiee(
+        "cache_candidatures_3h",
+        "1-41/5 3 * * *",
+        _cache_des_candidatures,
+        passages_manques=10,
+    ),
+    TachePlanifiee(
+        "cache_candidatures_4h",
+        "16-56/5 4 * * *",
+        _cache_des_candidatures,
+        passages_manques=10,
+    ),
     # Relève IMAP toutes les 10 minutes de 6 h à 22 h 55 : le cron évite de lui-même la
     # sauvegarde, et un mail reçu la nuit est relevé à 6 h 05.
-    TachePlanifiee("releve_imap", "5-55/10 6-22 * * *", _releve_imap),
+    TachePlanifiee("releve_imap", "5-55/10 6-22 * * *", _releve_imap, passages_manques=5),
     # Trois minutes après chaque Relève : la détection lit ce qu'elle vient de stocker.
-    TachePlanifiee("detection_transitions", "8-58/10 6-22 * * *", _detection_transitions),
+    TachePlanifiee(
+        "detection_transitions", "8-58/10 6-22 * * *", _detection_transitions, passages_manques=5
+    ),
     # Les délais se comptent en jours : une fois par heure en journée suffit.
     TachePlanifiee("suggestions", "25 7-20 * * *", _suggestions),
     # Un délai en jours : une passe par jour, avant le réveil de l'utilisateur.
-    TachePlanifiee("offres_ignorees", "10 6 * * *", _offres_ignorees),
+    TachePlanifiee(
+        "offres_ignorees",
+        "10 6 * * *",
+        _offres_ignorees,
+    ),
     # Cas rare (fichier poussé à la main, base restaurée) : un rattrapage toutes les 10 minutes.
-    TachePlanifiee("devoilement_des_labels", "4-54/10 6-22 * * *", _devoilement_des_labels),
+    TachePlanifiee(
+        "devoilement_des_labels", "4-54/10 6-22 * * *", _devoilement_des_labels, passages_manques=5
+    ),
     # Couverture directe : le board des Entreprises cibles toutes les 2 h, de 8 h à 20 h. Un
     # gros board SmartRecruiters (détail de chaque Offre) peut prendre plusieurs minutes.
     TachePlanifiee(
