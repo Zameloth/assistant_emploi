@@ -168,3 +168,14 @@ class JournalCouts:
                 TotalJournalier(jour, Etage(etage), Decimal(cout or 0), appels, sans_cout)
                 for jour, etage, cout, appels, sans_cout in session.execute(requete)
             ]
+
+
+def cout_par_etage(session: Session) -> dict[str, Decimal]:
+    """La dépense en dollars depuis le premier appel, par étage ; zéro pour un étage sans appel.
+    Un appel au coût inconnu ne compte pas."""
+    lignes = session.execute(
+        select(AppelLLM.etage, func.sum(AppelLLM.cout, type_=COUT)).group_by(AppelLLM.etage)
+    )
+    couts = {str(etage): Decimal(0) for etage in Etage}
+    couts.update((etage, cout or Decimal(0)) for etage, cout in lignes)
+    return couts

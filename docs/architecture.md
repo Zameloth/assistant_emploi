@@ -182,6 +182,8 @@ Quatre SLO sur 28 jours (Digest à l'heure, fraîcheur des Offres, lecture des a
 
 **Polling des Entreprises cibles** ([#141](https://github.com/Zameloth/assistant_emploi/issues/141)) : l'erreur d'une Entreprise cible ne fait pas échouer la tâche de polling, dont le heartbeat reste à jour. `/metrics` compte donc, sans label, les entreprises au board en 404 (`assistant_entreprises_cibles_cassees`), celles suivies depuis au moins 24 h sans lecture réussie (`assistant_entreprises_cibles_jamais_lues`) et les hôtes bloqués (`assistant_sites_carriere_hotes_bloques`). Un hôte en pause sort de ce dernier nombre, et les entreprises qu'il bloque (`hote_bloquant`) du précédent ; `assistant_sites_carriere_hotes_en_pause` le compte à part, sans alerte. Alertes, dès la première : `EntrepriseCibleCassee`, `EntrepriseCibleJamaisLue`, `HoteBloque`.
 
+**Coût LLM** ([#142](https://github.com/Zameloth/assistant_emploi/issues/142)) : `assistant_llm_cout_dollars_total` cumule, sous le label `etage`, la dépense du journal `appels_llm` depuis le premier appel. Un étage sans dépense est à zéro, sans quoi Prometheus manquerait sa première ; un appel au coût inconnu ne compte pas. Les campagnes d'évaluation n'y sont pas : elles tiennent leur journal dans une base jetable. Alerte : `CoutLLMDepasse`, au-delà de 3 $ sur 24 h glissantes, tous étages réunis (le plafond est dans la règle).
+
 ## Hors de cette spec
 
 Le pré-remplissage du navigateur supervisé ATS par ATS : voir [Backlog : lecture des alertes et pré-remplissage par ATS](https://github.com/Zameloth/assistant_emploi/issues/29).
