@@ -30,12 +30,24 @@ La liste blanche d'écriture est dans `src/liste-blanche.ts`, seule source pour 
 
 L'ADR 0006 prévoit aussi une permission d'hôte optionnelle sur l'app, pour les appels directs de l'extension. Elle n'est pas déclarée, et les tests la refuseraient : le panneau n'appelle pas l'API, il passe par la SPA ([#125](https://github.com/Zameloth/assistant_emploi/issues/125)). La règle est à élargir au premier appel direct.
 
-## Signature (Firefox)
+## Release
 
-1. Une fois : créer un compte sur [addons.mozilla.org](https://addons.mozilla.org/developers/), y générer des clés d'API, et les mettre dans les secrets du dépôt `AMO_JWT_ISSUER` et `AMO_JWT_SECRET`. Sans eux, le job `signature` est sauté.
-2. Monter `version` dans `package.json` (`npm version --no-git-tag-version …`) : AMO refuse une version déjà signée.
-3. Pousser le tag `extension-v<version>`. Le workflow « Extension » publie le `.xpi` signé dans une release GitHub, avec `updates.json`.
+Une fois : créer un compte sur [addons.mozilla.org](https://addons.mozilla.org/developers/), y générer des clés d'API, et les mettre dans les secrets du dépôt `AMO_JWT_ISSUER` et `AMO_JWT_SECRET`. Sans eux, le job `signature` est sauté.
+
+Ensuite, depuis `main` propre et poussée, à la racine du dépôt :
+
+```sh
+make release-extension VERSION=0.4.0
+```
+
+La commande lance les vérifications (`npm run verifier`), monte la version, committe, tague `extension-v0.4.0` et pousse le tout. Le workflow « Extension » fait signer le `.xpi` par AMO, puis publie la release GitHub : le `.xpi`, `updates.json`, le zip Chrome, et en notes les commits de l'extension depuis le tag précédent.
+
+Si le workflow échoue, relancer les jobs en échec (`gh run rerun <id> --failed`) : une version déjà envoyée à AMO est reprise, pas renvoyée. Seule une version refusée par AMO demande un nouveau numéro.
+
+### Firefox
 
 La première fois, ouvrir le `.xpi` de la release avec Firefox. Ensuite, Firefox lit `updates.json` à l'`update_url` du manifest et installe seul les nouvelles versions (la 0.1.0, sans `update_url`, est à remplacer à la main). Cette adresse vise la **dernière** release du dépôt : une release d'autre chose que l'extension doit être créée avec `--latest=false`.
 
-Sous Chrome, la mise à jour est manuelle : refaire le build, puis recharger l'extension dans `chrome://extensions`.
+### Chrome
+
+La mise à jour est manuelle : décompresser le zip de la release, toujours dans le même dossier (l'origine de l'extension en dépend), puis la recharger dans `chrome://extensions`. La première fois, « Charger l'extension non empaquetée » sur ce dossier.

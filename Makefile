@@ -20,7 +20,7 @@ ARGS ?=
 EVAL = $(COMPOSE) exec -e LLM_MODE=reel worker python -m assistant_emploi.evaluation.campagne_matching
 EVAL_REDACTION = $(COMPOSE) exec -e LLM_MODE=reel worker python -m assistant_emploi.evaluation.campagne_redaction
 
-.PHONY: eval eval-bake-off eval-redaction test-eval
+.PHONY: eval eval-bake-off eval-redaction test-eval release-extension
 
 eval:
 	$(EVAL) $(ARGS)
@@ -36,3 +36,10 @@ test-eval:
 	uv run pytest tests/test_evaluation_metriques.py tests/test_evaluation_campagne.py \
 		tests/test_evaluation_langfuse_campagne.py tests/test_evaluation_campagne_matching.py \
 		tests/test_evaluation_metriques_redaction.py tests/test_evaluation_campagne_redaction.py
+
+# Publie une version de l'extension navigateur (extension/README.md) : vérifie, monte la version,
+# committe, tague et POUSSE ; la CI signe et crée la release.
+#
+#   make release-extension VERSION=0.4.0
+release-extension:
+	extension/scripts/release.sh "$(VERSION)"

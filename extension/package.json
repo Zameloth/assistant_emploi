@@ -10,9 +10,11 @@
     "build:firefox": "wxt build -b firefox",
     "build:chrome": "wxt build -b chrome",
     "zip:firefox": "wxt zip -b firefox",
+    "zip:chrome": "wxt zip -b chrome",
     "typecheck": "tsc --noEmit",
     "lint:firefox": "web-ext lint --source-dir .output/firefox-mv3 --self-hosted --warnings-as-errors",
     "test": "vitest run",
+    "verifier": "npm run format:check && npm run typecheck && npm test && npm run build && npm run lint:firefox",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

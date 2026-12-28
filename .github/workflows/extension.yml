@@ -17,6 +17,10 @@ defaults:
 
 jobs:
   verifications:
+    # Le commit de `make release-extension` est poussé avec son tag : le run du tag suffit.
+    if: >-
+      github.ref_type == 'tag' ||
+      !contains(github.event.head_commit.message, 'Release-Extension: ')
     runs-on: ubuntu-latest
     # Le `if` d'un job ne lit pas les secrets : leur présence passe par une sortie.
     outputs:
@@ -40,11 +44,8 @@ jobs:
           cache: npm
           cache-dependency-path: extension/package-lock.json
       - run: npm ci
-      - run: npm run format:check
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
-      - run: npm run lint:firefox
+      # Les mêmes vérifications que `make release-extension`.
+      - run: npm run verifier
       - uses: actions/upload-artifact@v4
         with:
           name: extension-non-signee
@@ -70,27 +71,38 @@ jobs:
       - run: npm ci
       # Le zip fait aussi le build, et l'archive des sources qu'AMO demande pour un code minifié.
       - run: npm run zip:firefox
+      - run: npm run zip:chrome
+      # Relançable : une version déjà envoyée à AMO est reprise, pas renvoyée.
       - name: Signature AMO, canal « unlisted »
         env:
           WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
           WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
-        run: >-
-          npx web-ext sign --channel unlisted --source-dir .output/firefox-mv3
-          --upload-source-code .output/*-sources.zip
+        run: node scripts/signer.ts .output/firefox-mv3 .output/*-sources.zip
       - uses: actions/upload-artifact@v4
         with:
           name: extension-signee
           path: extension/web-ext-artifacts/*.xpi
           if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extension-chrome
+          path: extension/.output/*-chrome.zip
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
 
-  # À part de la signature : AMO refuse de signer deux fois une version, ce job peut être relancé.
+  # À part de la signature : seul ce job peut écrire dans le dépôt, et il se relance sans elle.
   publication:
     needs: signature
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      # Tout l'historique : les notes listent les commits depuis le tag précédent.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -98,14 +110,22 @@ jobs:
         with:
           name: extension-signee
           path: extension/signe
-      - name: Release avec le .xpi et updates.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: extension-chrome
+          path: extension/chrome
+      - name: Release avec le .xpi, updates.json et le zip Chrome
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           xpi="assistant-emploi-${GITHUB_REF_NAME#extension-v}.xpi"
           mv signe/*.xpi "$xpi"
+          zip_chrome="${xpi%.xpi}-chrome.zip"
+          mv chrome/*.zip "$zip_chrome"
           unzip -p "$xpi" manifest.json > manifest.json
           adresse="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$xpi"
           node scripts/mises-a-jour.ts manifest.json "$xpi" "$adresse" > updates.json
-          gh release create "$GITHUB_REF_NAME" "$xpi" updates.json --verify-tag --latest \
-            --title "Extension ${GITHUB_REF_NAME#extension-v}" --notes "Extension Firefox signée."
+          scripts/notes.sh "$GITHUB_REF_NAME" > notes.md
+          gh release create "$GITHUB_REF_NAME" "$xpi" updates.json "$zip_chrome" \
+            --verify-tag --latest \
+            --title "Extension ${GITHUB_REF_NAME#extension-v}" --notes-file notes.md
