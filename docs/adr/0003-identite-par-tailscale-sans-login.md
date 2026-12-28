@@ -34,3 +34,12 @@ Décidé à la contre-revue de sécurité de [#73](https://github.com/Zameloth/a
 - Un refus pour source non fiable alors que l'en-tête est présent, donc une tentative de forge, est journalisé en warning avec l'IP source et le chemin, jamais l'en-tête.
 - Sur aspire, les containers du Projet perdent `NET_RAW` et tournent en `no-new-privileges` : un container compromis ne peut pas usurper la passerelle par ARP spoofing.
 - Reste cru : un processus de l'hôte qui joint `127.0.0.1:8444`. self-host n'a aucun container en `network_mode: host` ; ceux qui ont le socket Docker (Portainer, cAdvisor) valent déjà root sur l'hôte.
+
+## Amendement du 2026-12-28 : l'origine de l'extension est acceptée
+
+L'extension navigateur ([ADR 0006](0006-extension-navigateur-remplace-neko.md)) appelle l'API depuis sa propre origine : ses gestes ne sont pas `same-origin`, et le contrôle CSRF les refuserait.
+
+- En plus de `same-origin`, l'API accepte une requête non-GET dont l'`Origin` est celle de l'extension (`moz-extension://<UUID>` ou `chrome-extension://<ID>`).
+- L'origine est comparée **en entier** à une valeur configurée, jamais au seul schéma : accepter tout `moz-extension://` ouvrirait l'API à n'importe quelle extension installée. Firefox tire l'UUID au hasard pour chaque instance du navigateur ([MDN](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/web_accessible_resources)) : la valeur se règle donc par installation. Sans valeur configurée, aucune extension n'est acceptée (échec fermé).
+- Le reste ne change pas : `Tailscale-User-Login` et `SOURCES_IDENTITE` sont toujours exigés, un corps doit être en `application/json`, et aucune autre origine n'est admise.
+- Les en-têtes réellement envoyés (`Origin`, `Sec-Fetch-Site`) et le besoin éventuel d'une réponse CORS pour cette seule origine sont à relever dans [#123](https://github.com/Zameloth/assistant_emploi/issues/123).
