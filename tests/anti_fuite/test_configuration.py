@@ -39,7 +39,12 @@ def test_la_signature_amo_est_sautee_sans_secrets_et_reservee_aux_tags():
     assert signature["needs"] == "verifications"
     assert "startsWith(github.ref, 'refs/tags/extension-v')" in signature["if"]
     assert "needs.verifications.outputs.amo == 'true'" in signature["if"]
-    assert "secrets.AMO_JWT_ISSUER != ''" in jobs["verifications"]["outputs"]["amo"]
+    presence = next(e for e in jobs["verifications"]["steps"] if e.get("id") == "amo")
+    assert jobs["verifications"]["outputs"]["amo"] == "${{ steps.amo.outputs.present }}"
+    assert set(presence["env"].values()) == {
+        "${{ secrets.AMO_JWT_ISSUER }}",
+        "${{ secrets.AMO_JWT_SECRET }}",
+    }
 
 
 def test_gitleaks_tourne_en_ci_sur_tout_lhistorique():

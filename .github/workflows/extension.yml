@@ -19,8 +19,19 @@ jobs:
     runs-on: ubuntu-latest
     # Le `if` d'un job ne lit pas les secrets : leur présence passe par une sortie.
     outputs:
-      amo: ${{ secrets.AMO_JWT_ISSUER != '' && secrets.AMO_JWT_SECRET != '' }}
+      amo: ${{ steps.amo.outputs.present }}
     steps:
+      - name: Présence des secrets AMO
+        id: amo
+        working-directory: .
+        env:
+          ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          echo "AMO_JWT_ISSUER : ${ISSUER:+présent}"
+          echo "AMO_JWT_SECRET : ${SECRET:+présent}"
+          if [ -n "$ISSUER" ] && [ -n "$SECRET" ]; then present=true; else present=false; fi
+          echo "present=$present" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
