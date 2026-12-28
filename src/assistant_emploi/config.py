@@ -1,5 +1,6 @@
 import datetime as dt
 import logging
+import re
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -10,6 +11,11 @@ logger = logging.getLogger(__name__)
 
 # `SOURCES_IDENTITE=*` : toute source, IPv4 et IPv6.
 TOUTE_SOURCE = ["0.0.0.0/0", "::/0"]
+
+# L'origine d'une extension : un UUID tiré par Firefox, l'identifiant de l'extension sous Chrome.
+ORIGINE_EXTENSION = re.compile(
+    r"moz-extension://[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|chrome-extension://[a-p]{32}"
+)
 
 
 def chemin_dist_par_defaut() -> Path:
@@ -50,8 +56,11 @@ class Settings(BaseSettings):
     auth_mode: Literal["tailscale", "dev", "demo"] = "tailscale"
     tailscale_login: str | None = None
     # Origine publique vue par le navigateur (ex. `https://aspire.example.ts.net:8444`), pour le
-    # repli CSRF sur `Origin` derrière `tailscale serve` (uvicorn y voit `http`).
+    # contrôle CSRF de `Origin` derrière `tailscale serve` (uvicorn y voit `http`).
     public_origin: str | None = None
+    # Origines exactes de l'extension navigateur (séparées par des virgules, une par navigateur),
+    # acceptées en plus de celle de l'app. Vide : aucune extension. Illisible : démarrage refusé.
+    origines_extension: Annotated[list[str], NoDecode] = []
     # IP ou réseaux (séparés par des virgules) d'où l'en-tête d'identité est cru : sur aspire, la
     # passerelle du réseau du Projet, par où arrive le port publié que sert `tailscale serve`
     # (fixée dans compose.aspire.yml). `*` : toute source (essais locaux). Vide en mode
@@ -219,11 +228,19 @@ class Settings(BaseSettings):
             return [r for e in entrees for r in (TOUTE_SOURCE if e == "*" else [e])]
         return valeur
 
-    @field_validator("messagerie_expediteurs_ecartes", mode="before")
+    @field_validator("messagerie_expediteurs_ecartes", "origines_extension", mode="before")
     @classmethod
-    def _expediteurs_en_liste(cls, valeur: object) -> object:
+    def _virgules_en_liste(cls, valeur: object) -> object:
         if isinstance(valeur, str):
             return [e.strip() for e in valeur.split(",") if e.strip()]
+        return valeur
+
+    @field_validator("origines_extension")
+    @classmethod
+    def _origines_d_extension_exactes(cls, valeur: list[str]) -> list[str]:
+        for origine in valeur:
+            if not ORIGINE_EXTENSION.fullmatch(origine):
+                raise ValueError(f"{origine!r} n'est pas l'origine complète d'une extension")
         return valeur
 
     @field_validator("llm_cassettes", mode="before")

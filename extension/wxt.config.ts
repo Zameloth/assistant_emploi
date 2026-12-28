@@ -1,5 +1,8 @@
 import { defineConfig } from "wxt";
+import { HOTES_LOCAUX } from "./src/hotes-locaux";
 import { MOTIFS_LISTE_BLANCHE } from "./src/liste-blanche";
+
+const CADRES_LOCAUX = HOTES_LOCAUX.map((hote) => `http://${hote}:*`).join(" ");
 
 export default defineConfig({
   manifestVersion: 3,
@@ -10,6 +13,11 @@ export default defineConfig({
     description: "Le panneau de l'Assistant emploi, à côté du formulaire de candidature.",
     permissions: ["activeTab", "scripting", "tabs", "storage"],
     optional_host_permissions: MOTIFS_LISTE_BLANCHE,
+    action: { default_title: "Ouvrir l'Assistant emploi" },
+    // La politique par défaut de Firefox passerait en https l'app servie sur ce poste.
+    content_security_policy: {
+      extension_pages: `script-src 'self'; object-src 'self'; frame-src https: ${CADRES_LOCAUX}`,
+    },
     ...(browser === "firefox" && {
       browser_specific_settings: {
         gecko: {

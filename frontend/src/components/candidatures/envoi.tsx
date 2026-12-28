@@ -4,6 +4,8 @@ import { type FormEvent, useState } from "react";
 import { Download, ExternalLink, MonitorSmartphone, Share, X } from "lucide-react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
+import { type Pont, usePont } from "@/lib/pont";
+import { MessageDErreur } from "./actions";
 import { LIBELLES_ETAT } from "./libelles";
 import { VueLaterale } from "./vue-laterale";
 import {
@@ -141,11 +143,32 @@ function OuvrirDansLeNavigateurSupervise({ dossier }: { dossier: string }) {
   );
 }
 
+/** « Ouvrir l'Offre » dans le panneau de l'extension (#125) : l'onglet de la Candidature s'ouvre à
+ * côté, ou revient devant s'il est encore ouvert. */
+function OuvrirDansUnOnglet({ dossier, url, pont }: { dossier: string; url: string; pont: Pont }) {
+  const ouvrir = useMutation({ mutationFn: () => pont.ouvrir(dossier, url) });
+  return (
+    <div className="mt-4 flex flex-col gap-1">
+      <button
+        type="button"
+        className="flex items-center justify-center gap-2 rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+        disabled={ouvrir.isPending}
+        onClick={() => ouvrir.mutate()}
+      >
+        <ExternalLink className="size-4" aria-hidden />
+        Ouvrir l'Offre
+      </button>
+      <MessageDErreur message={ouvrir.error?.message ?? null} />
+    </div>
+  );
+}
+
 /** « Je l'ai envoyé » : la Candidature passe à « envoyée », datée du jour, avec la Source
  * utilisée (pré-remplie) ; le Dépôt y ajoute la Variante CV. */
 function JeLAiEnvoye({ dossier, sourceSuggeree }: { dossier: string; sourceSuggeree: string }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const pont = usePont();
   const [source, setSource] = useState(sourceSuggeree);
   const [erreur, setErreur] = useState<string | null>(null);
   const envoyer = useMutation({
@@ -161,15 +184,19 @@ function JeLAiEnvoye({ dossier, sourceSuggeree }: { dossier: string; sourceSugge
     },
     onMutate: () => setErreur(null),
     onSuccess: async () => {
+      pont?.fermer(dossier);
       await queryClient.invalidateQueries({ queryKey: ["candidatures"] });
       await queryClient.invalidateQueries({ queryKey: ["envoi", dossier] });
-      await navigate({ to: "/candidatures", search: { dossier } });
     },
     onError: (e: Error) => setErreur(e.message),
   });
   const soumettre = (e: FormEvent) => {
     e.preventDefault();
-    if (source.trim()) envoyer.mutate(source.trim());
+    if (!source.trim()) return;
+    envoyer.mutate(source.trim(), {
+      // Sauté si la vue a déjà changé de Candidature : on ne quitte pas la nouvelle.
+      onSuccess: () => void navigate({ to: "/candidatures", search: { dossier } }),
+    });
   };
   return (
     <form aria-label="Je l'ai envoyé" onSubmit={soumettre} className="mt-6 flex flex-col gap-2">
@@ -208,6 +235,7 @@ export function Envoi({ dossier, surPc }: { dossier: string; surPc: boolean }) {
         .data ?? null,
   });
   const e = lu.data;
+  const pont = usePont();
   // Les Questions et les prétentions, lues en base : seulement si l'assistant a le Dossier.
   const f = useFormulaire(dossier, e?.questions_indisponibles === null).data;
   return (
@@ -233,19 +261,25 @@ export function Envoi({ dossier, surPc }: { dossier: string; surPc: boolean }) {
           <X className="size-5" aria-hidden />
         </Link>
       </div>
-      {e?.url && (
-        <a
-          href={e.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="mt-4 flex items-center justify-center gap-2 rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground hover:bg-primary/90"
-        >
-          <ExternalLink className="size-4" aria-hidden />
-          Ouvrir l'Offre
-        </a>
+      {pont ? (
+        e?.url && <OuvrirDansUnOnglet dossier={dossier} url={e.url} pont={pont} />
+      ) : (
+        <>
+          {e?.url && (
+            <a
+              href={e.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-4 flex items-center justify-center gap-2 rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground hover:bg-primary/90"
+            >
+              <ExternalLink className="size-4" aria-hidden />
+              Ouvrir l'Offre
+            </a>
+          )}
+          {e?.url && <OuvrirDansLeNavigateurSupervise dossier={dossier} />}
+          {f?.ouvert && <PreRemplir dossier={dossier} pre={f.pre_remplissage} />}
+        </>
       )}
-      {e?.url && <OuvrirDansLeNavigateurSupervise dossier={dossier} />}
-      {f?.ouvert && <PreRemplir dossier={dossier} pre={f.pre_remplissage} />}
       {e && <PdfsAJoindre dossier={dossier} pdfs={e.pdfs} />}
       {e && (
         <>

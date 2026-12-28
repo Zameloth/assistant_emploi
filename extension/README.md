@@ -7,7 +7,12 @@ Le panneau de l'Assistant emploi dans Firefox et Chrome ([ADR 0006](../docs/adr/
 - `npm run build` : les deux builds, dans `.output/firefox-mv3` et `.output/chrome-mv3`. Sous Chrome : `chrome://extensions`, mode développeur, « Charger l'extension non empaquetée », puis choisir `.output/chrome-mv3`.
 - `npm test`, `npm run typecheck`, `npm run format:check`, et `npm run lint:firefox` (après un build).
 
-L'adresse de l'app sur le tailnet se règle dans la page d'options.
+## Réglages
+
+1. Dans la page d'options, l'adresse de l'app sur le tailnet.
+2. Côté app, `ORIGINES_EXTENSION` (`.env`) : l'origine que la page d'options affiche, une par navigateur, séparées par des virgules. Firefox la tire au hasard à chaque installation : elle change après une désinstallation, ou avec le profil jetable de `dev:firefox`. Sans elle, le panneau affiche l'app mais ne suit pas les onglets, et le dit.
+
+L'icône de l'extension ouvre le panneau.
 
 ## Règles vérifiées par les tests
 
@@ -15,7 +20,7 @@ L'adresse de l'app sur le tailnet se règle dans la page d'options.
 
 La liste blanche d'écriture est dans `src/liste-blanche.ts`, seule source pour le manifest et pour le code d'injection. `tests/test_extension_liste_blanche.py`, à la racine, vérifie son accord avec `reconnaitre_ats`.
 
-L'ADR 0006 prévoit aussi une permission d'hôte optionnelle sur l'app, pour les appels directs de l'extension. Elle n'est pas encore déclarée, et les tests la refuseraient : la règle est à élargir quand le pont avec l'app en aura besoin ([#125](https://github.com/Zameloth/assistant_emploi/issues/125)).
+L'ADR 0006 prévoit aussi une permission d'hôte optionnelle sur l'app, pour les appels directs de l'extension. Elle n'est pas déclarée, et les tests la refuseraient : le panneau n'appelle pas l'API, il passe par la SPA ([#125](https://github.com/Zameloth/assistant_emploi/issues/125)). La règle est à élargir au premier appel direct.
 
 ## Signature (Firefox)
 

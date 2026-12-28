@@ -1758,6 +1758,8 @@ export interface components {
         };
         /** NavigateurSupervise */
         NavigateurSupervise: {
+            /** Origines Extension */
+            origines_extension: string[];
             /** Url */
             url: string | null;
         };

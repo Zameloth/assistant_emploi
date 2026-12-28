@@ -4,6 +4,8 @@ import { Copy, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
+import { useNavigateur } from "@/lib/navigateur";
+import { usePont } from "@/lib/pont";
 import { cn } from "@/lib/utils";
 import { ChecksDuRapport, LigneDeSignalement } from "./verification";
 import { VueLaterale } from "./vue-laterale";
@@ -625,11 +627,16 @@ export function QuestionsDeFormulaire({
   /** Montre « Pré-remplir » à côté de « Lire cette page » (la vue Envoi le met ailleurs). */
   preRemplir?: boolean;
 }) {
+  // « Lire cette page » et « Pré-remplir » agissent sur Neko, pas sur l'onglet du panneau de
+  // l'extension : ils y arrivent avec #126 et #127.
+  const surNeko = usePont() === null;
   return (
     <section aria-label="Questions de formulaire" className="mt-4">
       <h3 className="text-sm font-semibold">Questions de formulaire</h3>
-      {f.ouvert && <LireCettePage dossier={dossier} lecture={f.lecture_page} />}
-      {f.ouvert && preRemplir && <PreRemplir dossier={dossier} pre={f.pre_remplissage} />}
+      {f.ouvert && surNeko && <LireCettePage dossier={dossier} lecture={f.lecture_page} />}
+      {f.ouvert && surNeko && preRemplir && (
+        <PreRemplir dossier={dossier} pre={f.pre_remplissage} />
+      )}
       {!f.ouvert && (
         <p className="mt-1 text-sm text-muted-foreground">
           La Candidature a atteint son Issue : la liste est close.
@@ -654,24 +661,16 @@ export function QuestionsDeFormulaire({
   );
 }
 
-/** L'adresse de Neko (`NEKO_URL`), lue sur PC seulement : l'écran partagé n'existe pas sur
- * téléphone, où Neko s'ouvre dans son propre onglet. */
-function useNavigateurSupervise(surPc: boolean) {
-  return useQuery({
-    queryKey: ["navigateur"],
-    enabled: surPc,
-    staleTime: Number.POSITIVE_INFINITY,
-    queryFn: async () => (await api.GET("/api/navigateur")).data?.url ?? null,
-  });
-}
-
 /** Ce qu'il faut pour remplir le formulaire de l'Offre : latéral sur PC, plein écran sur
  * téléphone. Sur PC, avec Neko configuré, un écran partagé : Neko dans une iframe, le Dossier
  * à côté. */
 export function Formulaire({ dossier, surPc }: { dossier: string; surPc: boolean }) {
-  const neko = useNavigateurSupervise(surPc).data;
+  // Neko n'a sa place ni sur téléphone, où il s'ouvre dans son propre onglet, ni dans le panneau de
+  // l'extension.
+  const nekoPossible = usePont() === null && surPc;
+  const neko = useNavigateur(nekoPossible).data?.url;
   const vue = <VueFormulaire dossier={dossier} surPc={surPc} />;
-  if (!surPc || !neko) return vue;
+  if (!nekoPossible || !neko) return vue;
   return (
     <div className="fixed inset-0 z-50 flex bg-background">
       <iframe

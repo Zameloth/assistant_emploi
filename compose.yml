@@ -95,8 +95,11 @@ services:
       AUTH_MODE: ${AUTH_MODE:-tailscale}
       TAILSCALE_LOGIN: ${TAILSCALE_LOGIN:-}
       # Origine vue par le navigateur derrière `tailscale serve` (ex. https://aspire.example.ts.net:8444),
-      # pour le repli CSRF sur `Origin`. Vide : `scheme://host` de la requête.
+      # pour le contrôle CSRF de `Origin`. Vide : `scheme://host` de la requête.
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+      # Origines exactes de l'extension navigateur (`moz-extension://…`, `chrome-extension://…`),
+      # lues dans sa page d'options. Vide : aucune extension n'est acceptée.
+      ORIGINES_EXTENSION: ${ORIGINES_EXTENSION:-}
       # Interface de neko vue par le navigateur (ex. https://aspire.example.ts.net:8445), ouverte
       # dans l'écran partagé du formulaire sur PC (#65). Vide : pas d'écran partagé.
       NEKO_URL: ${NEKO_URL:-}

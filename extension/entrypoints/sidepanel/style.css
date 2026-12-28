@@ -1,0 +1,35 @@
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  margin: 0;
+  font:
+    14px system-ui,
+    sans-serif;
+}
+
+[role="status"] {
+  margin: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+[role="status"]:empty {
+  display: none;
+}
+
+main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+button {
+  align-self: flex-start;
+  margin: 0 0.75rem;
+}
+
+iframe {
+  flex: 1;
+  border: 0;
+}

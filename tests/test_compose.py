@@ -48,6 +48,7 @@ def test_web_recoit_le_mode_dauth_le_login_et_lorigine_publique():
     assert env["AUTH_MODE"] == "${AUTH_MODE:-tailscale}"
     assert "TAILSCALE_LOGIN" in env
     assert "PUBLIC_ORIGIN" in env
+    assert env["ORIGINES_EXTENSION"] == "${ORIGINES_EXTENSION:-}"
     assert "DATABASE_URL" in env
 
 
@@ -55,7 +56,9 @@ def test_worker_et_migrate_ne_recoivent_aucune_variable_dauth():
     for nom in ("worker", "migrate"):
         env = _services()[nom]["environment"]
 
-        assert not {"AUTH_MODE", "TAILSCALE_LOGIN", "PUBLIC_ORIGIN"} & set(env), nom
+        assert not {"AUTH_MODE", "TAILSCALE_LOGIN", "PUBLIC_ORIGIN", "ORIGINES_EXTENSION"} & set(
+            env
+        ), nom
         assert "DATABASE_URL" in env
 
 

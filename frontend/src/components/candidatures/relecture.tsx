@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "@/api/client";
 import type { components, paths } from "@/api/schema";
+import { usePont } from "@/lib/pont";
 import { cn } from "@/lib/utils";
 import { BOUTON, BOUTON_PRINCIPAL, MessageDErreur, useAction } from "./actions";
 import { PropositionDeFaitNouveau } from "./fait-nouveau";
@@ -647,14 +648,20 @@ function Propositions({ relecture, modifiable }: { relecture: RelectureLue; modi
 function Actions({ relecture }: { relecture: RelectureLue }) {
   const dossier = relecture.dossier;
   const navigate = useNavigate();
+  const pont = usePont();
   const [confirmerAbandon, setConfirmerAbandon] = useState(false);
   const retour = () => navigate({ to: "/candidatures", search: { dossier } });
   const prete = useAction(dossier, () =>
     api.POST("/api/candidatures/{dossier}/prete", { params: { path: { dossier } } }),
   );
-  const abandon = useAction(dossier, () =>
-    api.POST("/api/candidatures/{dossier}/abandon", { params: { path: { dossier } } }),
-  );
+  const abandon = useAction(dossier, async () => {
+    const resultat = await api.POST("/api/candidatures/{dossier}/abandon", {
+      params: { path: { dossier } },
+    });
+    // Ici, et non dans `onSuccess` de `mutate`, sauté si la vue a déjà changé de Candidature.
+    if (resultat.response.ok) pont?.fermer(dossier);
+    return resultat;
+  });
   const verification = useAction(dossier, () =>
     api.POST("/api/candidatures/{dossier}/verification", { params: { path: { dossier } } }),
   );

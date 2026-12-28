@@ -31,6 +31,14 @@ describe("la page d'options", () => {
     expect(await lireAdresseApp()).toBeNull();
   });
 
+  it("montre l'origine de l'extension, à recopier dans la configuration de l'app", async () => {
+    await ouvrirOptions();
+
+    expect(document.querySelector("#origine-extension")!.textContent).toBe(
+      fakeBrowser.runtime.getURL("/" as never).replace(/\/$/, ""),
+    );
+  });
+
   it.each([
     ["https://assistant.exemple.ts.net", "https://assistant.exemple.ts.net"],
     ["  https://assistant.exemple.ts.net/candidatures?x=1 ", "https://assistant.exemple.ts.net"],

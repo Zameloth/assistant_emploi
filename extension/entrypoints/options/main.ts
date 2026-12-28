@@ -1,8 +1,11 @@
 import { enregistrerAdresseApp, lireAdresseApp } from "../../src/adresse-app";
+import { origineDeLExtension } from "../../src/origine-extension";
 
 const formulaire = document.querySelector<HTMLFormElement>("form")!;
 const champ = document.querySelector<HTMLInputElement>("#adresse-app")!;
 const etat = document.querySelector<HTMLElement>("[role=status]")!;
+
+document.querySelector("#origine-extension")!.textContent = origineDeLExtension();
 
 formulaire.addEventListener("submit", async (evenement) => {
   evenement.preventDefault();

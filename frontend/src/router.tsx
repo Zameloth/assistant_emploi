@@ -11,6 +11,7 @@ import { MotionConfig, motion } from "motion/react";
 import { cn } from "@/lib/utils";
 import { Onglets, QUERY_PC } from "@/components/onglets";
 import { useMediaQuery } from "@/hooks/use-media-query";
+import { AvecPont } from "@/lib/pont";
 import { PageReglages } from "@/pages/reglages";
 import {
   PageAConfirmer,
@@ -50,7 +51,13 @@ function Coquille() {
 const VUES_CANDIDATURE = ["relecture", "formulaire", "envoi"] as const;
 type VueCandidature = (typeof VUES_CANDIDATURE)[number];
 
-const racine = createRootRoute({ component: Coquille });
+const racine = createRootRoute({
+  component: () => (
+    <AvecPont>
+      <Coquille />
+    </AvecPont>
+  ),
+});
 
 const accueil = createRoute({
   getParentRoute: () => racine,

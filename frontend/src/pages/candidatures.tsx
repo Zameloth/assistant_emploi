@@ -223,15 +223,17 @@ export function PageCandidatures() {
           })}
         </div>
       </section>
+      {/* `key` : le panneau de l'extension passe d'une Candidature à l'autre sans quitter la vue ;
+          ni saisie ni geste en cours ne doit passer de l'une à l'autre. */}
       {dossier &&
         (vue === "relecture" ? (
-          <Relecture dossier={dossier} surPc={surPc} />
+          <Relecture key={dossier} dossier={dossier} surPc={surPc} />
         ) : vue === "formulaire" ? (
-          <Formulaire dossier={dossier} surPc={surPc} />
+          <Formulaire key={dossier} dossier={dossier} surPc={surPc} />
         ) : vue === "envoi" ? (
-          <Envoi dossier={dossier} surPc={surPc} />
+          <Envoi key={dossier} dossier={dossier} surPc={surPc} />
         ) : (
-          <Panneau dossier={dossier} surPc={surPc} />
+          <Panneau key={dossier} dossier={dossier} surPc={surPc} />
         ))}
     </div>
   );

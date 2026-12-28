@@ -1,8 +1,8 @@
 /** L'adresse de l'app sur le tailnet, réglée dans la page d'options et gardée dans `storage`. */
 import { browser } from "wxt/browser";
+import { HOTES_LOCAUX } from "./hotes-locaux";
 
 const CLE = "adresseApp";
-const HOTES_LOCAUX = ["localhost", "127.0.0.1"];
 
 /** L'origine de l'adresse saisie ; `null` si elle ne peut pas être celle de l'app : `https`
  * (`tailscale serve`), ou `http` sur ce poste pour le développement. */

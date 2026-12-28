@@ -186,6 +186,96 @@ def test_avec_public_origin_lorigine_du_host_nest_plus_acceptee():
     assert _post(client, headers={"Origin": "http://testserver"}).status_code == 403
 
 
+# L'extension navigateur (amendement de l'ADR 0003) : ses origines exactes, une par navigateur.
+FIREFOX = "moz-extension://3f1c2b7a-5d4e-4c3b-9a8f-0123456789ab"
+CHROME = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
+AUTRE_FIREFOX = "moz-extension://00000000-5d4e-4c3b-9a8f-0123456789ab"
+AUTRE_CHROME = "chrome-extension://ponmlkjihgfedcbaponmlkjihgfedcba"
+
+
+def _avec_extension(**config) -> TestClient:
+    return _client(tailscale_login=LOGIN, origines_extension=f"{FIREFOX}, {CHROME}", **config)
+
+
+# Avec la permission d'hôte sur l'app, Firefox dit `same-origin` et Chrome `none` (#123).
+@pytest.mark.parametrize(("origine", "site"), [(FIREFOX, "same-origin"), (CHROME, "none")])
+def test_un_geste_de_l_extension_configuree_est_accepte(origine, site):
+    reponse = _post(_avec_extension(), headers={"Origin": origine, "Sec-Fetch-Site": site})
+
+    assert reponse.status_code == 202
+
+
+@pytest.mark.parametrize(
+    ("origine", "site"),
+    [
+        (AUTRE_FIREFOX, "same-origin"),
+        (AUTRE_CHROME, "none"),
+        (AUTRE_CHROME, "same-origin"),
+        ("https://evil.example.test", "same-origin"),
+        ("null", "same-origin"),
+        (FIREFOX, "cross-site"),  # sans la permission d'hôte
+        (FIREFOX.upper(), "same-origin"),
+        (FIREFOX + ".evil.example.test", "same-origin"),
+    ],
+)
+def test_un_geste_d_une_autre_origine_est_refuse(origine, site):
+    reponse = _post(_avec_extension(), headers={"Origin": origine, "Sec-Fetch-Site": site})
+
+    assert reponse.status_code == 403
+
+
+@pytest.mark.parametrize(("origine", "site"), [(FIREFOX, "same-origin"), (CHROME, "none")])
+def test_sans_origine_configuree_aucune_extension_n_est_acceptee(origine, site):
+    reponse = _post(_strict(), headers={"Origin": origine, "Sec-Fetch-Site": site})
+
+    assert reponse.status_code == 403
+
+
+def test_l_extension_ne_dispense_pas_de_l_identite():
+    reponse = _avec_extension().post(
+        "/api/travaux/demo",
+        json={"nom": "Persona"},
+        headers={"Origin": FIREFOX, "Sec-Fetch-Site": "same-origin"},
+    )
+
+    assert reponse.status_code == 403
+
+
+def test_l_extension_ne_dispense_pas_du_json():
+    reponse = _avec_extension().post(
+        "/api/travaux/demo",
+        data={"nom": "Persona"},
+        headers={**AUTH, "Origin": FIREFOX, "Sec-Fetch-Site": "same-origin"},
+    )
+
+    assert reponse.status_code == 415
+
+
+def test_un_geste_de_la_spa_porte_l_origine_de_l_app():
+    entetes = {"Origin": ORIGINE_PUBLIQUE, "Sec-Fetch-Site": "same-origin"}
+
+    assert (
+        _post(_avec_extension(public_origin=ORIGINE_PUBLIQUE), headers=entetes).status_code == 202
+    )
+
+
+@pytest.mark.parametrize("origine", ["http://testserver", "https://testserver"])
+def test_sans_public_origin_same_origin_compare_l_hote(origine):
+    """Derrière un proxy TLS, uvicorn voit `http` : `same-origin` atteste déjà du schéma."""
+    entetes = {"Origin": origine, "Sec-Fetch-Site": "same-origin"}
+
+    assert _post(_strict(), headers=entetes).status_code == 202
+
+
+@pytest.mark.parametrize(
+    "valeur",
+    ["moz-extension://", "moz-extension://*", "https://evil.example.test", FIREFOX + "/x", "*"],
+)
+def test_une_origine_d_extension_illisible_empeche_le_demarrage(valeur):
+    with pytest.raises(ValueError, match="origines_extension"):
+        _client(tailscale_login=LOGIN, origines_extension=valeur)
+
+
 def test_post_daction_sans_corps_passe_le_controle_de_type_mais_pas_le_csrf():
     client = _strict()
 

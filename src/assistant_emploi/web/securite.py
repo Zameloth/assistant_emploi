@@ -25,21 +25,42 @@ CHEMINS_EXEMPTES = frozenset({"/healthz", "/metrics"})
 CODE_WS_REFUSE = 1008  # « policy violation »
 
 
-def _meme_origine(scope: Scope, headers: Headers, origine_publique: str | None) -> bool:
-    """`Sec-Fetch-Site` fait foi ; sans lui (vieux navigateur, client non-navigateur), repli sur
-    la comparaison de `Origin` : avec `origine_publique` si elle est configurée (derrière
-    `tailscale serve`, le schéma vu par uvicorn est faux), sinon avec `scheme://host`.
-    Sans aucun des deux : refus."""
-    site = headers.get("sec-fetch-site")
-    if site is not None:
-        return site == "same-origin"
-    origine = headers.get("origin")
-    if origine is None:
-        return False
+def _origine_de_l_app(
+    origine: str, scope: Scope, headers: Headers, origine_publique: str | None, *, attestee: bool
+) -> bool:
+    """`Origin` est-elle celle de l'app : `origine_publique` si elle est configurée (derrière
+    `tailscale serve`, le schéma vu par uvicorn est faux), sinon `scheme://host`. Si le navigateur
+    l'a `attestee` (`same-origin`), seul l'hôte est comparé : le schéma est déjà vérifié."""
     if origine_publique:
         return origine == origine_publique
+    hote = headers.get("host")
+    if attestee:
+        return origine in (f"http://{hote}", f"https://{hote}")
     schema = {"ws": "http", "wss": "https"}.get(scope["scheme"], scope["scheme"])
-    return origine == f"{schema}://{headers.get('host')}"
+    return origine == f"{schema}://{hote}"
+
+
+def _origine_acceptee(
+    scope: Scope,
+    headers: Headers,
+    origine_publique: str | None,
+    origines_extension: frozenset[str],
+) -> bool:
+    """`Origin`, quand il est présent, est celui de l'app ou d'une extension configurée, et
+    `Sec-Fetch-Site`, quand il est présent, le confirme. `same-origin` seul ne suffit pas : sous
+    Firefox, toute extension qui a accès à l'app est vue ainsi (Chrome dit `none`). Sans aucun des
+    deux en-têtes : refus."""
+    site = headers.get("sec-fetch-site")
+    origine = headers.get("origin")
+    if origine in origines_extension:
+        return site in (None, "same-origin", "none")
+    if site not in (None, "same-origin"):
+        return False
+    if origine is None:
+        return site is not None
+    return _origine_de_l_app(
+        origine, scope, headers, origine_publique, attestee=site == "same-origin"
+    )
 
 
 def _a_un_corps(headers: Headers) -> bool:
@@ -59,6 +80,7 @@ class MiddlewareSecurite:
         self.dev = settings.auth_mode == "dev"
         self.login = settings.tailscale_login
         self.origine_publique = settings.public_origin
+        self.origines_extension = frozenset(settings.origines_extension)
         self.sources = settings.sources_identite
         # Un réseau /0 (`SOURCES_IDENTITE=*`) : tout pair, même sans IP (client de test, socket).
         self.toute_source = any(reseau.prefixlen == 0 for reseau in self.sources)
@@ -114,8 +136,8 @@ class MiddlewareSecurite:
                 return 403, "Accès refusé"
             scope.setdefault("state", {})["identite"] = identite
         est_ws = scope["type"] == "websocket"
-        if (est_ws or scope["method"] not in METHODES_SURES) and not _meme_origine(
-            scope, headers, self.origine_publique
+        if (est_ws or scope["method"] not in METHODES_SURES) and not _origine_acceptee(
+            scope, headers, self.origine_publique, self.origines_extension
         ):
             return 403, "Requête cross-site refusée"
         if (

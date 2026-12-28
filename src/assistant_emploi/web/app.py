@@ -92,6 +92,7 @@ def create_app(
     installer_securite(app, settings)
     app.state.depot = depot or client_depot(settings)
     app.state.neko_url = settings.neko_url
+    app.state.origines_extension = settings.origines_extension
     app.state.horloge = horloge or HorlogeReelle()
     app.state.job_queue = queue
     app.state.push = push or depuis_reglages(settings)

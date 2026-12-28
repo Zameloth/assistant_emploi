@@ -49,6 +49,18 @@ describe.each<Navigateur>(["firefox", "chrome"])("le manifest produit pour %s", 
     );
   });
 
+  it("a une icône, dont le clic ouvre le panneau depuis l'arrière-plan", () => {
+    expect(manifest.action).toBeDefined();
+    expect(manifest.background).toBeDefined();
+  });
+
+  it("n'affiche dans ses pages que des cadres https, ou l'app servie sur ce poste", () => {
+    expect(manifest.content_security_policy).toEqual({
+      extension_pages:
+        "script-src 'self'; object-src 'self'; frame-src https: http://localhost:* http://127.0.0.1:*",
+    });
+  });
+
   it("a un panneau latéral et une page d'options", () => {
     const panneau =
       navigateur === "firefox"

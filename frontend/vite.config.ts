@@ -22,7 +22,13 @@ export default defineConfig({
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   // En dev, l'API reste servie par FastAPI (même origine en production, donc pas de CORS).
   server: {
-    proxy: { "/api": "http://127.0.0.1:8000", "/healthz": "http://127.0.0.1:8000" },
+    // `changeOrigin: false` : l'API compare `Origin` à l'hôte demandé (ADR 0003).
+    proxy: Object.fromEntries(
+      ["/api", "/healthz"].map((chemin) => [
+        chemin,
+        { target: "http://127.0.0.1:8000", changeOrigin: false },
+      ]),
+    ),
   },
   test: {
     environment: "jsdom",

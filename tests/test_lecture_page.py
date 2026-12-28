@@ -246,7 +246,18 @@ def test_l_adresse_du_navigateur_supervise_est_donnee_a_l_ecran_partage(creer_ap
     reponse = TestClient(app).get("/api/navigateur")
 
     assert reponse.status_code == 200
-    assert reponse.json() == {"url": attendu}
+    assert reponse.json() == {"url": attendu, "origines_extension": []}
+
+
+def test_la_spa_recoit_les_origines_de_l_extension_a_qui_parler(creer_app):
+    from fastapi.testclient import TestClient
+
+    origine = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
+    app = creer_app(auth_mode="dev", origines_extension=origine)
+
+    reponse = TestClient(app).get("/api/navigateur")
+
+    assert reponse.json()["origines_extension"] == [origine]
 
 
 def test_le_tri_de_la_page_n_attend_pas_un_long_travail_de_la_file_par_defaut():
