@@ -8,6 +8,7 @@
 .ruff_cache
 docs
 tests
+extension
 frontend/node_modules
 frontend/dist
 frontend/test-results

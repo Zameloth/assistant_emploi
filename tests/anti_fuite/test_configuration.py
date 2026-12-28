@@ -23,6 +23,25 @@ def test_pre_commit_lance_le_hook_de_liste_interdite_et_gitleaks():
     assert {h["id"] for h in gitleaks[0]["hooks"]} == {"gitleaks"}
 
 
+def test_aucun_hook_n_ecarte_de_fichiers():
+    """Les hooks lisent tout le diff, donc `extension/` comme le reste."""
+    config = _yaml(".pre-commit-config.yaml")
+
+    filtres = {"files", "exclude", "types", "types_or", "exclude_types"}
+    assert not filtres & config.keys()
+    assert not any(filtres & hook.keys() for d in config["repos"] for hook in d["hooks"])
+
+
+def test_la_signature_amo_est_sautee_sans_secrets_et_reservee_aux_tags():
+    jobs = _yaml(".github/workflows/extension.yml")["jobs"]
+
+    signature = jobs["signature"]
+    assert signature["needs"] == "verifications"
+    assert "startsWith(github.ref, 'refs/tags/extension-v')" in signature["if"]
+    assert "needs.verifications.outputs.amo == 'true'" in signature["if"]
+    assert "secrets.AMO_JWT_ISSUER != ''" in jobs["verifications"]["outputs"]["amo"]
+
+
 def test_gitleaks_tourne_en_ci_sur_tout_lhistorique():
     jobs = _yaml(".github/workflows/ci.yml")["jobs"]
 

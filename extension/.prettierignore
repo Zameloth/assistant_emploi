@@ -1,0 +1,4 @@
+package-lock.json
+.output/
+.wxt/
+web-ext-artifacts/

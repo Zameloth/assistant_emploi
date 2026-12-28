@@ -1,0 +1,72 @@
+# L'extension navigateur (ADR 0006, #124) : vérifications à chaque push ; sur un tag
+# `extension-v<version>`, un .xpi signé par AMO en canal « unlisted ».
+name: Extension
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["extension-v*"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: extension
+
+jobs:
+  verifications:
+    runs-on: ubuntu-latest
+    # Le `if` d'un job ne lit pas les secrets : leur présence passe par une sortie.
+    outputs:
+      amo: ${{ secrets.AMO_JWT_ISSUER != '' && secrets.AMO_JWT_SECRET != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run lint:firefox
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extension-non-signee
+          path: extension/.output/*-mv3
+          include-hidden-files: true
+          if-no-files-found: error
+
+  # Sauté tant que les secrets AMO_JWT_ISSUER et AMO_JWT_SECRET n'existent pas.
+  signature:
+    needs: verifications
+    if: startsWith(github.ref, 'refs/tags/extension-v') && needs.verifications.outputs.amo == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+      - name: Le tag porte la version de package.json
+        run: test "$GITHUB_REF_NAME" = "extension-v$(node -p 'require("./package.json").version')"
+      - run: npm ci
+      # Le zip fait aussi le build, et l'archive des sources qu'AMO demande pour un code minifié.
+      - run: npm run zip:firefox
+      - name: Signature AMO, canal « unlisted »
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: >-
+          npx web-ext sign --channel unlisted --source-dir .output/firefox-mv3
+          --upload-source-code .output/*-sources.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extension-signee
+          path: extension/web-ext-artifacts/*.xpi
+          if-no-files-found: error

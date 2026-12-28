@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 NOM_ALLOWLIST = "allowlist.txt"
+DOSSIERS_GENERES = frozenset({"node_modules", ".output", ".wxt", "web-ext-artifacts"})
+"""Les dossiers non commités de `extension/`."""
 DOMAINES_PAR_DEFAUT = frozenset({"example.com", "example.org", "example.net"})
 MASQUES = frozenset({"redacted", "xxx", "xxxx", "masque"})
 
@@ -87,14 +89,17 @@ def textes_decodes(ligne: str) -> list[str]:
     return [t for c in dict.fromkeys(candidats) if (t := decoder_base64(c)) is not None]
 
 
-def scan_fixtures(dossier: Path) -> list[Trouvaille]:
-    """Trouvailles dans les fichiers texte de `dossier` (récursif) ; liste vide si tout est sain."""
+def scan_fixtures(dossier: Path, ignores: frozenset[str] = frozenset()) -> list[Trouvaille]:
+    """Trouvailles dans les fichiers texte de `dossier` (récursif, sauf les sous-dossiers nommés
+    dans `ignores`) ; liste vide si tout est sain."""
     if not dossier.is_dir():
         return []
     autorises = _domaines_autorises(dossier)
     trouvailles: list[Trouvaille] = []
     for chemin in sorted(dossier.rglob("*")):
         if not chemin.is_file() or (chemin.parent == dossier and chemin.name == NOM_ALLOWLIST):
+            continue
+        if ignores.intersection(chemin.relative_to(dossier).parts[:-1]):
             continue
         try:
             texte = chemin.read_text(encoding="utf-8")

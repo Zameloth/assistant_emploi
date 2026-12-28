@@ -53,6 +53,10 @@ Créer une migration après avoir modifié les modèles SQLAlchemy :
 uv run alembic revision --autogenerate -m "description"
 ```
 
+### Extension navigateur
+
+L'extension (ADR 0006) est un projet à part dans [`extension/`](extension/README.md) : développement, builds Firefox et Chrome, signature AMO.
+
 ## Déploiement
 
 L'assistant tourne sur aspire, Projet permanent `assistant-emploi` du Catalogue de `self-host`, le dépôt (privé) du homelab. Chaque commit sur `main` y est déployé par le timer de `self-host`, qui écrit le `.env` à la racine du clone (déchiffré depuis ses secrets sops) puis lance :
@@ -93,7 +97,7 @@ Chaque commit lance alors :
 - `liste-interdite` : génère depuis le Dépôt emploi (`DEPOT_EMPLOI_PATH`, par défaut `~/Documents/emploi`) la liste des noms et coordonnées de `profil.tex`, des entreprises (dossiers de `Candidatures/`, `INVENTAIRE.md`) et des contacts des `suivi.yaml`, puis refuse tout diff indexé qui en contient une entrée, sans tenir compte de la casse ni des accents. La liste est écrite dans `~/.cache/assistant-emploi/` (`ASSISTANT_EMPLOI_CACHE_DIR` pour changer le dossier), jamais dans le dépôt. Sans Dépôt emploi, le hook passe avec un avertissement : il ne protège alors pas.
 - `gitleaks` : détecte les secrets. Il tourne aussi en CI, sur tout l'historique.
 
-En CI, `tests/anti_fuite/` vérifie en plus `tests/fixtures/` : email hors allowlist (`example.com` ; domaines supplémentaires, un par ligne, dans `tests/fixtures/allowlist.txt`), numéro de téléphone, paramètre d'URL de type jeton (`token=`, `sig=`, etc.).
+En CI, `tests/anti_fuite/` vérifie en plus `tests/fixtures/` et `extension/` : email hors allowlist (`example.com` ; domaines supplémentaires, un par ligne, dans `tests/fixtures/allowlist.txt`), numéro de téléphone, paramètre d'URL de type jeton (`token=`, `sig=`, etc.).
 
 ## Licence
 

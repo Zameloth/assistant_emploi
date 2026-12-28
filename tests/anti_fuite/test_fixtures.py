@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from assistant_emploi.anti_fuite.fixtures import scan_fixtures
+from assistant_emploi.anti_fuite.fixtures import DOSSIERS_GENERES, scan_fixtures
 
 RACINE = Path(__file__).resolve().parents[2]
 
@@ -14,6 +14,23 @@ def _ecrire(dossier, contenu, nom="alerte.eml"):
 
 def test_fixtures_du_depot_sont_propres():
     assert scan_fixtures(RACINE / "tests" / "fixtures") == []
+
+
+def test_l_extension_est_propre():
+    dossier = RACINE / "extension"
+
+    assert (dossier / "package.json").is_file()
+    assert scan_fixtures(dossier, ignores=DOSSIERS_GENERES) == []
+
+
+def test_ignore_les_dossiers_generes_mais_pas_les_autres(tmp_path):
+    for dossier in ("node_modules/paquet", "src/node", ".output"):
+        (tmp_path / dossier).mkdir(parents=True)
+        _ecrire(tmp_path / dossier, "x@gmail.com\n", nom="a.ts")
+
+    trouvailles = scan_fixtures(tmp_path, ignores=DOSSIERS_GENERES)
+
+    assert [t.fichier for t in trouvailles] == ["src/node/a.ts"]
 
 
 def test_dossier_absent_ou_vide_est_propre(tmp_path):

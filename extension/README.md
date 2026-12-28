@@ -1,0 +1,22 @@
+# Extension navigateur
+
+Le panneau de l'Assistant emploi dans Firefox et Chrome ([ADR 0006](../docs/adr/0006-extension-navigateur-remplace-neko.md)). WXT et TypeScript, manifest V3, Node 24 ou plus.
+
+- `npm ci`, une fois.
+- `npm run dev:firefox` : build, puis `web-ext run` ouvre Firefox avec l'extension, dans un profil jetable.
+- `npm run build` : les deux builds, dans `.output/firefox-mv3` et `.output/chrome-mv3`. Sous Chrome : `chrome://extensions`, mode développeur, « Charger l'extension non empaquetée », puis choisir `.output/chrome-mv3`.
+- `npm test`, `npm run typecheck`, `npm run format:check`, et `npm run lint:firefox` (après un build).
+
+L'adresse de l'app sur le tailnet se règle dans la page d'options.
+
+## Règles vérifiées par les tests
+
+`tests/manifest.test.ts` construit les deux manifests et applique `tests/regles-manifest.ts` : ni `web_accessible_resources`, ni `content_scripts` ; permissions limitées à `activeTab`, `scripting`, `tabs` et `storage` (et `sidePanel` sous Chrome, qui l'exige pour le panneau) ; hôtes tous optionnels et tirés de la liste blanche.
+
+La liste blanche d'écriture est dans `src/liste-blanche.ts`, seule source pour le manifest et pour le code d'injection. `tests/test_extension_liste_blanche.py`, à la racine, vérifie son accord avec `reconnaitre_ats`.
+
+## Signature (Firefox)
+
+1. Une fois : créer un compte sur [addons.mozilla.org](https://addons.mozilla.org/developers/), y générer des clés d'API, et les mettre dans les secrets du dépôt `AMO_JWT_ISSUER` et `AMO_JWT_SECRET`. Sans eux, le job `signature` est sauté.
+2. Monter `version` dans `package.json` (`npm version --no-git-tag-version …`) : AMO refuse une version déjà signée.
+3. Pousser le tag `extension-v<version>`. Le `.xpi` signé est l'artefact `extension-signee` du workflow « Extension ».
