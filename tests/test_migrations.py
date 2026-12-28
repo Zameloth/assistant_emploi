@@ -3,6 +3,10 @@ from pathlib import Path
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, inspect
+from sqlalchemy.orm import Session
+
+from assistant_emploi.depot.factice import depot_factice
+from assistant_emploi.suivi.cache import lire_candidature, mettre_a_jour_cache
 
 RACINE = Path(__file__).resolve().parents[1]
 
@@ -70,3 +74,41 @@ def test_la_migration_du_texte_partiel_marque_les_apparitions_d_alerte_deja_en_b
         ("linkedin", 1, 0),
     ]
     command.downgrade(config, "0026")
+
+
+def test_la_migration_de_la_source_de_l_envoi_fait_relire_les_candidatures_deja_en_cache(
+    tmp_path, monkeypatch
+):
+    url = f"sqlite:///{tmp_path / 'source_envoi.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    config = Config(str(RACINE / "alembic.ini"))
+    command.upgrade(config, "0040")
+    moteur = create_engine(url)
+    depot = depot_factice(RACINE / "tests" / "fixtures" / "persona", tmp_path / "depot")
+    with moteur.begin() as connexion:
+        connexion.exec_driver_sql(
+            "INSERT INTO candidature"
+            " (dossier, etat, entreprise, entreprise_normalisee, intitule, envoyee_le)"
+            " VALUES ('Lumen-Analytics_2026-10-14', 'envoyee', 'Lumen Analytics',"
+            " 'lumen analytics', 'Data Scientist', '2026-10-14')"
+        )
+        connexion.exec_driver_sql(
+            "INSERT INTO curseur_cache_suivi VALUES (?)", (depot.modifications_depuis(None).tete,)
+        )
+
+    command.upgrade(config, "head")
+    # L'ancien worker, qui tourne encore pendant la migration, réécrit son curseur.
+    with moteur.begin() as connexion:
+        connexion.exec_driver_sql("DELETE FROM curseur_cache_suivi")
+        connexion.exec_driver_sql(
+            'INSERT INTO curseur_cache_suivi ("commit") VALUES (?)',
+            (depot.modifications_depuis(None).tete,),
+        )
+    mettre_a_jour_cache(depot, moteur)
+
+    with Session(moteur) as session:
+        candidature = lire_candidature(session, "Lumen-Analytics_2026-10-14")
+    assert candidature is not None
+    assert candidature.source_envoi == "Greenhouse"
+    assert candidature.importee is False
+    command.downgrade(config, "0040")

@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 import uvicorn
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from assistant_emploi.db import get_engine
@@ -27,7 +28,7 @@ from assistant_emploi.suivi.cache import (
     lire_candidature,
     mettre_a_jour_cache,
 )
-from assistant_emploi.suivi.models import CandidatureEnCache
+from assistant_emploi.suivi.models import CandidatureEnCache, CurseurCache
 from assistant_emploi.worker import processus
 from assistant_emploi.worker.planification import TACHES_PLANIFIEES
 
@@ -110,6 +111,23 @@ def test_une_candidature_supprimee_par_theo_disparait_du_cache(service, poste, e
 
     assert _lire(engine, LUMEN) is None
     assert _lire(engine, "Atelier-Quantique_2026-11-03").etat == "prete"
+
+
+def test_un_cache_ecrit_par_un_ancien_code_est_relu_en_entier_suppressions_comprises(
+    service, poste, engine
+):
+    mettre_a_jour_cache(service, engine)
+    with Session(engine) as session, session.begin():
+        session.execute(update(CurseurCache).values(version=1))
+
+    _git(poste, "rm", "-r", "--quiet", f"Candidatures/{LUMEN}")
+    _git(poste, "commit", "--message", "Poste : suppression")
+    _git(poste, "push")
+    service.synchroniser()
+
+    assert mettre_a_jour_cache(service, engine) == 1  # relue sans avoir changé
+    assert _lire(engine, LUMEN) is None
+    assert mettre_a_jour_cache(service, engine) == 0  # le curseur est à jour
 
 
 def test_un_historique_reecrit_par_theo_fait_tout_relire(service, poste, engine):

@@ -65,6 +65,8 @@ function carte(): Candidature {
     url: URL_OFFRE,
     creee_le: "2026-12-01",
     envoyee_le: faux.etat === "envoyee" ? "2026-12-06" : null,
+    source_envoi: faux.etat === "envoyee" ? "LinkedIn" : null,
+    importee: false,
     suggestions_en_attente: [],
     a_relire: false,
     ouvert: true,

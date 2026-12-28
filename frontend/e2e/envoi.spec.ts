@@ -24,6 +24,8 @@ async function simulerApi(page: Page) {
     url: "https://example.com/pixelia/1",
     creee_le: "2026-12-01",
     envoyee_le: etat === "envoyee" ? "2026-12-06" : null,
+    source_envoi: etat === "envoyee" ? "LinkedIn" : null,
+    importee: false,
     suggestions_en_attente: [],
     a_relire: false,
     ouvert: true,

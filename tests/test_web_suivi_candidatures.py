@@ -2,6 +2,7 @@
 d'une Candidature."""
 
 import datetime as dt
+import shutil
 from datetime import datetime
 from pathlib import Path
 
@@ -10,8 +11,8 @@ from sqlalchemy.orm import Session
 
 from assistant_emploi.db import get_session
 from assistant_emploi.depot.factice import depot_factice
-from assistant_emploi.depot.fichiers import Envoi, Evenement, OffreSuivie
-from assistant_emploi.depot.port import NouvelleCandidature, Transition
+from assistant_emploi.depot.fichiers import Envoi, Evenement, OffreSuivie, SuiviCandidature
+from assistant_emploi.depot.port import CandidatureImportee, NouvelleCandidature, Transition
 from assistant_emploi.horloge import PARIS, HorlogeReglable
 from assistant_emploi.suivi.cache import mettre_a_jour_cache
 from assistant_emploi.suivi.models import SuggestionEnBase
@@ -43,9 +44,26 @@ def _envoyer(depot, dossier: str, jour: dt.date) -> None:
     )
 
 
+def _importer(depot, dossier: str, entreprise: str, jour: dt.date) -> None:
+    offre = OffreSuivie(intitule="Data Analyst", entreprise=entreprise, source="inconnue")
+    suivi = SuiviCandidature(
+        etat="envoyee",
+        offre=offre,
+        drapeaux=["importee"],
+        envoi=Envoi(date=jour, source="inconnue"),
+        evenements=[Evenement(date=jour, type="envoi")],
+    )
+    depot.importer_candidatures([CandidatureImportee(dossier=dossier, suivi=suivi)])
+
+
 @pytest.fixture
 def depot(tmp_path):
-    depot = depot_factice(PERSONA, tmp_path / "depot")
+    source = shutil.copytree(PERSONA, tmp_path / "persona")
+    passee = source / "Candidatures" / "Dunalis_2026-06-02"
+    passee.mkdir()
+    (passee / "lettre.txt").write_text("Une lettre.", encoding="utf-8")
+    depot = depot_factice(source, tmp_path / "depot")
+    _importer(depot, "Dunalis_2026-06-02", "Dunalis", dt.date(2026, 6, 2))
     _envoyer(depot, _creer(depot, "Brumeval", dt.date(2026, 11, 1)), dt.date(2026, 11, 2))
     _creer(depot, "Cobaltix", dt.date(2026, 11, 20))
     return depot
@@ -92,6 +110,25 @@ def test_le_pipeline_liste_les_candidatures_avec_leur_etat(client):
     )
     assert brumeval["envoyee_le"] == "2026-11-02"
     assert par_dossier["Cobaltix_2026-11-20"]["etat"] == "en_preparation"
+
+
+@pytest.mark.parametrize(
+    ("dossier", "source_envoi", "importee"),
+    [
+        ("Dunalis_2026-06-02", "inconnue", True),
+        ("Brumeval_2026-11-01", "LinkedIn", False),
+        ("Cobaltix_2026-11-20", None, False),  # pas encore envoyée
+    ],
+)
+def test_chaque_candidature_porte_la_source_de_son_envoi_et_dit_si_elle_est_importee(
+    client, dossier, source_envoi, importee
+):
+    par_dossier = {c["dossier"]: c for c in client.get("/api/candidatures").json()}
+    detail = client.get(f"/api/candidatures/{dossier}").json()
+
+    for candidature in (par_dossier[dossier], detail):
+        assert candidature["source_envoi"] == source_envoi
+        assert candidature["importee"] is importee
 
 
 def test_une_candidature_a_son_issue_n_est_plus_ouverte_aux_questions_de_formulaire(client, depot):

@@ -7,7 +7,7 @@ sauf le rattachement à l'Offre canonique, que le fichier ne porte pas.
 from datetime import date, datetime
 from typing import Literal
 
-from sqlalchemy import Date, DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from assistant_emploi.db import Base
@@ -30,6 +30,10 @@ class CandidatureEnCache(Base):
     creee_le: Mapped[date | None] = mapped_column(Date)
     """Le jour du premier événement du journal."""
     envoyee_le: Mapped[date | None] = mapped_column(Date)
+    source_envoi: Mapped[str | None] = mapped_column(String)
+    """La Source de l'Envoi, « inconnue » pour une Candidature passée ; `None` avant l'Envoi."""
+    importee: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    """Le `suivi.yaml` porte le drapeau `importee` : une Candidature passée."""
 
 
 class CurseurCache(Base):
@@ -38,6 +42,8 @@ class CurseurCache(Base):
     __tablename__ = "curseur_cache_suivi"
 
     commit: Mapped[str] = mapped_column(String, primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, server_default="1")
+    """La `VERSION_CACHE` du code qui a rempli le cache ; 1 pour un code d'avant cette colonne."""
 
 
 TypeSuggestion = Literal[

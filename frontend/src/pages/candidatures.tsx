@@ -7,6 +7,7 @@ import { Envoi } from "@/components/candidatures/envoi";
 import { Formulaire } from "@/components/candidatures/formulaire";
 import { NouvelleCandidature } from "@/components/candidatures/nouvelle";
 import { Panneau } from "@/components/candidatures/panneau";
+import { Provenance } from "@/components/candidatures/provenance";
 import { Relecture } from "@/components/candidatures/relecture";
 import { QUERY_PC } from "@/components/onglets";
 import { useMediaQuery } from "@/hooks/use-media-query";
@@ -85,6 +86,7 @@ function Carte({ candidature }: { candidature: Candidature }) {
       >
         <span className="font-medium">{candidature.entreprise}</span>
         <span className="block text-sm text-muted-foreground">{candidature.intitule}</span>
+        <Provenance candidature={candidature} />
         {estUneIssue(candidature.etat) && (
           <span className="mt-1 block text-xs font-medium">{LIBELLES_ETAT[candidature.etat]}</span>
         )}

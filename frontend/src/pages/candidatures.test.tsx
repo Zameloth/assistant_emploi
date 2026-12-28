@@ -54,6 +54,8 @@ function candidature(
     url: null,
     creee_le: "2026-11-01",
     envoyee_le: null,
+    source_envoi: null,
+    importee: false,
     suggestions_en_attente: [],
     a_relire: false,
     ouvert: true,
@@ -241,6 +243,40 @@ describe("onglet Candidatures", () => {
     );
     // Le pipeline reste visible à côté du panneau.
     expect(screen.getByText("Cobaltix")).toBeInTheDocument();
+  });
+
+  it("la carte et la fiche montrent la Source de l'Envoi, et « importée » pour une Candidature passée", async () => {
+    const suggestions_en_attente = [{ id: 1, type: "relance" as const }];
+    faux.candidatures = [
+      candidature("A_1", "envoyee", "Brumeval", {
+        suggestions_en_attente,
+        source_envoi: "inconnue",
+        importee: true,
+      }),
+      candidature("B_1", "envoyee", "Cobaltix", {
+        suggestions_en_attente,
+        source_envoi: "LinkedIn",
+      }),
+      candidature("C_1", "prete", "Dunalis"),
+    ];
+    const { router } = await afficher("/candidatures", 1280);
+
+    const carte = async (entreprise: string) =>
+      (await screen.findByText(entreprise)).closest("li") as HTMLElement;
+    expect(await carte("Brumeval")).toHaveTextContent("Source : inconnue · importée");
+    expect(await carte("Cobaltix")).toHaveTextContent("Source : LinkedIn");
+    expect(await carte("Cobaltix")).not.toHaveTextContent("importée");
+    expect(await carte("Dunalis")).not.toHaveTextContent(/Source|importée/);
+
+    const fiche = async (dossier: string, entreprise: string) => {
+      await router.navigate({ to: "/candidatures", search: { dossier } });
+      return screen.findByRole("complementary", { name: `Candidature ${entreprise}` });
+    };
+    expect(await fiche("A_1", "Brumeval")).toHaveTextContent("Source : inconnue · importée");
+    const suivie = await fiche("B_1", "Cobaltix");
+    expect(suivie).toHaveTextContent("Source : LinkedIn");
+    expect(suivie).not.toHaveTextContent("importée");
+    expect(await fiche("C_1", "Dunalis")).not.toHaveTextContent(/Source|importée/);
   });
 
   it("fermer le panneau revient au pipeline seul", async () => {

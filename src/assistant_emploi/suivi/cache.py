@@ -21,6 +21,11 @@ logger = logging.getLogger(__name__)
 _SUIVI = re.compile(rf"{re.escape(CANDIDATURES)}/(?P<dossier>[^/]+)/suivi\.yaml")
 
 
+VERSION_CACHE = 2
+"""À augmenter quand `inscrire` tire une donnée de plus du `suivi.yaml` : le cache rempli par un
+code plus ancien est alors relu en entier."""
+
+
 @dataclass(frozen=True)
 class CandidatureResumee:
     """Le résumé d'une Candidature tel que le cache le connaît (Adéquation, Digest, app)."""
@@ -33,11 +38,14 @@ class CandidatureResumee:
     offre_id: int | None
     creee_le: date | None
     envoyee_le: date | None
+    source_envoi: str | None
+    importee: bool
 
 
 def mettre_a_jour_cache(depot: Depot, engine: Engine) -> int:
     """Reconstruit la ligne de chaque Candidature dont le `suivi.yaml` a changé depuis le
-    dernier passage ; tout est relu au premier passage ou si l'historique a été réécrit.
+    dernier passage ; tout est relu au premier passage, si l'historique a été réécrit ou si le
+    cache vient d'un code plus ancien (`VERSION_CACHE`).
     Un `suivi.yaml` invalide est journalisé et ignoré. Renvoie le nombre de Candidatures
     relues."""
     with Session(engine) as session, session.begin():
@@ -60,7 +68,11 @@ def _mettre_a_jour(session: Session, depot: Depot) -> int:
     except CommitInconnu:
         logger.warning("Cache des Candidatures : historique réécrit, reconstruction complète")
         modifications = depot.modifications_depuis(None)
-    a_relire = _dossiers(modifications.chemins)
+    chemins = modifications.chemins
+    if curseur and curseur.version != VERSION_CACHE:
+        # Tout est relu ; les suppressions, elles, ne se voient que depuis le curseur.
+        chemins = depot.modifications_depuis(None).chemins
+    a_relire = _dossiers(chemins)
     for dossier in _dossiers(modifications.supprimes) - a_relire:
         session.execute(delete(CandidatureEnCache).where(CandidatureEnCache.dossier == dossier))
     relues = 0
@@ -74,7 +86,7 @@ def _mettre_a_jour(session: Session, depot: Depot) -> int:
         inscrire(session, dossier, suivi)
         relues += 1
     session.execute(delete(CurseurCache))
-    session.add(CurseurCache(commit=modifications.tete))
+    session.add(CurseurCache(commit=modifications.tete, version=VERSION_CACHE))
     return relues
 
 
@@ -113,6 +125,8 @@ def inscrire(
     ligne.url = url
     ligne.creee_le = _jour(suivi.evenements[0].date) if suivi.evenements else None
     ligne.envoyee_le = suivi.envoi.date if suivi.envoi else None
+    ligne.source_envoi = suivi.envoi.source if suivi.envoi else None
+    ligne.importee = "importee" in suivi.drapeaux
     session.add(ligne)
 
 
@@ -168,6 +182,8 @@ def _candidature(ligne: CandidatureEnCache) -> CandidatureResumee:
         offre_id=ligne.offre_id,
         creee_le=ligne.creee_le,
         envoyee_le=ligne.envoyee_le,
+        source_envoi=ligne.source_envoi,
+        importee=ligne.importee,
     )
 
 

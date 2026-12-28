@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { api } from "@/api/client";
 import { LIBELLES_SUGGESTION, TYPES_ENTRETIEN } from "@/lib/libelles-suivi";
 import { type Evenement, LIBELLES_ETAT, LIBELLES_EVENEMENT } from "./libelles";
+import { Provenance } from "./provenance";
 import { VueLaterale } from "./vue-laterale";
 
 const FUSEAU = "Europe/Paris";
@@ -59,6 +60,7 @@ export function Panneau({ dossier, surPc }: { dossier: string; surPc: boolean })
               {c.intitule} · {LIBELLES_ETAT[c.etat]}
             </p>
           )}
+          {c && <Provenance candidature={c} />}
         </div>
         <Link
           to="/candidatures"

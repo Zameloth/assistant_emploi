@@ -39,6 +39,10 @@ class CandidatureDuPipeline(BaseModel):
     url: str | None
     creee_le: date | None
     envoyee_le: date | None
+    source_envoi: str | None
+    """La Source de l'Envoi, « inconnue » pour une Candidature passée ; `None` avant l'Envoi."""
+    importee: bool
+    """Vrai pour une Candidature passée importée, faux pour celle que l'assistant a créée."""
     suggestions_en_attente: list[SuggestionEnAttente]
     a_relire: bool
     """Vrai si la Candidature est en préparation et son Dossier prêt à relire : le badge de sa
@@ -64,6 +68,8 @@ def _affichee(
         url=c.url,
         creee_le=c.creee_le,
         envoyee_le=c.envoyee_le,
+        source_envoi=c.source_envoi,
+        importee=c.importee,
         suggestions_en_attente=[SuggestionEnAttente(id=s.id, type=s.type) for s in suggestions],
         a_relire=c.etat == "en_preparation" and c.dossier in prets_a_relire,
     )

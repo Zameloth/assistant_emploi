@@ -136,6 +136,8 @@ function carte(): Candidature {
     url: null,
     creee_le: "2026-12-03",
     envoyee_le: null,
+    source_envoi: null,
+    importee: false,
     suggestions_en_attente: [],
     a_relire: true,
     ouvert: true,

@@ -13,6 +13,8 @@ const carte = (dossier: string, etat: Candidature["etat"], entreprise: string): 
   url: null,
   creee_le: "2026-11-01",
   envoyee_le: null,
+  source_envoi: null,
+  importee: false,
   suggestions_en_attente: [],
   a_relire: false,
   ouvert: true,

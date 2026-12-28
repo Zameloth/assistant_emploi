@@ -1186,12 +1186,16 @@ export interface components {
             envoyee_le: string | null;
             /** Etat */
             etat: ("en_preparation" | "prete") | ("envoyee" | "en_entretien" | "offre_recue") | "abandonnee" | ("acceptee" | "refusee" | "declinee" | "sans_reponse");
+            /** Importee */
+            importee: boolean;
             /** Intitule */
             intitule: string;
             /** Journal */
             journal: components["schemas"]["Evenement"][];
             /** Ouvert */
             ouvert: boolean;
+            /** Source Envoi */
+            source_envoi: string | null;
             /** Suggestions En Attente */
             suggestions_en_attente: components["schemas"]["SuggestionEnAttente"][];
             /** Url */
@@ -1211,10 +1215,14 @@ export interface components {
             envoyee_le: string | null;
             /** Etat */
             etat: ("en_preparation" | "prete") | ("envoyee" | "en_entretien" | "offre_recue") | "abandonnee" | ("acceptee" | "refusee" | "declinee" | "sans_reponse");
+            /** Importee */
+            importee: boolean;
             /** Intitule */
             intitule: string;
             /** Ouvert */
             ouvert: boolean;
+            /** Source Envoi */
+            source_envoi: string | null;
             /** Suggestions En Attente */
             suggestions_en_attente: components["schemas"]["SuggestionEnAttente"][];
             /** Url */
