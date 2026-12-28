@@ -4,7 +4,7 @@ Le navigateur supervisé était un Chromium dans Neko, streamé en WebRTC depuis
 
 **Navigateurs.** Firefox d'abord (celui de l'utilisateur), Chrome ensuite, avec un seul code sous WXT. Safari est hors périmètre.
 
-**Accès.** L'extension n'agit que sur un geste de l'utilisateur, par `activeTab`. Elle ne déclare aucun `content_scripts` et ne lit rien en arrière-plan. Les seules permissions d'hôte sur des sites tiers sont optionnelles et réservées aux ATS de la liste blanche : `activeTab` ne couvre pas les iframes d'une autre origine, comme un formulaire Greenhouse intégré à un site carrière ([MDN](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/activeTab_permission)).
+**Accès.** L'extension n'agit que sur un geste de l'utilisateur, par `activeTab`. Elle ne déclare aucun `content_scripts` et ne lit rien en arrière-plan. Les permissions d'hôte sont toutes optionnelles : l'app elle-même, et, pour les sites tiers, les seuls ATS de la liste blanche : `activeTab` ne couvre pas les iframes d'une autre origine, comme un formulaire Greenhouse intégré à un site carrière ([MDN](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/activeTab_permission)).
 
 **Invisibilité.** Zéro `web_accessible_resources`, et aucune interface injectée dans les pages : l'interface vit dans le panneau latéral (`sidebar_action` sous Firefox, `sidePanel` sous Chrome), qui affiche la SPA. Seule marque laissée dans une page : les contours d'état du pré-remplissage, donc uniquement sur un ATS de la liste blanche.
 
@@ -28,10 +28,13 @@ Le navigateur supervisé était un Chromium dans Neko, streamé en WebRTC depuis
 - Sur téléphone, il n'y a plus de navigateur supervisé : on y postule par la vue Envoi.
 - L'extension se distribue et se met à jour à part de l'app (signature AMO « non listée » pour Firefox).
 
-## À vérifier ([#123](https://github.com/Zameloth/assistant_emploi/issues/123))
+## Vérifié ([#123](https://github.com/Zameloth/assistant_emploi/issues/123))
 
-Cet ADR sera corrigé si l'un de ces points l'invalide.
+Essais du 2026-12-28 avec un prototype jetable (manifest V3) : sous Firefox 162, sur l'app servie par Tailscale et sur de vrais formulaires, sans soumettre ; sous Chromium 159, sur des pages synthétiques seulement. Aucun point n'invalide la décision.
 
-- **Le geste dans le panneau.** Les gestes documentés qui accordent `activeTab` sont l'icône, le menu contextuel, le raccourci clavier et l'omnibox ; un clic dans le panneau n'y figure pas. S'il ne suffit pas, le panneau demandera l'icône ou le raccourci. Sous Firefox, l'accès se perd en plus à chaque nouveau document chargé : le geste serait à refaire à chaque étape qui recharge la page.
-- **L'accès à l'app** : la SPA dans le panneau, l'arrivée de `Tailscale-User-Login`, et ce que l'extension doit déclarer pour appeler l'app.
-- **Le CV par `DataTransfer`** : `DOM.setFileInputFiles` n'existe pas pour une extension.
+- **Le geste.** Un clic dans le panneau n'accorde pas `activeTab` : il faut d'abord l'icône ou le raccourci clavier (essayé sous Firefox seulement), puis les boutons du panneau marchent. Sous Firefox, l'accès se perd à chaque document chargé ; sous Chromium, il tient tant qu'on reste sur la même origine. La permission d'hôte d'un ATS dispense de l'icône sur ses pages.
+- **L'app dans le panneau.** La SPA s'affiche dans l'iframe, l'identité Tailscale arrive et les gestes passent sans changement côté app. Les appels directs de l'extension demandent la permission d'hôte sur l'app (voir l'ADR 0003).
+- **Les iframes d'une autre origine.** Avec `activeTab` seul, elles sont omises sans erreur : l'extension doit comparer les iframes de la page aux cadres lus pour signaler un manque. Avec la permission sur `*.greenhouse.io`, un formulaire intégré à un site carrière est lu et rempli, et reçoit le CV.
+- **Le CV par `DataTransfer`.** Greenhouse (direct et intégré) et Workday le retiennent. Tous deux retirent ensuite l'`input[type=file]` : la réussite se lit au nom du fichier affiché, pas à `input.files`.
+
+Restent à voir en construisant l'extension : ces formulaires sous Chrome, et la tenue du CV après un changement d'étape Workday.

@@ -37,9 +37,11 @@ Décidé à la contre-revue de sécurité de [#73](https://github.com/Zameloth/a
 
 ## Amendement du 2026-12-28 : l'origine de l'extension est acceptée
 
-L'extension navigateur ([ADR 0006](0006-extension-navigateur-remplace-neko.md)) appelle l'API depuis sa propre origine : ses gestes ne sont pas `same-origin`, et le contrôle CSRF les refuserait.
+L'extension navigateur ([ADR 0006](0006-extension-navigateur-remplace-neko.md)) appelle l'API depuis sa propre origine, que le contrôle CSRF doit reconnaître.
 
 - En plus de `same-origin`, l'API accepte une requête non-GET dont l'`Origin` est celle de l'extension (`moz-extension://<UUID>` ou `chrome-extension://<ID>`).
 - L'origine est comparée **en entier** à une valeur configurée, jamais au seul schéma : accepter tout `moz-extension://` ouvrirait l'API à n'importe quelle extension installée. Firefox tire l'UUID au hasard pour chaque instance du navigateur ([MDN](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/web_accessible_resources)) : la valeur se règle donc par installation. Sans valeur configurée, aucune extension n'est acceptée (échec fermé).
 - Le reste ne change pas : `Tailscale-User-Login` et `SOURCES_IDENTITE` sont toujours exigés, un corps doit être en `application/json`, et aucune autre origine n'est admise.
-- Les en-têtes réellement envoyés (`Origin`, `Sec-Fetch-Site`) et le besoin éventuel d'une réponse CORS pour cette seule origine sont à relever dans [#123](https://github.com/Zameloth/assistant_emploi/issues/123).
+- **En-têtes relevés** dans [#123](https://github.com/Zameloth/assistant_emploi/issues/123), quand l'extension a la permission d'hôte sur l'app. Un POST porte toujours l'`Origin` de l'extension, mais `Sec-Fetch-Site` vaut `same-origin` sous Firefox et `none` sous Chromium. Il n'y a pas de preflight, donc aucune réponse CORS à prévoir. Sans la permission, la requête est `cross-site` et refusée.
+- **`Sec-Fetch-Site: same-origin` ne suffit donc plus.** Le contrôle d'origine, où cet en-tête fait foi, laisse passer sous Firefox toute extension qui a accès à l'app. `Origin`, quand il est présent, doit être vérifié même dans ce cas : celui de l'app ou celui de l'extension configurée, rien d'autre. À faire dans [#125](https://github.com/Zameloth/assistant_emploi/issues/125).
+- Les gestes de la SPA affichée dans le panneau ne sont pas concernés : ils partent de l'origine de l'app.
