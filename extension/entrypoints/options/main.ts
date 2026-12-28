@@ -1,4 +1,6 @@
+import { browser } from "wxt/browser";
 import { enregistrerAdresseApp, lireAdresseApp } from "../../src/adresse-app";
+import { MOTIFS_LISTE_BLANCHE } from "../../src/liste-blanche";
 import { origineDeLExtension } from "../../src/origine-extension";
 
 const formulaire = document.querySelector<HTMLFormElement>("form")!;
@@ -16,6 +18,12 @@ formulaire.addEventListener("submit", async (evenement) => {
   }
   champ.value = origine;
   etat.textContent = "Adresse enregistrée.";
+});
+
+document.querySelector("#autoriser")!.addEventListener("click", async () => {
+  // Dans le geste : rien d'asynchrone avant la demande.
+  const accord = await browser.permissions.request({ origins: MOTIFS_LISTE_BLANCHE });
+  etat.textContent = accord ? "Lecture autorisée." : "Lecture non autorisée.";
 });
 
 void lireAdresseApp().then((adresse) => {

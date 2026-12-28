@@ -22,6 +22,7 @@ from assistant_emploi.redaction.formulaire import (
     LettreLongueDemandee,
     LimiteModifiee,
     NouvelleQuestion,
+    PageDeLExtension,
     PretentionsModifiees,
     QuestionEnDouble,
     QuestionInconnue,
@@ -47,6 +48,7 @@ from assistant_emploi.redaction.relecture import SignalementInconnu
 from assistant_emploi.travaux import (
     mettre_en_file_lecture_page,
     mettre_en_file_pre_remplissage,
+    mettre_en_file_questions_page,
     mettre_en_file_reponse,
 )
 from assistant_emploi.web.candidatures import get_depot, get_horloge
@@ -136,6 +138,35 @@ async def lire_cette_page(
         raise erreur_http(erreur, _STATUTS) from erreur
     session.commit()
     await mettre_en_file_lecture_page(job_queue, dossier, onglet)
+    return lecture
+
+
+@router.post("/candidatures/{dossier}/questions/page", status_code=202)
+async def recevoir_une_page_lue(
+    dossier: str,
+    body: PageDeLExtension,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+    horloge: Annotated[Horloge, Depends(get_horloge)],
+    job_queue: Annotated[App, Depends(get_job_queue)],
+) -> LecturePage:
+    """« Lire cette page » par l'extension (#126) : la page est déjà lue, le worker en tire les
+    Questions de formulaire, comme de celle du `pilote`. Refusé (409) après l'Issue."""
+    try:
+        lecture = await run_in_threadpool(
+            lambda: demander_lecture_page(session, depot, dossier, moment=horloge.maintenant())
+        )
+    except _ERREURS as erreur:
+        session.rollback()
+        raise erreur_http(erreur, _STATUTS) from erreur
+    session.commit()
+    await mettre_en_file_questions_page(
+        job_queue,
+        dossier,
+        page=body.page.model_dump(mode="json"),
+        repli=body.repli,
+        cadres_ignores=body.cadres_ignores,
+    )
     return lecture
 
 

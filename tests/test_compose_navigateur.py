@@ -185,9 +185,11 @@ def test_le_env_exemple_documente_l_ip_tailscale_et_les_mots_de_passe_de_neko():
     assert {"TAILSCALE_IP", "NEKO_PASSWORD", "NEKO_PASSWORD_ADMIN"} <= variables
 
 
-def test_les_instantanes_du_pilote_sont_dans_un_volume_prive(rendu):
-    """« Enregistrer cette page » (#95) écrit dans `instantanes_dir`, hors du dépôt public."""
-    montage = _montage(rendu["services"]["pilote"], str(Settings().instantanes_dir))
+@pytest.mark.parametrize("service", ["pilote", "web"])
+def test_les_instantanes_sont_dans_un_volume_prive(rendu, service):
+    """« Enregistrer cette page » écrit dans `instantanes_dir`, hors du dépôt public : `pilote`
+    pour neko (#95), `web` pour l'extension (#126)."""
+    montage = _montage(rendu["services"][service], str(Settings().instantanes_dir))
 
     assert montage["type"] == "volume"
     assert montage["source"] == "instantanes"

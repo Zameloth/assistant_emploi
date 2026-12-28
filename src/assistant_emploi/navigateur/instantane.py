@@ -2,7 +2,8 @@
 supervisé, et de ses iframes, dans un dossier privé, hors du dépôt public. On en tire à la main
 les fixtures anonymisées des adaptateurs de pré-remplissage.
 
-Dans le container `pilote`, le seul qui joint le CDP de neko :
+Depuis le panneau de l'extension (#126), `web` range les cadres qu'elle envoie dans le même
+volume. Pour neko, dans le container `pilote`, le seul qui joint le CDP de neko :
 
     docker compose exec pilote python -m assistant_emploi.navigateur.instantane
     docker compose cp pilote:/instantanes ~/instantanes-pre-remplissage
@@ -14,6 +15,7 @@ doit jamais entrer tel quel dans le dépôt. Le dossier est refusé s'il est dan
 import argparse
 import asyncio
 import re
+from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -21,6 +23,7 @@ from urllib.parse import urlsplit
 from assistant_emploi.config import Settings
 from assistant_emploi.horloge import HorlogeReelle
 from assistant_emploi.navigateur.cdp import CdpWebSocket
+from assistant_emploi.navigateur.port import CadreEnregistre
 
 
 class DossierPublic(ValueError):
@@ -31,14 +34,24 @@ def _dans_un_depot_git(dossier: Path) -> bool:
     return any((parent / ".git").exists() for parent in [dossier, *dossier.parents])
 
 
-async def enregistrer_la_page(cdp: CdpWebSocket, vers: Path, *, moment: datetime) -> Path:
-    """Écrit `page.html`, un `cadre-<n>.html` par iframe et `urls.txt` (fichier et URL de chaque
-    cadre) dans un nouveau dossier `<AAAAMMJJ-HHMMSS>_<hôte>` de `vers` ; le renvoie. Lève
-    `DossierPublic` avant de lire la page, et les erreurs du CDP."""
-    vers = vers.resolve()
-    if _dans_un_depot_git(vers):
+def _refuser_un_depot_git(vers: Path) -> None:
+    if _dans_un_depot_git(vers.resolve()):
         raise DossierPublic(f"{vers} est dans un dépôt git : choisissez un dossier privé")
-    principal, *iframes = await cdp.instantane()
+
+
+async def enregistrer_la_page(cdp: CdpWebSocket, vers: Path, *, moment: datetime) -> Path:
+    """Range les cadres de l'onglet actif de neko (`ranger_les_cadres`). Lève `DossierPublic`
+    avant de lire la page, et les erreurs du CDP."""
+    _refuser_un_depot_git(vers)
+    return ranger_les_cadres(await cdp.instantane(), vers, moment=moment)
+
+
+def ranger_les_cadres(cadres: Sequence[CadreEnregistre], vers: Path, *, moment: datetime) -> Path:
+    """Écrit `page.html`, un `cadre-<n>.html` par iframe et `urls.txt` (fichier et URL de chaque
+    cadre, le principal d'abord) dans un nouveau dossier `<AAAAMMJJ-HHMMSS>_<hôte>` de `vers` ; le
+    renvoie. Lève `DossierPublic`."""
+    _refuser_un_depot_git(vers)
+    principal, *iframes = cadres
     hote = re.sub(r"[^A-Za-z0-9.-]", "_", urlsplit(principal.url).hostname or "page")
     dossier = vers / f"{moment:%Y%m%d-%H%M%S}_{hote}"
     dossier.mkdir(parents=True)

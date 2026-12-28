@@ -5,7 +5,7 @@ import { type FormEvent, useState } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { useNavigateur } from "@/lib/navigateur";
-import { usePont } from "@/lib/pont";
+import { type Pont, usePont } from "@/lib/pont";
 import { cn } from "@/lib/utils";
 import { ChecksDuRapport, LigneDeSignalement } from "./verification";
 import { VueLaterale } from "./vue-laterale";
@@ -448,6 +448,12 @@ const hote = (url: string) => {
   }
 };
 
+/** Les cadres d'un autre site que l'extension n'a pas pu lire, et quoi faire. */
+const cadresNonLus = (hotes: string[]) =>
+  hotes.length > 0
+    ? ` Cadre non lu : ${hotes.join(", ")}. S'il contient le formulaire, autorisez-le dans les réglages de l'extension, ou ouvrez-le dans son propre onglet.`
+    : "";
+
 /** Où en est la dernière « Lire cette page » : en cours, ce qu'elle a ajouté, ou son échec. */
 function EtatDeLaLecture({ lecture }: { lecture: LecturePage }) {
   if (lecture.etat === "echec") {
@@ -473,6 +479,7 @@ function EtatDeLaLecture({ lecture }: { lecture: LecturePage }) {
     }
     if (lecture.message) texte = `${texte} ${lecture.message}`.trim();
     if (lecture.repli) texte = `${lecture.repli} ${texte}`.trim();
+    texte = `${texte}${cadresNonLus(lecture.cadres_ignores)}`.trim();
   }
   return (
     <p role="status" className="text-sm text-muted-foreground">
@@ -481,15 +488,17 @@ function EtatDeLaLecture({ lecture }: { lecture: LecturePage }) {
   );
 }
 
-/** « Lire cette page » : le `pilote` lit les Questions de l'onglet de la Candidature (à défaut,
- * de l'onglet actif) du navigateur supervisé, sans y cliquer ni rien y saisir, et les ajoute à
- * la liste. */
+/** « Lire cette page » : lit les Questions de l'onglet de la Candidature (à défaut, de l'onglet
+ * actif) du navigateur supervisé, sans y cliquer ni rien y saisir, et les ajoute à la liste. Dans
+ * le panneau de l'extension, c'est elle qui lit ; ailleurs, le `pilote`. */
 function LireCettePage({ dossier, lecture }: { dossier: string; lecture: LecturePage | null }) {
-  const { action, erreur } = useAction(dossier, () =>
-    api.POST("/api/candidatures/{dossier}/questions/lecture", {
-      params: { path: { dossier } },
-    }),
-  );
+  const pont = usePont();
+  const { action, erreur } = useAction(dossier, async () => {
+    const params = { path: { dossier } };
+    if (pont === null) return api.POST("/api/candidatures/{dossier}/questions/lecture", { params });
+    const body = await pont.lire(dossier);
+    return api.POST("/api/candidatures/{dossier}/questions/page", { params, body });
+  });
   return (
     <div className="mt-2 flex flex-col items-start gap-1">
       <button
@@ -502,6 +511,41 @@ function LireCettePage({ dossier, lecture }: { dossier: string; lecture: Lecture
       </button>
       {lecture && <EtatDeLaLecture lecture={lecture} />}
       <MessageDErreur message={erreur} />
+    </div>
+  );
+}
+
+/** « Enregistrer cette page » (#126) : range le DOM de l'onglet, lu par l'extension, dans le dossier
+ * privé des instantanés de l'app, d'où s'écrivent les adaptateurs de pré-remplissage. */
+function EnregistrerCettePage({ dossier, pont }: { dossier: string; pont: Pont }) {
+  const enregistrer = useMutation({
+    mutationFn: async () => {
+      const { cadres, repli, cadres_ignores } = await pont.enregistrer(dossier);
+      const { data, error } = await api.POST("/api/navigateur/instantanes", { body: { cadres } });
+      if (!data) {
+        const detail = (error as { detail?: unknown } | undefined)?.detail;
+        throw new Error(typeof detail === "string" ? detail : "La page n'a pas été enregistrée.");
+      }
+      const debut = repli ? `${repli} ` : "";
+      return `${debut}Page enregistrée : ${data.dossier}.${cadresNonLus(cadres_ignores)}`;
+    },
+  });
+  return (
+    <div className="mt-2 flex flex-col items-start gap-1">
+      <button
+        type="button"
+        className={BOUTON}
+        disabled={enregistrer.isPending}
+        onClick={() => enregistrer.mutate()}
+      >
+        Enregistrer cette page
+      </button>
+      {enregistrer.data && (
+        <p role="status" className="text-sm break-words text-muted-foreground">
+          {enregistrer.data}
+        </p>
+      )}
+      <MessageDErreur message={enregistrer.error?.message ?? null} />
     </div>
   );
 }
@@ -627,14 +671,15 @@ export function QuestionsDeFormulaire({
   /** Montre « Pré-remplir » à côté de « Lire cette page » (la vue Envoi le met ailleurs). */
   preRemplir?: boolean;
 }) {
-  // « Lire cette page » et « Pré-remplir » agissent sur Neko, pas sur l'onglet du panneau de
-  // l'extension : ils y arrivent avec #126 et #127.
-  const surNeko = usePont() === null;
+  // « Pré-remplir » agit sur Neko, pas sur l'onglet du panneau de l'extension : il y arrive avec
+  // #127.
+  const pont = usePont();
   return (
     <section aria-label="Questions de formulaire" className="mt-4">
       <h3 className="text-sm font-semibold">Questions de formulaire</h3>
-      {f.ouvert && surNeko && <LireCettePage dossier={dossier} lecture={f.lecture_page} />}
-      {f.ouvert && surNeko && preRemplir && (
+      {f.ouvert && <LireCettePage dossier={dossier} lecture={f.lecture_page} />}
+      {f.ouvert && pont && <EnregistrerCettePage dossier={dossier} pont={pont} />}
+      {f.ouvert && pont === null && preRemplir && (
         <PreRemplir dossier={dossier} pre={f.pre_remplissage} />
       )}
       {!f.ouvert && (

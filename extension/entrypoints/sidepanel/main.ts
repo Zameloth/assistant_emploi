@@ -1,6 +1,13 @@
 import { browser } from "wxt/browser";
 import { lireAdresseApp } from "../../src/adresse-app";
-import { candidatureDeLOngletActif, fermerOnglet, ouvrirOnglet } from "../../src/onglets";
+import { enregistrerPage, lirePage } from "../../src/lecture";
+import {
+  candidatureDeLOngletActif,
+  fermerOnglet,
+  ongletALire,
+  type OngletALire,
+  ouvrirOnglet,
+} from "../../src/onglets";
 import { origineDeLExtension } from "../../src/origine-extension";
 import { lireMessage, type MessageDeLaSpa, type MessageDuPanneau } from "../../src/pont";
 
@@ -28,15 +35,33 @@ async function direLOnglet() {
   envoyer({ type: "onglet", dossier: await candidatureDeLOngletActif() });
 }
 
-async function ouvrir(dossier: string, url: string) {
-  let erreur: string | null = null;
+/** Le résultat d'un geste, ou l'erreur à montrer. */
+async function essayer<T>(geste: Promise<T>): Promise<[T | null, string | null]> {
   try {
-    await ouvrirOnglet(dossier, url);
+    return [await geste, null];
   } catch (e) {
-    erreur = e instanceof Error ? e.message : String(e);
+    return [null, e instanceof Error ? e.message : String(e)];
   }
+}
+
+async function ouvrir(dossier: string, url: string) {
+  const [, erreur] = await essayer(ouvrirOnglet(dossier, url));
   envoyer({ type: "ouverture", dossier, erreur });
   await direLOnglet();
+}
+
+/** L'onglet se choisit dans la file, après les ouvertures demandées ; la page se lit hors d'elle :
+ * une page qui ne répond pas ne bloque pas les gestes suivants. */
+function surLOnglet<T>(
+  dossier: string,
+  geste: (onglet: OngletALire) => Promise<T>,
+  repondre: (resultat: T | null, erreur: string | null) => MessageDuPanneau,
+) {
+  enFile(async () => {
+    const [onglet, erreur] = await essayer(ongletALire(dossier));
+    if (onglet === null) return envoyer(repondre(null, erreur));
+    void essayer(geste(onglet)).then((fini) => envoyer(repondre(...fini)));
+  });
 }
 
 function traiter(message: MessageDeLaSpa) {
@@ -49,6 +74,20 @@ function traiter(message: MessageDeLaSpa) {
       return enFile(() => ouvrir(message.dossier, message.url));
     case "fermer":
       return enFile(() => fermerOnglet(message.dossier));
+    case "lire":
+      return surLOnglet(message.dossier, lirePage, (lecture, erreur) => ({
+        type: "lecture",
+        dossier: message.dossier,
+        erreur,
+        lecture,
+      }));
+    case "enregistrer":
+      return surLOnglet(message.dossier, enregistrerPage, (instantane, erreur) => ({
+        type: "instantane",
+        dossier: message.dossier,
+        erreur,
+        instantane,
+      }));
   }
 }
 

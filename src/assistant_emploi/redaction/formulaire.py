@@ -152,6 +152,20 @@ class LecturePage(BaseModel):
     """Pourquoi la lecture a échoué, ou ce qui manque à une lecture réussie."""
     repli: str | None = None
     """Pourquoi c'est l'onglet actif qui a été lu, et non l'onglet de la Candidature (#118)."""
+    cadres_ignores: list[str] = []
+    """Les hôtes des iframes visibles que l'extension n'a pas pu lire (#126)."""
+
+
+class PageDeLExtension(BaseModel):
+    """Ce que l'extension a lu de l'onglet de la Candidature (#126)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    page: PageLue
+    repli: str | None = None
+    """Pourquoi c'est l'onglet actif qui a été lu, comme dans `LecturePage`."""
+    cadres_ignores: list[str] = []
+    """Les hôtes des iframes visibles qu'elle n'a pas pu lire."""
 
 
 class EtatDuPreRemplissage(BaseModel):
@@ -623,8 +637,9 @@ def precharger_depuis_l_ats(
 def demander_lecture_page(
     session: Session, depot: Depot, dossier: str, *, moment: datetime
 ) -> LecturePage:
-    """« Lire cette page » : la lecture est demandée ; l'appelant met l'ordre du `pilote` en
-    file après avoir validé la session. Lève `DossierInconnu`, `FormulaireClos`."""
+    """« Lire cette page » : la lecture est demandée ; l'appelant met l'ordre du `pilote`, ou la
+    page déjà lue par l'extension, en file après avoir validé la session. Lève `DossierInconnu`,
+    `FormulaireClos`."""
     ligne = _dossier(session, dossier)
     verifier_ouvert(depot, dossier)
     lecture = LecturePage(etat="demandee", demandee_le=moment.astimezone(UTC))
@@ -640,6 +655,7 @@ def enregistrer_lecture_page(
     *,
     moment: datetime,
     repli: str | None = None,
+    cadres_ignores: Sequence[str] = (),
 ) -> list[int]:
     """Ajoute les Questions lues dans la page (origine `page`) et note la lecture ; renvoie les
     identifiants des nouvelles, dont l'appelant met les Réponses en file. Lève
@@ -663,6 +679,7 @@ def enregistrer_lecture_page(
         questions_ajoutees=len(nouvelles),
         message=message,
         repli=repli,
+        cadres_ignores=list(cadres_ignores),
     )
     return nouvelles
 

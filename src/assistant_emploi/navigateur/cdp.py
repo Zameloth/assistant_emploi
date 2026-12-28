@@ -51,12 +51,7 @@ def _script(nom: str) -> str:
 
 SCRIPT_DE_LECTURE = _script("lecture_dom.js")
 SCRIPT_DE_REMPLISSAGE = _script("remplissage_dom.js")
-SCRIPT_D_INSTANTANE = """(() => ({
-  url: location.href,
-  html: (document.doctype ? new XMLSerializer().serializeToString(document.doctype) + "\\n" : "")
-    + document.documentElement.outerHTML,
-}))()"""
-"""Le DOM du cadre tel qu'il est (valeurs saisies non comprises), sans rien y toucher."""
+SCRIPT_D_INSTANTANE = _script("instantane_dom.js")
 MONDE_DE_LECTURE = "assistant-emploi-lecture"
 """Le monde isolé où s'évalue la lecture : les scripts de la page n'y voient rien et ne peuvent
 pas fausser les fonctions du DOM qu'elle appelle."""

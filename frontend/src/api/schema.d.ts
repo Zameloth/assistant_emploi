@@ -357,6 +357,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/candidatures/{dossier}/questions/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Recevoir Une Page Lue
+         * @description « Lire cette page » par l'extension (#126) : la page est déjà lue, le worker en tire les
+         *     Questions de formulaire, comme de celle du `pilote`. Refusé (409) après l'Issue.
+         */
+        post: operations["recevoir_une_page_lue_api_candidatures__dossier__questions_page_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/candidatures/{dossier}/questions/{question_id}": {
         parameters: {
             query?: never;
@@ -818,6 +839,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/navigateur/instantanes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enregistrer Cette Page
+         * @description « Enregistrer cette page » depuis l'extension (#126) : range les cadres dans le dossier privé
+         *     des instantanés, comme la commande du `pilote` (#95).
+         */
+        post: operations["enregistrer_cette_page_api_navigateur_instantanes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/offres": {
         parameters: {
             query?: never;
@@ -1165,6 +1207,16 @@ export interface components {
             /** Diff */
             diff: string;
         };
+        /**
+         * CadreEnregistre
+         * @description Le DOM sérialisé d'un cadre d'un onglet, pour « Enregistrer cette page ».
+         */
+        CadreEnregistre: {
+            /** Html */
+            html: string;
+            /** Url */
+            url: string;
+        };
         /** CandidatureCreee */
         CandidatureCreee: {
             /** Dossier */
@@ -1227,6 +1279,45 @@ export interface components {
             suggestions_en_attente: components["schemas"]["SuggestionEnAttente"][];
             /** Url */
             url: string | null;
+        };
+        /**
+         * ChampLu
+         * @description Un champ à saisir d'un formulaire, tel que le DOM le donne (#65) : une zone de texte, un
+         *     champ texte d'une ligne ou un éditeur de texte riche, visible. Ni les choix (listes, cases),
+         *     ni les fichiers, ni les champs typés (email, téléphone, date…).
+         */
+        ChampLu: {
+            /** Aide */
+            aide?: string | null;
+            /** Autocomplete */
+            autocomplete?: string | null;
+            /**
+             * Balise
+             * @enum {string}
+             */
+            balise: "textarea" | "input" | "editable";
+            /** Document */
+            document: string;
+            /** Identifiant */
+            identifiant?: string | null;
+            /** Indication */
+            indication?: string | null;
+            /** Libelle */
+            libelle: string;
+            /**
+             * Libelle Explicite
+             * @default true
+             */
+            libelle_explicite: boolean;
+            /** Limite */
+            limite?: number | null;
+            /** Nom */
+            nom?: string | null;
+            /**
+             * Obligatoire
+             * @default false
+             */
+            obligatoire: boolean;
         };
         /**
          * ChampPreRempli
@@ -1668,6 +1759,11 @@ export interface components {
          */
         LecturePage: {
             /**
+             * Cadres Ignores
+             * @default []
+             */
+            cadres_ignores: string[];
+            /**
              * Demandee Le
              * Format: date-time
              */
@@ -1866,6 +1962,42 @@ export interface components {
             url: string | null;
             /** Ville */
             ville: string;
+        };
+        /** PageAEnregistrer */
+        PageAEnregistrer: {
+            /** Cadres */
+            cadres: components["schemas"]["CadreEnregistre"][];
+        };
+        /**
+         * PageDeLExtension
+         * @description Ce que l'extension a lu de l'onglet de la Candidature (#126).
+         */
+        PageDeLExtension: {
+            /**
+             * Cadres Ignores
+             * @default []
+             */
+            cadres_ignores: string[];
+            page: components["schemas"]["PageLue"];
+            /** Repli */
+            repli?: string | null;
+        };
+        /** PageEnregistree */
+        PageEnregistree: {
+            /** Dossier */
+            dossier: string;
+        };
+        /**
+         * PageLue
+         * @description Ce que « Lire cette page » a lu d'un onglet.
+         */
+        PageLue: {
+            /** Champs */
+            champs: components["schemas"]["ChampLu"][];
+            /** Titre */
+            titre: string;
+            /** Url */
+            url: string;
         };
         /**
          * PdfAJoindre
@@ -2901,6 +3033,41 @@ export interface operations {
             };
         };
     };
+    recevoir_une_page_lue_api_candidatures__dossier__questions_page_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageDeLExtension"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LecturePage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     retirer_api_candidatures__dossier__questions__question_id__delete: {
         parameters: {
             query?: never;
@@ -3604,6 +3771,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NavigateurSupervise"];
+                };
+            };
+        };
+    };
+    enregistrer_cette_page_api_navigateur_instantanes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageAEnregistrer"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageEnregistree"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

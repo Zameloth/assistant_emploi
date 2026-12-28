@@ -225,6 +225,49 @@ def test_une_page_sans_question_le_dit(client, dossier, file_de_travaux):
     assert lecture["message"] == "Aucune Question de formulaire sur cette page."
 
 
+def test_une_page_lue_par_l_extension_suit_le_meme_chemin_sans_le_pilote(
+    client, dossier, file_de_travaux
+):
+    reponse = client.post(
+        f"/api/candidatures/{dossier}/questions/page",
+        json={
+            "page": PAGE.model_dump(mode="json"),
+            "repli": "Onglet actif lu : l'onglet de cette Candidature est fermé.",
+            "cadres_ignores": ["boards.greenhouse.io"],
+        },
+    )
+
+    assert reponse.status_code == 202, reponse.text
+    assert reponse.json()["etat"] == "demandee"
+
+    _faire_tourner(file_de_travaux, CdpFactice(en_panne=True))
+
+    formulaire = client.get(f"/api/candidatures/{dossier}/formulaire").json()
+    assert [(q["question"], q["origine"]) for q in formulaire["questions"]] == [
+        ("Pourquoi Pixelia ?", "page"),
+        ("Parlez-nous d'un échec", "page"),
+    ]
+    lecture = formulaire["lecture_page"]
+    assert (lecture["etat"], lecture["url"], lecture["questions_ajoutees"]) == ("lue", URL, 2)
+    assert lecture["repli"] == "Onglet actif lu : l'onglet de cette Candidature est fermé."
+    assert lecture["cadres_ignores"] == ["boards.greenhouse.io"]
+    assert "navigateur.lire_page" not in {nom for nom, _ in _travaux(file_de_travaux)}
+
+
+def test_une_page_mal_formee_ou_sans_dossier_est_refusee(client, dossier, file_de_travaux):
+    page = PAGE.model_dump(mode="json")
+
+    malformee = client.post(
+        f"/api/candidatures/{dossier}/questions/page", json={"page": {**page, "champs": [{}]}}
+    )
+    inconnue = client.post(
+        "/api/candidatures/Inconnue_2026-12-01/questions/page", json={"page": page}
+    )
+
+    assert (malformee.status_code, inconnue.status_code) == (422, 404)
+    assert _travaux(file_de_travaux) == []
+
+
 def test_lire_la_page_d_une_candidature_sans_dossier_est_refuse(client):
     reponse = client.post("/api/candidatures/Inconnue_2026-12-01/questions/lecture")
 

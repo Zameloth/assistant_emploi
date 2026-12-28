@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { lireAdresseApp } from "../src/adresse-app";
+import { MOTIFS_LISTE_BLANCHE } from "../src/liste-blanche";
 
 /** La page d'options telle que l'utilisateur la voit : son HTML, puis son script. */
 async function ouvrirOptions() {
@@ -81,4 +82,21 @@ describe("la page d'options", () => {
     await vi.waitFor(() => expect(etat.textContent).toMatch(/^Adresse refusée/));
     expect(await lireAdresseApp()).toBe("https://assistant.exemple.ts.net");
   });
+
+  it.each([
+    [true, "Lecture autorisée."],
+    [false, "Lecture non autorisée."],
+  ])(
+    "demande l'accès aux formulaires intégrés de la liste blanche (accordé : %s)",
+    async (accord, message) => {
+      const request = vi.fn().mockResolvedValue(accord);
+      Object.assign(fakeBrowser, { permissions: { request } });
+      const { etat } = await ouvrirOptions();
+
+      document.querySelector<HTMLButtonElement>("#autoriser")!.click();
+
+      expect(request).toHaveBeenCalledWith({ origins: MOTIFS_LISTE_BLANCHE }); // dans le geste
+      await vi.waitFor(() => expect(etat.textContent).toBe(message));
+    },
+  );
 });

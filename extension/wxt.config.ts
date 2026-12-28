@@ -1,6 +1,7 @@
 import { defineConfig } from "wxt";
 import { HOTES_LOCAUX } from "./src/hotes-locaux";
 import { MOTIFS_LISTE_BLANCHE } from "./src/liste-blanche";
+import { FICHIERS, scriptsDom } from "./scripts/scripts-dom";
 
 const CADRES_LOCAUX = HOTES_LOCAUX.map((hote) => `http://${hote}:*`).join(" ");
 
@@ -8,6 +9,20 @@ export default defineConfig({
   manifestVersion: 3,
   // Les imports sont explicites, comme dans frontend/.
   imports: false,
+  hooks: {
+    "prepare:publicPaths": (_, chemins) => {
+      chemins.push(...Object.keys(FICHIERS));
+    },
+    "build:publicAssets": async (_, fichiers) => {
+      fichiers.push(...(await scriptsDom()));
+    },
+  },
+  // Les sources remises à AMO contiennent les scripts DOM de l'app, sans quoi le build échoue.
+  zip: {
+    sourcesRoot: "..",
+    includeSources: ["extension/**", "src/assistant_emploi/navigateur/*.js"],
+    excludeSources: ["extension/tests/**"],
+  },
   manifest: ({ browser }) => ({
     name: "Assistant emploi",
     description: "Le panneau de l'Assistant emploi, à côté du formulaire de candidature.",

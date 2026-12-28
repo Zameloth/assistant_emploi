@@ -33,7 +33,11 @@ vi.mock("@/api/client", async (original) => {
     if (chemin === `/api/candidatures/${DOSSIER}/formulaire`) return Response.json(formulaire);
     if (chemin === "/api/navigateur") return Response.json({ url: faux.neko });
     if (chemin.endsWith("/questions/lecture")) {
-      const lecture = { etat: "demandee" as const, demandee_le: "2026-12-05T09:00:00Z" };
+      const lecture = {
+        etat: "demandee" as const,
+        demandee_le: "2026-12-05T09:00:00Z",
+        cadres_ignores: [],
+      };
       faux.formulaire = { ...formulaire, lecture_page: lecture };
       return Response.json(lecture, { status: 202 });
     }
@@ -421,6 +425,7 @@ describe("« Lire cette page » (#65)", () => {
     questions_trouvees: 2,
     questions_ajoutees: 2,
     message: null,
+    cadres_ignores: [],
     ...reste,
   });
 
@@ -428,6 +433,7 @@ describe("« Lire cette page » (#65)", () => {
     await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 390);
 
     await userEvent.click(await screen.findByRole("button", { name: "Lire cette page" }));
+    expect(screen.queryByRole("button", { name: "Enregistrer cette page" })).toBeNull();
 
     await waitFor(() =>
       expect(faux.appels).toContainEqual({

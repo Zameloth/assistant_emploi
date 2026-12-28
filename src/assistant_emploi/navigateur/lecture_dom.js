@@ -1,7 +1,8 @@
-// « Lire cette page » (#65) : les champs à saisir d'un document, évalué par le `pilote` dans un
-// monde isolé de chaque cadre de l'onglet actif (Page.createIsolatedWorld).
+// « Lire cette page » (#65) : les champs à saisir d'un document, évalué dans un monde
+// isolé de chaque cadre de l'onglet, par le `pilote` (Page.createIsolatedWorld) ou par l'extension
+// (scripting.executeScript, #126).
 //
-// Le corps d'une fonction, précédé de dom_commun.js (navigateur/cdp.py).
+// Le corps d'une fonction, précédé de dom_commun.js (navigateur/cdp.py, extension/scripts/scripts-dom.ts).
 //
 // Lecture seule : ce script ne fait que lire le DOM et les styles calculés. Il n'appelle jamais
 // focus(), click(), scrollIntoView(), ni ne modifie un attribut, une valeur ou l'URL ; il ne
@@ -77,4 +78,5 @@
     titre: document.title,
     visible: document.visibilityState === "visible",
     champs,
+    iframes: iframes(document),
   };

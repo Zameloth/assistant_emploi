@@ -7,6 +7,7 @@ from datetime import datetime
 
 import pytest
 from chromium_support import Navigateur, fermer_les_onglets, navigateur_headless, ouvrir
+from fastapi.testclient import TestClient
 
 from assistant_emploi.horloge import PARIS
 from assistant_emploi.navigateur.cdp import CdpWebSocket
@@ -67,3 +68,46 @@ def test_refuse_un_dossier_d_un_depot_git(navigateur, tmp_path):
         _enregistrer(navigateur, tmp_path / "tests")
 
     assert list((tmp_path / "tests").iterdir()) == []
+
+
+def test_les_cadres_envoyes_par_l_extension_sont_ranges_de_la_meme_facon(creer_app, tmp_path):
+    vers = tmp_path / "instantanes"
+    client = _client(creer_app, vers)
+
+    reponse = client.post(
+        "/api/navigateur/instantanes",
+        json={
+            "cadres": [
+                {"url": "https://pixelia.example.com/postuler", "html": "<html>page</html>"},
+                {"url": "https://boards.greenhouse.io/embed", "html": "<html>cadre</html>"},
+            ]
+        },
+    )
+
+    assert reponse.status_code == 201, reponse.text
+    dossier = vers / reponse.json()["dossier"]
+    assert dossier.name.endswith("_pixelia.example.com")
+    assert (dossier / "page.html").read_text() == "<html>page</html>"
+    assert (dossier / "cadre-1.html").read_text() == "<html>cadre</html>"
+    assert (dossier / "urls.txt").read_text().splitlines() == [
+        "page.html https://pixelia.example.com/postuler",
+        "cadre-1.html https://boards.greenhouse.io/embed",
+    ]
+
+
+def test_l_app_n_enregistre_ni_page_vide_ni_dans_un_depot_git(creer_app, tmp_path):
+    (tmp_path / ".git").mkdir()
+    client = _client(creer_app, tmp_path / "instantanes")
+    cadre = {"url": "https://pixelia.example.com/", "html": "<html></html>"}
+
+    assert client.post("/api/navigateur/instantanes", json={"cadres": []}).status_code == 422
+    refus = client.post("/api/navigateur/instantanes", json={"cadres": [cadre]})
+
+    assert refus.status_code == 503
+    assert "dépôt git" in refus.json()["detail"]
+    assert not (tmp_path / "instantanes").exists()
+
+
+def _client(creer_app, vers) -> TestClient:
+    app = creer_app(auth_mode="dev", instantanes_dir=vers)
+    return TestClient(app, headers={"Sec-Fetch-Site": "same-origin"})

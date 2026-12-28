@@ -1,6 +1,7 @@
 // Ce que la lecture (« Lire cette page », #65) et le remplissage (#95) partagent : le texte et le
-// libellé d'un champ, sa visibilité. Lecture seule. Le `pilote` place ce fichier en tête de
-// chaque script, dans la même fonction (navigateur/cdp.py).
+// libellé d'un champ, sa visibilité. Lecture seule. Le `pilote` (navigateur/cdp.py) et l'extension
+// (extension/scripts/scripts-dom.ts) placent ce fichier en tête de chaque script, dans la même
+// fonction.
   const IGNORES = new Set([
     "SCRIPT", "STYLE", "TEMPLATE", "NOSCRIPT", "SELECT", "OPTION", "TEXTAREA", "INPUT", "BUTTON",
   ]);
@@ -66,3 +67,13 @@
     const rect = el.getBoundingClientRect();
     return rect.width > 0 && rect.height > 0;
   };
+
+  // Les iframes d'un document et de ses shadow roots : l'extension les compare aux cadres qu'elle a
+  // pu lire, le navigateur omettant sans erreur ceux d'une autre origine (ADR 0006).
+  const iframes = (racine) =>
+    [...racine.querySelectorAll("*")].flatMap((el) => [
+      ...(el.tagName === "IFRAME" && !el.hasAttribute("srcdoc")
+        ? [{ url: el.src, visible: visible(el) }]
+        : []),
+      ...(el.shadowRoot ? iframes(el.shadowRoot) : []),
+    ]);

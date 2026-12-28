@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { enregistrerAdresseApp } from "../src/adresse-app";
 import { installerFauxOnglets } from "./faux-onglets";
@@ -37,12 +37,32 @@ async function ouvrirPanneau() {
   };
 }
 
+/** Ce que `executeScript` rend dans chaque cadre lu : le script de lecture n'y tourne pas (c'est
+ * `tests/test_extension_lecture.py`, dans un vrai navigateur). */
+const cadreLu = (url: string, iframes: { url: string; visible: boolean }[] = []) => ({
+  url,
+  titre: `Titre de ${url}`,
+  visible: true,
+  champs: [{ libelle: `Champ de ${url}` }],
+  iframes,
+});
+let executeScript: Mock<(injection: any) => Promise<unknown>>;
+/** Les cadres lisibles de la page, le principal n'étant pas forcément rendu le premier. */
+function lisibles(...cadres: (object | null)[]) {
+  executeScript.mockResolvedValue(
+    cadres.map((result, frameId) => ({ frameId, documentId: `${frameId}`, result })).reverse(),
+  );
+}
+const visible = (url: string) => ({ url, visible: true });
+
 const affichee = (dossier: string | null) => [{ type: "onglet", dossier }, APP];
 
 beforeEach(async () => {
   vi.restoreAllMocks();
   fakeBrowser.reset();
   onglets = installerFauxOnglets();
+  executeScript = vi.fn().mockRejectedValue(new Error("Missing host permission for the tab"));
+  Object.assign(fakeBrowser, { scripting: { executeScript } });
   await enregistrerAdresseApp(APP);
 });
 afterEach(() => {
@@ -185,5 +205,169 @@ describe("le panneau", () => {
     vi.advanceTimersByTime(60_000);
 
     expect(aide()).toBe("");
+  });
+});
+
+describe("« Lire cette page »", () => {
+  const ICONE = expect.stringContaining("icône");
+  /** L'onglet de Pixelia est ouvert, puis la SPA demande `type`. */
+  async function demander(type: "lire" | "enregistrer") {
+    const { recus, dire } = await ouvrirPanneau();
+    dire({ type: "ouvrir", dossier: PIXELIA, url: URL_PIXELIA });
+    dire({ type, dossier: PIXELIA });
+    return reponse(recus);
+  }
+  async function reponse(recus: [unknown, string][]) {
+    const lus = () =>
+      recus.filter(([m]) => /^(lecture|instantane)$/.test((m as { type: string }).type));
+    await vi.waitFor(() => expect(lus()).toHaveLength(1));
+    expect(lus()[0]![1]).toBe(APP);
+    return lus()[0]![0];
+  }
+
+  it("lit l'onglet de la Candidature et ses cadres, le principal d'abord", async () => {
+    const cadre = "https://boards.greenhouse.io/embed";
+    lisibles(cadreLu(URL_PIXELIA, [visible(cadre)]), cadreLu(cadre));
+
+    expect(await demander("lire")).toEqual({
+      type: "lecture",
+      dossier: PIXELIA,
+      erreur: null,
+      lecture: {
+        page: {
+          url: URL_PIXELIA,
+          titre: `Titre de ${URL_PIXELIA}`,
+          champs: [{ libelle: `Champ de ${URL_PIXELIA}` }, { libelle: `Champ de ${cadre}` }],
+        },
+        repli: null,
+        cadres_ignores: [],
+      },
+    });
+    expect(executeScript).toHaveBeenCalledWith(
+      expect.objectContaining({
+        target: { tabId: onglets.id(URL_PIXELIA), allFrames: true },
+        files: ["/lecture.js"],
+      }),
+    );
+    expect(executeScript.mock.calls[0]![0].world ?? "ISOLATED").toBe("ISOLATED");
+  });
+
+  it("lit l'onglet de la Candidature même s'il n'est pas affiché", async () => {
+    lisibles(cadreLu(URL_PIXELIA));
+    const { recus, dire } = await ouvrirPanneau();
+    dire({ type: "ouvrir", dossier: PIXELIA, url: URL_PIXELIA });
+    dire({ type: "ouvrir", dossier: EMBRUN, url: URL_EMBRUN });
+    dire({ type: "lire", dossier: PIXELIA });
+
+    expect(await reponse(recus)).toMatchObject({ lecture: { repli: null } });
+    expect(executeScript.mock.calls[0]![0].target.tabId).toBe(onglets.id(URL_PIXELIA));
+  });
+
+  it("sans onglet de la Candidature, lit l'onglet actif et le signale", async () => {
+    await onglets.ouvrirALaMain(URL_EMBRUN);
+    lisibles(cadreLu(URL_EMBRUN));
+    const { recus, dire } = await ouvrirPanneau();
+    dire({ type: "lire", dossier: PIXELIA });
+
+    expect(await reponse(recus)).toMatchObject({
+      lecture: {
+        page: { url: URL_EMBRUN },
+        repli: "Onglet actif lu : aucun onglet n'a été ouvert pour cette Candidature.",
+      },
+    });
+  });
+
+  it("l'onglet de la Candidature fermé, lit l'onglet actif et le signale", async () => {
+    await onglets.ouvrirALaMain(URL_EMBRUN);
+    lisibles(cadreLu(URL_EMBRUN));
+    const { recus, dire } = await ouvrirPanneau();
+    dire({ type: "ouvrir", dossier: PIXELIA, url: URL_PIXELIA });
+    await vi.waitFor(() => expect(onglets.actif()).toBe(URL_PIXELIA));
+    onglets.fermerALaMain(onglets.id(URL_PIXELIA));
+    await onglets.activer(onglets.id(URL_EMBRUN));
+    dire({ type: "lire", dossier: PIXELIA });
+
+    expect(await reponse(recus)).toMatchObject({
+      lecture: { repli: "Onglet actif lu : l'onglet de cette Candidature est fermé." },
+    });
+  });
+
+  it.each([
+    ["une iframe d'une autre origine non lue", [visible("https://a.example/f")], [], ["a.example"]],
+    [
+      "une seule fois par hôte",
+      [visible("https://a.example/1"), visible("https://a.example/2")],
+      [],
+      ["a.example"],
+    ],
+    ["ni une iframe cachée", [{ url: "https://pisteur.example/", visible: false }], [], []],
+    ["ni une iframe sans adresse web", [visible(""), visible("about:blank")], [], []],
+    [
+      "ni une iframe lue après une redirection",
+      [visible("https://boards.greenhouse.io/embed")],
+      ["https://job-boards.greenhouse.io/embed"],
+      [],
+    ],
+    [
+      "celle qui manque, malgré une iframe cachée lue",
+      [visible("https://a.example/f"), { url: `${URL_EMBRUN}/cache`, visible: false }],
+      [`${URL_EMBRUN}/cache`],
+      ["a.example"],
+    ],
+  ])("signale %s", async (_, iframes, lues, ignores) => {
+    lisibles(cadreLu(URL_PIXELIA, iframes), ...lues.map((url) => cadreLu(url)));
+
+    expect(await demander("lire")).toMatchObject({ lecture: { cadres_ignores: ignores } });
+  });
+
+  it("sans accès à la page, demande de cliquer sur l'icône", async () => {
+    expect(await demander("lire")).toEqual({
+      type: "lecture",
+      dossier: PIXELIA,
+      erreur: ICONE,
+      lecture: null,
+    });
+  });
+
+  it("de même quand seule une iframe autorisée est lisible (Firefox)", async () => {
+    executeScript.mockResolvedValue([{ frameId: 4, result: cadreLu("https://a.example/f") }]);
+
+    expect(await demander("lire")).toMatchObject({ erreur: ICONE, lecture: null });
+  });
+
+  it("refuse un onglet qui n'affiche pas de page web", async () => {
+    await onglets.ouvrirALaMain("about:addons");
+    const { recus, dire } = await ouvrirPanneau();
+    dire({ type: "lire", dossier: PIXELIA });
+
+    expect(await reponse(recus)).toMatchObject({ erreur: expect.stringContaining("page web") });
+    expect(executeScript).not.toHaveBeenCalled();
+  });
+
+  it("une page qui ne répond pas ne bloque pas les gestes suivants", async () => {
+    executeScript.mockReturnValue(new Promise(() => {}));
+    const { dire } = await ouvrirPanneau();
+    dire({ type: "ouvrir", dossier: PIXELIA, url: URL_PIXELIA });
+    dire({ type: "lire", dossier: PIXELIA });
+    dire({ type: "ouvrir", dossier: EMBRUN, url: URL_EMBRUN });
+
+    await vi.waitFor(() => expect(onglets.actif()).toBe(URL_EMBRUN));
+  });
+
+  it("« Enregistrer cette page » donne le DOM de chaque cadre lu, et ceux qui manquent", async () => {
+    const page = { url: URL_PIXELIA, html: "<html>page</html>" };
+    const cadre = { url: "https://a.example/f", html: "<html>cadre</html>" };
+    lisibles(
+      { ...page, iframes: [visible(cadre.url), visible("https://b.example/g")] },
+      { ...cadre, iframes: [] },
+    );
+
+    expect(await demander("enregistrer")).toEqual({
+      type: "instantane",
+      dossier: PIXELIA,
+      erreur: null,
+      instantane: { cadres: [page, cadre], repli: null, cadres_ignores: ["b.example"] },
+    });
+    expect(executeScript.mock.calls[0]![0].files).toEqual(["/instantane.js"]);
   });
 });

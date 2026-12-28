@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from procrastinate import App, PsycopgConnector
 from procrastinate.exceptions import AlreadyEnqueued
@@ -42,7 +42,8 @@ NOM_TRAVAIL_FERMER_ONGLET = "navigateur.fermer_onglet"
 NOM_TRAVAIL_QUESTIONS_PAGE = "redaction.questions_de_la_page"
 """Tire les Questions de formulaire de la page lue par le `pilote` et les ajoute à la
 Candidature ; arguments : `dossier`, puis `page` (la `PageLue` en JSON) ou `erreur`, et
-`repli` si c'est l'onglet actif qui a été lu."""
+`repli` si c'est l'onglet actif qui a été lu et `cadres_ignores`. La page vient du `pilote`, ou de
+l'extension par l'API (#126)."""
 NOM_TRAVAIL_ONGLET_OUVERT = "redaction.onglet_ouvert"
 """Retient l'onglet que le `pilote` a ouvert pour la Candidature (#118) ; arguments :
 `dossier`, `onglet`."""
@@ -295,15 +296,18 @@ async def mettre_en_file_questions_page(
     page: dict | None = None,
     erreur: str | None = None,
     repli: str | None = None,
+    cadres_ignores: Sequence[str] = (),
 ) -> int:
-    """Passe au worker (file `interactif`) ce que le `pilote` a lu de la page, et pourquoi
-    c'est l'onglet actif (`repli`), ou pourquoi il n'a pas pu la lire. Le verrou fait passer
-    les lectures d'une Candidature une par une."""
+    """Passe au worker (file `interactif`) ce que le `pilote` ou l'extension a lu de la page, et
+    pourquoi c'est l'onglet actif (`repli`), ou pourquoi il n'a pas pu la lire. Le verrou
+    fait passer les lectures d'une Candidature une par une."""
     tache = job_queue.configure_task(
         name=NOM_TRAVAIL_QUESTIONS_PAGE, queue=FILE_INTERACTIF, lock=f"questions:{dossier}"
     )
     if page is not None:
-        return await tache.defer_async(dossier=dossier, page=page, repli=repli)
+        return await tache.defer_async(
+            dossier=dossier, page=page, repli=repli, cadres_ignores=list(cadres_ignores)
+        )
     return await tache.defer_async(dossier=dossier, erreur=erreur)
 
 

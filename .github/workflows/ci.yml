@@ -31,6 +31,14 @@ jobs:
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .
+      # tests/test_extension_lecture.py construit l'extension et la charge dans Chromium.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+      - run: npm ci
+        working-directory: extension
       # En parallèle, un processus par cœur du runner.
       - run: uv run pytest -m "not tex and not eval" -n auto
 

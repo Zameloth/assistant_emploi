@@ -36,6 +36,40 @@ PAGES = Path(__file__).parent / "fixtures" / "formulaires"
 _NOMS = ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "chrome")
 _IDS = itertools.count(1)
 
+SPA_FACTICE = """<!doctype html><title>App</title><script>
+window.recus = [];
+addEventListener("message", (e) => recus.push(e.data));
+parent.postMessage({ type: "pret" }, "*");
+</script>"""
+"""L'app telle que le panneau de l'extension l'affiche (`/candidatures`) : elle note ce qu'elle
+reçoit de lui."""
+
+ESPION = """
+window.__evenements = [];
+for (const type of [
+  "focus", "focusin", "blur", "focusout", "beforeinput", "input", "change", "select",
+  "keydown", "keypress", "keyup", "compositionstart", "paste", "click", "dblclick",
+  "mousedown", "mouseup", "pointerdown", "pointerup", "touchstart", "contextmenu",
+  "scroll", "submit", "reset", "invalid", "beforeunload", "pagehide", "hashchange", "popstate",
+]) {
+  window.addEventListener(type, (e) => window.__evenements.push(type), true);
+}
+"""
+"""Injecté dans une page : note tout événement qu'une lecture n'a pas à y déclencher."""
+ETAT = """JSON.stringify({
+  evenements: window.__evenements,
+  url: location.href,
+  historique: history.length,
+  navigations: performance.getEntriesByType("navigation").length,
+  defilement: [scrollX, scrollY],
+  actif: document.activeElement && document.activeElement.tagName,
+  valeurs: [...document.querySelectorAll("textarea, input")].map((c) => c.value),
+  iframes: [...document.querySelectorAll("iframe")].map((f) => {
+    try { return f.contentWindow.__evenements; } catch { return "autre site"; }
+  }),
+})"""
+"""L'état d'une page espionnée, à comparer avant et après une lecture."""
+
 
 def trouver_chromium() -> str | None:
     if os.environ.get("CHROMIUM"):
@@ -50,11 +84,17 @@ class _Pages(http.server.SimpleHTTPRequestHandler):
     def do_GET(self) -> None:
         _Pages.requetes.append(self.path)
         fichier = PAGES / self.path.lstrip("/").split("?")[0]
+        if self.path == "/candidatures":
+            self._repondre(SPA_FACTICE)
+            return
         if not fichier.is_file() or fichier.suffix != ".html":
             self.send_error(404)
             return
         port = self.server.server_address[1]
-        corps = fichier.read_text().replace("{{PORT}}", str(port)).encode()
+        self._repondre(fichier.read_text().replace("{{PORT}}", str(port)))
+
+    def _repondre(self, page: str) -> None:
+        corps = page.encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(corps)))
@@ -82,7 +122,8 @@ class Navigateur:
 
 
 @contextmanager
-def navigateur_headless() -> Iterator[Navigateur]:
+def navigateur_headless(extension: Path | None = None) -> Iterator[Navigateur]:
+    """`extension` : le dossier d'une extension non empaquetée à charger."""
     binaire = trouver_chromium()
     if binaire is None:
         if os.environ.get("CI"):
@@ -100,7 +141,14 @@ def navigateur_headless() -> Iterator[Navigateur]:
             "--site-per-process",
             "--no-first-run",
             "--no-default-browser-check",
-            "--disable-extensions",
+            *(
+                ["--disable-extensions"]
+                if extension is None
+                else [
+                    f"--load-extension={extension}",
+                    "--disable-features=DisableLoadExtensionCommandLineSwitch",
+                ]
+            ),
             "--no-sandbox",
             "about:blank",
         ],
@@ -143,7 +191,7 @@ async def evaluer(navigateur: Navigateur, cible: str, expression: str):
     resultat = await _commande(
         _ws_de(navigateur, cible),
         "Runtime.evaluate",
-        {"expression": expression, "returnByValue": True},
+        {"expression": expression, "returnByValue": True, "awaitPromise": True},
     )
     return resultat["result"].get("value")
 
@@ -157,6 +205,13 @@ async def fermer_les_onglets(navigateur: Navigateur) -> None:
             await _commande(
                 version["webSocketDebuggerUrl"], "Target.closeTarget", {"targetId": cible["id"]}
             )
+
+
+async def ouvrir_url(navigateur: Navigateur, url: str) -> str:
+    """Ouvre `url` dans un nouvel onglet, sans attendre son chargement."""
+    version = httpx.get(f"http://127.0.0.1:{navigateur.port_cdp}/json/version").json()
+    cree = await _commande(version["webSocketDebuggerUrl"], "Target.createTarget", {"url": url})
+    return cree["targetId"]
 
 
 async def ouvrir(navigateur: Navigateur, page: str, *, script_avant: str | None = None) -> str:

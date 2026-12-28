@@ -14,6 +14,14 @@ Le panneau de l'Assistant emploi dans Firefox et Chrome ([ADR 0006](../docs/adr/
 
 L'icône de l'extension ouvre le panneau.
 
+## Lire et enregistrer une page
+
+« Lire cette page » et « Enregistrer cette page », dans le panneau, agissent sur l'onglet de la Candidature, à défaut sur l'onglet actif. Il faut d'abord cliquer sur l'icône de l'extension devant la page : ce clic donne l'accès (`activeTab`), pas un clic dans le panneau. Sous Firefox, il est à refaire à chaque page chargée.
+
+Un formulaire Greenhouse intégré au site d'une entreprise demande en plus « Autoriser les formulaires intégrés », dans la page d'options. Une iframe visible non lue est signalée.
+
+Les scripts exécutés dans les pages sont ceux de `src/assistant_emploi/navigateur/` : `scripts/scripts-dom.ts` les assemble au build. L'archive des sources remise à AMO part donc de la racine du dépôt (`zip.sourcesRoot`). `tests/test_extension_lecture.py`, à la racine, charge l'extension dans Chromium et compare sa lecture à celle de `pilote`.
+
 ## Règles vérifiées par les tests
 
 `tests/manifest.test.ts` construit les deux manifests et applique `tests/regles-manifest.ts` : ni `web_accessible_resources`, ni `content_scripts`, ni `externally_connectable` ; permissions limitées à `activeTab`, `scripting`, `tabs` et `storage` (et `sidePanel` sous Chrome, qui l'exige pour le panneau) ; hôtes tous optionnels et tirés de la liste blanche.

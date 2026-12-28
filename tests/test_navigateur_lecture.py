@@ -6,6 +6,8 @@ import asyncio
 
 import pytest
 from chromium_support import (
+    ESPION,
+    ETAT,
     Navigateur,
     evaluer,
     fermer_les_onglets,
@@ -109,31 +111,6 @@ def test_lit_l_onglet_actif_le_plus_recent(navigateur):
     page = _lire(navigateur, "lever.html", "greenhouse.html")
 
     assert page.url == navigateur.url("greenhouse.html")
-
-
-ESPION = """
-window.__evenements = [];
-for (const type of [
-  "focus", "focusin", "blur", "focusout", "beforeinput", "input", "change", "select",
-  "keydown", "keypress", "keyup", "compositionstart", "paste", "click", "dblclick",
-  "mousedown", "mouseup", "pointerdown", "pointerup", "touchstart", "contextmenu",
-  "scroll", "submit", "reset", "invalid", "beforeunload", "pagehide", "hashchange", "popstate",
-]) {
-  window.addEventListener(type, (e) => window.__evenements.push(type), true);
-}
-"""
-ETAT = """JSON.stringify({
-  evenements: window.__evenements,
-  url: location.href,
-  historique: history.length,
-  navigations: performance.getEntriesByType("navigation").length,
-  defilement: [scrollX, scrollY],
-  actif: document.activeElement && document.activeElement.tagName,
-  valeurs: [...document.querySelectorAll("textarea, input")].map((c) => c.value),
-  iframes: [...document.querySelectorAll("iframe")].map((f) => {
-    try { return f.contentWindow.__evenements; } catch { return "autre site"; }
-  }),
-})"""
 
 
 @pytest.mark.parametrize("page", ["greenhouse.html", "workday.html", "page-carriere.html"])

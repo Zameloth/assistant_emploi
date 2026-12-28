@@ -22,6 +22,9 @@ const faux = vi.hoisted(() => ({
   /** Retient la réponse aux gestes jusqu'à sa résolution. */
   attente: null as Promise<void> | null,
   appels: [] as string[],
+  /** Le dernier corps envoyé à l'app. */
+  corps: null as unknown,
+  lecture: null as unknown,
 }));
 
 vi.mock("@/api/client", async (original) => {
@@ -33,7 +36,12 @@ vi.mock("@/api/client", async (original) => {
     if (chemin === "/api/navigateur")
       return Response.json({ url: faux.neko, origines_extension: faux.origines });
     if (chemin === "/api/candidatures") return Response.json([]);
-    if (requete.method === "POST") await faux.attente;
+    if (requete.method === "POST") {
+      faux.corps = await requete.json().catch(() => null);
+      await faux.attente;
+    }
+    if (chemin === "/api/navigateur/instantanes" && !faux.refus)
+      return Response.json({ dossier: "20261228-103000_boards.greenhouse.io" }, { status: 201 });
     if (requete.method === "POST")
       return faux.refus
         ? Response.json({ detail: "refusé" }, { status: 409 })
@@ -86,7 +94,7 @@ const formulaire = (dossier: string): Formulaire => ({
     retenues: 43000,
   },
   lettre_en_texte: null,
-  lecture_page: null,
+  lecture_page: faux.lecture as Formulaire["lecture_page"],
   pre_remplissage: null,
   questions: [],
 });
@@ -142,6 +150,8 @@ beforeEach(() => {
     refus: false,
     attente: null,
     appels: [],
+    corps: null,
+    lecture: null,
   });
   const cadre = document.body.appendChild(document.createElement("iframe"));
   panneau = cadre.contentWindow!;
@@ -215,9 +225,106 @@ describe("la SPA dans le panneau de l'extension", () => {
     const vue = await montrer(PIXELIA);
     await within(vue).findByRole("region", { name: "Questions de formulaire" });
 
-    for (const name of ["Ouvrir dans le navigateur supervisé", "Pré-remplir", "Lire cette page"])
+    for (const name of ["Ouvrir dans le navigateur supervisé", "Pré-remplir"])
       expect(within(vue).queryByRole("button", { name })).toBeNull();
     expect(within(vue).queryByRole("link", { name: "Ouvrir l'Offre" })).toBeNull();
+  });
+
+  const LECTURE = {
+    page: { url: URL_OFFRE, titre: "Postuler", champs: [] },
+    repli: null,
+    cadres_ignores: ["boards.greenhouse.io"],
+  };
+
+  it("« Lire cette page » fait lire l'extension, et donne la page à l'app telle quelle", async () => {
+    await afficher("/candidatures");
+    const vue = await montrer(PIXELIA);
+
+    const bouton = await within(vue).findByRole("button", { name: "Lire cette page" });
+    await userEvent.click(bouton);
+    expect(envoyes.at(-1)).toEqual([{ type: "lire", dossier: PIXELIA }, EXTENSION]);
+    expect(bouton).toBeDisabled();
+    dire({ type: "lecture", dossier: PIXELIA, erreur: null, lecture: LECTURE });
+
+    await waitFor(() =>
+      expect(faux.appels).toContain(`POST /api/candidatures/${PIXELIA}/questions/page`),
+    );
+    expect(faux.corps).toEqual(LECTURE);
+    expect(faux.appels).not.toContain(`POST /api/candidatures/${PIXELIA}/questions/lecture`);
+    await waitFor(() => expect(bouton).toBeEnabled());
+  });
+
+  it("dit pourquoi l'extension n'a pas pu lire la page, sans rien envoyer à l'app", async () => {
+    await afficher("/candidatures");
+    const vue = await montrer(PIXELIA);
+
+    await userEvent.click(await within(vue).findByRole("button", { name: "Lire cette page" }));
+    dire({ type: "lecture", dossier: PIXELIA, erreur: "Cliquez sur l'icône.", lecture: null });
+
+    expect(await within(vue).findByRole("alert")).toHaveTextContent("Cliquez sur l'icône.");
+    expect(faux.appels.filter((a) => a.startsWith("POST"))).toEqual([]);
+  });
+
+  it("une extension qui ne répond pas (trop ancienne) ne bloque pas le bouton", async () => {
+    await afficher("/candidatures");
+    const vue = await montrer(PIXELIA);
+    const bouton = await within(vue).findByRole("button", { name: "Lire cette page" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    try {
+      await userEvent.click(bouton);
+      await vi.advanceTimersByTimeAsync(20_000);
+
+      expect(await within(vue).findByRole("alert")).toHaveTextContent("ne répond pas");
+      expect(bouton).toBeEnabled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("signale les cadres d'un autre site que l'extension n'a pas lus", async () => {
+    faux.lecture = {
+      etat: "lue",
+      demandee_le: "2026-12-05T09:00:00Z",
+      terminee_le: "2026-12-05T09:00:05Z",
+      url: "https://pixelia.example.com/postuler",
+      questions_trouvees: 0,
+      questions_ajoutees: 0,
+      message: "Aucune Question de formulaire sur cette page.",
+      repli: null,
+      cadres_ignores: ["boards.greenhouse.io"],
+    };
+    await afficher("/candidatures");
+    const vue = await montrer(PIXELIA);
+
+    expect(await within(vue).findByText(/^Aucune Question de formulaire/)).toHaveTextContent(
+      "Cadre non lu : boards.greenhouse.io.",
+    );
+  });
+
+  it("« Enregistrer cette page » range les cadres lus par l'extension", async () => {
+    await afficher("/candidatures");
+    const vue = await montrer(PIXELIA);
+    const cadres = [{ url: URL_OFFRE, html: "<html></html>" }];
+
+    await userEvent.click(
+      await within(vue).findByRole("button", { name: "Enregistrer cette page" }),
+    );
+    expect(envoyes.at(-1)).toEqual([{ type: "enregistrer", dossier: PIXELIA }, EXTENSION]);
+    dire({
+      type: "instantane",
+      dossier: PIXELIA,
+      erreur: null,
+      instantane: {
+        cadres,
+        repli: "Onglet actif lu : l'onglet de cette Candidature est fermé.",
+        cadres_ignores: ["a.example"],
+      },
+    });
+
+    const etat = await within(vue).findByText(/20261228-103000_boards.greenhouse.io/);
+    expect(etat).toHaveTextContent("Onglet actif lu");
+    expect(etat).toHaveTextContent("Cadre non lu : a.example.");
+    expect(faux.corps).toEqual({ cadres });
   });
 
   it("« Je l'ai envoyé » ferme l'onglet de la Candidature, une fois l'envoi enregistré", async () => {

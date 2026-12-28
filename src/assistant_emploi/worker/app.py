@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import timedelta
 from functools import cache
 from typing import Unpack
@@ -317,12 +317,17 @@ def construire_app(
 
     @app.task(name=NOM_TRAVAIL_QUESTIONS_PAGE)
     async def questions_de_la_page_lue(
-        dossier: str, page: dict | None = None, erreur: str | None = None, repli: str | None = None
+        dossier: str,
+        page: dict | None = None,
+        erreur: str | None = None,
+        repli: str | None = None,
+        cadres_ignores: Sequence[str] = (),
     ) -> None:
-        """« Lire cette page » (#65), après le `pilote` : tire les Questions de la page lue
-        (heuristiques, puis tri à l'étage `triage`), les ajoute à la Candidature et met la
-        Réponse de chacune des nouvelles en file ; ou note que la lecture a échoué. Sans
-        reprise : un tri indisponible est noté dans la lecture, l'utilisateur la relance."""
+        """« Lire cette page » (#65), après le `pilote` ou l'extension (#126) : tire les
+        Questions de la page lue (heuristiques, puis tri à l'étage `triage`), les ajoute
+        à la Candidature et met la Réponse de chacune des nouvelles en file ; ou note que la
+        lecture a échoué. Sans reprise : un tri indisponible est noté dans la
+        lecture, l'utilisateur la relance."""
 
         def noter_l_echec() -> None:
             moment = processus.horloge_du_processus().maintenant()
@@ -341,7 +346,13 @@ def construire_app(
             moment = processus.horloge_du_processus().maintenant()
             with Session(get_engine()) as session, session.begin():
                 return enregistrer_lecture_page(
-                    session, dossier, lue, lues, moment=moment, repli=repli
+                    session,
+                    dossier,
+                    lue,
+                    lues,
+                    moment=moment,
+                    repli=repli,
+                    cadres_ignores=cadres_ignores,
                 )
 
         for question_id in await asyncio.to_thread(enregistrer):
