@@ -85,7 +85,7 @@ def test_les_cadres_envoyes_par_l_extension_sont_ranges_de_la_meme_facon(creer_a
     )
 
     assert reponse.status_code == 201, reponse.text
-    dossier = vers / reponse.json()["dossier"]
+    dossier = vers / reponse.json()["instantane"]
     assert dossier.name.endswith("_pixelia.example.com")
     assert (dossier / "page.html").read_text() == "<html>page</html>"
     assert (dossier / "cadre-1.html").read_text() == "<html>cadre</html>"

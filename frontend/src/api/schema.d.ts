@@ -1984,8 +1984,8 @@ export interface components {
         };
         /** PageEnregistree */
         PageEnregistree: {
-            /** Dossier */
-            dossier: string;
+            /** Instantane */
+            instantane: string;
         };
         /**
          * PageLue

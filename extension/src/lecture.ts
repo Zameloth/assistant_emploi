@@ -1,6 +1,7 @@
 /** « Lire cette page » et « Enregistrer cette page » (#126) : les scripts de lecture de l'app, dans
  * chaque cadre accessible de l'onglet de la Candidature. Lecture seule. */
 import { browser } from "wxt/browser";
+import { HOTES_LISTE_BLANCHE } from "./liste-blanche";
 import type { OngletALire } from "./onglets";
 
 /** Ce qui accompagne toute lecture d'un onglet. */
@@ -68,21 +69,27 @@ async function executer<T extends Cadre>(
 }
 
 /** Le navigateur omet sans erreur les iframes inaccessibles : on compare celles que la page déclare
- * aux cadres lus, par origine. Un cadre lu qu'aucune iframe ne déclare est une iframe redirigée
- * (Greenhouse le fait entre ses hôtes) : il en explique une manquante. */
+ * aux cadres lus, par origine. Greenhouse redirige entre ses hôtes : une iframe de la liste blanche
+ * n'est pas signalée si un cadre de la liste, qu'aucune iframe ne déclare, a été lu. */
 function cadresIgnores([principal, ...lus]: [Cadre, ...Cadre[]]): string[] {
   const declarees = [principal, ...lus]
     .flatMap(({ iframes }) => iframes)
     .map((iframe) => ({ ...iframe, web: adresseWeb(iframe.url) }));
-  const originesLues = lus.flatMap(({ url }) => adresseWeb(url)?.origin ?? []);
+  const lues = lus.flatMap(({ url }) => adresseWeb(url) ?? []);
+  const redirigee = lues.some(
+    ({ origin, hostname }) =>
+      HOTES_LISTE_BLANCHE.includes(hostname) &&
+      !declarees.some(({ web }) => web?.origin === origin),
+  );
   const manquantes = declarees.flatMap(({ visible, web }) =>
-    visible && web !== null && !originesLues.includes(web.origin) ? [web] : [],
+    visible &&
+    web !== null &&
+    !lues.some(({ origin }) => origin === web.origin) &&
+    !(redirigee && HOTES_LISTE_BLANCHE.includes(web.hostname))
+      ? [web.host]
+      : [],
   );
-  const redirigees = originesLues.filter(
-    (origine) => !declarees.some(({ web }) => web?.origin === origine),
-  );
-  if (redirigees.length >= manquantes.length) return [];
-  return [...new Set(manquantes.map(({ host }) => host))];
+  return [...new Set(manquantes)];
 }
 
 function adresseWeb(adresse: string): URL | null {

@@ -1,4 +1,5 @@
-"""Le port du navigateur supervisé : ce que le `pilote` lui demande par le CDP."""
+"""Le port du navigateur supervisé : ce que le `pilote` lui demande par le CDP. `PageLue` et
+`CadreEnregistre` sont aussi ce que l'extension envoie à l'app (#126)."""
 
 from typing import Literal, Protocol
 

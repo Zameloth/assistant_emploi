@@ -41,7 +41,7 @@ vi.mock("@/api/client", async (original) => {
       await faux.attente;
     }
     if (chemin === "/api/navigateur/instantanes" && !faux.refus)
-      return Response.json({ dossier: "20261228-103000_boards.greenhouse.io" }, { status: 201 });
+      return Response.json({ instantane: "20261228-103000_boards.greenhouse.io" }, { status: 201 });
     if (requete.method === "POST")
       return faux.refus
         ? Response.json({ detail: "refusé" }, { status: 409 })

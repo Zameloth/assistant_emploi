@@ -7,6 +7,7 @@ import type { components } from "@/api/schema";
 import { useNavigateur } from "@/lib/navigateur";
 import { type Pont, usePont } from "@/lib/pont";
 import { cn } from "@/lib/utils";
+import { messageDErreur } from "./actions";
 import { ChecksDuRapport, LigneDeSignalement } from "./verification";
 import { VueLaterale } from "./vue-laterale";
 
@@ -451,7 +452,7 @@ const hote = (url: string) => {
 /** Les cadres d'un autre site que l'extension n'a pas pu lire, et quoi faire. */
 const cadresNonLus = (hotes: string[]) =>
   hotes.length > 0
-    ? ` Cadre non lu : ${hotes.join(", ")}. S'il contient le formulaire, autorisez-le dans les réglages de l'extension, ou ouvrez-le dans son propre onglet.`
+    ? ` Cadre non lu : ${hotes.join(", ")}. S'il contient le formulaire, ouvrez-le dans son propre onglet ou, pour Greenhouse, autorisez-le dans les réglages de l'extension.`
     : "";
 
 /** Où en est la dernière « Lire cette page » : en cours, ce qu'elle a ajouté, ou son échec. */
@@ -521,13 +522,12 @@ function EnregistrerCettePage({ dossier, pont }: { dossier: string; pont: Pont }
   const enregistrer = useMutation({
     mutationFn: async () => {
       const { cadres, repli, cadres_ignores } = await pont.enregistrer(dossier);
-      const { data, error } = await api.POST("/api/navigateur/instantanes", { body: { cadres } });
-      if (!data) {
-        const detail = (error as { detail?: unknown } | undefined)?.detail;
-        throw new Error(typeof detail === "string" ? detail : "La page n'a pas été enregistrée.");
-      }
+      const { data, response, error } = await api.POST("/api/navigateur/instantanes", {
+        body: { cadres },
+      });
+      if (!data) throw new Error(messageDErreur(response, error));
       const debut = repli ? `${repli} ` : "";
-      return `${debut}Page enregistrée : ${data.dossier}.${cadresNonLus(cadres_ignores)}`;
+      return `${debut}Page enregistrée : ${data.instantane}.${cadresNonLus(cadres_ignores)}`;
     },
   });
   return (

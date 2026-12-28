@@ -309,6 +309,12 @@ describe("« Lire cette page »", () => {
       [],
     ],
     [
+      "celle qui manque, malgré un widget écrit par la page, à l'adresse de celle-ci",
+      [visible("https://boards.greenhouse.io/embed"), { url: "", visible: false }],
+      [URL_EMBRUN],
+      ["boards.greenhouse.io"],
+    ],
+    [
       "celle qui manque, malgré une iframe cachée lue",
       [visible("https://a.example/f"), { url: `${URL_EMBRUN}/cache`, visible: false }],
       [`${URL_EMBRUN}/cache`],

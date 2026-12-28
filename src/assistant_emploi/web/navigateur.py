@@ -38,7 +38,7 @@ class PageAEnregistrer(BaseModel):
 
 
 class PageEnregistree(BaseModel):
-    dossier: str
+    instantane: str
     """Le nom du dossier de l'instantané, dans le volume privé `instantanes`."""
 
 
@@ -56,4 +56,4 @@ def enregistrer_cette_page(
     except OSError as erreur:
         logger.exception("instantané non enregistré dans %s", vers)
         raise HTTPException(503, "Le dossier des instantanés est inaccessible.") from erreur
-    return PageEnregistree(dossier=dossier.name)
+    return PageEnregistree(instantane=dossier.name)
