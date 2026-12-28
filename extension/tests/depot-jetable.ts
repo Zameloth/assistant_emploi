@@ -12,9 +12,9 @@ export function depotJetable() {
     GIT_CONFIG_GLOBAL: "/dev/null",
     GIT_CONFIG_SYSTEM: "/dev/null",
     GIT_AUTHOR_NAME: "test",
-    GIT_AUTHOR_EMAIL: "test@exemple.test",
+    GIT_AUTHOR_EMAIL: "test@example.com",
     GIT_COMMITTER_NAME: "test",
-    GIT_COMMITTER_EMAIL: "test@exemple.test",
+    GIT_COMMITTER_EMAIL: "test@example.com",
   };
   execFileSync("git", ["init", "--quiet", "--initial-branch=main", dossier], { env });
   return {
