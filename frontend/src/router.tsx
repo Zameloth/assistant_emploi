@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-router";
 import { MotionConfig, motion } from "motion/react";
 import { cn } from "@/lib/utils";
+import { OffreDeLOnglet } from "@/components/offre-de-l-onglet";
 import { Onglets, QUERY_PC } from "@/components/onglets";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { AvecPont } from "@/lib/pont";
@@ -54,6 +55,7 @@ type VueCandidature = (typeof VUES_CANDIDATURE)[number];
 const racine = createRootRoute({
   component: () => (
     <AvecPont>
+      <OffreDeLOnglet />
       <Coquille />
     </AvecPont>
   ),

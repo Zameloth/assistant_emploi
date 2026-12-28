@@ -56,6 +56,7 @@ function lisibles(...cadres: (object | null)[]) {
 const visible = (url: string) => ({ url, visible: true });
 
 const affichee = (dossier: string | null) => [{ type: "onglet", dossier }, APP];
+const page = (url: string | null) => [{ type: "page", url }, APP];
 
 beforeEach(async () => {
   vi.restoreAllMocks();
@@ -96,7 +97,7 @@ describe("le panneau", () => {
     const { recus, dire } = await ouvrirPanneau();
 
     dire({ type: "pret" });
-    await vi.waitFor(() => expect(recus).toEqual([affichee(null)]));
+    await vi.waitFor(() => expect(recus).toEqual([page(null), affichee(null)]));
 
     dire({ type: "ouvrir", dossier: PIXELIA, url: URL_PIXELIA });
     await vi.waitFor(() => expect(recus.at(-1)).toEqual(affichee(PIXELIA)));
@@ -110,12 +111,13 @@ describe("le panneau", () => {
   it("ignore les onglets d'une autre fenêtre", async () => {
     const { recus, dire } = await ouvrirPanneau();
     dire({ type: "pret" });
-    await vi.waitFor(() => expect(recus).toHaveLength(1));
+    await vi.waitFor(() => expect(recus).toHaveLength(2));
 
-    await onglets.ouvrirALaMain("https://example.com/", 2);
+    const id = (await onglets.ouvrirALaMain("https://example.com/", 2)).id;
+    await onglets.naviguer(id, "https://example.com/suite");
     await new Promise((r) => setTimeout(r, 20));
 
-    expect(recus).toHaveLength(1);
+    expect(recus).toHaveLength(2);
   });
 
   it("répond à « Ouvrir » : l'onglet est ouvert, ou pourquoi il ne l'est pas", async () => {
@@ -375,5 +377,89 @@ describe("« Lire cette page »", () => {
       instantane: { cadres: [page, cadre], repli: null, cadres_ignores: ["b.example"] },
     });
     expect(executeScript.mock.calls[0]![0].files).toEqual(["/instantane.js"]);
+  });
+});
+
+describe("« Lire cette Offre »", () => {
+  const OFFRE = { url: URL_EMBRUN, json_ld: ['{"@type":"JobPosting"}'], description: null };
+
+  /** L'onglet d'Embrun est affiché, puis la SPA demande de lire l'Offre de `url`. */
+  async function lireOffre(url = URL_EMBRUN) {
+    await onglets.ouvrirALaMain(URL_EMBRUN);
+    const { recus, dire } = await ouvrirPanneau();
+    dire({ type: "lire_offre", url });
+    await vi.waitFor(() => expect(recus).toHaveLength(1));
+    expect(recus[0]![1]).toBe(APP);
+    return recus[0]![0];
+  }
+
+  it("dit à la SPA l'adresse de l'onglet affiché, et la suit quand il navigue", async () => {
+    const { id } = await onglets.ouvrirALaMain(URL_EMBRUN);
+    const { recus, dire } = await ouvrirPanneau();
+    dire({ type: "pret" });
+    await vi.waitFor(() => expect(recus).toEqual([page(URL_EMBRUN), affichee(null)]));
+
+    await onglets.naviguer(id, URL_PIXELIA);
+    await vi.waitFor(() => expect(recus.at(-1)).toEqual(page(URL_PIXELIA)));
+    expect(recus).toHaveLength(3); // la Candidature n'est pas redite : l'écran reste
+
+    await onglets.ouvrirALaMain("about:addons");
+    await vi.waitFor(() => expect(recus.slice(3)).toEqual([page(null), affichee(null)]));
+  });
+
+  it("ne suit pas un onglet qui navigue sans être affiché", async () => {
+    const { id } = await onglets.ouvrirALaMain(URL_EMBRUN);
+    await onglets.ouvrirALaMain(URL_PIXELIA);
+    const { recus, dire } = await ouvrirPanneau();
+    dire({ type: "pret" });
+    await vi.waitFor(() => expect(recus).toHaveLength(2));
+
+    await onglets.naviguer(id, "https://example.com/");
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(recus).toHaveLength(2);
+  });
+
+  it("sans geste, ne lit rien", async () => {
+    await onglets.ouvrirALaMain(URL_EMBRUN);
+    const { recus, dire } = await ouvrirPanneau();
+    dire({ type: "pret" });
+    await vi.waitFor(() => expect(recus).toHaveLength(2));
+
+    expect(executeScript).not.toHaveBeenCalled();
+  });
+
+  it("lit la page principale de l'onglet affiché", async () => {
+    lisibles(OFFRE);
+
+    expect(await lireOffre()).toEqual({
+      type: "offre_lue",
+      url: URL_EMBRUN,
+      erreur: null,
+      offre: OFFRE,
+    });
+    expect(executeScript).toHaveBeenCalledWith(
+      expect.objectContaining({
+        target: { tabId: onglets.id(URL_EMBRUN), allFrames: false },
+        files: ["/offre.js"],
+      }),
+    );
+  });
+
+  it("refuse de lire une autre page que celle proposée", async () => {
+    expect(await lireOffre(URL_PIXELIA)).toEqual({
+      type: "offre_lue",
+      url: URL_PIXELIA,
+      erreur: expect.stringContaining("a changé"),
+      offre: null,
+    });
+    expect(executeScript).not.toHaveBeenCalled();
+  });
+
+  it("sans accès à la page, demande de cliquer sur l'icône", async () => {
+    expect(await lireOffre()).toMatchObject({
+      erreur: expect.stringContaining("icône"),
+      offre: null,
+    });
   });
 });

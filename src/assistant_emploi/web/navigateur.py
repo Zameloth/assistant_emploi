@@ -1,17 +1,36 @@
 """Le navigateur supervisé vu de la SPA (#65) : où ouvrir Neko dans l'écran partagé du
-formulaire, sur PC, à quelle extension parler dans son panneau (#125), et où ranger les pages
-qu'elle enregistre (#126)."""
+formulaire, sur PC, à quelle extension parler dans son panneau (#125), où ranger les pages
+qu'elle enregistre (#126), et l'Offre de l'onglet, à lire si son texte manque (#128)."""
 
 import logging
+from dataclasses import dataclass
+from datetime import UTC
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+from procrastinate import App
 from pydantic import BaseModel, Field
+from sqlalchemy import exists, select
+from sqlalchemy.orm import Session
 
+from assistant_emploi.adequation.models import Adequation
+from assistant_emploi.collecte.models import OffreCanonique
+from assistant_emploi.collecte.page import TAILLE_MAX
+from assistant_emploi.collecte.texte_onglet import (
+    PageSansDescription,
+    apparition_de_l_onglet,
+    poser_le_texte_de_l_onglet,
+    texte_complet_manquant,
+    url_de_l_ats,
+)
+from assistant_emploi.db import get_session
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.navigateur.instantane import DossierPublic, ranger_les_cadres
 from assistant_emploi.navigateur.port import CadreEnregistre
+from assistant_emploi.suivi.tri import reevaluable
 from assistant_emploi.web.candidatures import get_horloge
+from assistant_emploi.web.offres import get_job_queue, mettre_en_file_adequation_sans_echec
 
 logger = logging.getLogger(__name__)
 
@@ -57,3 +76,99 @@ def enregistrer_cette_page(
         logger.exception("instantané non enregistré dans %s", vers)
         raise HTTPException(503, "Le dossier des instantanés est inaccessible.") from erreur
     return PageEnregistree(instantane=dossier.name)
+
+
+class OngletAffiche(BaseModel):
+    url: str
+    """L'adresse de l'onglet affiché : ni gardée, ni journalisée (d'où le POST, sans adresse dans
+    l'URL de la requête)."""
+
+
+class OffreALire(BaseModel):
+    offre_id: int
+    entreprise: str
+    titre: str
+    url_ats: str | None
+    """Sur une page LinkedIn, l'Offre chez son ATS, si on la connaît : à lire de préférence."""
+
+
+@router.post("/navigateur/offre")
+def offre_de_l_onglet(
+    body: OngletAffiche, session: Annotated[Session, Depends(get_session)]
+) -> OffreALire | None:
+    """L'Offre dont l'onglet affiche la page, si son texte complet manque ; vide sinon."""
+    apparition = apparition_de_l_onglet(session, body.url)
+    if apparition is None or not texte_complet_manquant(apparition.offre):
+        return None
+    offre = apparition.offre
+    return OffreALire(
+        offre_id=offre.id,
+        entreprise=offre.entreprise,
+        titre=offre.titre,
+        url_ats=url_de_l_ats(offre, body.url),
+    )
+
+
+class PageDeLOffre(BaseModel):
+    """Ce que l'extension a prélevé dans la page affichée (`navigateur/offre_dom.js`)."""
+
+    url: str
+    json_ld: list[Annotated[str, Field(max_length=TAILLE_MAX)]] = Field(max_length=50)
+    """Les blocs JSON-LD qui parlent d'un `JobPosting`, tels quels."""
+    description: str | None = Field(max_length=TAILLE_MAX)
+    """Le HTML du bloc de description, s'il y en a un."""
+
+
+class TextePose(BaseModel):
+    offre_id: int
+    adequation_relancee: bool
+    """Faux pour une Offre que l'on ne réévalue pas (décidée, en Candidature, golden set), ou si la
+    file est indisponible."""
+
+
+@router.post("/navigateur/offre/texte")
+async def lire_cette_offre(
+    body: PageDeLOffre,
+    session: Annotated[Session, Depends(get_session)],
+    horloge: Annotated[Horloge, Depends(get_horloge)],
+    job_queue: Annotated[App, Depends(get_job_queue)],
+) -> TextePose:
+    """« Lire cette Offre » (#128) : pose le texte lu sur l'Apparition de la page, puis met en file
+    l'Adéquation (une nouvelle si l'Offre en a déjà une)."""
+    pose = await run_in_threadpool(_poser, body, session, horloge)
+    relancee = pose.a_evaluer and await mettre_en_file_adequation_sans_echec(
+        job_queue, pose.offre_id, reevaluer=pose.deja_evaluee
+    )
+    return TextePose(offre_id=pose.offre_id, adequation_relancee=relancee)
+
+
+@dataclass(frozen=True)
+class _Pose:
+    offre_id: int
+    a_evaluer: bool
+    deja_evaluee: bool
+
+
+def _poser(body: PageDeLOffre, session: Session, horloge: Horloge) -> _Pose:
+    apparition = apparition_de_l_onglet(session, body.url)
+    if apparition is None:
+        raise HTTPException(404, "Cette page n'est celle d'aucune Offre connue.")
+    if not texte_complet_manquant(apparition.offre):
+        raise HTTPException(409, "Cette Offre a déjà son texte complet.")
+    offre_id = apparition.offre_id
+    a_evaluer, deja_evaluee = session.execute(
+        select(reevaluable(), exists().where(Adequation.offre_id == OffreCanonique.id)).where(
+            OffreCanonique.id == offre_id
+        )
+    ).one()
+    try:
+        poser_le_texte_de_l_onglet(
+            apparition,
+            json_ld=body.json_ld,
+            description=body.description,
+            quand=horloge.maintenant().astimezone(UTC) if a_evaluer else None,
+        )
+    except PageSansDescription as refus:
+        raise HTTPException(422, str(refus)) from refus
+    session.commit()
+    return _Pose(offre_id, a_evaluer, deja_evaluee)

@@ -860,6 +860,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/navigateur/offre": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Offre De L Onglet
+         * @description L'Offre dont l'onglet affiche la page, si son texte complet manque ; vide sinon.
+         */
+        post: operations["offre_de_l_onglet_api_navigateur_offre_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/navigateur/offre/texte": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lire Cette Offre
+         * @description « Lire cette Offre » (#128) : pose le texte lu sur l'Apparition de la page, puis met en file
+         *     l'Adéquation (une nouvelle si l'Offre en a déjà une).
+         */
+        post: operations["lire_cette_offre_api_navigateur_offre_texte_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/offres": {
         parameters: {
             query?: never;
@@ -1870,6 +1911,17 @@ export interface components {
             /** Question */
             question: string;
         };
+        /** OffreALire */
+        OffreALire: {
+            /** Entreprise */
+            entreprise: string;
+            /** Offre Id */
+            offre_id: number;
+            /** Titre */
+            titre: string;
+            /** Url Ats */
+            url_ats: string | null;
+        };
         /**
          * OffreAPieges
          * @description Une Offre labellisée, vue pour ses pièges : son texte, ses pièges marqués et les
@@ -1963,6 +2015,11 @@ export interface components {
             /** Ville */
             ville: string;
         };
+        /** OngletAffiche */
+        OngletAffiche: {
+            /** Url */
+            url: string;
+        };
         /** PageAEnregistrer */
         PageAEnregistrer: {
             /** Cadres */
@@ -1981,6 +2038,18 @@ export interface components {
             page: components["schemas"]["PageLue"];
             /** Repli */
             repli?: string | null;
+        };
+        /**
+         * PageDeLOffre
+         * @description Ce que l'extension a prélevé dans la page affichée (`navigateur/offre_dom.js`).
+         */
+        PageDeLOffre: {
+            /** Description */
+            description: string | null;
+            /** Json Ld */
+            json_ld: string[];
+            /** Url */
+            url: string;
         };
         /** PageEnregistree */
         PageEnregistree: {
@@ -2407,6 +2476,13 @@ export interface components {
             macro: string;
             /** Segments */
             segments: components["schemas"]["Segment"][];
+        };
+        /** TextePose */
+        TextePose: {
+            /** Adequation Relancee */
+            adequation_relancee: boolean;
+            /** Offre Id */
+            offre_id: number;
         };
         /** TexteRetouche */
         TexteRetouche: {
@@ -3795,6 +3871,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PageEnregistree"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    offre_de_l_onglet_api_navigateur_offre_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OngletAffiche"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OffreALire"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lire_cette_offre_api_navigateur_offre_texte_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageDeLOffre"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TextePose"];
                 };
             };
             /** @description Validation Error */

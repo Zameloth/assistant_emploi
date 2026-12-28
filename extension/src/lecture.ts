@@ -1,5 +1,6 @@
 /** « Lire cette page » et « Enregistrer cette page » (#126) : les scripts de lecture de l'app, dans
- * chaque cadre accessible de l'onglet de la Candidature. Lecture seule. */
+ * chaque cadre accessible de l'onglet de la Candidature. « Lire cette Offre » (#128) : dans la
+ * seule page principale de l'onglet affiché. Lecture seule. */
 import { browser } from "wxt/browser";
 import { HOTES_LISTE_BLANCHE } from "./liste-blanche";
 import type { OngletALire } from "./onglets";
@@ -15,8 +16,10 @@ type Reserves = {
  * regarder : l'app les valide. */
 export type Lecture = Reserves & { page: { url: string; titre: string; champs: unknown[] } };
 export type Instantane = Reserves & { cadres: { url: string; html: string }[] };
+/** `PageDeLOffre` de `web/navigateur.py`. */
+export type OffreLue = { url: string; json_ld: string[]; description: string | null };
 
-/** Ce que tout script de lecture rend de son cadre. */
+/** Ce que tout script de lecture de cadres rend du sien. */
 type Cadre = { url: string; iframes: { url: string; visible: boolean }[] };
 
 const SANS_ACCES =
@@ -42,16 +45,22 @@ export async function enregistrerPage({ id, repli }: OngletALire): Promise<Insta
   };
 }
 
+export async function lireOffre(tabId: number): Promise<OffreLue> {
+  const [offre] = await executer<OffreLue>(tabId, "/offre.js", { allFrames: false });
+  return offre;
+}
+
 /** Le résultat de `fichier` dans chaque cadre accessible, le principal d'abord. Sans accès à la page
  * principale, Chrome échoue en bloc et Firefox rend les seules iframes autorisées : les deux sont
  * une erreur (ADR 0006). */
-async function executer<T extends Cadre>(
+async function executer<T>(
   tabId: number,
-  fichier: "/lecture.js" | "/instantane.js",
+  fichier: "/lecture.js" | "/instantane.js" | "/offre.js",
+  { allFrames } = { allFrames: true },
 ): Promise<[T, ...T[]]> {
   const resultats = await browser.scripting
     .executeScript({
-      target: { tabId, allFrames: true },
+      target: { tabId, allFrames },
       files: [fichier],
       // Sans attendre la fin du chargement, comme `pilote` : une page peut ne jamais finir.
       injectImmediately: true,

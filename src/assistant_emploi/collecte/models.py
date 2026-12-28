@@ -174,8 +174,10 @@ class Apparition(Base):
     lue, ni reprise par le rattrapage, pour ne pas repayer une Adéquation à chaque essai."""
 
     texte_lu_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    """Quand le texte de la page LinkedIn a été posé (#105) : si l'Adéquation terminée de l'Offre
-    commence avant, elle a été faite sans lui, et le rattrapage la remet en file."""
+    """Quand le texte de la page a été posé, lue par le worker (LinkedIn, #105) ou par l'extension
+    (#128) : si l'Adéquation terminée de l'Offre
+    commence avant, elle a été faite sans lui, et le rattrapage la remet en file. Vide si
+    l'extension a lu une Offre à ne pas réévaluer."""
 
     offre: Mapped[OffreCanonique] = relationship(back_populates="apparitions")
 

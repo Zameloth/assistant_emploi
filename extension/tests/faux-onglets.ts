@@ -57,8 +57,10 @@ export function installerFauxOnglets() {
     fermerALaMain(id: number) {
       onglets = onglets.filter((o) => o.id !== id);
     },
-    naviguer(id: number, url: string) {
-      trouver(id).url = url;
+    async naviguer(id: number, url: string) {
+      const onglet = trouver(id);
+      onglet.url = url;
+      await fakeBrowser.tabs.onUpdated.trigger(id, { url }, { ...onglet } as never);
     },
     deplacer(id: number, windowId: number) {
       trouver(id).windowId = windowId;

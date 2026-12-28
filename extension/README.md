@@ -20,6 +20,14 @@ L'icône de l'extension ouvre le panneau.
 
 Un formulaire Greenhouse intégré au site d'une entreprise demande en plus « Autoriser les formulaires intégrés », dans la page d'options. Une iframe visible non lue est signalée.
 
+## Lire une Offre
+
+Quand l'onglet affiché est la page d'une Offre sans texte complet, le panneau propose « Lire cette Offre » (là aussi, après un clic sur l'icône devant la page). L'extension prélève dans la page affichée les blocs JSON-LD `JobPosting` et le bloc de description, sans aucune requête vers le site ; l'app en tire le texte et relance l'Adéquation. Sur LinkedIn, si l'ATS de l'Offre est connu, le panneau propose d'abord de l'ouvrir.
+
+Pour savoir si l'onglet est celui d'une Offre, le panneau ouvert donne à l'app l'adresse de chaque onglet affiché dans sa fenêtre. L'app ne la garde pas et ne la journalise pas.
+
+## Scripts de lecture
+
 Les scripts exécutés dans les pages sont ceux de `src/assistant_emploi/navigateur/` : `scripts/scripts-dom.ts` les assemble au build. L'archive des sources remise à AMO part donc de la racine du dépôt (`zip.sourcesRoot`). `tests/test_extension_lecture.py`, à la racine, charge l'extension dans Chromium et compare sa lecture à celle de `pilote`.
 
 ## Règles vérifiées par les tests

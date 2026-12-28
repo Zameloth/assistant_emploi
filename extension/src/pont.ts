@@ -1,7 +1,7 @@
 /** Le pont entre le panneau et la SPA qu'il affiche dans une iframe : les messages échangés par
  * `postMessage`. L'autre côté est `frontend/src/lib/pont.tsx` : à changer ensemble. */
 
-import type { Instantane, Lecture } from "./lecture";
+import type { Instantane, Lecture, OffreLue } from "./lecture";
 
 export type MessageDeLaSpa =
   /** La SPA écoute : elle attend la Candidature de l'onglet. */
@@ -11,16 +11,23 @@ export type MessageDeLaSpa =
   | { type: "fermer"; dossier: string }
   /** « Lire cette page » et « Enregistrer cette page », sur l'onglet de la Candidature. */
   | { type: "lire"; dossier: string }
-  | { type: "enregistrer"; dossier: string };
+  | { type: "enregistrer"; dossier: string }
+  /** « Lire cette Offre », sur l'onglet affiché, qui doit être encore à `url`. */
+  | { type: "lire_offre"; url: string };
 
 export type MessageDuPanneau =
   /** La Candidature liée à l'onglet affiché, s'il y en a une. */
   | { type: "onglet"; dossier: string | null }
+  /** L'adresse de l'onglet affiché, à chaque changement : l'app dit s'il y a une Offre à lire.
+   * `null` si ce n'est pas une page web. */
+  | { type: "page"; url: string | null }
   /** La réponse à `ouvrir` : `erreur` est `null` si l'onglet est devant. */
   | { type: "ouverture"; dossier: string; erreur: string | null }
   /** Les réponses à `lire` et à `enregistrer` : le résultat, ou l'erreur. */
   | { type: "lecture"; dossier: string; erreur: string | null; lecture: Lecture | null }
-  | { type: "instantane"; dossier: string; erreur: string | null; instantane: Instantane | null };
+  | { type: "instantane"; dossier: string; erreur: string | null; instantane: Instantane | null }
+  /** La réponse à `lire_offre`, avec la même `url`. */
+  | { type: "offre_lue"; url: string; erreur: string | null; offre: OffreLue | null };
 
 /** Le message reçu, ou `null` s'il ne vient pas de la SPA (origine de l'app et cadre du panneau,
  * tous les deux) ou s'il est mal formé. */
@@ -34,6 +41,7 @@ export function lireMessage(
   if (typeof donnees !== "object" || donnees === null) return null;
   const { type, dossier, url } = donnees;
   if (type === "pret") return { type };
+  if (type === "lire_offre" && typeof url === "string") return { type, url };
   if (typeof dossier !== "string") return null;
   if (type === "fermer" || type === "lire" || type === "enregistrer") return { type, dossier };
   if (type === "ouvrir" && typeof url === "string") return { type, dossier, url };

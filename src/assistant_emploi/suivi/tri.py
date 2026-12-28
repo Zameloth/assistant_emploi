@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
-from sqlalchemy import Engine, Exists, Select, and_, case, func, select
+from sqlalchemy import ColumnElement, Engine, Exists, Select, and_, case, exists, func, select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.adequation.pipeline import (
@@ -127,6 +127,20 @@ def selection_du_tri() -> Select[tuple[OffreCanonique, datetime]]:
         .outerjoin(PresentationOffre, PresentationOffre.offre_id == OffreCanonique.id)
         .outerjoin(OffreGolden, OffreGolden.offre_id == OffreCanonique.id)
         .order_by(OffreCanonique.id)
+    )
+
+
+def reevaluable() -> ColumnElement[bool]:
+    """L'Offre canonique peut recevoir une nouvelle Adéquation quand son texte complet arrive
+    (#112, #128). Ni une Offre du golden set, qui garde l'Adéquation que l'utilisateur labellise,
+    ni une Offre décidée dans le Tri (« plus tard » mis à part) ou qui a sa Candidature : la
+    réévaluer ne la remettrait pas dans la pile."""
+    return and_(
+        ~exists().where(OffreGolden.offre_id == OffreCanonique.id),
+        ~exists().where(
+            OffreTriee.offre_id == OffreCanonique.id, OffreTriee.decision != "plus_tard"
+        ),
+        ~exists().where(CandidatureEnCache.offre_id == OffreCanonique.id),
     )
 
 

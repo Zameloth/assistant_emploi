@@ -11,7 +11,7 @@ import ipaddress
 import json
 import re
 import socket
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from html import unescape
 from html.parser import HTMLParser
@@ -144,6 +144,10 @@ class _LecteurHtml(HTMLParser):
     def _texte_depuis(self, debut: int) -> str:
         return self._lignes(self._morceaux[debut:])
 
+    def texte_du_bloc(self) -> str:
+        """Tout le texte lu : le HTML donné est celui d'un seul bloc, pas d'une page."""
+        return self._texte_depuis(0)
+
     def texte(self) -> str:
         return self._lignes(self._morceaux[self._debut_h1 :] if self.ancre else self._morceaux)
 
@@ -186,7 +190,7 @@ def _premier(valeur: Any) -> Any:
     return valeur[0] if isinstance(valeur, list) and valeur else valeur
 
 
-def _offre_json_ld(blocs: list[str]) -> OffreExtraite | None:
+def _offre_json_ld(blocs: Sequence[str]) -> OffreExtraite | None:
     for bloc in blocs:
         try:
             donnees = json.loads(bloc)
@@ -208,7 +212,8 @@ def _texte_de_description(description: Any) -> str | None:
 
 def _offre_du_noeud(noeud: dict[str, Any]) -> OffreExtraite:
     employeur = _premier(noeud.get("hiringOrganization"))
-    adresse = (_premier(noeud.get("jobLocation")) or {}).get("address") or {}
+    lieu = _premier(noeud.get("jobLocation"))
+    adresse = lieu.get("address") if isinstance(lieu, dict) else None
     description = noeud.get("description")
     types = noeud.get("employmentType")
     # Même vocabulaire que les ATS ; `FULL_TIME` ne dit pas si le contrat est un CDI.
@@ -265,6 +270,16 @@ def lire_page(html: str, *, classes_blocs: tuple[str, ...] = ()) -> Page:
             og_title=_propre(lecteur.og_title),
         ),
     )
+
+
+def lire_extrait_de_page(json_ld: Sequence[str], description: str | None) -> OffreExtraite:
+    """L'Offre d'une page dont l'extension n'a prélevé que les blocs JSON-LD et le HTML du bloc de
+    description (#128), par les règles de `lire_page` : la description du `JobPosting`, sinon le
+    texte du bloc. `texte` est vide si la page n'a ni l'une ni l'autre."""
+    offre = _offre_json_ld(json_ld) or OffreExtraite()
+    texte = offre.texte or _lire(description or "").texte_du_bloc()
+    # Un NUL échappé dans le JSON-LD serait refusé par Postgres.
+    return offre.model_copy(update={"texte": texte.replace("\x00", "").strip() or None})
 
 
 class PageInaccessible(Exception):

@@ -30,7 +30,7 @@ describe("l'onglet de la Candidature", () => {
   it("rouvrir le remet devant, sans en créer un autre, même après une navigation dedans", async () => {
     await ouvrirOnglet(PIXELIA, URL_PIXELIA);
     const id = onglets.id(URL_PIXELIA);
-    onglets.naviguer(id, "https://boards.greenhouse.io/connexion");
+    await onglets.naviguer(id, "https://boards.greenhouse.io/connexion");
     onglets.deplacer(id, 2);
     await ouvrirOnglet(EMBRUN, URL_EMBRUN);
 

@@ -31,13 +31,17 @@ def get_job_queue(request: Request) -> App:
     return request.app.state.job_queue
 
 
-async def mettre_en_file_adequation_sans_echec(job_queue: App, offre_id: int) -> None:
+async def mettre_en_file_adequation_sans_echec(
+    job_queue: App, offre_id: int, *, reevaluer: bool = False
+) -> bool:
     """Met en file l'Adéquation d'une Offre dont l'enregistrement est déjà commité : un échec
-    de la file est journalisé, il ne doit pas faire refaire la création."""
+    de la file est journalisé (et renvoie faux), il ne doit pas faire refaire la création."""
     try:
-        await mettre_en_file_adequation(job_queue, offre_id)
+        await mettre_en_file_adequation(job_queue, offre_id, reevaluer=reevaluer)
     except Exception:
         logger.exception("Adéquation de l'Offre %s non mise en file", offre_id)
+        return False
+    return True
 
 
 class OffreManuelle(BaseModel):

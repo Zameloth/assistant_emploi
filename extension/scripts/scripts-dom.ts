@@ -5,7 +5,11 @@ import { readFile } from "node:fs/promises";
 const DOSSIER = new URL("../../src/assistant_emploi/navigateur/", import.meta.url);
 
 /** Le fichier de l'extension, et le script de l'app qu'il exécute. */
-export const FICHIERS = { "lecture.js": "lecture_dom.js", "instantane.js": "instantane_dom.js" };
+export const FICHIERS = {
+  "lecture.js": "lecture_dom.js",
+  "instantane.js": "instantane_dom.js",
+  "offre.js": "offre_dom.js",
+};
 
 const lire = (nom: string) => readFile(new URL(nom, DOSSIER), "utf-8");
 

@@ -1,6 +1,6 @@
-"""« Lire cette page » et « Enregistrer cette page » par l'extension (#126) : l'extension
-construite, chargée dans un vrai Chromium headless, lit les mêmes pages que l'adaptateur CDP
-de `pilote`.
+"""« Lire cette page », « Enregistrer cette page » (#126) et « Lire cette Offre » (#128) par
+l'extension : l'extension construite, chargée dans un vrai Chromium headless, lit les mêmes pages
+que l'adaptateur CDP de `pilote`, et les mêmes textes d'Offre que le worker.
 
 Le panneau est ouvert comme un onglet, sur une app factice qui note ses réponses. `activeTab` ne
 s'obtient que par un vrai clic sur l'icône : le manifest de test reçoit à la place la permission
@@ -20,6 +20,7 @@ from chromium_support import (
     ESPION,
     ETAT,
     PAGES,
+    PAGES_LINKEDIN,
     Navigateur,
     evaluer,
     fermer_les_onglets,
@@ -27,6 +28,8 @@ from chromium_support import (
     ouvrir_url,
 )
 
+from assistant_emploi.collecte.linkedin_texte import CLASSE_DESCRIPTION
+from assistant_emploi.collecte.page import lire_extrait_de_page, lire_page
 from assistant_emploi.navigateur.cdp import CdpWebSocket
 from assistant_emploi.navigateur.port import CadreEnregistre, PageLue
 from assistant_emploi.redaction.questions_page import questions_de_la_page
@@ -69,6 +72,12 @@ class Panneau:
         )
         assert ouverture["erreur"] is None
         return await attendre(self.navigateur, lambda c: c["type"] == "page" and c["url"] == url)
+
+    async def lire_offre(self, page: str) -> dict:
+        url = self.navigateur.url(page)
+        recu = await self.demander({"type": "lire_offre", "url": url}, "offre_lue")
+        assert recu["erreur"] is None
+        return recu["offre"]
 
     async def lire(self) -> dict:
         recu = await self.demander({"type": "lire", "dossier": DOSSIER}, "lecture")
@@ -229,6 +238,7 @@ def test_lire_et_enregistrer_ne_modifient_pas_la_page(panneau, nom):
         requetes_avant = len(navigateur.requetes)
         await panneau.lire()
         await panneau.demander({"type": "enregistrer", "dossier": DOSSIER}, "instantane")
+        await panneau.lire_offre(nom)
         await asyncio.sleep(0.3)
         apres = [await evaluer(navigateur, cadre, ETAT) for cadre in cadres]
         intacts = [await evaluer(navigateur, cadre, INTACT) for cadre in cadres]
@@ -240,3 +250,47 @@ def test_lire_et_enregistrer_ne_modifient_pas_la_page(panneau, nom):
     assert apres == avant
     assert intacts == [True] * len(avant)
     assert requetes == []
+
+
+def _offre_lue(panneau, page: str) -> dict:
+    async def scenario():
+        await panneau.ouvrir(page)
+        return await panneau.lire_offre(page)
+
+    return asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "nom", ["offre_json_ld.html", "offre_sans_json_ld.html", "guest_offre.html"]
+)
+def test_lit_le_meme_texte_d_offre_que_le_worker(panneau, nom):
+    lue = _offre_lue(panneau, f"linkedin/{nom}")
+
+    html = (PAGES_LINKEDIN / nom).read_text()
+    worker = lire_page(html, classes_blocs=(CLASSE_DESCRIPTION,))
+    attendu = (worker.offre and worker.offre.texte) or worker.blocs[CLASSE_DESCRIPTION]
+    assert lire_extrait_de_page(lue["json_ld"], lue["description"]).texte == attendu
+
+
+def test_lit_l_offre_d_une_page_linkedin_connectee(panneau):
+    lue = _offre_lue(panneau, "linkedin/offre_connectee.html")
+
+    texte = lire_extrait_de_page(lue["json_ld"], lue["description"]).texte
+    assert texte == "À propos de l'offre\nVous entraînez des modèles.\nPython"
+
+
+@pytest.mark.parametrize("nom", ["authwall.html", "description_vide.html"])
+def test_une_page_sans_description_ne_donne_aucun_texte(panneau, nom):
+    lue = _offre_lue(panneau, f"linkedin/{nom}")
+
+    assert lire_extrait_de_page(lue["json_ld"], lue["description"]).texte is None
+
+
+def test_ne_preleve_que_l_offre_dans_la_page(panneau):
+    """Rien du compte connecté ni des autres Offres ne part vers l'app."""
+    lue = _offre_lue(panneau, "linkedin/offre_connectee.html")
+
+    assert set(lue) == {"url", "json_ld", "description"}
+    assert lue["json_ld"] == []
+    assert "Camille" not in lue["description"]
+    assert "Offre similaire" not in lue["description"]

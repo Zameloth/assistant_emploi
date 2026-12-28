@@ -10,15 +10,18 @@ tâche nocturne `reevaluation_extraits` remet leur réévaluation en file, sous 
 """
 
 import asyncio
+from datetime import datetime
 
 from procrastinate import App
 from sqlalchemy import Engine, exists, or_, select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.adequation.models import Adequation
+from assistant_emploi.collecte.linkedin_texte import SOURCE as LINKEDIN
 from assistant_emploi.collecte.models import Apparition, EtatEntrepriseCible, OffreCanonique
 from assistant_emploi.evaluation.models import OffreGolden
-from assistant_emploi.suivi.models import CandidatureEnCache, OffreTriee
+from assistant_emploi.horloge import en_utc
+from assistant_emploi.suivi.tri import reevaluable
 from assistant_emploi.travaux import mettre_en_file_adequation
 
 
@@ -59,43 +62,50 @@ async def remettre_en_file_sans_adequation(app: App, engine: Engine) -> None:
         await mettre_en_file_adequation(app, offre_id)
 
 
+def _jugee_sur_un_extrait(offre: OffreCanonique, complet: bool | None) -> bool:
+    return complet is False and any(
+        a.texte_partiel and (a.texte or "").strip() for a in offre.apparitions
+    )
+
+
+def _lue_depuis(offre: OffreCanonique, evaluee_le: datetime) -> bool:
+    """L'utilisateur a lu la page de l'Offre après cette Adéquation (#128). Hors Offres d'alerte
+    LinkedIn : leur propre rattrapage (#105) les reprend."""
+    if any(a.source == LINKEDIN and a.message_releve_id is not None for a in offre.apparitions):
+        return False
+    return any(
+        a.texte_lu_le is not None and en_utc(a.texte_lu_le) > en_utc(evaluee_le)
+        for a in offre.apparitions
+    )
+
+
 def offres_jugees_sur_un_extrait(engine: Engine) -> list[int]:
-    """Les Offres dont la dernière Adéquation terminée a été faite sur un extrait d'alerte
-    (`texte_complet` faux, et une Apparition à texte partiel) et dont le texte retenu est devenu
-    complet depuis (#112), les plus récentes d'abord (date de première vue, puis identifiant).
+    """Les Offres dont le texte retenu est devenu complet depuis leur dernière Adéquation terminée
+    (#112), les plus récentes d'abord (date de première vue, puis identifiant) : celle-ci a été
+    faite sur un extrait d'alerte (`texte_complet` faux, et une Apparition à texte partiel), ou
+    avant que l'utilisateur lise la page par « Lire cette Offre » (#128), qui peut remplacer
+    l'extrait sur place.
 
-    Une Offre sans extrait, jugée sur son seul résumé, n'en est pas : ni les Offres d'avant #109
-    (hors périmètre), ni les Offres d'alerte LinkedIn, que reprend leur propre rattrapage (#105).
-    Un extrait ne devient jamais complet sur place : l'ATS et la page LinkedIn posent leur texte
-    sur leur propre Apparition.
+    Une autre Offre jugée sur son seul résumé n'en est pas : ni celles d'avant #109 (hors
+    périmètre), ni les Offres d'alerte LinkedIn, que reprend leur propre rattrapage (#105).
 
-    Une Offre du golden set n'en est jamais, ni une Offre décidée dans le Tri (« plus tard » mis à
-    part) ou qui a sa Candidature : la nouvelle Adéquation ne la remettrait pas dans la pile.
+    Seules les Offres `reevaluable` en sont : ni golden set, ni décidée, ni en Candidature.
 
     Rejouée depuis l'état de la base, sans rien noter : une Offre dont le texte complet a été
     posé, mais dont la réévaluation n'a pas été mise en file (ou s'est arrêtée), y reste ; elle
     en sort dès qu'une Adéquation terminée a vu son texte complet."""
     with Session(engine) as session:
         terminees = session.execute(
-            select(Adequation.offre_id, Adequation.texte_complet)
+            select(Adequation.offre_id, Adequation.evaluee_le, Adequation.texte_complet)
             .where(Adequation.etape == "terminee")
             .order_by(Adequation.evaluee_le, Adequation.id)
         )
-        derniere = {offre_id: complet for offre_id, complet in terminees}  # la dernière l'emporte
-        jugees_sur_un_extrait = [o for o, complet in derniere.items() if complet is False]
+        # La dernière l'emporte.
+        derniere = {offre_id: (debut, complet) for offre_id, debut, complet in terminees}
+        sans_texte_complet = [o for o, (_, complet) in derniere.items() if complet is not True]
         offres = session.scalars(
             select(OffreCanonique)
-            .where(
-                OffreCanonique.id.in_(jugees_sur_un_extrait),
-                # Le golden set (Candidatures passées, aveugle, tirage) garde l'Adéquation que
-                # l'utilisateur labellise.
-                ~exists().where(OffreGolden.offre_id == OffreCanonique.id),
-                # Décidée dans le Tri, ou déjà en Candidature : la réévaluer ne servirait à rien.
-                ~exists().where(
-                    OffreTriee.offre_id == OffreCanonique.id, OffreTriee.decision != "plus_tard"
-                ),
-                ~exists().where(CandidatureEnCache.offre_id == OffreCanonique.id),
-            )
+            .where(OffreCanonique.id.in_(sans_texte_complet), reevaluable())
             .order_by(OffreCanonique.creee_le.desc(), OffreCanonique.id.desc())
         )
         return [
@@ -103,7 +113,10 @@ def offres_jugees_sur_un_extrait(engine: Engine) -> list[int]:
             for offre in offres
             if (texte := offre.texte_de_l_offre) is not None
             and not texte.partiel
-            and any(a.texte_partiel and (a.texte or "").strip() for a in offre.apparitions)
+            and (
+                _jugee_sur_un_extrait(offre, derniere[offre.id][1])
+                or _lue_depuis(offre, derniere[offre.id][0])
+            )
         ]
 
 

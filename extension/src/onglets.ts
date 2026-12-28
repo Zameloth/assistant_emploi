@@ -38,8 +38,7 @@ export type OngletALire = {
 export async function ongletALire(dossier: string): Promise<OngletALire> {
   const lie = await ongletDe(dossier);
   const sien = lie === undefined ? null : await browser.tabs.get(lie).catch(() => null);
-  const onglet =
-    sien ?? (await browser.tabs.query({ active: true, currentWindow: true }))[0] ?? null;
+  const onglet = sien ?? (await ongletActif()) ?? null;
   if (onglet?.id === undefined || !estWeb(onglet.url)) {
     throw new Error(
       `${sien ? "L'onglet de cette Candidature" : "L'onglet actif"} n'affiche pas de page web.`,
@@ -53,15 +52,36 @@ export async function ongletALire(dossier: string): Promise<OngletALire> {
   return { id: onglet.id, repli: `Onglet actif lu : ${raison}.` };
 }
 
+/** L'adresse de l'onglet affiché dans la fenêtre du panneau ; `null` si ce n'est pas une page
+ * web. */
+export async function adresseDeLOngletActif(): Promise<string | null> {
+  const actif = await ongletActif();
+  return actif?.url !== undefined && estWeb(actif.url) ? actif.url : null;
+}
+
+/** L'onglet affiché, s'il est encore à `url` : l'Offre proposée est celle de cette page. */
+export async function ongletActifSur(url: string): Promise<number> {
+  const actif = await ongletActif();
+  if (actif?.id === undefined || !estWeb(url) || actif.url !== url) {
+    throw new Error("La page affichée a changé : recommencez.");
+  }
+  return actif.id;
+}
+
 /** La Candidature de l'onglet affiché dans la fenêtre du panneau, s'il en a une. */
 export async function candidatureDeLOngletActif(): Promise<string | null> {
-  const [actif] = await browser.tabs.query({ active: true, currentWindow: true });
+  const actif = await ongletActif();
   if (actif?.id === undefined) return null;
   const liens = await browser.storage.session.get(null);
   const lien = Object.entries(liens).find(
     ([cle, id]) => cle.startsWith(PREFIXE) && id === actif.id,
   );
   return lien ? lien[0].slice(PREFIXE.length) : null;
+}
+
+/** L'onglet affiché dans la fenêtre du panneau. */
+async function ongletActif() {
+  return (await browser.tabs.query({ active: true, currentWindow: true }))[0];
 }
 
 function estWeb(url: string | undefined): boolean {

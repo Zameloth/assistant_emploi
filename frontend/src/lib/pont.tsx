@@ -15,6 +15,7 @@ import { useNavigateur } from "@/lib/navigateur";
  * messages sont ceux de `extension/src/pont.ts` : à changer ensemble. */
 
 /** Ce que l'extension a lu d'un onglet, tel que l'app l'attend. */
+type OffreLue = components["schemas"]["PageDeLOffre"];
 type Lecture = components["schemas"]["PageDeLExtension"];
 type Instantane = {
   cadres: components["schemas"]["CadreEnregistre"][];
@@ -27,15 +28,22 @@ type MessageDeLaSpa =
   | { type: "ouvrir"; dossier: string; url: string }
   | { type: "fermer"; dossier: string }
   | { type: "lire"; dossier: string }
-  | { type: "enregistrer"; dossier: string };
+  | { type: "enregistrer"; dossier: string }
+  | { type: "lire_offre"; url: string };
 
 type MessageDuPanneau =
   | { type: "onglet"; dossier: string | null }
+  | { type: "page"; url: string | null }
   | { type: "ouverture"; dossier: string; erreur: string | null }
   | { type: "lecture"; dossier: string; erreur: string | null; lecture: Lecture | null }
-  | { type: "instantane"; dossier: string; erreur: string | null; instantane: Instantane | null };
+  | { type: "instantane"; dossier: string; erreur: string | null; instantane: Instantane | null }
+  | { type: "offre_lue"; url: string; erreur: string | null; offre: OffreLue | null };
 
-type Reponse = Exclude<MessageDuPanneau, { type: "onglet" }>;
+type Reponse = Exclude<MessageDuPanneau, { type: "onglet" | "page" }>;
+
+/** Ce qui relie une réponse à son geste : la Candidature, ou l'adresse de l'Offre. */
+const sujet = (message: { dossier: string } | { url: string }) =>
+  "dossier" in message ? message.dossier : message.url;
 
 /** Au-delà, l'extension ne répondra pas : la page est bloquée, ou l'extension, qui se met à jour à
  * part de l'app, ne connaît pas encore le geste. */
@@ -52,12 +60,20 @@ export type Pont = {
   lire(dossier: string): Promise<Lecture>;
   /** Le DOM de chaque cadre du même onglet. */
   enregistrer(dossier: string): Promise<Instantane>;
+  /** Lit l'Offre de l'onglet affiché, s'il est encore à `url` (#128). */
+  lireOffre(url: string): Promise<OffreLue>;
 };
 
 const Contexte = createContext<Pont | null>(null);
 
+const ContextePage = createContext<string | null>(null);
+
 /** Le pont, ou `null` hors du panneau de l'extension. */
 export const usePont = () => useContext(Contexte);
+
+/** L'adresse de l'onglet affiché, à part du pont : elle change sans que le pont change. `null`
+ * hors du panneau, ou si l'onglet n'est pas une page web. */
+export const usePageDeLOnglet = () => useContext(ContextePage);
 
 const envoyer = (message: MessageDeLaSpa, origine: string) =>
   window.parent.postMessage(message, origine);
@@ -71,7 +87,8 @@ export function AvecPont({ children }: { children: ReactNode }) {
   const router = useRouter();
   /** L'origine du panneau, connue à son premier message. */
   const [origine, setOrigine] = useState<string | null>(null);
-  /** Les gestes qui attendent leur réponse, par type de réponse et Candidature. */
+  const [page, setPage] = useState<string | null>(null);
+  /** Les gestes qui attendent leur réponse, par type de réponse et sujet. */
   const attentes = useRef(new Map<string, (reponse: Reponse) => void>());
 
   useEffect(() => {
@@ -80,8 +97,10 @@ export function AvecPont({ children }: { children: ReactNode }) {
       if (evenement.source !== window.parent || !origines.includes(evenement.origin)) return;
       setOrigine(evenement.origin);
       const message = evenement.data as MessageDuPanneau;
-      if (message.type !== "onglet") {
-        attentes.current.get(`${message.type}:${message.dossier}`)?.(message);
+      if (message.type === "page") {
+        setPage(message.url);
+      } else if (message.type !== "onglet") {
+        attentes.current.get(`${message.type}:${sujet(message)}`)?.(message);
       } else if (message.dossier !== null) {
         const affiche = (router.state.location.search as { dossier?: string }).dossier;
         // Déjà affichée : ne pas quitter la vue en cours (Relecture, formulaire).
@@ -101,11 +120,11 @@ export function AvecPont({ children }: { children: ReactNode }) {
     if (origine === null) return null;
     /** Envoie le geste et attend sa réponse `type` ; rejette avec son erreur, ou sans réponse. */
     const demander = <T extends Reponse["type"]>(
-      message: MessageDeLaSpa & { dossier: string },
+      message: Exclude<MessageDeLaSpa, { type: "pret" }>,
       type: T,
     ) =>
       new Promise<Extract<Reponse, { type: T }>>((resolve, reject) => {
-        const cle = `${type}:${message.dossier}`;
+        const cle = `${type}:${sujet(message)}`;
         const finir = () => {
           clearTimeout(delai);
           attentes.current.delete(cle);
@@ -133,7 +152,12 @@ export function AvecPont({ children }: { children: ReactNode }) {
       lire: async (dossier) => (await demander({ type: "lire", dossier }, "lecture")).lecture!,
       enregistrer: async (dossier) =>
         (await demander({ type: "enregistrer", dossier }, "instantane")).instantane!,
+      lireOffre: async (url) => (await demander({ type: "lire_offre", url }, "offre_lue")).offre!,
     };
   }, [origine]);
-  return <Contexte value={pont}>{children}</Contexte>;
+  return (
+    <Contexte value={pont}>
+      <ContextePage value={page}>{children}</ContextePage>
+    </Contexte>
+  );
 }

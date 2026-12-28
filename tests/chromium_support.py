@@ -33,6 +33,8 @@ import pytest
 from websockets.asyncio.client import connect
 
 PAGES = Path(__file__).parent / "fixtures" / "formulaires"
+PAGES_LINKEDIN = PAGES.parent / "linkedin"
+"""Servies sous `/linkedin/`."""
 _NOMS = ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "chrome")
 _IDS = itertools.count(1)
 
@@ -83,7 +85,9 @@ class _Pages(http.server.SimpleHTTPRequestHandler):
 
     def do_GET(self) -> None:
         _Pages.requetes.append(self.path)
-        fichier = PAGES / self.path.lstrip("/").split("?")[0]
+        chemin = self.path.lstrip("/").split("?")[0]
+        dossier = PAGES_LINKEDIN.parent if chemin.startswith("linkedin/") else PAGES
+        fichier = dossier / chemin
         if self.path == "/candidatures":
             self._repondre(SPA_FACTICE)
             return

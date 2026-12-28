@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 from procrastinate import App
 from procrastinate.testing import InMemoryConnector
-from rattrapage_texte_support import au_golden_set
+from rattrapage_texte_support import au_golden_set, message_d_alerte
 from sqlalchemy.orm import Session
 
 from assistant_emploi.adequation.models import Adequation
@@ -322,6 +322,7 @@ def test_une_offre_jugee_sur_son_seul_resume_n_est_pas_de_ce_mecanisme(engine):
             titre="Data Scientist junior (H/F)", ville="Lyon",
             url="https://www.linkedin.com/jobs/view/4000000001/",
         ).offre  # fmt: skip
+        offre.apparitions[0].message_releve_id = message_d_alerte(session)
         session.add(_adequation(offre.id, datetime(2026, 12, 2, 10, 0, tzinfo=UTC), False))
         appliquer_texte_linkedin(
             offre,

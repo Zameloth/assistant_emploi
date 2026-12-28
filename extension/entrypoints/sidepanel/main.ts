@@ -1,11 +1,12 @@
 import { browser } from "wxt/browser";
 import { lireAdresseApp } from "../../src/adresse-app";
-import { enregistrerPage, lirePage } from "../../src/lecture";
+import { enregistrerPage, lireOffre, lirePage } from "../../src/lecture";
 import {
+  adresseDeLOngletActif,
   candidatureDeLOngletActif,
   fermerOnglet,
+  ongletActifSur,
   ongletALire,
-  type OngletALire,
   ouvrirOnglet,
 } from "../../src/onglets";
 import { origineDeLExtension } from "../../src/origine-extension";
@@ -31,7 +32,12 @@ function enFile(geste: () => Promise<void>) {
   gestesEnCours = gestesEnCours.then(geste).catch((erreur: unknown) => console.error(erreur));
 }
 
+async function direLaPage() {
+  envoyer({ type: "page", url: await adresseDeLOngletActif() });
+}
+
 async function direLOnglet() {
+  await direLaPage();
   envoyer({ type: "onglet", dossier: await candidatureDeLOngletActif() });
 }
 
@@ -52,13 +58,13 @@ async function ouvrir(dossier: string, url: string) {
 
 /** L'onglet se choisit dans la file, après les ouvertures demandées ; la page se lit hors d'elle :
  * une page qui ne répond pas ne bloque pas les gestes suivants. */
-function surLOnglet<T>(
-  dossier: string,
-  geste: (onglet: OngletALire) => Promise<T>,
+function surLOnglet<O, T>(
+  choisir: () => Promise<O>,
+  geste: (onglet: O) => Promise<T>,
   repondre: (resultat: T | null, erreur: string | null) => MessageDuPanneau,
 ) {
   enFile(async () => {
-    const [onglet, erreur] = await essayer(ongletALire(dossier));
+    const [onglet, erreur] = await essayer(choisir());
     if (onglet === null) return envoyer(repondre(null, erreur));
     void essayer(geste(onglet)).then((fini) => envoyer(repondre(...fini)));
   });
@@ -75,19 +81,28 @@ function traiter(message: MessageDeLaSpa) {
     case "fermer":
       return enFile(() => fermerOnglet(message.dossier));
     case "lire":
-      return surLOnglet(message.dossier, lirePage, (lecture, erreur) => ({
-        type: "lecture",
-        dossier: message.dossier,
-        erreur,
-        lecture,
-      }));
+      return surLOnglet(
+        () => ongletALire(message.dossier),
+        lirePage,
+        (lecture, erreur) => ({ type: "lecture", dossier: message.dossier, erreur, lecture }),
+      );
     case "enregistrer":
-      return surLOnglet(message.dossier, enregistrerPage, (instantane, erreur) => ({
-        type: "instantane",
-        dossier: message.dossier,
-        erreur,
-        instantane,
-      }));
+      return surLOnglet(
+        () => ongletALire(message.dossier),
+        enregistrerPage,
+        (instantane, erreur) => ({
+          type: "instantane",
+          dossier: message.dossier,
+          erreur,
+          instantane,
+        }),
+      );
+    case "lire_offre":
+      return surLOnglet(
+        () => ongletActifSur(message.url),
+        lireOffre,
+        (offre, erreur) => ({ type: "offre_lue", url: message.url, erreur, offre }),
+      );
   }
 }
 
@@ -128,6 +143,15 @@ browser.tabs.onActivated.addListener(({ windowId }) =>
     if (windowId === (await browser.windows.getCurrent()).id) await direLOnglet();
   }),
 );
+
+// L'onglet affiché navigue, parfois sans recharger (les Offres de LinkedIn) : seule l'adresse est
+// redite, l'écran de la Candidature en cours reste.
+browser.tabs.onUpdated.addListener((_, { url }, onglet) => {
+  if (url === undefined || !onglet.active) return;
+  enFile(async () => {
+    if (onglet.windowId === (await browser.windows.getCurrent()).id) await direLaPage();
+  });
+});
 
 browser.storage.local.onChanged.addListener(() => void afficher());
 

@@ -25,6 +25,10 @@ const faux = vi.hoisted(() => ({
   /** Le dernier corps envoyé à l'app. */
   corps: null as unknown,
   lecture: null as unknown,
+  /** L'Offre sans texte complet de chaque adresse d'onglet. */
+  offres: {} as Record<string, unknown>,
+  /** La réponse à la pose du texte. */
+  pose: null as (() => Response) | null,
 }));
 
 vi.mock("@/api/client", async (original) => {
@@ -40,6 +44,9 @@ vi.mock("@/api/client", async (original) => {
       faux.corps = await requete.json().catch(() => null);
       await faux.attente;
     }
+    if (chemin === "/api/navigateur/offre")
+      return Response.json(faux.offres[(faux.corps as { url: string }).url] ?? null);
+    if (chemin === "/api/navigateur/offre/texte") return faux.pose!();
     if (chemin === "/api/navigateur/instantanes" && !faux.refus)
       return Response.json({ instantane: "20261228-103000_boards.greenhouse.io" }, { status: 201 });
     if (requete.method === "POST")
@@ -152,6 +159,8 @@ beforeEach(() => {
     appels: [],
     corps: null,
     lecture: null,
+    offres: {},
+    pose: null,
   });
   const cadre = document.body.appendChild(document.createElement("iframe"));
   panneau = cadre.contentWindow!;
@@ -421,6 +430,103 @@ describe("la SPA dans le panneau de l'extension", () => {
     await new Promise((r) => setTimeout(r, 20));
 
     expect(envoyes).toEqual([]);
+  });
+});
+
+describe("« Lire cette Offre »", () => {
+  const LINKEDIN = "https://www.linkedin.com/jobs/view/4000000001/";
+  const PAGE = { url: LINKEDIN, json_ld: [], description: "<p>Le poste.</p>" };
+  const LIRE = { name: "Lire cette Offre" };
+  const offre = (url_ats: string | null = null) => ({
+    offre_id: 7,
+    entreprise: "Pixelia",
+    titre: "Data Scientist",
+    url_ats,
+  });
+  const surLaPage = async (url: string | null) => {
+    await waitFor(() => expect(envoyes).toContainEqual([{ type: "pret" }, EXTENSION]));
+    dire({ type: "page", url });
+  };
+  const proposition = () => screen.findByRole("region", { name: "Offre de l'onglet" });
+  const pasDeProposition = async () => {
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByRole("region", { name: "Offre de l'onglet" })).toBeNull();
+  };
+
+  it("sur l'onglet d'une Offre sans texte complet, la lit et donne la page à l'app", async () => {
+    faux.offres = { [LINKEDIN]: offre() };
+    faux.pose = () => Response.json({ offre_id: 7, adequation_relancee: true });
+    await afficher("/tri");
+    await surLaPage(LINKEDIN);
+
+    const vue = await proposition();
+    expect(vue).toHaveTextContent("Data Scientist");
+    expect(vue).toHaveTextContent("Pixelia");
+    expect(faux.appels).not.toContain("POST /api/navigateur/offre/texte"); // pas sans geste
+    await userEvent.click(within(vue).getByRole("button", LIRE));
+    expect(envoyes.at(-1)).toEqual([{ type: "lire_offre", url: LINKEDIN }, EXTENSION]);
+    dire({ type: "offre_lue", url: LINKEDIN, erreur: null, offre: PAGE });
+
+    expect(await within(vue).findByRole("status")).toHaveTextContent("Adéquation relancée");
+    expect(faux.corps).toEqual(PAGE);
+    expect(within(vue).queryByRole("button", LIRE)).toBeNull();
+  });
+
+  it("dit quand l'Adéquation n'est pas relancée", async () => {
+    faux.offres = { [LINKEDIN]: offre() };
+    faux.pose = () => Response.json({ offre_id: 7, adequation_relancee: false });
+    await afficher("/tri");
+    await surLaPage(LINKEDIN);
+    const vue = await proposition();
+    await userEvent.click(within(vue).getByRole("button", LIRE));
+    dire({ type: "offre_lue", url: LINKEDIN, erreur: null, offre: PAGE });
+
+    expect(await within(vue).findByRole("status")).toHaveTextContent("inchangée");
+  });
+
+  it("ne propose rien ailleurs, ni quand l'Offre a déjà son texte", async () => {
+    faux.offres = { [LINKEDIN]: offre() };
+    await afficher("/tri");
+    await surLaPage("https://boards.greenhouse.io/pixelia/jobs/4000001");
+    await waitFor(() => expect(faux.appels).toContain("POST /api/navigateur/offre"));
+    await pasDeProposition();
+
+    dire({ type: "page", url: LINKEDIN });
+    await proposition();
+    dire({ type: "page", url: null });
+    await pasDeProposition();
+  });
+
+  it("sur LinkedIn, oriente vers l'ATS connu ; LinkedIn ne reste qu'en dernier recours", async () => {
+    faux.offres = { [LINKEDIN]: offre(URL_OFFRE) };
+    await afficher("/tri");
+    await surLaPage(LINKEDIN);
+
+    const vue = await proposition();
+    const lien = within(vue).getByRole("link", { name: "Ouvrir l'Offre sur son ATS" });
+    expect(lien).toHaveAttribute("href", URL_OFFRE);
+    expect(lien).toHaveAttribute("target", "_blank");
+    expect(within(vue).queryByRole("button", LIRE)).toBeNull();
+    expect(within(vue).getByRole("button", { name: "Lire quand même sur LinkedIn" })).toBeEnabled();
+  });
+
+  it("dit pourquoi la lecture a échoué, chez l'extension puis chez l'app", async () => {
+    faux.offres = { [LINKEDIN]: offre() };
+    faux.pose = () => Response.json({ detail: "Aucune description." }, { status: 422 });
+    await afficher("/tri");
+    await surLaPage(LINKEDIN);
+    const vue = await proposition();
+
+    await userEvent.click(within(vue).getByRole("button", LIRE));
+    dire({ type: "offre_lue", url: LINKEDIN, erreur: "Cliquez sur l'icône.", offre: null });
+    expect(await within(vue).findByRole("alert")).toHaveTextContent("Cliquez sur l'icône.");
+    expect(faux.appels).not.toContain("POST /api/navigateur/offre/texte");
+
+    await userEvent.click(within(vue).getByRole("button", LIRE));
+    dire({ type: "offre_lue", url: LINKEDIN, erreur: null, offre: PAGE });
+    await waitFor(() =>
+      expect(within(vue).getByRole("alert")).toHaveTextContent("Aucune description."),
+    );
   });
 });
 
