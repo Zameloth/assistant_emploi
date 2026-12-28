@@ -30,11 +30,11 @@ Le navigateur supervisé était un Chromium dans Neko, streamé en WebRTC depuis
 
 ## Vérifié ([#123](https://github.com/Zameloth/assistant_emploi/issues/123))
 
-Essais du 2026-12-28 avec un prototype jetable (manifest V3) : sous Firefox 162, sur l'app servie par Tailscale et sur de vrais formulaires, sans soumettre ; sous Chromium 159, sur des pages synthétiques seulement. Aucun point n'invalide la décision.
+Essais du 2026-12-28 avec un prototype jetable (manifest V3) : sous Firefox 162 et Chrome 159, sur l'app servie par Tailscale et sur de vrais formulaires, sans soumettre, et sur des pages synthétiques. Aucun point n'invalide la décision.
 
-- **Le geste.** Un clic dans le panneau n'accorde pas `activeTab` : il faut d'abord l'icône ou le raccourci clavier (essayé sous Firefox seulement), puis les boutons du panneau marchent. Sous Firefox, l'accès se perd à chaque document chargé ; sous Chromium, il tient tant qu'on reste sur la même origine. La permission d'hôte d'un ATS dispense de l'icône sur ses pages.
+- **Le geste.** Un clic dans le panneau n'accorde pas `activeTab` : il faut d'abord l'icône ou le raccourci clavier (essayé sous Firefox seulement), puis les boutons du panneau marchent. Sous Firefox, l'accès se perd à chaque document chargé ; sous Chrome, il tient tant qu'on reste sur la même origine. La permission d'hôte d'un ATS dispense de l'icône sur ses propres pages, pas sur un site carrière qui intègre son formulaire (voir les iframes).
 - **L'app dans le panneau.** La SPA s'affiche dans l'iframe, l'identité Tailscale arrive et les gestes passent sans changement côté app. Les appels directs de l'extension demandent la permission d'hôte sur l'app (voir l'ADR 0003).
-- **Les iframes d'une autre origine.** Avec `activeTab` seul, elles sont omises sans erreur : l'extension doit comparer les iframes de la page aux cadres lus pour signaler un manque. Avec la permission sur `*.greenhouse.io`, un formulaire intégré à un site carrière est lu et rempli, et reçoit le CV.
+- **Les iframes d'une autre origine.** Avec `activeTab` seul, elles sont omises sans erreur : l'extension doit comparer les iframes de la page aux cadres lus pour signaler un manque. Avec la permission sur `*.greenhouse.io`, un formulaire intégré à un site carrière est lu et rempli, et reçoit le CV. Sous Chrome, il faut **en plus** l'icône : sans accès à la page principale, `executeScript` avec `allFrames` échoue en bloc, là où Firefox rend les cadres accessibles. Viser l'iframe par `frameIds` marche sans l'icône, mais demande la permission `webNavigation` pour la trouver : on garde l'icône.
 - **Le CV par `DataTransfer`.** Greenhouse (direct et intégré) et Workday le retiennent. Tous deux retirent ensuite l'`input[type=file]` : la réussite se lit au nom du fichier affiché, pas à `input.files`.
 
-Restent à voir en construisant l'extension : ces formulaires sous Chrome, et la tenue du CV après un changement d'étape Workday.
+Restent à voir en construisant l'extension : un vrai formulaire intégré sous Chrome avec l'icône (essayé sur une page synthétique seulement), et la tenue du CV après un changement d'étape Workday.
