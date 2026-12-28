@@ -41,7 +41,12 @@ from assistant_emploi.collecte.page import (
     est_publique,
     resoudre_hote_bloquant,
 )
-from assistant_emploi.collecte.url import analyser_url, est_hote_d_offres, normaliser_url
+from assistant_emploi.collecte.url import (
+    analyser_url,
+    est_hote_d_offres,
+    est_relais_de_suivi,
+    normaliser_url,
+)
 from assistant_emploi.horloge import Horloge
 
 SAUTS_MAX = 5
@@ -56,9 +61,10 @@ un lien invalide."""
 
 
 class LienIndisponible(Exception):
-    """Le lien n'a pas pu être suivi cette fois (réseau, délai, 403, 429, 5xx, adresse non
-    publique, erreur imprévue) : la résolution n'est pas gardée en cache, et la lecture enregistre
-    l'Offre sans URL (la clé floue la déduplique). Le message ne cite que l'hôte."""
+    """Le lien n'a pas pu être suivi cette fois (réseau, délai, 403, 429, 5xx, relais qui ne
+    redirige pas, adresse non publique, erreur imprévue) : la résolution n'est pas gardée en
+    cache, et la lecture enregistre l'Offre sans URL (la clé floue la déduplique). Le message ne
+    cite que l'hôte."""
 
 
 class LiensDeSuivi(Protocol):
@@ -128,9 +134,9 @@ class LiensDeSuiviHttp:
     les corps. Arrêt dès que l'URL est une Offre reconnue (rendue sans être demandée), ou une page
     d'un hôte d'Offres qui n'en est pas une (l'accueil : `None`, sans la demander), ou au bout de
     `SAUTS_MAX` requêtes (`None`). Un 4xx autre que 403 ou une page sans redirection donnent
-    `None` ; 403, 429, 5xx, réseau, adresse non publique et erreur imprévue lèvent
-    `LienIndisponible`. Les requêtes sont espacées d'au moins `espacement` secondes, avec un
-    User-Agent générique."""
+    `None` ; 403, 429, 5xx, réseau, page servie par un relais (`est_relais_de_suivi`), adresse
+    non publique et erreur imprévue lèvent `LienIndisponible`. Les requêtes sont
+    espacées d'au moins `espacement` secondes, avec un User-Agent générique."""
 
     def __init__(
         self,
@@ -185,6 +191,10 @@ class LiensDeSuiviHttp:
             self._derniere = self._maintenant()
         if statut in _STATUTS_PASSAGERS or statut >= 500:
             raise LienIndisponible(f"{hote_du_lien(url)} a répondu {statut}")
+        if statut < 400 and not suite and est_relais_de_suivi(url):
+            # Un relais ne sert qu'à rediriger : une page dit qu'il refuse le navigateur annoncé
+            # (`USER_AGENT` trop ancien), pas que le lien a expiré.
+            raise LienIndisponible(f"{hote_du_lien(url)} a répondu {statut} sans rediriger")
         return urljoin(url, suite) if suite else None
 
     def _joignable(self, url: str) -> bool:

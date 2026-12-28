@@ -223,6 +223,33 @@ def test_un_lien_totalenergies_qui_mene_a_une_page_qui_n_est_pas_une_offre_n_est
     assert chaine.urls == [LIEN_TOTALENERGIES, RELAIS_TOTALENERGIES]
 
 
+def test_un_relais_qui_repond_une_page_au_lieu_de_rediriger_est_une_panne_passagere():
+    # Un navigateur annoncé trop ancien reçoit « your browser is out of date », en 200.
+    chaine = _Chaine(
+        {
+            LIEN_TOTALENERGIES: _redirection(RELAIS_TOTALENERGIES),
+            RELAIS_TOTALENERGIES: httpx.Response(200, text="browser is out of date"),
+        }
+    )
+
+    with pytest.raises(LienIndisponible) as erreur:
+        _liens(chaine).resoudre(LIEN_TOTALENERGIES)
+
+    assert "sans rediriger" in str(erreur.value)
+    assert "jeton-fictif" not in str(erreur.value)
+
+
+def test_un_relais_qui_repond_404_est_un_lien_expire():
+    chaine = _Chaine(
+        {
+            LIEN_TOTALENERGIES: _redirection(RELAIS_TOTALENERGIES),
+            RELAIS_TOTALENERGIES: httpx.Response(404),
+        }
+    )
+
+    assert _liens(chaine).resoudre(LIEN_TOTALENERGIES) is None
+
+
 def test_le_jeton_du_relais_totalenergies_n_est_ni_journalise_ni_cite_par_l_erreur(
     journal_du_worker, caplog
 ):

@@ -284,9 +284,10 @@ class Pages(Protocol):
     async def recuperer(self, url: str) -> Page: ...
 
 
-USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"
+USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0"
 """Le User-Agent des lectures qui se présentent en navigateur (LinkedIn, liens de suivi) :
-générique, ni le nom du projet ni une adresse email."""
+générique, ni le nom du projet ni une adresse email. À tenir à jour : un site peut refuser une
+version trop ancienne (le relais des alertes sur l'hôte des Offres refusait Firefox 128)."""
 DELAI_PAR_DEFAUT = 10.0
 TAILLE_MAX = 2_000_000
 """Octets lus d'une page ; le reste est ignoré."""

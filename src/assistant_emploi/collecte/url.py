@@ -169,16 +169,21 @@ _HOTES_D_OFFRES = {
 """Les hôtes où une Source publie ses Offres, et où mènent les liens de suivi de ses emails."""
 
 
+def est_relais_de_suivi(url: str) -> bool:
+    """L'URL est un relais de suivi posé sur l'hôte même des Offres : son seul rôle est de
+    rediriger vers l'Offre."""
+    parsed = urlparse(url.strip())
+    host = (parsed.hostname or "").lower()
+    return host == _HOTE_TOTALENERGIES and parsed.path.startswith(_RELAIS_TOTALENERGIES)
+
+
 def est_hote_d_offres(url: str) -> bool:
     """L'URL est sur un hôte où une Source publie ses Offres (`hellowork.com`, pas le
     sous-domaine de ses emails) : si `analyser_url` ne la reconnaît pas, ce n'est pas une Offre
     (l'accueil où mène un lien expiré), et la résolution d'un lien de suivi s'y arrête. Le relais
     de suivi de TotalEnergies (`/ltrk/`) fait exception : il redirige vers l'Offre."""
-    parsed = urlparse(url.strip())
-    host = (parsed.hostname or "").lower()
-    if host == _HOTE_TOTALENERGIES and parsed.path.startswith(_RELAIS_TOTALENERGIES):
-        return False
-    return host in _HOTES_D_OFFRES
+    host = (urlparse(url.strip()).hostname or "").lower()
+    return host in _HOTES_D_OFFRES and not est_relais_de_suivi(url)
 
 
 _PARAMETRES_DE_SUIVI = ("utm_",)
