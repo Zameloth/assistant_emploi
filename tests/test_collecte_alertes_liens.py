@@ -193,6 +193,54 @@ def test_un_lien_thales_qui_mene_a_une_page_qui_n_est_pas_une_offre_n_est_pas_de
     assert chaine.urls == [LIEN_THALES]
 
 
+LIEN_TOTALENERGIES = "https://tracking.mailing.totalenergies.com/lnk/fixture01"
+RELAIS_TOTALENERGIES = "https://jobs.totalenergies.com/ltrk/jeton-fictif"
+
+
+def test_un_lien_totalenergies_passe_le_relais_de_l_hote_des_offres_sans_charger_la_page():
+    # Le relais `/ltrk/` est sur l'hôte des Offres : seule la forme de l'URL arrête la résolution.
+    offre = "https://jobs.totalenergies.com/fr_FR/careers/JobDetail/Data-Scientist-H-F/90001"
+    chaine = _Chaine(
+        {
+            LIEN_TOTALENERGIES: _redirection(RELAIS_TOTALENERGIES),
+            RELAIS_TOTALENERGIES: _redirection(offre + "?uid=fictif"),
+        }
+    )
+
+    assert _liens(chaine).resoudre(LIEN_TOTALENERGIES) == offre
+    assert chaine.urls == [LIEN_TOTALENERGIES, RELAIS_TOTALENERGIES]
+
+
+def test_un_lien_totalenergies_qui_mene_a_une_page_qui_n_est_pas_une_offre_n_est_pas_demande():
+    chaine = _Chaine(
+        {
+            LIEN_TOTALENERGIES: _redirection(RELAIS_TOTALENERGIES),
+            RELAIS_TOTALENERGIES: _redirection("/fr_FR/careers/Error?uid=fictif"),
+        }
+    )
+
+    assert _liens(chaine).resoudre(LIEN_TOTALENERGIES) is None
+    assert chaine.urls == [LIEN_TOTALENERGIES, RELAIS_TOTALENERGIES]
+
+
+def test_le_jeton_du_relais_totalenergies_n_est_ni_journalise_ni_cite_par_l_erreur(
+    journal_du_worker, caplog
+):
+    caplog.set_level(logging.INFO)
+    chaine = _Chaine(
+        {
+            LIEN_TOTALENERGIES: _redirection(RELAIS_TOTALENERGIES),
+            RELAIS_TOTALENERGIES: httpx.Response(503),
+        }
+    )
+
+    with pytest.raises(LienIndisponible) as erreur:
+        _liens(chaine).resoudre(LIEN_TOTALENERGIES)
+
+    assert str(erreur.value) == "jobs.totalenergies.com a répondu 503"
+    assert "jeton-fictif" not in caplog.text and "fixture01" not in caplog.text
+
+
 def _panne_reseau(requete: httpx.Request) -> httpx.Response:
     raise httpx.ConnectError("injoignable")
 

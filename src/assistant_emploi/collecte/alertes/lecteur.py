@@ -5,8 +5,8 @@ l'expéditeur exact du message.
 
 La lecture l'appelle hors de toute transaction (`lecture._lire_un_message`). C'est là, entre le
 lecteur et l'enregistrement des Offres, que la lecture résout les liens de suivi (`lien_de_suivi`
-d'une Offre vue, HelloWork, WTTJ, Thales : réseau, requêtes espacées, voir `liens.LiensDeSuivi`),
-jamais dans le lecteur lui-même."""
+d'une Offre vue, HelloWork, WTTJ, Thales, TotalEnergies : réseau, requêtes espacées, voir
+`liens.LiensDeSuivi`), jamais dans le lecteur lui-même."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -40,8 +40,8 @@ class OffreVue:
     """L'URL de l'Offre, sans paramètre de suivi : elle porte l'ID de la Source (clé de
     déduplication, voir `analyser_url`)."""
     lien_de_suivi: str | None = None
-    """Le lien de suivi de l'email (HelloWork, WTTJ, Thales), quand l'email ne donne pas l'URL de
-    l'Offre : la lecture le résout en `url` par `LiensDeSuivi`, hors du lecteur."""
+    """Le lien de suivi de l'email (HelloWork, WTTJ, Thales, TotalEnergies), quand l'email ne donne
+    pas l'URL de l'Offre : la lecture le résout en `url` par `LiensDeSuivi`, hors du lecteur."""
     collectes: ChampsCollectes = INCONNUS
     """Le contrat et le télétravail quand l'email les donne."""
     texte: str | None = None

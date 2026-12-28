@@ -1,10 +1,10 @@
-"""La résolution des liens de suivi des emails d'alerte (HelloWork, WTTJ, Thales) vers l'URL de
-l'Offre.
+"""La résolution des liens de suivi des emails d'alerte (HelloWork, WTTJ, Thales, TotalEnergies)
+vers l'URL de l'Offre.
 
 La lecture des alertes l'appelle entre le lecteur et l'enregistrement des Offres, hors de toute
 transaction (`lecture._lire_un_message`), pour une Offre vue qui n'a qu'un `lien_de_suivi` ; un
-lecteur ne la fait jamais. Pour WTTJ et Thales, rien ne se décode du lien SendGrid : le réseau est
-la seule voie (le `Location` seul : la page de l'Offre n'est jamais demandée). Pour HelloWork,
+lecteur ne la fait jamais. Pour WTTJ, Thales et TotalEnergies, rien ne se décode du lien : le réseau
+est la seule voie (le `Location` seul : la page de l'Offre n'est jamais demandée). Pour HelloWork,
 c'est un repli : son lecteur décode l'URL de l'Offre du lien lui-même, et ne laisse au réseau que
 les liens au format inconnu.
 
@@ -14,8 +14,9 @@ Un lien de suivi porte des identifiants, et souvent l'adresse du destinataire : 
 Port `LiensDeSuivi` : `resoudre(lien)` rend l'URL de l'Offre, `None` pour un lien qui ne mène à
 aucune Offre reconnue, ou lève `LienIndisponible` sur une panne passagère. Adaptateurs :
 `LiensDeSuiviHttp` (réel : redirections suivies saut par saut, arrêt dès que le `Location`
-désigne un hôte reconnu par `analyser_url`, sans jamais charger cette page, ou au bout de
-`SAUTS_MAX` sauts ; requêtes espacées, User-Agent générique, adresses non publiques refusées),
+est une Offre reconnue par `analyser_url` ou une autre page d'un hôte d'Offres
+(`est_hote_d_offres`), sans jamais charger cette page, ou au bout de `SAUTS_MAX`
+sauts ; requêtes espacées, User-Agent générique, adresses non publiques refusées),
 `LiensDeSuiviEnCache` (cache persistant en base autour d'un autre adaptateur : un lien n'est
 résolu qu'une fois, même d'une lecture à l'autre) et `LiensDeSuiviFactice` (table, sans réseau).
 Décision de l'utilisateur : la résolution est acceptée, même si elle compte comme un clic.

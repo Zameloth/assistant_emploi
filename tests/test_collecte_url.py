@@ -133,6 +133,16 @@ def test_url_ats_supportes_donnent_un_id_ats(url, source, cle_ats):
             "thales:R0900001",
         ),
         (
+            "https://jobs.totalenergies.com/fr_FR/careers/JobDetail/Data-Scientist-H-F/90001?uid=x",
+            "totalenergies",
+            "totalenergies:90001",
+        ),
+        (
+            "https://jobs.totalenergies.com/en_US/careers/JobDetail/Data-Scientist-M-F/90001/",
+            "totalenergies",
+            "totalenergies:90001",
+        ),
+        (
             "https://www.groupecreditagricole.jobs/fr/nos-offres-emploi/2026-900001/",
             "credit_agricole",
             "credit_agricole:2026-900001",
@@ -184,6 +194,9 @@ def test_url_de_source_donne_un_id_source(url, source, cle_source):
         "https://orange.jobs/fr/fr/search",
         "https://careers.thalesgroup.com/fr/fr/search-results",
         "https://careers.thalesgroup.com/fr/fr/job/Data-Scientist-F-H",
+        "https://jobs.totalenergies.com/ltrk/jeton-fictif",
+        "https://jobs.totalenergies.com/fr_FR/careers/SearchJobs",
+        "https://jobs.totalenergies.com/fr_FR/careers/JobDetail/Data-Scientist-H-F",
         "https://www.groupecreditagricole.jobs/?LCID=1036",
         "https://careers.loreal.com/fr/search-jobs",
         "https://www.welcometothejungle.com/fr/companies/acme-fictif",
@@ -275,6 +288,13 @@ def test_une_url_thales_collee_meme_sans_schema_perd_son_identifiant_de_compte(p
     url = url_sans_identifiant_de_compte(prefixe + "/fr/fr/job/R0900001/x?userId=fictif")
 
     assert url.lower() == prefixe.lower() + "/fr/fr/job/r0900001/x"
+
+
+def test_l_url_d_une_offre_totalenergies_perd_son_identifiant_de_compte():
+    offre = "https://jobs.totalenergies.com/fr_FR/careers/JobDetail/Data-Scientist-H-F/90001"
+
+    assert normaliser_url(offre + "?uid=fictif") == offre
+    assert url_sans_identifiant_de_compte(offre + "?uid=fictif") == offre
 
 
 def test_une_url_d_un_autre_site_est_gardee_telle_quelle():

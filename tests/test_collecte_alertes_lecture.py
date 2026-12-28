@@ -980,6 +980,45 @@ def test_les_memes_offres_thales_dans_deux_emails_ne_sont_pas_dupliquees(engine,
     ]
 
 
+def test_une_alerte_totalenergies_ne_suit_que_ses_liens_d_offre_et_ne_garde_aucun_jeton(
+    engine, boite, horloge, caplog
+):
+    caplog.set_level("INFO")
+    dossier = FIXTURES.parent / "totalenergies"
+    _relever(
+        boite,
+        engine,
+        horloge,
+        (dossier / "une_offre.eml").read_bytes(),
+        (dossier / "plusieurs_offres.eml").read_bytes(),
+    )
+    suivi = "https://tracking.mailing.totalenergies.example.com/lnk/fixture0"
+    offre = "https://jobs.totalenergies.com/fr_FR/careers/JobDetail/Offre/9000"
+    # Tout autre lien (liste complète, modification de l'alerte, désabonnement) ferait échouer.
+    liens = LiensDeSuiviFactice({f"{suivi}{n}": f"{offre}{n}?uid=fictif" for n in range(1, 4)})
+    en_file: list[int] = []
+
+    lire_alertes(engine, horloge, mettre_en_file=en_file.extend, liens=liens)
+
+    assert liens.appels == [f"{suivi}{n}" for n in (1, 1, 2, 3)]
+    offres = _offres(engine)
+    assert [(o.entreprise, o.titre, o.ville) for o in offres] == [
+        ("TotalEnergies", "Data Scientist H/F", ""),
+        ("TotalEnergies", "Ingénieur IA & Machine Learning - Débutant H/F", ""),
+        ("TotalEnergies", "STAGE - Vision par ordinateur H/F", ""),
+    ]
+    assert en_file == [o.id for o in offres]
+    # La première Offre, vue dans les deux emails, n'est pas dupliquée.
+    assert [(a.source, a.cle_source, a.url) for a in _apparitions(engine)] == [
+        ("totalenergies", f"totalenergies:9000{n}", f"{offre}{n}") for n in (1, 1, 2, 3)
+    ]
+    assert [(m.statut, m.source_lecture, m.offres_nouvelles) for m in _messages(engine)] == [
+        ("lu", "totalenergies", 1),
+        ("lu", "totalenergies", 2),
+    ]
+    assert "uid" not in caplog.text and "/lnk/" not in caplog.text
+
+
 def _wttj(jour: int = 7) -> bytes:
     """Un email WTTJ synthétique à 4 Offres, reçu le `jour` de décembre 2026 (autre Message-ID)."""
     eml = (FIXTURES_WTTJ / "alerte.eml").read_bytes()

@@ -70,12 +70,16 @@ _FRANCE_TRAVAIL_CHEMIN = re.compile(r"^/offres/recherche/detail/([0-9A-Za-z]+)/?
 # Chemin d'une Offre Welcome to the Jungle (WTTJ) : `/<langue>/companies/<entreprise>/jobs/<slug>`,
 # où mène le lien de suivi de ses emails (la page elle-même n'est jamais chargée).
 _WTTJ_CHEMIN = re.compile(r"^/[a-z]{2}/companies/([^/]+)/jobs/([^/]+)/?$", re.IGNORECASE)
-# Chemins des Offres des sites carrière de quatre grands groupes, où mènent leurs emails d'alerte
+# Chemins des Offres des sites carrière de cinq grands groupes, où mènent leurs emails d'alerte
 # (aucun n'est un ATS supporté : leur clé est une clé de Source).
 # Orange : la référence, éventuellement suivie du slug du titre (où mène la redirection des emails).
 _ORANGE_CHEMIN = re.compile(r"^/fr/fr/job/(IOS-\d{4}-\d+)(?:/[^/]*)?/?$", re.IGNORECASE)
 # Thales : la référence, puis le slug du titre (où mène la redirection des emails).
 _THALES_CHEMIN = re.compile(r"^/fr/fr/job/(R\d+)(?:/[^/]*)?/?$", re.IGNORECASE)
+# TotalEnergies : la langue, le slug du titre, puis l'ID (où mène la redirection des emails).
+_TOTALENERGIES_CHEMIN = re.compile(
+    r"^/[a-z]{2}_[a-z]{2}/careers/JobDetail/[^/]+/(\d+)/?$", re.IGNORECASE
+)
 _CREDIT_AGRICOLE_CHEMIN = re.compile(r"^/fr/[^/]+/(\d{4}-\d+)/?$")
 LOREAL_TENANT = "3456"
 """L'identifiant de L'Oréal dans le moteur de carrières de son site : il précède l'ID de l'Offre
@@ -86,6 +90,9 @@ _LOREAL_CHEMIN = re.compile(rf"^/fr/emploi/[^/]+/[^/]+/{LOREAL_TENANT}/(\d+)/?$"
 
 _HOTES_WTTJ = {"welcometothejungle.com", "www.welcometothejungle.com"}
 _HOTE_THALES = "careers.thalesgroup.com"
+_HOTE_TOTALENERGIES = "jobs.totalenergies.com"
+_RELAIS_TOTALENERGIES = "/ltrk/"
+"""Le relais de suivi des emails de TotalEnergies, sur l'hôte même de ses Offres."""
 
 
 def construire_cle_ats(ats: str, slug: str, identifiant: str) -> str:
@@ -140,6 +147,8 @@ def analyser_url(url: str) -> ReferenceUrl | None:
         return ReferenceUrl(source="orange", cle_source=f"orange:{m[1].upper()}")
     if host == _HOTE_THALES and (m := _THALES_CHEMIN.match(path)):
         return ReferenceUrl(source="thales", cle_source=f"thales:{m[1].upper()}")
+    if host == _HOTE_TOTALENERGIES and (m := _TOTALENERGIES_CHEMIN.match(path)):
+        return ReferenceUrl(source="totalenergies", cle_source=f"totalenergies:{m[1]}")
     if _est_domaine(host, "groupecreditagricole.jobs") and (
         m := _CREDIT_AGRICOLE_CHEMIN.match(path)
     ):
@@ -151,46 +160,63 @@ def analyser_url(url: str) -> ReferenceUrl | None:
     return None
 
 
-_HOTES_D_OFFRES = {"hellowork.com", "www.hellowork.com", _HOTE_THALES} | _HOTES_WTTJ
+_HOTES_D_OFFRES = {
+    "hellowork.com",
+    "www.hellowork.com",
+    _HOTE_THALES,
+    _HOTE_TOTALENERGIES,
+} | _HOTES_WTTJ
 """Les hôtes où une Source publie ses Offres, et où mènent les liens de suivi de ses emails."""
 
 
 def est_hote_d_offres(url: str) -> bool:
     """L'URL est sur un hôte où une Source publie ses Offres (`hellowork.com`, pas le
     sous-domaine de ses emails) : si `analyser_url` ne la reconnaît pas, ce n'est pas une Offre
-    (l'accueil où mène un lien expiré), et la résolution d'un lien de suivi s'y arrête."""
-    return (urlparse(url.strip()).hostname or "").lower() in _HOTES_D_OFFRES
+    (l'accueil où mène un lien expiré), et la résolution d'un lien de suivi s'y arrête. Le relais
+    de suivi de TotalEnergies (`/ltrk/`) fait exception : il redirige vers l'Offre."""
+    parsed = urlparse(url.strip())
+    host = (parsed.hostname or "").lower()
+    if host == _HOTE_TOTALENERGIES and parsed.path.startswith(_RELAIS_TOTALENERGIES):
+        return False
+    return host in _HOTES_D_OFFRES
 
 
 _PARAMETRES_DE_SUIVI = ("utm_",)
 _PARAMETRES_DE_SUIVI_EXACTS = {"gclid", "fbclid", "trk", "trackingid"}
 
 
-def _est_sur_le_site_thales(url: str) -> bool:
+_HOTES_A_IDENTIFIANT_DE_COMPTE = {_HOTE_THALES, _HOTE_TOTALENERGIES}
+"""Les sites carrière dont l'URL où mènent les emails porte un identifiant propre au compte
+(`userId` chez Thales, `uid` chez TotalEnergies)."""
+
+
+def _est_sur_un_site_a_identifiant_de_compte(url: str) -> bool:
     """Même sans schéma (`careers.thalesgroup.com/…`), comme une URL peut être collée à la main."""
     url = url.strip()
     morceaux = urlparse(url if "//" in url.split("?")[0] else f"//{url}")
-    return (morceaux.hostname or "").rstrip(".").lower() == _HOTE_THALES
+    return (morceaux.hostname or "").rstrip(".").lower() in _HOTES_A_IDENTIFIANT_DE_COMPTE
 
 
 def url_sans_identifiant_de_compte(url: str) -> str:
     """L'URL telle qu'elle peut être gardée ou journalisée : une URL du site carrière de Thales
-    est réduite à son chemin (`normaliser_url`), car celle où mènent ses emails porte un
-    `userId` propre au compte ; toute autre URL est rendue telle quelle."""
-    return normaliser_url(url) if _est_sur_le_site_thales(url) else url
+    ou de TotalEnergies est réduite à son chemin (`normaliser_url`), car celle où mènent ses emails
+    porte un identifiant propre au compte (`userId`, `uid`) ; toute autre URL est rendue telle
+    quelle. Le jeton d'un relais `/ltrk/`, dans le chemin, reste : il faut le suivre pour trouver
+    l'Offre (`LiensDeSuivi`, qui ne cite que l'hôte)."""
+    return normaliser_url(url) if _est_sur_un_site_a_identifiant_de_compte(url) else url
 
 
 def normaliser_url(url: str) -> str:
     """URL comparable : sans fragment ni paramètres de suivi, hôte en minuscules. Une Offre WTTJ
     perd toute sa requête (son ID est dans le chemin ; `sp_ref`, `q`, `o`… varient entre l'URL d'un
     email et celle collée depuis le navigateur) et est toujours en https sur l'hôte `www`. Une URL
-    du site carrière de Thales, Offre ou non, perd aussi toute sa requête : elle peut porter un
-    identifiant de compte (`userId`)."""
+    du site carrière de Thales ou de TotalEnergies, Offre ou non, perd aussi toute sa requête : elle
+    peut porter un identifiant de compte (`userId`, `uid`)."""
     parsed = urlparse(url.strip())
     reference = analyser_url(url)
     if reference is not None and reference.source == "wttj":
         parsed = parsed._replace(scheme="https", netloc="www.welcometothejungle.com", query="")
-    elif _est_sur_le_site_thales(url):
+    elif _est_sur_un_site_a_identifiant_de_compte(url):
         parsed = parsed._replace(query="")
     parametres = [
         (cle, valeur)

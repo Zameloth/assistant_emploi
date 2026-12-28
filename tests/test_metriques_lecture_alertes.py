@@ -280,7 +280,7 @@ def test_ni_nom_d_entreprise_ni_adresse_dans_les_metriques(recevoir, texte):
 
     generalistes = {"linkedin", "indeed", "hellowork", "francetravail", "wttj"}
     entreprises = {lecteur.source for lecteur in LECTEURS.values()} - generalistes
-    assert entreprises == {"orange", "loreal", "credit_agricole", "thales"}
+    assert entreprises == {"orange", "loreal", "credit_agricole", "thales", "totalenergies"}
     assert not [nom for nom in entreprises if nom in exposees]
     assert "@" not in exposees
     assert "example.net" not in exposees
