@@ -51,6 +51,7 @@ describe.each<Navigateur>(["firefox", "chrome"])("le manifest produit pour %s", 
   it.each([
     ["une web_accessible_resources", { web_accessible_resources: [{ resources: ["a.js"] }] }],
     ["un content_scripts", { content_scripts: [{ matches: ["https://boards.greenhouse.io/*"] }] }],
+    ["un accès ouvert aux pages", { externally_connectable: { matches: ["https://a.example/*"] } }],
     ["une permission de plus", { permissions: ["webNavigation"] }],
     ["une permission optionnelle de plus", { optional_permissions: ["cookies"] }],
     ["un hôte exigé", { host_permissions: ["https://boards.greenhouse.io/*"] }],

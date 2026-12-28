@@ -23,7 +23,7 @@ export function infractions(
   hotesAutorises: readonly string[],
 ): string[] {
   const resultat: string[] = [];
-  for (const cle of ["web_accessible_resources", "content_scripts"]) {
+  for (const cle of ["web_accessible_resources", "content_scripts", "externally_connectable"]) {
     if (cle in manifest) resultat.push(`${cle} : interdit`);
   }
 

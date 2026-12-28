@@ -11,9 +11,11 @@ L'adresse de l'app sur le tailnet se règle dans la page d'options.
 
 ## Règles vérifiées par les tests
 
-`tests/manifest.test.ts` construit les deux manifests et applique `tests/regles-manifest.ts` : ni `web_accessible_resources`, ni `content_scripts` ; permissions limitées à `activeTab`, `scripting`, `tabs` et `storage` (et `sidePanel` sous Chrome, qui l'exige pour le panneau) ; hôtes tous optionnels et tirés de la liste blanche.
+`tests/manifest.test.ts` construit les deux manifests et applique `tests/regles-manifest.ts` : ni `web_accessible_resources`, ni `content_scripts`, ni `externally_connectable` ; permissions limitées à `activeTab`, `scripting`, `tabs` et `storage` (et `sidePanel` sous Chrome, qui l'exige pour le panneau) ; hôtes tous optionnels et tirés de la liste blanche.
 
 La liste blanche d'écriture est dans `src/liste-blanche.ts`, seule source pour le manifest et pour le code d'injection. `tests/test_extension_liste_blanche.py`, à la racine, vérifie son accord avec `reconnaitre_ats`.
+
+L'ADR 0006 prévoit aussi une permission d'hôte optionnelle sur l'app, pour les appels directs de l'extension. Elle n'est pas encore déclarée, et les tests la refuseraient : la règle est à élargir quand le pont avec l'app en aura besoin ([#125](https://github.com/Zameloth/assistant_emploi/issues/125)).
 
 ## Signature (Firefox)
 

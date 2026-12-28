@@ -1,4 +1,5 @@
-"""Test générique des fixtures : email hors allowlist, téléphone, paramètre d'URL de type jeton.
+"""Test générique des fixtures et de `extension/` : email hors allowlist,
+téléphone, paramètre d'URL de type jeton.
 
 Les segments qui ressemblent à du base64 ou du base64url (remplissage facultatif) sont décodés et
 passent la même vérification : un lien de suivi peut coder l'adresse de son destinataire (le

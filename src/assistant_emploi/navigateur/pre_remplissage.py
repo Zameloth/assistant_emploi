@@ -8,6 +8,7 @@ joindre, jamais un bouton ni un lien.
 
 import re
 import unicodedata
+from collections.abc import Callable
 from difflib import SequenceMatcher
 from typing import Literal, Protocol
 from urllib.parse import urlsplit
@@ -155,7 +156,6 @@ class Adaptateur(Protocol):
 
 _REFUS = re.compile(r"(^|\.)(?P<site>linkedin|indeed|hellowork)\.[a-z.]+$")
 _NOMS_REFUSES = {"linkedin": "LinkedIn", "indeed": "Indeed", "hellowork": "HelloWork"}
-_GREENHOUSE = re.compile(r"^(job-)?boards(\.eu)?\.greenhouse\.io$")
 
 
 def reconnaitre_ats(url: str) -> Adaptateur | None:
@@ -169,9 +169,8 @@ def reconnaitre_ats(url: str) -> Adaptateur | None:
             f"Pas de pré-remplissage sur {site} (ses conditions d'utilisation l'interdisent) : "
             "remplissez le formulaire vous-même depuis la vue Envoi."
         )
-    if _GREENHOUSE.match(hote):
-        return Greenhouse()
-    return None
+    adaptateur = ADAPTATEURS_PAR_HOTE.get(hote)
+    return adaptateur() if adaptateur else None
 
 
 def _normaliser(libelle: str) -> str:
@@ -237,6 +236,16 @@ class Greenhouse:
             if valeur
             else None
         )
+
+
+ADAPTATEURS_PAR_HOTE: dict[str, Callable[[], Adaptateur]] = {
+    "boards.greenhouse.io": Greenhouse,
+    "job-boards.greenhouse.io": Greenhouse,
+    "boards.eu.greenhouse.io": Greenhouse,
+    "job-boards.eu.greenhouse.io": Greenhouse,
+}
+"""Les hôtes exacts des ATS supportés. L'extension a la même liste
+(`extension/src/liste-blanche.ts`, un test vérifie l'accord)."""
 
 
 _MOTS_D_UN_LIEN = frozenset(

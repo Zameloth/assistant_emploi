@@ -4,7 +4,7 @@ sites : l'extension n'écrit que là où l'app sait calculer un plan de pré-rem
 import re
 from pathlib import Path
 
-from assistant_emploi.navigateur.pre_remplissage import reconnaitre_ats
+from assistant_emploi.navigateur.pre_remplissage import ADAPTATEURS_PAR_HOTE
 
 MODULE = Path(__file__).resolve().parents[1] / "extension" / "src" / "liste-blanche.ts"
 
@@ -16,17 +16,5 @@ def _hotes_de_l_extension() -> set[str]:
     return set(re.findall(r'"([^"]+)"', tableau[1]))
 
 
-def test_chaque_hote_de_la_liste_blanche_a_un_adaptateur():
-    hotes = _hotes_de_l_extension()
-
-    assert hotes
-    assert [h for h in hotes if reconnaitre_ats(f"https://{h}/pixelia/jobs/1") is None] == []
-
-
-def test_chaque_domaine_greenhouse_reconnu_est_dans_la_liste_blanche():
-    assert _hotes_de_l_extension() >= {
-        "boards.greenhouse.io",
-        "job-boards.greenhouse.io",
-        "boards.eu.greenhouse.io",
-        "job-boards.eu.greenhouse.io",
-    }
+def test_la_liste_blanche_est_celle_des_adaptateurs():
+    assert _hotes_de_l_extension() == set(ADAPTATEURS_PAR_HOTE)
