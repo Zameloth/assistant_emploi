@@ -1,5 +1,6 @@
 # L'extension navigateur (ADR 0006, #124) : vérifications à chaque push ; sur un tag
-# `extension-v<version>`, un .xpi signé par AMO en canal « unlisted ».
+# `extension-v<version>`, un .xpi signé par AMO en canal « unlisted »,
+# publié dans une release avec l'`updates.json` que Firefox consulte pour se mettre à jour.
 name: Extension
 
 on:
@@ -81,3 +82,30 @@ jobs:
           name: extension-signee
           path: extension/web-ext-artifacts/*.xpi
           if-no-files-found: error
+
+  # À part de la signature : AMO refuse de signer deux fois une version, ce job peut être relancé.
+  publication:
+    needs: signature
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: extension-signee
+          path: extension/signe
+      - name: Release avec le .xpi et updates.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          xpi="assistant-emploi-${GITHUB_REF_NAME#extension-v}.xpi"
+          mv signe/*.xpi "$xpi"
+          unzip -p "$xpi" manifest.json > manifest.json
+          adresse="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$xpi"
+          node scripts/mises-a-jour.ts manifest.json "$xpi" "$adresse" > updates.json
+          gh release create "$GITHUB_REF_NAME" "$xpi" updates.json --verify-tag --latest \
+            --title "Extension ${GITHUB_REF_NAME#extension-v}" --notes "Extension Firefox signée."

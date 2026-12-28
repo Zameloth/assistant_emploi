@@ -47,6 +47,17 @@ def test_la_signature_amo_est_sautee_sans_secrets_et_reservee_aux_tags():
     }
 
 
+def test_la_release_de_l_extension_ne_part_qu_apres_la_signature():
+    config = _yaml(".github/workflows/extension.yml")
+
+    publication = config["jobs"]["publication"]
+    assert publication["needs"] == "signature"
+    assert "if" not in publication  # un `if` pourrait la lancer après une signature sautée
+    assert config["permissions"] == {"contents": "read"}
+    ecrivains = [n for n, j in config["jobs"].items() if "write" in str(j.get("permissions"))]
+    assert ecrivains == ["publication"]
+
+
 def test_gitleaks_tourne_en_ci_sur_tout_lhistorique():
     jobs = _yaml(".github/workflows/ci.yml")["jobs"]
 

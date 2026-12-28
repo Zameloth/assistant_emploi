@@ -11,7 +11,7 @@
     "build:chrome": "wxt build -b chrome",
     "zip:firefox": "wxt zip -b firefox",
     "typecheck": "tsc --noEmit",
-    "lint:firefox": "web-ext lint --source-dir .output/firefox-mv3 --warnings-as-errors",
+    "lint:firefox": "web-ext lint --source-dir .output/firefox-mv3 --self-hosted --warnings-as-errors",
     "test": "vitest run",
     "format": "prettier --write .",
     "format:check": "prettier --check ."

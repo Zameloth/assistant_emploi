@@ -39,6 +39,16 @@ describe.each<Navigateur>(["firefox", "chrome"])("le manifest produit pour %s", 
     ]);
   });
 
+  it("se met à jour depuis les releases du dépôt, sous Firefox seulement", () => {
+    const reglages = manifest.browser_specific_settings as
+      { gecko: { update_url: string } } | undefined;
+    expect(reglages?.gecko.update_url).toBe(
+      navigateur === "firefox"
+        ? "https://github.com/Zameloth/assistant_emploi/releases/latest/download/updates.json"
+        : undefined,
+    );
+  });
+
   it("a un panneau latéral et une page d'options", () => {
     const panneau =
       navigateur === "firefox"

@@ -21,4 +21,8 @@ L'ADR 0006 prévoit aussi une permission d'hôte optionnelle sur l'app, pour les
 
 1. Une fois : créer un compte sur [addons.mozilla.org](https://addons.mozilla.org/developers/), y générer des clés d'API, et les mettre dans les secrets du dépôt `AMO_JWT_ISSUER` et `AMO_JWT_SECRET`. Sans eux, le job `signature` est sauté.
 2. Monter `version` dans `package.json` (`npm version --no-git-tag-version …`) : AMO refuse une version déjà signée.
-3. Pousser le tag `extension-v<version>`. Le `.xpi` signé est l'artefact `extension-signee` du workflow « Extension ».
+3. Pousser le tag `extension-v<version>`. Le workflow « Extension » publie le `.xpi` signé dans une release GitHub, avec `updates.json`.
+
+La première fois, ouvrir le `.xpi` de la release avec Firefox. Ensuite, Firefox lit `updates.json` à l'`update_url` du manifest et installe seul les nouvelles versions (la 0.1.0, sans `update_url`, est à remplacer à la main). Cette adresse vise la **dernière** release du dépôt : une release d'autre chose que l'extension doit être créée avec `--latest=false`.
+
+Sous Chrome, la mise à jour est manuelle : refaire le build, puis recharger l'extension dans `chrome://extensions`.
