@@ -42,6 +42,7 @@ const offreSansAvis = (i: number): OffreSansAvis => ({
   ville: "Paris",
   url: null,
   texte: TEXTE_LONG,
+  a_l_aveugle: false,
 });
 
 const OFFRES = 40;

@@ -4,6 +4,14 @@ import { type Dispatch, type SetStateAction, useState } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { QUERY_PC } from "@/components/onglets";
+import {
+  ecrireALAveugle,
+  type GesteALAveugle,
+  GestesALAveugle,
+  gestePermis,
+  LIBELLES_A_L_AVEUGLE,
+  sansTexteALAveugle,
+} from "@/components/tri/a-l-aveugle";
 import { EnTeteOffre, TexteDeLOffre } from "@/components/tri/adequation";
 import { CarteGlissante } from "@/components/tri/carte";
 import {
@@ -14,13 +22,7 @@ import {
   ToastAnnuler,
   useGestesDifferes,
 } from "@/components/tri/gestes";
-import {
-  BoutonsLabel,
-  ecrireLabel,
-  type GesteLabel,
-  LIBELLES_LABEL,
-  RACCOURCIS_LABEL,
-} from "@/components/tri/labels";
+import { BoutonsLabel, type GesteLabel, RACCOURCIS_LABEL } from "@/components/tri/labels";
 import { PIEGES, PiegesDuGoldenSet } from "@/components/tri/pieges";
 import { dispositionDePile, Jauge, ListeDePile, useClavierDePile } from "@/components/tri/pile";
 import { useMediaQuery } from "@/hooks/use-media-query";
@@ -76,20 +78,24 @@ function RapportDeStratification({ rapport }: { rapport: Stratification }) {
   );
 }
 
-/** La pile de la séance : les Offres encore sans Label. */
-function pileDeLaSeance(initiale: Offre[], faits: GesteEnAttente<Offre, GesteLabel>[]): Offre[] {
-  return initiale.filter((o) => !faits.some((f) => f.offre.id === o.id));
-}
+type Faits = GesteEnAttente<Offre, GesteALAveugle>[];
 
-type Faits = GesteEnAttente<Offre, GesteLabel>[];
+/** La pile de la séance : les Offres encore sans geste, et que la dernière relecture donne encore à
+ * labelliser (une autre page a pu les labelliser, ou les sortir du golden set). */
+function pileDeLaSeance(initiale: Offre[], faits: Faits, aLabelliser: Set<number>): Offre[] {
+  return initiale.filter((o) => aLabelliser.has(o.id) && !faits.some((f) => f.offre.id === o.id));
+}
 
 function Labellisation({
   pile: pileInitiale,
+  aLabelliser,
   faits,
   setFaits,
 }: {
   pile: Offre[];
-  /** Les Labels de la séance, gardés par la page : un détour par la Cohérence les conserve. */
+  /** Les Offres encore à labelliser d'après la dernière relecture. */
+  aLabelliser: Set<number>;
+  /** Les gestes de la séance, gardés par la page : un détour par la Cohérence les conserve. */
   faits: Faits;
   setFaits: Dispatch<SetStateAction<Faits>>;
 }) {
@@ -98,27 +104,34 @@ function Labellisation({
   const queryClient = useQueryClient();
   const [choisie, setChoisie] = useState<number | null>(null);
   const [motifPour, setMotifPour] = useState<{
-    suspendu: GesteEnAttente<Offre, GesteLabel>;
+    suspendu: GesteEnAttente<Offre, GesteALAveugle>;
   } | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
-  const gestes = useGestesDifferes<Offre, GesteLabel>({
-    ecrire: ecrireLabel,
-    onEcrit: () => void queryClient.invalidateQueries({ queryKey: ["labels"] }),
+  const relire = () => {
+    void queryClient.invalidateQueries({ queryKey: ["labels"] });
+    // La pile du Tri est gardée en cache : l'Offre y est maintenant dévoilée.
+    void queryClient.invalidateQueries({ queryKey: ["tri"] });
+  };
+  const gestes = useGestesDifferes<Offre, GesteALAveugle>({
+    ecrire: ecrireALAveugle,
+    onEcrit: relire,
     onEchec: (attente, e) => {
+      relire(); // l'Offre a pu changer ailleurs : un texte posé entre-temps, par exemple
       setFaits((f) => f.filter((x) => x !== attente));
       setChoisie(attente.offre.id);
       setErreur(`${attente.offre.entreprise} : ${e.message}`);
     },
   });
 
-  const pile = pileDeLaSeance(pileInitiale, faits);
+  const pile = pileDeLaSeance(pileInitiale, faits, aLabelliser);
   const index = Math.max(
     0,
     pile.findIndex((o) => o.id === choisie),
   );
   const courante: Offre | undefined = pile[index];
 
-  const faire = (offre: Offre, geste: GesteLabel) => {
+  const faire = (offre: Offre, geste: GesteALAveugle) => {
+    if (!gestePermis(offre, geste)) return;
     setErreur(null);
     const i = pile.findIndex((o) => o.id === offre.id);
     setChoisie((pile[i + 1] ?? pile[i - 1])?.id ?? null);
@@ -186,13 +199,22 @@ function Labellisation({
               <Carte
                 key={courante.id}
                 offre={courante}
-                onSwipe={surPc ? undefined : (geste) => faire(courante, geste)}
+                onSwipe={
+                  surPc || sansTexteALAveugle(courante)
+                    ? undefined
+                    : (geste) => faire(courante, geste)
+                }
               />
             </AnimatePresence>
-            <BoutonsLabel avecRaccourcis={surPc} onGeste={(geste) => faire(courante, geste)} />
+            <GestesALAveugle
+              offre={courante}
+              avecRaccourcis={surPc}
+              onGeste={(geste) => faire(courante, geste)}
+            />
             {surPc && (
               <p className="text-xs text-muted-foreground">
-                J / K : Offre suivante ou précédente · G : go · N : no-go
+                J / K : Offre suivante ou précédente
+                {!sansTexteALAveugle(courante) && " · G : go · N : no-go"}
               </p>
             )}
           </div>
@@ -214,7 +236,7 @@ function Labellisation({
         attente={gestes.enAttente}
         onAnnuler={annuler}
         onAjouterMotif={ajouterUnMotif}
-        libelles={LIBELLES_LABEL}
+        libelles={LIBELLES_A_L_AVEUGLE}
         gesteSansMotif="no_go"
       />
     </>
@@ -311,14 +333,22 @@ export function PageLabels() {
   // Sans cache : revenir sur la page relit le golden set, donc la pile à jour.
   const labels = useQuery({
     queryKey: ["labels"],
-    queryFn: async () => (await api.GET("/api/labels")).data ?? null,
+    // Une relecture en échec garde la précédente : un texte posé ne disparaît pas.
+    queryFn: async () => {
+      const { data, error, response } = await api.GET("/api/labels");
+      if (!data) throw new Error(detail(error, response.status));
+      return data;
+    },
     gcTime: 0,
     refetchOnWindowFocus: false,
   });
-  // La pile reste celle du premier chargement : les Labels de la séance s'y appliquent
-  // localement (`faits`) ; le rapport, lui, suit chaque relecture.
-  const [pile, setPile] = useState<Offre[] | null>(null);
-  if (pile === null && labels.data) setPile(labels.data.pile);
+  // Les Offres de la pile restent celles du premier chargement : les gestes de la séance s'y
+  // appliquent localement (`faits`) ; le rapport, lui, suit chaque relecture, et chaque Offre aussi
+  // (son texte a pu être posé par « Lire cette Offre »).
+  const [initiale, setInitiale] = useState<Offre[] | null>(null);
+  if (initiale === null && labels.data) setInitiale(labels.data.pile);
+  const relues = new Map(labels.data?.pile.map((o) => [o.id, o]));
+  const pile = initiale?.map((o) => relues.get(o.id) ?? o);
 
   return (
     <section className={disposition.cadre}>
@@ -356,7 +386,12 @@ export function PageLabels() {
         </>
       )}
       {mode === "labellisation" && pile && (
-        <Labellisation pile={pile} faits={faits} setFaits={setFaits} />
+        <Labellisation
+          pile={pile}
+          aLabelliser={new Set(relues.keys())}
+          faits={faits}
+          setFaits={setFaits}
+        />
       )}
       {mode === "coherence" && <Coherence />}
       {mode === "pieges" && <PiegesDuGoldenSet />}

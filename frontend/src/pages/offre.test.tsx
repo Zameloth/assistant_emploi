@@ -101,6 +101,15 @@ describe("fiche de l'Offre", () => {
     expect(screen.getByRole("link", { name: "Donner mon Label au Tri" })).toBeInTheDocument();
   });
 
+  it("sans texte, la fiche d'une Offre à l'aveugle dit de la lire d'abord", async () => {
+    faux.fiche = fiche({ a_l_aveugle: true, adequation: null, texte: null });
+    await afficher("/offres/4");
+
+    expect(await screen.findByText(/n'a aucun texte/)).toBeInTheDocument();
+    expect(screen.queryByText(/go ou no-go d'abord/)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "La retrouver au Tri" })).toBeInTheDocument();
+  });
+
   it("le Verdict, le score et les Appréciations de la fiche sont colorés", async () => {
     faux.fiche = fiche({
       adequation: {

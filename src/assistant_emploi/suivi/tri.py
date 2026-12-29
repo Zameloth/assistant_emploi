@@ -81,8 +81,8 @@ class OffreATrier:
     """Sa clé de rang tant qu'elle est à l'aveugle (`evaluation.golden_set.ordre_a_l_aveugle`)."""
     """Offre d'alerte tirée dont l'utilisateur n'a pas encore donné le Label : son Adéquation ne se
     montre pas."""
-    au_golden_set: bool = False
-    """À l'aveugle ou déjà labellisée : son Adéquation n'est jamais refaite (`reevaluable`)."""
+    passee_au_golden_set: bool = False
+    """À l'aveugle, déjà labellisée, ou sortie du golden set faute de texte."""
 
 
 @dataclass(frozen=True)
@@ -116,8 +116,9 @@ class FicheOffre:
 def selection_du_tri() -> Select[tuple[OffreCanonique, datetime]]:
     """Les Offres candidates au Tri, avec la date où elles y sont entrées : celle de leur
     première présentation, ou à défaut de leur première Adéquation terminée. Pour une Offre à
-    l'aveugle (d'alerte ou de tirage) dévoilée, celle de son dévoilement : c'est alors que
-    l'utilisateur la voit, quelle que soit l'ancienneté de son Adéquation."""
+    l'aveugle (d'alerte ou de tirage) dévoilée, par son Label ou par sa sortie du golden set, celle
+    de son dévoilement : c'est alors que l'utilisateur la voit, quelle que soit l'ancienneté de son
+    Adéquation."""
     evaluees = offres_evaluees().subquery()
     entree = case(
         (
@@ -139,11 +140,11 @@ def selection_du_tri() -> Select[tuple[OffreCanonique, datetime]]:
 
 def reevaluable() -> ColumnElement[bool]:
     """L'Offre canonique peut recevoir une nouvelle Adéquation quand son texte complet arrive
-    (#112, #128). Ni une Offre du golden set, qui garde l'Adéquation que l'utilisateur labellise,
-    ni une Offre décidée dans le Tri (« plus tard » mis à part) ou qui a sa Candidature : la
-    réévaluer ne la remettrait pas dans la pile."""
+    (#112, #128). Ni une Offre du golden set, qui garde l'Adéquation que l'utilisateur labellise
+    (sauf si elle en est sortie, #150), ni une Offre décidée dans le Tri (« plus tard » mis à part)
+    ou qui a sa Candidature : la réévaluer ne la remettrait pas dans la pile."""
     return and_(
-        ~exists().where(OffreGolden.offre_id == OffreCanonique.id),
+        ~exists().where(OffreGolden.offre_id == OffreCanonique.id, OffreGolden.sortie_le.is_(None)),
         ~exists().where(
             OffreTriee.offre_id == OffreCanonique.id, OffreTriee.decision != "plus_tard"
         ),
@@ -186,12 +187,12 @@ def _en_attente(session: Session) -> list[_EnAttente]:
                 adequations[offre.id],
                 offre.id in aveugles,
                 aveugles.get(offre.id, ""),
-                au_golden_set,
+                passee_au_golden_set,
             ),
             en_utc(entree_le),
             decision == "plus_tard",
         )
-        for offre, entree_le, decision, au_golden_set in lignes
+        for offre, entree_le, decision, passee_au_golden_set in lignes
     ]
 
 
@@ -206,10 +207,11 @@ def _ordre(offre: OffreATrier) -> tuple[bool, bool, float, int | str]:
 def _est_a_lire(offre: OffreATrier) -> bool:
     """Une Offre de la pile jugée « postuler sous condition » sur son seul résumé, dont la page
     peut encore s'ouvrir. Jamais une Offre du golden set : à l'aveugle, sa présence dans la file
-    trahirait son Verdict ; labellisée, la lire ne referait pas son Adéquation."""
+    trahirait son Verdict ; labellisée, la lire ne referait pas son Adéquation ; sortie, son texte
+    n'existe plus."""
     return (
         not offre.a_l_aveugle
-        and not offre.au_golden_set
+        and not offre.passee_au_golden_set
         and offre.adequation.verdict == "postuler_sous_condition"
         and offre.offre.texte is None
         and offre.offre.url is not None

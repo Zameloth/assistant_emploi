@@ -11,7 +11,8 @@ de son identifiant), tant que la cible n'est pas atteinte et dans la limite de q
 par Source et par jour (pour que le golden set couvre plusieurs Sources et plusieurs jours). Une
 Offre tirée devient une Offre du golden set d'origine `alerte` : elle entre au Tri comme les
 autres, à la fin de son Adéquation, mais sans rien montrer de cette Adéquation jusqu'au premier
-geste de l'utilisateur, qui est son Label du golden set. Aucune Offre n'est retardée.
+geste de l'utilisateur, qui est son Label du golden set (ou, si elle n'a aucun texte et qu'il
+n'existe plus, sa sortie du golden set, #150). Aucune Offre n'est retardée.
 
 Fuite de timing acceptée (décision de l'utilisateur) : l'Offre éliminée au Pré-tri a une Adéquation
 plus courte, donc elle est notifiée et entre au Tri plus tôt que celle qui passe ; le mécanisme ne
@@ -35,8 +36,17 @@ from sqlalchemy.orm import Session
 
 from assistant_emploi.adequation.pipeline import dernieres_adequations_terminees
 from assistant_emploi.depot.port import Depot
-from assistant_emploi.evaluation.golden_set import ajouter_a_labelliser, ordre_a_l_aveugle
-from assistant_emploi.evaluation.models import Label, OffreGolden, OrigineGolden
+from assistant_emploi.evaluation.golden_set import (
+    ajouter_a_labelliser,
+    fichiers_existants,
+    ordre_a_l_aveugle,
+)
+from assistant_emploi.evaluation.models import (
+    ORIGINES_A_L_AVEUGLE,
+    Label,
+    OffreGolden,
+    OrigineGolden,
+)
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.notifications.models import PresentationOffre
 from assistant_emploi.suivi.models import OffreTriee
@@ -52,9 +62,6 @@ PLAFOND_PAR_SOURCE_ET_JOUR = 3
 """Au plus ce nombre d'Offres tirées par Source et par jour (celui de l'horloge)."""
 
 _VERROU_DU_TIRAGE = 87
-
-ORIGINES_A_L_AVEUGLE: tuple[OrigineGolden, ...] = ("alerte", "tirage")
-"""Les origines du golden set dont l'Offre est montrée au Tri sans Adéquation jusqu'au Label."""
 
 
 def empreinte_du_tirage(offre_id: int) -> int:
@@ -80,11 +87,11 @@ def tirer_pour_l_aveugle(
     """Tire au sort une Offre d'alerte nouvellement créée, de la Source `source` (celle de
     l'Apparition ; la casse est sans effet) : vrai si elle est tirée (elle est alors ajoutée au
     golden set), y compris si elle l'était déjà, même si l'utilisateur a depuis donné son Label.
-    Une fois `cible` Offres d'alerte tirées, ou
-    `par_source_et_jour` pour cette Source aujourd'hui, plus aucune ne l'est. Une Offre déjà vue
-    (Adéquation terminée, présentée, triée ou labellisée au Tri) n'est jamais tirée : son score
-    n'est plus un secret. L'appelant valide la session ; deux tirages concurrents s'attendent
-    (verrou PostgreSQL), donc la cible n'est jamais dépassée."""
+    Une fois `cible` Offres d'alerte tirées (sans celles sorties du golden set faute de texte), ou
+    `par_source_et_jour` pour cette Source aujourd'hui (elles comprises), plus aucune ne l'est.
+    Une Offre déjà vue (Adéquation terminée, présentée, triée ou labellisée au Tri) n'est jamais
+    tirée : son score n'est plus un secret. L'appelant valide la session ; deux tirages
+    concurrents s'attendent (verrou PostgreSQL), donc la cible n'est jamais dépassée."""
     source = source.strip().casefold()  # « LinkedIn » et « linkedin » : un seul plafond
     if session.get_bind().dialect.name == "postgresql":
         session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": _VERROU_DU_TIRAGE})
@@ -94,7 +101,7 @@ def tirer_pour_l_aveugle(
         return False
     tirees = select(func.count()).select_from(OffreGolden).where(OffreGolden.origine == "alerte")
     jour = horloge.aujourd_hui()
-    if (session.scalar(tirees) or 0) >= cible:
+    if (session.scalar(tirees.where(OffreGolden.sortie_le.is_(None))) or 0) >= cible:
         return False
     aujourd_hui = session.scalar(tirees.where(OffreGolden.source == source, _jour(jour))) or 0
     if aujourd_hui >= par_source_et_jour:
@@ -122,8 +129,7 @@ def devoiler_les_labellisees(session: Session, depot: Depot, horloge: Horloge) -
     )
     if not aveugles:
         return []
-    golden = depot.golden_set()
-    existants = {o.id for o in golden.offres} | set(golden.illisibles)
+    existants = fichiers_existants(depot.golden_set())
     retrouvees = [o for o in aveugles if o.id_golden in existants]
     for offre in retrouvees:
         offre.devoilee_le = horloge.maintenant()
@@ -144,7 +150,8 @@ def _deja_vue(session: Session, offre_id: int) -> bool:
 
 
 def est_d_origine(session: Session, offre_id: int, origine: OrigineGolden) -> bool:
-    """L'Offre est au golden set avec cette origine, qu'elle ait été dévoilée ou non."""
+    """L'Offre est entrée au golden set avec cette origine, qu'elle ait été dévoilée ou non, et même
+    si elle en est sortie."""
     return (
         session.scalar(
             select(OffreGolden.offre_id).where(
@@ -168,7 +175,8 @@ def attend_son_entreprise_cible(origine: OrigineGolden) -> bool:
 
 
 def est_a_l_aveugle(session: Session, offre_id: int) -> bool:
-    """L'Offre est une Offre d'alerte tirée, ou de tirage, sans le Label de l'utilisateur."""
+    """L'Offre est une Offre d'alerte tirée, ou de tirage, sans le Label de l'utilisateur, et
+    toujours au golden set."""
     return offre_id in a_l_aveugle(session, [offre_id])
 
 

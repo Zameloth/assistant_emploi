@@ -29,6 +29,8 @@ const faux = vi.hoisted(() => ({
   offres: {} as Record<string, unknown>,
   /** La réponse de `/api/tri`. */
   tri: null as unknown,
+  /** La réponse de `/api/labels`. */
+  labels: null as unknown,
   /** La réponse à la pose du texte. */
   pose: null as (() => Response) | null,
   /** Les étapes de « Pré-remplir » : la réponse de chacune, puis le corps qu'elle a reçu. */
@@ -45,6 +47,7 @@ vi.mock("@/api/client", async (original) => {
     if (chemin === "/api/navigateur")
       return Response.json({ url: faux.neko, origines_extension: faux.origines });
     if (chemin === "/api/tri" && faux.tri) return Response.json(faux.tri);
+    if (chemin === "/api/labels" && faux.labels) return Response.json(faux.labels);
     if (chemin === "/api/candidatures") return Response.json([]);
     if (requete.method === "POST") {
       faux.corps = await requete.json().catch(() => null);
@@ -173,6 +176,7 @@ beforeEach(() => {
     lecture: null,
     offres: {},
     tri: null,
+    labels: null,
     pose: null,
     etapes: {},
     recus: {},
@@ -731,6 +735,110 @@ describe("la file « À lire » dans le panneau", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Cliquez sur l'icône.");
     expect(await carte(/Embrun/)).toBeInTheDocument();
     expect(screen.getByText("Offre 2 sur 3")).toBeInTheDocument();
+  });
+});
+
+describe("une Offre à l'aveugle sans texte, dans le panneau", () => {
+  const PAGE = "https://www.hellowork.com/fr-fr/emplois/7.html";
+  const aveugle = (id: number, entreprise: string, texte: string | null) => ({
+    id,
+    entreprise,
+    titre: "Data Scientist",
+    ville: "Paris",
+    url: PAGE,
+    texte,
+    a_l_aveugle: true,
+  });
+  const pileDuTri = (texte: string | null): components["schemas"]["PileDeTri"] => ({
+    pile: [
+      {
+        ...aveugle(7, "Pixelia", texte),
+        publiee_le: null,
+        publiee_le_approximative: false,
+        adequation: null,
+      },
+    ],
+    a_lire: [],
+    plus_tard: [],
+    nb_passer: 0,
+    nb_eliminees: 0,
+  });
+  const pileDesLabels = (
+    ...pile: components["schemas"]["OffreSansAvis"][]
+  ): components["schemas"]["PileDeLabels"] => ({
+    pile,
+    stratification: {
+      go: 0,
+      no_go: 0,
+      eliminees: 0,
+      no_go_total: 0,
+      avec_pieges: 0,
+      pieges_manquants: [],
+      cible_go: 15,
+      cible_no_go: 15,
+      cible_eliminees: 10,
+      atteinte: false,
+    },
+    illisibles: [],
+  });
+
+  /** Lit la page de l'Offre par « Lire cette Offre » ; `pose` : ce que l'app a, une fois lue. */
+  async function lire(pose: () => void, erreur: string | null = null) {
+    faux.offres = {
+      [PAGE]: { offre_id: 7, entreprise: "Pixelia", titre: "Data Scientist", url_ats: null },
+    };
+    faux.pose = () => {
+      pose();
+      return Response.json({ offre_id: 7, adequation_relancee: false });
+    };
+    await waitFor(() => expect(envoyes).toContainEqual([{ type: "pret" }, EXTENSION]));
+    dire({ type: "page", url: PAGE });
+    await userEvent.click(await screen.findByRole("button", { name: "Lire cette Offre" }));
+    const offre = erreur ? null : { url: PAGE, json_ld: [], description: "<p>Le poste.</p>" };
+    dire({ type: "offre_lue", url: PAGE, erreur, offre });
+  }
+
+  it("au Tri : une fois lue, montre son texte, go et no-go", async () => {
+    faux.tri = pileDuTri(null);
+    await afficher("/tri");
+    await screen.findByRole("button", { name: "Texte indisponible" });
+
+    await lire(() => {
+      faux.tri = pileDuTri("Un extrait…");
+    });
+
+    expect(await screen.findByText("Un extrait…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Go" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Texte indisponible" })).toBeNull();
+  });
+
+  it("une lecture en échec la laisse à lire", async () => {
+    faux.tri = pileDuTri(null);
+    await afficher("/tri");
+    await screen.findByRole("button", { name: "Texte indisponible" });
+
+    await lire(() => {}, "Cliquez sur l'icône.");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Cliquez sur l'icône.");
+    expect(screen.getByText(/« Lire cette Offre » en haut du panneau/)).toBeInTheDocument();
+    expect(screen.queryByText(/La lecture se fait sur PC/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Go" })).toBeNull();
+  });
+
+  it("aux Labels : montre son texte sans perdre les gestes de la séance", async () => {
+    const autre = aveugle(8, "Embrun", "Offre d'Embrun.");
+    faux.labels = pileDesLabels(autre, aveugle(7, "Pixelia", null));
+    await afficher("/labels");
+    await userEvent.click(await screen.findByRole("button", { name: "Go" }));
+    await screen.findByRole("article", { name: /Pixelia/ });
+
+    await lire(() => {
+      faux.labels = pileDesLabels(autre, aveugle(7, "Pixelia", "Le poste."));
+    });
+
+    expect(await screen.findByText("Le poste.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Go" })).toBeEnabled();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "1 sur 2");
   });
 });
 

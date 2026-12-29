@@ -16,6 +16,10 @@ from assistant_emploi.depot.fichiers import NomCritereEliminatoire
 ValeurLabel = Literal["go", "no_go"]
 OrigineGolden = Literal["candidature", "alerte", "tirage"]
 
+ORIGINES_A_L_AVEUGLE: tuple[OrigineGolden, ...] = ("alerte", "tirage")
+"""Les origines du golden set dont l'Offre est montrée au Tri sans Adéquation jusqu'au Label, ou
+jusqu'à sa sortie du golden set."""
+
 MotifNoGo = NomCritereEliminatoire | Literal["autre"]
 """Comme pour le golden set : un Critère éliminatoire, ou « autre » précisé par une note."""
 
@@ -41,7 +45,8 @@ class Label(Base):
 class OffreGolden(Base):
     """Une Offre à labelliser à l'aveugle pour le golden set, avec son identifiant dans
     `evaluation/golden_set/` du Dépôt emploi, où son Label est écrit. Tant que ce fichier
-    n'existe pas, l'Offre est dans la pile de l'onglet Labels."""
+    n'existe pas, l'Offre est dans la pile de l'onglet Labels, sauf si elle est sortie du golden
+    set (`sortie_le`)."""
 
     __tablename__ = "offre_golden"
 
@@ -59,8 +64,12 @@ class OffreGolden(Base):
     tiree_le_jour: Mapped[date | None] = mapped_column(Date)
     """Le jour du tirage, d'après l'horloge ; vide pour une Offre d'une Candidature passée."""
     devoilee_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    """Quand son Label du golden set a été donné : jusque-là, une Offre d'alerte cache au Tri son
-    score, son Verdict et tout ce qui les trahit."""
+    """Quand son Label du golden set a été donné, ou quand elle en est sortie : jusque-là, une Offre
+    à l'aveugle cache au Tri son score, son Verdict et tout ce qui les trahit."""
+    sortie_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """Quand l'utilisateur l'a sortie du golden set sans Label, faute de texte (« Texte
+    indisponible », #150). La ligne reste : l'Offre a été présentée à l'aveugle, ce qui décide
+    encore de son délai « ignorée », de ses notifications et du plafond de tirage de ce jour-là."""
 
 
 class LabelCoherence(Base):

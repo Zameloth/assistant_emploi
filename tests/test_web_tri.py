@@ -14,6 +14,7 @@ from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.collecte.service import enregistrer_offre
 from assistant_emploi.db import get_session
 from assistant_emploi.depot.factice import depot_factice
+from assistant_emploi.evaluation.golden_set import devoiler
 from assistant_emploi.horloge import PARIS, HorlogeReglable
 
 RACINE = Path(__file__).resolve().parents[1]
@@ -535,12 +536,13 @@ def test_une_offre_a_l_aveugle_n_est_jamais_a_lire_et_rien_ne_la_trahit(
 
 @pytest.mark.parametrize("origine", ["alerte", "tirage"])
 def test_une_offre_du_golden_set_labellisee_n_est_pas_a_lire(
-    client, sans_texte, a_l_aveugle, origine
+    client, session, sans_texte, a_l_aveugle, origine
 ):
     # Dévoilée, elle garde l'Adéquation que l'utilisateur a labellisée : la lire ne la reclasse pas.
+    # Labellisée avant #150, qui refuse désormais un Label sans texte.
     offre_id = a_l_aveugle(sans_texte("Pixelia"), origine)
-
-    assert client.post(f"/api/labels/{offre_id}", json={"valeur": "go"}).status_code == 204
+    devoiler(session, offre_id, HorlogeReglable(datetime(2026, 12, 3, 9, tzinfo=PARIS)))
+    session.commit()
 
     tri = client.get("/api/tri").json()
     assert [(o["id"], o["a_l_aveugle"]) for o in tri["pile"]] == [(offre_id, False)]

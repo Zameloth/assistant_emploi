@@ -34,6 +34,7 @@ function Proposition({ pont, url }: { pont: Pont; url: string }) {
     onSuccess: ({ offre_id }) => {
       void queryClient.invalidateQueries({ queryKey: ["offre", String(offre_id)] });
       void queryClient.invalidateQueries({ queryKey: ["tri"] });
+      void queryClient.invalidateQueries({ queryKey: ["labels"] });
     },
   });
   if (!offre && !lecture.data) return null;

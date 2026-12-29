@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
+import { sansTexteALAveugle } from "@/components/tri/a-l-aveugle";
 import { AdequationDepliee, EnTeteOffre, TexteDeLOffre } from "@/components/tri/adequation";
 import {
   BoutonsGestes,
@@ -127,9 +128,11 @@ export function PageOffre({ id }: { id: string }) {
         </Link>
       ) : fiche.a_l_aveugle ? (
         <p className="text-sm">
-          Cette Offre attend votre Label : go ou no-go d'abord, avant tout score.{" "}
+          {sansTexteALAveugle(fiche)
+            ? "Cette Offre attend votre Label, mais n'a aucun texte : à lire d'abord."
+            : "Cette Offre attend votre Label : go ou no-go d'abord, avant tout score."}{" "}
           <Link to="/tri" className="text-primary underline">
-            Donner mon Label au Tri
+            {sansTexteALAveugle(fiche) ? "La retrouver au Tri" : "Donner mon Label au Tri"}
           </Link>
         </p>
       ) : (

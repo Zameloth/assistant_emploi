@@ -39,6 +39,7 @@ def _offres(session: Session, nombre: int) -> list[int]:
             entreprise=f"Entreprise {i}",
             titre="Ingénieur data",
             url=f"https://example.com/e{i}/1",
+            texte="Python, SQL.",
             vue_le=dt.datetime(2026, 12, 1, tzinfo=UTC),
         ).offre.id
         for i in range(nombre)

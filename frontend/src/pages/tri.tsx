@@ -1,10 +1,18 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { AnimatePresence } from "motion/react";
 import { useState } from "react";
 import { api } from "@/api/client";
 import { QUERY_PC } from "@/components/onglets";
 import { GestesDeLecture } from "@/components/tri/a-lire";
+import {
+  ecrireALAveugle,
+  type GesteALAveugle,
+  GestesALAveugle,
+  gestePermis,
+  LIBELLES_A_L_AVEUGLE,
+  sansTexteALAveugle,
+} from "@/components/tri/a-l-aveugle";
 import {
   AdequationDepliee,
   couleurDuVerdict,
@@ -28,22 +36,15 @@ import {
   ToastAnnuler,
   useGestesDifferes,
 } from "@/components/tri/gestes";
-import {
-  BoutonsLabel,
-  ecrireLabel,
-  type GesteLabel,
-  LabelRefuse,
-  LIBELLES_LABEL,
-  RACCOURCIS_LABEL,
-} from "@/components/tri/labels";
+import { LabelRefuse, RACCOURCIS_LABEL } from "@/components/tri/labels";
 import { dispositionDePile, Jauge, ListeDePile, useClavierDePile } from "@/components/tri/pile";
 import { useMediaQuery } from "@/hooks/use-media-query";
 
-/** Un geste du Tri : ceux de l'Offre ordinaire, ou le Label go / no-go d'une Offre d'alerte à
- * l'aveugle (son premier geste). */
-type GesteDuTri = Geste | GesteLabel;
+/** Un geste du Tri : ceux de l'Offre ordinaire, ou le premier geste d'une Offre à l'aveugle (son
+ * Label go / no-go ou, sans texte, « Texte indisponible »). */
+type GesteDuTri = Geste | GesteALAveugle;
 
-const estUnLabel = (geste: GesteDuTri): geste is GesteLabel => geste === "go" || geste === "no_go";
+const estALAveugle = (geste: GesteDuTri): geste is GesteALAveugle => geste in LIBELLES_A_L_AVEUGLE;
 
 /** Les raccourcis clavier des gestes (J et K servent à se déplacer) ; G et N ne valent que sur
  * une Offre à l'aveugle, X, L et P que sur les autres. */
@@ -76,15 +77,16 @@ const GESTES_DE_LA_VUE: Record<
   },
 };
 
-const LIBELLES: Record<GesteDuTri, string> = { ...LIBELLES_GESTES, ...LIBELLES_LABEL };
+const LIBELLES: Record<GesteDuTri, string> = { ...LIBELLES_GESTES, ...LIBELLES_A_L_AVEUGLE };
 
-/** Écrit le geste : le Label du golden set pour une Offre à l'aveugle (un 409 veut dire qu'il est
- * déjà écrit : l'Offre doit alors se dévoiler, pas rester bloquée), sinon le geste du Tri. */
+/** Écrit le geste : pour une Offre à l'aveugle, son Label du golden set (un 409 veut dire qu'il est
+ * déjà écrit : l'Offre doit alors se dévoiler, pas rester bloquée) ou sa sortie, sinon le geste du
+ * Tri. */
 async function ecrire(attente: GesteEnAttente<Offre, GesteDuTri>): Promise<void> {
   const { geste } = attente;
-  if (!estUnLabel(geste)) return ecrireGeste({ ...attente, geste });
+  if (!estALAveugle(geste)) return ecrireGeste({ ...attente, geste });
   try {
-    await ecrireLabel({ ...attente, geste });
+    await ecrireALAveugle({ ...attente, geste });
   } catch (e) {
     if (!(e instanceof LabelRefuse && e.statut === 409)) throw e;
   }
@@ -112,15 +114,16 @@ function Carte({
   onSwipe?: (geste: GesteDuTri) => void;
 }) {
   const { adequation, a_l_aveugle: aLAveugle } = offre;
+  const glissable = onSwipe && !sansTexteALAveugle(offre) ? onSwipe : undefined;
   return (
     <CarteGlissante
       nom={`${offre.entreprise} · ${offre.titre}`}
       onDroite={
-        onSwipe && (aLAveugle || gestes.includes("postuler"))
-          ? () => onSwipe(aLAveugle ? "go" : "postuler")
+        glissable && (aLAveugle || gestes.includes("postuler"))
+          ? () => glissable(aLAveugle ? "go" : "postuler")
           : undefined
       }
-      onGauche={onSwipe && (() => onSwipe(aLAveugle ? "no_go" : "ecarter"))}
+      onGauche={glissable && (() => glissable(aLAveugle ? "no_go" : "ecarter"))}
     >
       <EnTeteOffre offre={offre} alerte={(!aLAveugle && adequation?.alerte_immediate) || false} />
       <DatePublication offre={offre} />
@@ -190,6 +193,7 @@ const AU_DEBUT: Choix = { id: null, rang: 0 };
 export function PageTri({ vue }: { vue: VueDuTri }) {
   const surPc = useMediaQuery(QUERY_PC);
   const disposition = dispositionDePile(surPc);
+  const queryClient = useQueryClient();
   const tri = useQuery({
     queryKey: ["tri"],
     queryFn: async () => (await api.GET("/api/tri")).data ?? null,
@@ -202,8 +206,13 @@ export function PageTri({ vue }: { vue: VueDuTri }) {
   const choisir = (id: number | null, rang = 0) => setChoix((c) => ({ ...c, [vue]: { id, rang } }));
   const [motifPour, setMotifPour] = useState<DemandeDeMotif | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
-  // Les Offres à l'aveugle dont l'utilisateur a donné le Label : leur Adéquation est maintenant lue.
-  const [devoilees, setDevoilees] = useState<Record<number, Offre>>({});
+  /** Range l'Offre dévoilée dans la pile en cache : elle l'est encore si l'on quitte le Tri et que
+   * l'on y revient. Relire la pile en ferait partir une Offre « passer » avant qu'on la voie. */
+  const montrer = (offre: Offre) =>
+    queryClient.setQueryData<typeof tri.data>(
+      ["tri"],
+      (lu) => lu && { ...lu, pile: lu.pile.map((o) => (o.id === offre.id ? offre : o)) },
+    );
   /** Défait un geste annulé ou refusé : l'Offre redevient la courante, dans la file aussi si elle en
    * est, à sa place. */
   const reprendre = (defait: GesteEnAttente<Offre, GesteDuTri>) => {
@@ -221,19 +230,21 @@ export function PageTri({ vue }: { vue: VueDuTri }) {
   const gestes = useGestesDifferes<Offre, GesteDuTri>({
     ecrire,
     onEcrit: (attente) => {
-      if (!estUnLabel(attente.geste)) return;
-      devoilee(attente.offre).then(
-        (offre) => setDevoilees((d) => ({ ...d, [offre.id]: offre })),
-        (e: Error) => setErreur(`${attente.offre.entreprise} : ${e.message}`),
+      if (!estALAveugle(attente.geste)) return;
+      devoilee(attente.offre).then(montrer, (e: Error) =>
+        setErreur(`${attente.offre.entreprise} : ${e.message}`),
       );
     },
     onEchec: (attente, e) => {
       reprendre(attente);
+      // L'Offre a changé ailleurs (un texte posé, une sortie déjà faite) : sa carte aussi.
+      if (attente.geste === "texte_indisponible")
+        void queryClient.invalidateQueries({ queryKey: ["tri"] });
       setErreur(`${attente.offre.entreprise} : ${e.message}`);
     },
   });
 
-  const pileInitiale = (tri.data?.pile ?? []).map((o) => devoilees[o.id] ?? o);
+  const pileInitiale = tri.data?.pile ?? [];
   const pile = pileDeLaSeance(pileInitiale, faits);
   const parId = new Map(pileInitiale.map((o) => [o.id, o]));
   const aLire = (tri.data?.a_lire ?? [])
@@ -257,9 +268,10 @@ export function PageTri({ vue }: { vue: VueDuTri }) {
     gestes.lancer(attente);
   };
   const demander = (offre: Offre, geste: GesteDuTri) => {
-    // Une Offre à l'aveugle n'a pour premier geste que son Label ; les autres, ceux du Tri.
-    if (estUnLabel(geste) !== offre.a_l_aveugle) return;
-    if (estUnLabel(geste)) {
+    // Une Offre à l'aveugle n'a pour premier geste que le sien ; les autres, ceux du Tri.
+    if (estALAveugle(geste) !== offre.a_l_aveugle) return;
+    if (estALAveugle(geste)) {
+      if (!gestePermis(offre, geste)) return;
       // Un Label est définitif : un second geste pendant le délai remplace le premier au lieu de
       // l'écrire (le 409 du second serait avalé, et le golden set garderait le premier).
       if (gestes.enAttente?.offre.id === offre.id) gestes.annuler();
@@ -302,7 +314,7 @@ export function PageTri({ vue }: { vue: VueDuTri }) {
     onGeste: demander,
   });
 
-  const pourUnLabel = motifPour?.suspendu !== undefined && estUnLabel(motifPour.suspendu.geste);
+  const pourUnLabel = motifPour?.suspendu !== undefined && motifPour.suspendu.geste === "no_go";
   const dernierGeste = (id: number) => faits.filter((f) => f.offre.id === id).at(-1)?.geste;
   const plusTard = [
     ...(tri.data?.plus_tard ?? []),
@@ -383,7 +395,8 @@ export function PageTri({ vue }: { vue: VueDuTri }) {
               />
             )}
             {courante.a_l_aveugle ? (
-              <BoutonsLabel
+              <GestesALAveugle
+                offre={courante}
                 avecRaccourcis={surPc}
                 desactives={gestes.enAttente?.offre.id === courante.id}
                 onGeste={(geste) => demander(courante, geste)}
@@ -397,9 +410,11 @@ export function PageTri({ vue }: { vue: VueDuTri }) {
             )}
             {surPc && (
               <p className="text-xs text-muted-foreground">
-                {courante.a_l_aveugle
-                  ? "J / K : Offre suivante ou précédente · G : go · N : no-go"
-                  : touches}
+                {sansTexteALAveugle(courante)
+                  ? "J / K : Offre suivante ou précédente"
+                  : courante.a_l_aveugle
+                    ? "J / K : Offre suivante ou précédente · G : go · N : no-go"
+                    : touches}
               </p>
             )}
           </div>

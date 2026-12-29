@@ -26,9 +26,12 @@ from assistant_emploi.evaluation.coherence import (
 from assistant_emploi.evaluation.golden_set import (
     LabelDejaDonne,
     OffreALabelliser,
+    OffreSansTexte,
+    SortieRefusee,
     devoiler,
     labelliser,
     offres_a_labelliser,
+    sortir_du_golden_set,
     stratification,
 )
 from assistant_emploi.evaluation.models import MotifNoGo, OffreGolden, ValeurLabel
@@ -52,6 +55,9 @@ class OffreSansAvis(BaseModel):
     ville: str
     url: str | None
     texte: str | None
+    a_l_aveugle: bool
+    """Offre d'alerte ou de tirage sans son Label. Si elle n'a aucun texte, elle se lit d'abord, ou
+    sort du golden set (`POST /labels/{id}/texte-indisponible`) : son Label est refusé."""
 
 
 class StratificationAffichee(BaseModel):
@@ -149,6 +155,7 @@ def _sans_avis(offre: OffreALabelliser) -> OffreSansAvis:
         ville=offre.ville,
         url=offre.url,
         texte=offre.texte,
+        a_l_aveugle=offre.a_l_aveugle,
     )
 
 
@@ -195,6 +202,11 @@ async def donner_un_label(
         )
     except OffreInconnue as erreur:
         raise HTTPException(404, "Offre inconnue") from erreur
+    except OffreSansTexte as erreur:
+        # Pas un 409 : le Tri y lit « déjà son Label » et dévoile l'Offre.
+        raise HTTPException(
+            422, "Cette Offre n'a aucun texte : à lire avant de donner son Label"
+        ) from erreur
     except ValueError as erreur:
         raise HTTPException(422, str(erreur)) from erreur
     if d_alerte:  # aussi au 409 : le dévoilement de rattrapage ajoute l'Entreprise cible
@@ -225,6 +237,45 @@ def _ecrire_le_label(
         return d_alerte, True
     session.commit()  # le dévoilement d'une Offre d'alerte à l'aveugle
     return d_alerte, False
+
+
+@router.post("/labels/{offre_id}/texte-indisponible", status_code=204)
+async def texte_indisponible(
+    offre_id: int,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+    horloge: Annotated[Horloge, Depends(get_horloge)],
+    job_queue: Annotated[App, Depends(get_job_queue)],
+) -> Response:
+    """« Texte indisponible » : l'Offre à l'aveugle sans texte sort du golden set, sans Label. Comme
+    après un Label, l'Adéquation d'une Offre d'alerte est remise en file pour son Entreprise
+    cible ; et si son fichier de Label existe déjà, le refus la dévoile."""
+    try:
+        d_alerte, deja_labellisee = await run_in_threadpool(
+            _sortir, offre_id, session, depot, horloge
+        )
+    except OffreInconnue as erreur:
+        raise HTTPException(404, "Offre inconnue, ou hors du golden set à l'aveugle") from erreur
+    except SortieRefusee as erreur:
+        raise HTTPException(409, str(erreur)) from erreur
+    if d_alerte:
+        await mettre_en_file_adequation_sans_echec(job_queue, offre_id)
+    if deja_labellisee:
+        raise HTTPException(409, "Cette Offre a déjà son Label")
+    return Response(status_code=204)
+
+
+def _sortir(offre_id: int, session: Session, depot: Depot, horloge: Horloge) -> tuple[bool, bool]:
+    """(Offre d'alerte, Label déjà donné)."""
+    try:
+        origine = sortir_du_golden_set(session, depot, offre_id, horloge)
+        deja_labellisee = False
+    except LabelDejaDonne:
+        origine = session.get_one(OffreGolden, offre_id).origine
+        devoiler(session, offre_id, horloge)  # la base a pu manquer ce dévoilement
+        deja_labellisee = True
+    session.commit()
+    return attend_son_entreprise_cible(origine), deja_labellisee
 
 
 @router.get("/labels/coherence")

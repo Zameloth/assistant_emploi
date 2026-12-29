@@ -35,7 +35,13 @@ from assistant_emploi.evaluation.annonces import (
     lieu_de,
     marqueur_restant,
 )
-from assistant_emploi.evaluation.models import MotifNoGo, OffreGolden, OrigineGolden, ValeurLabel
+from assistant_emploi.evaluation.models import (
+    ORIGINES_A_L_AVEUGLE,
+    MotifNoGo,
+    OffreGolden,
+    OrigineGolden,
+    ValeurLabel,
+)
 from assistant_emploi.horloge import PARIS, Horloge
 from assistant_emploi.suivi.candidatures import OffreInconnue
 
@@ -50,6 +56,8 @@ class OffreALabelliser:
     ville: str
     url: str | None
     texte: str | None
+    a_l_aveugle: bool
+    """Offre d'alerte ou de tirage pas encore dévoilée : sans texte, elle se lit avant son Label."""
 
 
 def identifiant_golden(dossier: str) -> str:
@@ -172,11 +180,12 @@ def ordre_a_l_aveugle(id_golden: str) -> str:
 
 
 def offres_du_golden_set(session: Session) -> list[OffreALabelliser]:
-    """Toutes les Offres du golden set (labellisées ou non), dans l'ordre où elles ont été
-    ajoutées."""
+    """Toutes les Offres du golden set (labellisées ou non, sans celles qui en sont sorties), dans
+    l'ordre où elles ont été ajoutées."""
     lignes = session.execute(
         select(OffreGolden, OffreCanonique)
         .join(OffreCanonique, OffreCanonique.id == OffreGolden.offre_id)
+        .where(OffreGolden.sortie_le.is_(None))
         .order_by(OffreGolden.ajoutee_le, OffreGolden.offre_id)
     )
     return [
@@ -188,6 +197,7 @@ def offres_du_golden_set(session: Session) -> list[OffreALabelliser]:
             ville=offre.ville,
             url=offre.premiere_url,
             texte=offre.texte_retenu,
+            a_l_aveugle=_est_a_l_aveugle(golden),
         )
         for golden, offre in lignes
     ]
@@ -198,18 +208,22 @@ def offres_a_labelliser(session: Session, golden: GoldenSet) -> list[OffreALabel
     set du Dépôt (un fichier illisible compte : l'utilisateur le corrige à la main). Les
     Candidatures passées d'abord, dans l'ordre où elles ont été ajoutées, puis les Offres à
     l'aveugle (d'alerte ou de tirage) dans l'ordre de `ordre_a_l_aveugle`."""
-    existants = {offre.id for offre in golden.offres} | set(golden.illisibles)
-    a_l_aveugle = set(
+    existants = fichiers_existants(golden)
+    tirees = set(
         session.scalars(
-            select(OffreGolden.id_golden).where(OffreGolden.origine.in_(("alerte", "tirage")))
+            select(OffreGolden.id_golden).where(OffreGolden.origine.in_(ORIGINES_A_L_AVEUGLE))
         )
     )
     pile = [o for o in offres_du_golden_set(session) if o.id_golden not in existants]
-    return sorted(pile, key=lambda o: (o.id_golden in a_l_aveugle, _rang_labels(o, a_l_aveugle)))
+    return sorted(pile, key=lambda o: (o.id_golden in tirees, _rang_labels(o, tirees)))
 
 
-def _rang_labels(offre: OffreALabelliser, a_l_aveugle: set[str]) -> str:
-    return ordre_a_l_aveugle(offre.id_golden) if offre.id_golden in a_l_aveugle else ""
+def _rang_labels(offre: OffreALabelliser, tirees: set[str]) -> str:
+    return ordre_a_l_aveugle(offre.id_golden) if offre.id_golden in tirees else ""
+
+
+def _est_a_l_aveugle(golden: OffreGolden) -> bool:
+    return golden.origine in ORIGINES_A_L_AVEUGLE and golden.devoilee_le is None
 
 
 def devoiler(session: Session, offre_id: int, horloge: Horloge) -> None:
@@ -223,6 +237,45 @@ def devoiler(session: Session, offre_id: int, horloge: Horloge) -> None:
 class LabelDejaDonne(Exception):
     """Le fichier du golden set (ou le Label de cohérence) de l'Offre existe déjà : un Label ne se
     réécrit pas, ce qui préserverait mal les corrections faites à la main."""
+
+
+class OffreSansTexte(Exception):
+    """L'Offre à l'aveugle n'a aucun texte : elle se lit, ou sort du golden set, avant tout
+    Label."""
+
+
+class SortieRefusee(Exception):
+    """L'Offre à l'aveugle ne peut pas sortir du golden set : elle a un texte, ou elle en est déjà
+    sortie. Le message dit laquelle de ces raisons."""
+
+
+def sortir_du_golden_set(
+    session: Session, depot: Depot, offre_id: int, horloge: Horloge
+) -> OrigineGolden:
+    """« Texte indisponible » (#150) : l'Offre à l'aveugle sans aucun texte sort du golden set, sans
+    Label ni écriture au Dépôt emploi, et montre son Adéquation. Renvoie son origine. Lève
+    `OffreInconnue` si elle n'est pas une Offre d'alerte ou de tirage du golden set,
+    `LabelDejaDonne` si elle a son Label (les fichiers du Dépôt font foi, ADR 0001),
+    `SortieRefusee` si elle a un texte ou en est déjà sortie, ou une erreur du Dépôt. L'appelant
+    valide la session."""
+    golden = session.get(OffreGolden, offre_id)
+    offre = session.get(OffreCanonique, offre_id)
+    if golden is None or offre is None or golden.origine not in ORIGINES_A_L_AVEUGLE:
+        raise OffreInconnue(offre_id)
+    if golden.sortie_le is not None:
+        raise SortieRefusee("Cette Offre est déjà sortie du golden set")
+    if golden.devoilee_le is not None or golden.id_golden in fichiers_existants(depot.golden_set()):
+        raise LabelDejaDonne(golden.id_golden)
+    if offre.texte_de_l_offre is not None:
+        raise SortieRefusee("Cette Offre a un texte : go ou no-go")
+    golden.sortie_le = golden.devoilee_le = horloge.maintenant()
+    return golden.origine
+
+
+def fichiers_existants(golden: GoldenSet) -> set[str]:
+    """Les identifiants golden qui ont leur fichier de Label au Dépôt ; un fichier illisible
+    compte : l'utilisateur le corrige à la main."""
+    return {o.id for o in golden.offres} | set(golden.illisibles)
 
 
 def valeur_du_fichier(valeur: ValeurLabel) -> LabelGolden:
@@ -242,16 +295,19 @@ def labelliser(
 ) -> None:
     """Écrit le Label de l'Offre dans `evaluation/golden_set/` du Dépôt emploi (un commit du
     service Dépôt). Une note sans motif vaut motif « autre », qui exige une note. Lève
-    `OffreInconnue` si l'Offre n'est pas à labelliser, `LabelDejaDonne` si son fichier existe
-    déjà, `ValueError` pour un motif ou une note sur un go, un « autre » sans note ou une URL
+    `OffreInconnue` si l'Offre n'est pas à labelliser (ou plus : sortie du golden set),
+    `LabelDejaDonne` si son fichier existe déjà, `OffreSansTexte` si elle est à l'aveugle et n'a
+    aucun texte, `ValueError` pour un motif ou une note sur un go, un « autre » sans note ou une URL
     refusée, ou une erreur du Dépôt."""
     golden = session.get(OffreGolden, offre_id)
     offre = session.get(OffreCanonique, offre_id)
-    if golden is None or offre is None:
+    if golden is None or offre is None or golden.sortie_le is not None:
         raise OffreInconnue(offre_id)
-    existants = depot.golden_set()
-    if golden.id_golden in {o.id for o in existants.offres} | set(existants.illisibles):
+    if golden.id_golden in fichiers_existants(depot.golden_set()):
         raise LabelDejaDonne(golden.id_golden)
+    texte = offre.texte_de_l_offre
+    if texte is None and _est_a_l_aveugle(golden):
+        raise OffreSansTexte(offre_id)
     note = (note or "").strip() or None
     if valeur == "go" and (motif or note):
         raise ValueError("seul un no-go porte un motif ou une note")
@@ -261,7 +317,6 @@ def labelliser(
             TypeAdapter(HttpUrl).validate_python(url)
         except ValidationError as erreur:
             raise ValueError(f"URL de l'Offre refusée : {url!r}") from erreur
-    texte = offre.texte_de_l_offre
     label = Label(
         valeur=valeur_du_fichier(valeur),
         motif=motif or ("autre" if note else None),

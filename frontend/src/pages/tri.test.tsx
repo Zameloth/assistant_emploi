@@ -711,6 +711,137 @@ describe("Offre d'alerte à l'aveugle", () => {
   });
 });
 
+describe("Offre à l'aveugle sans aucun texte", () => {
+  const sansTexte = (reste: Partial<Offre> = {}): Offre => ({
+    ...offre(1, "Pixelia"),
+    a_l_aveugle: true,
+    adequation: null,
+    texte: null,
+    ...reste,
+  });
+  const indisponible = () => screen.findByRole("button", { name: "Texte indisponible" });
+  const sansLabel = () => {
+    for (const name of ["Go", "No-go"]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+  };
+
+  it("demande sa lecture, avec le lien vers sa page, sans go ni no-go", async () => {
+    faux.pile = [sansTexte()];
+    await afficher("/tri");
+
+    expect(await indisponible()).toBeEnabled();
+    expect(screen.getByText(/n'a aucun texte/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ouvrir l'Offre" })).toHaveAttribute(
+      "href",
+      "https://example.com/pixelia/1",
+    );
+    expect(screen.getByText(/La lecture se fait sur PC/)).toBeInTheDocument();
+    sansLabel();
+    expect(screen.queryByRole("button", { name: "Je postule" })).not.toBeInTheDocument();
+  });
+
+  it("ni G ni N ni les touches du Tri n'y font rien", async () => {
+    const user = horlogeFactice();
+    faux.pile = [sansTexte()];
+    await afficher("/tri", PC);
+    await indisponible();
+
+    await user.keyboard("gnxlp");
+    await act(() => vi.advanceTimersByTimeAsync(6000));
+
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(ecrits()).toEqual([]);
+    expect(screen.queryByText(/G : go/)).not.toBeInTheDocument();
+  });
+
+  it("sa carte ne se glisse pas, celle qui a un texte si", async () => {
+    faux.pile = [sansTexte()];
+    const { unmount } = await afficher("/tri");
+    const glissable = /cursor-grab/;
+    expect((await screen.findByRole("article")).className).not.toMatch(glissable);
+    unmount();
+
+    faux.pile = [sansTexte({ texte: "Un extrait…" })];
+    await afficher("/tri");
+    expect((await screen.findByRole("article")).className).toMatch(glissable);
+    expect(screen.getByRole("button", { name: "Go" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Texte indisponible" })).not.toBeInTheDocument();
+  });
+
+  it("sans URL, seul « Texte indisponible » est proposé", async () => {
+    faux.pile = [sansTexte({ url: null })];
+    await afficher("/tri");
+
+    expect(await indisponible()).toBeEnabled();
+    expect(screen.queryByRole("link", { name: "Ouvrir l'Offre" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/La lecture se fait sur PC/)).not.toBeInTheDocument();
+    sansLabel();
+  });
+
+  it("« Texte indisponible » s'écrit après le toast, puis l'Adéquation s'affiche", async () => {
+    const user = horlogeFactice();
+    faux.pile = [sansTexte()];
+    faux.fiches[1] = { adequation: offre(1, "Pixelia", { score: 58 }).adequation };
+    await afficher("/tri");
+
+    await user.click(await indisponible());
+
+    expect(screen.getByRole("status")).toHaveTextContent(/Texte indisponible · Pixelia/);
+    expect(screen.queryByRole("button", { name: "Ajouter un motif" })).not.toBeInTheDocument();
+    expect(await indisponible()).toBeDisabled();
+    expect(ecrits()).toEqual([]);
+    await act(() => vi.advanceTimersByTimeAsync(5100));
+    expect(await screen.findByText("58")).toBeInTheDocument();
+    expect(ecrits().map((a) => a.chemin)).toEqual(["/api/labels/1/texte-indisponible"]);
+    expect(screen.getByRole("button", { name: "Je postule" })).toBeVisible();
+  });
+
+  it("une fois sortie, elle reste dévoilée quand on quitte le Tri puis qu'on y revient", async () => {
+    const user = horlogeFactice();
+    faux.pile = [sansTexte()];
+    faux.fiches[1] = { adequation: offre(1, "Pixelia", { score: 58 }).adequation };
+    const { router } = await afficher("/tri");
+    await user.click(await indisponible());
+
+    // Quitter la page écrit le geste sans attendre la fin du toast.
+    await act(() => router.navigate({ to: "/reglages" }));
+    await waitFor(() => expect(ecrits()).toHaveLength(1));
+    await act(() => router.navigate({ to: "/tri" }));
+
+    expect(await screen.findByText("58")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Texte indisponible" })).not.toBeInTheDocument();
+  });
+
+  it("« Annuler » retire « Texte indisponible » sans rien écrire", async () => {
+    const user = horlogeFactice();
+    faux.pile = [sansTexte()];
+    await afficher("/tri");
+
+    await user.click(await indisponible());
+    await user.click(screen.getByRole("button", { name: "Annuler" }));
+    await act(() => vi.advanceTimersByTimeAsync(6000));
+
+    expect(ecrits()).toEqual([]);
+    expect(await indisponible()).toBeEnabled();
+  });
+
+  it("un refus s'affiche, même en 409, et la pile est relue", async () => {
+    const user = horlogeFactice();
+    faux.pile = [sansTexte()];
+    faux.refuser = { statut: 409, detail: "Cette Offre a un texte : go ou no-go" };
+    await afficher("/tri");
+
+    await user.click(await indisponible());
+    faux.pile = [sansTexte({ texte: "Le texte, posé entre-temps." })];
+    await act(() => vi.advanceTimersByTimeAsync(5100));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Cette Offre a un texte");
+    expect(await screen.findByText("Le texte, posé entre-temps.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Go" })).toBeEnabled();
+  });
+});
+
 describe("file « À lire »", () => {
   const FILE = "/tri?file=a_lire";
   const carte = (nom: RegExp) => screen.findByRole("article", { name: nom });

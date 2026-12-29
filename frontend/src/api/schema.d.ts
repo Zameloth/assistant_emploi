@@ -864,6 +864,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/labels/{offre_id}/texte-indisponible": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Texte Indisponible
+         * @description « Texte indisponible » : l'Offre à l'aveugle sans texte sort du golden set, sans Label. Comme
+         *     après un Label, l'Adéquation d'une Offre d'alerte est remise en file pour son Entreprise
+         *     cible ; et si son fichier de Label existe déjà, le refus la dévoile.
+         */
+        post: operations["texte_indisponible_api_labels__offre_id__texte_indisponible_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/messages/sans-suite": {
         parameters: {
             query?: never;
@@ -2181,6 +2203,8 @@ export interface components {
          *     de l'assistant.
          */
         OffreSansAvis: {
+            /** A L Aveugle */
+            a_l_aveugle: boolean;
             /** Entreprise */
             entreprise: string;
             /** Id */
@@ -4085,6 +4109,35 @@ export interface operations {
                 "application/json": components["schemas"]["LabelDonne"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    texte_indisponible_api_labels__offre_id__texte_indisponible_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                offre_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             204: {

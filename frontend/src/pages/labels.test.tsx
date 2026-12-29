@@ -96,6 +96,7 @@ function offre(id: number, entreprise: string): Offre {
     ville: "Paris",
     url: `https://example.com/${entreprise.toLowerCase()}/1`,
     texte: `Offre de ${entreprise} : Python, SQL.`,
+    a_l_aveugle: false,
   };
 }
 
@@ -231,6 +232,108 @@ describe("labellisation à l'aveugle", () => {
     await afficher("/labels");
 
     expect(await screen.findByText("Aucune Offre à labelliser.")).toBeInTheDocument();
+  });
+});
+
+describe("Offre à l'aveugle sans aucun texte", () => {
+  const sansTexte = (id: number, entreprise: string): Offre => ({
+    ...offre(id, entreprise),
+    texte: null,
+    a_l_aveugle: true,
+  });
+  const indisponible = () => screen.findByRole("button", { name: "Texte indisponible" });
+
+  it("demande sa lecture, sans go ni no-go : ni bouton, ni swipe, ni touche", async () => {
+    const user = horlogeFactice();
+    faux.pile = [sansTexte(1, "Pixelia")];
+    const { unmount } = await afficher("/labels");
+    expect((await screen.findByRole("article")).className).not.toMatch(/cursor-grab/);
+    unmount();
+
+    await afficher("/labels", PC);
+    await indisponible();
+    expect(screen.getByRole("link", { name: "Ouvrir l'Offre" })).toHaveAttribute(
+      "href",
+      "https://example.com/pixelia/1",
+    );
+    expect(screen.getByText(/La lecture se fait sur PC/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Go" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "No-go" })).not.toBeInTheDocument();
+    await user.keyboard("gn");
+    await act(() => vi.advanceTimersByTimeAsync(6000));
+
+    expect(ecrits()).toEqual([]);
+    expect(screen.getByRole("article", { name: /Pixelia/ })).toBeInTheDocument();
+  });
+
+  it("sans URL, seul « Texte indisponible » est proposé", async () => {
+    faux.pile = [{ ...sansTexte(1, "Pixelia"), url: null }];
+    await afficher("/labels");
+
+    expect(await indisponible()).toBeEnabled();
+    expect(screen.queryByRole("link", { name: "Ouvrir l'Offre" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/La lecture se fait sur PC/)).not.toBeInTheDocument();
+  });
+
+  it("une Offre d'une Candidature passée, sans texte, se labellise comme avant", async () => {
+    faux.pile = [{ ...offre(1, "Pixelia"), texte: null }];
+    await afficher("/labels");
+
+    expect(await screen.findByRole("button", { name: "Go" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Texte indisponible" })).not.toBeInTheDocument();
+  });
+
+  it("« Texte indisponible » s'annule ; sinon il s'écrit après le toast", async () => {
+    const user = horlogeFactice();
+    faux.pile = [sansTexte(1, "Pixelia"), offre(2, "Cobaltix")];
+    await afficher("/labels");
+
+    await user.click(await indisponible());
+    expect(await screen.findByRole("article", { name: /Cobaltix/ })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/Texte indisponible · Pixelia/);
+    await user.click(screen.getByRole("button", { name: "Annuler" }));
+    await act(() => vi.advanceTimersByTimeAsync(6000));
+    expect(ecrits()).toEqual([]);
+
+    await user.click(await indisponible());
+    await act(() => vi.advanceTimersByTimeAsync(5100));
+    await waitFor(() =>
+      expect(ecrits().map((a) => a.chemin)).toEqual(["/api/labels/1/texte-indisponible"]),
+    );
+    expect(await screen.findByRole("article", { name: /Cobaltix/ })).toBeInTheDocument();
+  });
+
+  it("un refus s'affiche et l'Offre revient, avec le texte posé entre-temps", async () => {
+    const user = horlogeFactice();
+    faux.pile = [sansTexte(1, "Pixelia"), offre(2, "Cobaltix")];
+    faux.refuser = { statut: 409, detail: "Cette Offre a un texte : go ou no-go" };
+    await afficher("/labels");
+
+    await user.click(await indisponible());
+    faux.pile = [{ ...sansTexte(1, "Pixelia"), texte: "Posé entre-temps." }, offre(2, "Cobaltix")];
+    await act(() => vi.advanceTimersByTimeAsync(5100));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Pixelia : Cette Offre a un texte");
+    expect(await screen.findByText("Posé entre-temps.")).toBeInTheDocument();
+  });
+});
+
+describe("Offre sortie du golden set depuis une autre page", () => {
+  it("quitte la pile après le refus", async () => {
+    const user = horlogeFactice();
+    faux.pile = [{ ...offre(1, "Pixelia"), texte: null, a_l_aveugle: true }, offre(2, "Cobaltix")];
+    faux.refuser = { statut: 409, detail: "Cette Offre est déjà sortie du golden set" };
+    await afficher("/labels", PC);
+
+    await user.click(await screen.findByRole("button", { name: "Texte indisponible" }));
+    faux.pile = [offre(2, "Cobaltix")];
+    await act(() => vi.advanceTimersByTimeAsync(5100));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("déjà sortie");
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /Pixelia/ })).not.toBeInTheDocument(),
+    );
+    expect(await screen.findByRole("article", { name: /Cobaltix/ })).toBeInTheDocument();
   });
 });
 
