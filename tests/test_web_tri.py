@@ -533,6 +533,20 @@ def test_une_offre_a_l_aveugle_n_est_jamais_a_lire_et_rien_ne_la_trahit(
         assert trahison not in reponse.text
 
 
+@pytest.mark.parametrize("origine", ["alerte", "tirage"])
+def test_une_offre_du_golden_set_labellisee_n_est_pas_a_lire(
+    client, sans_texte, a_l_aveugle, origine
+):
+    # Dévoilée, elle garde l'Adéquation que l'utilisateur a labellisée : la lire ne la reclasse pas.
+    offre_id = a_l_aveugle(sans_texte("Pixelia"), origine)
+
+    assert client.post(f"/api/labels/{offre_id}", json={"valeur": "go"}).status_code == 204
+
+    tri = client.get("/api/tri").json()
+    assert [(o["id"], o["a_l_aveugle"]) for o in tri["pile"]] == [(offre_id, False)]
+    assert tri["a_lire"] == []
+
+
 def test_les_offres_a_lire_restent_dans_la_pile_a_leur_rang(client, evaluer, sans_texte):
     moyenne = sans_texte("Cobaltix", score=65.0)
     bonne = evaluer("Pixelia", score=85.0)

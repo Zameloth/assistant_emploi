@@ -94,7 +94,7 @@ Une Campagne d'évaluation qui croise les modèles du Pré-tri et de l'Adéquati
 _Avoid_: comparatif, A/B test
 
 **File « À lire »**:
-Les Offres de la pile du Tri que l'assistant a jugées « postuler sous condition » sans en avoir aucun texte, par score décroissant. L'utilisateur les ouvre une à une et les lit dans le navigateur supervisé (« Lire cette Offre ») ; une Offre quitte la file dès que son texte est posé, ou qu'il l'écarte. C'est une vue : ces Offres restent dans la pile, à leur rang. N'y entrent jamais une Offre à l'aveugle (sa présence trahirait son Verdict), décidée (« plus tard » compris), qui a sa Candidature, sans adresse à ouvrir, disparue, ou dont le texte n'est que partiel.
+Les Offres de la pile du Tri que l'assistant a jugées « postuler sous condition » sans en avoir aucun texte, par score décroissant. L'utilisateur les ouvre une à une et les lit dans le navigateur supervisé (« Lire cette Offre ») ; une Offre quitte la file dès que son texte est posé, ou qu'il l'écarte. C'est une vue : ces Offres restent dans la pile, à leur rang. N'y entrent jamais une Offre du golden set (à l'aveugle, sa présence trahirait son Verdict ; labellisée, son Adéquation ne serait pas refaite), décidée (« plus tard » compris), qui a sa Candidature, sans adresse à ouvrir, disparue, ou dont le texte n'est que partiel.
 _Avoid_: liste de lecture, « plus tard » (une décision de l'utilisateur, pas une file)
 
 **Live set**:

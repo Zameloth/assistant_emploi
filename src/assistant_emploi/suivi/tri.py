@@ -81,6 +81,8 @@ class OffreATrier:
     """Sa clé de rang tant qu'elle est à l'aveugle (`evaluation.golden_set.ordre_a_l_aveugle`)."""
     """Offre d'alerte tirée dont l'utilisateur n'a pas encore donné le Label : son Adéquation ne se
     montre pas."""
+    au_golden_set: bool = False
+    """À l'aveugle ou déjà labellisée : son Adéquation n'est jamais refaite (`reevaluable`)."""
 
 
 @dataclass(frozen=True)
@@ -170,13 +172,13 @@ def _en_attente(session: Session) -> list[_EnAttente]:
     Candidature."""
     lignes = session.execute(
         selection_du_tri()
-        .add_columns(OffreTriee.decision)
+        .add_columns(OffreTriee.decision, OffreGolden.offre_id.is_not(None))
         .outerjoin(OffreTriee, OffreTriee.offre_id == OffreCanonique.id)
         .where((OffreTriee.decision.is_(None)) | (OffreTriee.decision == "plus_tard"))
         .where(~_a_une_candidature())
     ).all()
-    adequations = dernieres_adequations_terminees(session, [offre.id for offre, _, _ in lignes])
-    aveugles = rang_a_l_aveugle(session, [offre.id for offre, _, _ in lignes])
+    adequations = dernieres_adequations_terminees(session, [offre.id for offre, *_ in lignes])
+    aveugles = rang_a_l_aveugle(session, [offre.id for offre, *_ in lignes])
     return [
         _EnAttente(
             OffreATrier(
@@ -184,11 +186,12 @@ def _en_attente(session: Session) -> list[_EnAttente]:
                 adequations[offre.id],
                 offre.id in aveugles,
                 aveugles.get(offre.id, ""),
+                au_golden_set,
             ),
             en_utc(entree_le),
             decision == "plus_tard",
         )
-        for offre, entree_le, decision in lignes
+        for offre, entree_le, decision, au_golden_set in lignes
     ]
 
 
@@ -202,10 +205,11 @@ def _ordre(offre: OffreATrier) -> tuple[bool, bool, float, int | str]:
 
 def _est_a_lire(offre: OffreATrier) -> bool:
     """Une Offre de la pile jugée « postuler sous condition » sur son seul résumé, dont la page
-    peut encore s'ouvrir. Jamais une Offre à l'aveugle : sa présence dans la file trahirait son
-    Verdict."""
+    peut encore s'ouvrir. Jamais une Offre du golden set : à l'aveugle, sa présence dans la file
+    trahirait son Verdict ; labellisée, la lire ne referait pas son Adéquation."""
     return (
         not offre.a_l_aveugle
+        and not offre.au_golden_set
         and offre.adequation.verdict == "postuler_sous_condition"
         and offre.offre.texte is None
         and offre.offre.url is not None
