@@ -247,19 +247,19 @@ class OffreSansTexte(Exception):
 
 
 class SortieRefusee(Exception):
-    """L'Offre à l'aveugle ne peut pas sortir du golden set : elle a un texte, ou elle en est déjà
-    sortie. Le message dit laquelle de ces raisons."""
+    """L'Offre à l'aveugle ne peut pas sortir du golden set : son texte est complet, ou elle en est
+    déjà sortie. Le message dit laquelle de ces raisons."""
 
 
 def sortir_du_golden_set(
     session: Session, depot: Depot, offre_id: int, horloge: Horloge
 ) -> OrigineGolden:
-    """« Texte indisponible » (#150) : l'Offre à l'aveugle sans aucun texte sort du golden set, sans
-    Label ni écriture au Dépôt emploi, et montre son Adéquation. Renvoie son origine. Lève
-    `OffreInconnue` si elle n'est pas une Offre d'alerte ou de tirage du golden set,
-    `LabelDejaDonne` si elle a son Label (les fichiers du Dépôt font foi, ADR 0001),
-    `SortieRefusee` si elle a un texte ou en est déjà sortie, ou une erreur du Dépôt. L'appelant
-    valide la session."""
+    """« Texte indisponible » (#150) : l'Offre à l'aveugle sans aucun texte, ou qui n'a qu'un
+    extrait, sort du golden set, sans Label ni écriture au Dépôt emploi, et montre son Adéquation.
+    Renvoie son origine. Lève `OffreInconnue` si elle n'est pas une Offre d'alerte ou de tirage du
+    golden set, `LabelDejaDonne` si elle a son Label (les fichiers du Dépôt font foi, ADR 0001),
+    `SortieRefusee` si son texte est complet ou si elle en est déjà sortie, ou une erreur du
+    Dépôt. L'appelant valide la session."""
     golden = session.get(OffreGolden, offre_id)
     offre = session.get(OffreCanonique, offre_id)
     if golden is None or offre is None or golden.origine not in ORIGINES_A_L_AVEUGLE:
@@ -268,8 +268,9 @@ def sortir_du_golden_set(
         raise SortieRefusee("Cette Offre est déjà sortie du golden set")
     if golden.devoilee_le is not None or golden.id_golden in fichiers_existants(depot.golden_set()):
         raise LabelDejaDonne(golden.id_golden)
-    if offre.texte_de_l_offre is not None:
-        raise SortieRefusee("Cette Offre a un texte : go ou no-go")
+    texte = offre.texte_de_l_offre
+    if texte is not None and not texte.partiel:
+        raise SortieRefusee("Cette Offre a son texte complet : go ou no-go")
     golden.sortie_le = golden.devoilee_le = horloge.maintenant()
     return golden.origine
 

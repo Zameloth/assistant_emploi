@@ -875,9 +875,9 @@ export interface paths {
         put?: never;
         /**
          * Texte Indisponible
-         * @description « Texte indisponible » : l'Offre à l'aveugle sans texte sort du golden set, sans Label. Comme
-         *     après un Label, l'Adéquation d'une Offre d'alerte est remise en file pour son Entreprise
-         *     cible ; et si son fichier de Label existe déjà, le refus la dévoile.
+         * @description « Texte indisponible » : l'Offre à l'aveugle sans texte complet sort du golden set, sans
+         *     Label. Comme après un Label, l'Adéquation d'une Offre d'alerte est remise en file pour
+         *     son Entreprise cible ; et si son fichier de Label existe déjà, le refus la dévoile.
          */
         post: operations["texte_indisponible_api_labels__offre_id__texte_indisponible_post"];
         delete?: never;

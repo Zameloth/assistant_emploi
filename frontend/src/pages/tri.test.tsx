@@ -723,7 +723,21 @@ describe("Offre au texte incomplet", () => {
     expect(await screen.findByText(/n'est qu'un extrait/)).toBeInTheDocument();
     expect(ouvrir()).toHaveAttribute("href", "https://example.com/pixelia/1");
     expect(screen.getByRole("button", { name: "Go" })).toBeEnabled();
-    expect(screen.queryByRole("button", { name: "Texte indisponible" })).not.toBeInTheDocument();
+  });
+
+  it("à l'aveugle : « Texte indisponible » la sort aussi, même sans page à ouvrir", async () => {
+    const user = horlogeFactice();
+    faux.pile = [
+      { ...offre(1, "Pixelia"), ...extrait, url: null, a_l_aveugle: true, adequation: null },
+    ];
+    faux.fiches[1] = { adequation: offre(1, "Pixelia", { score: 58 }).adequation };
+    await afficher("/tri");
+
+    await user.click(await screen.findByRole("button", { name: "Texte indisponible" }));
+    await act(() => vi.advanceTimersByTimeAsync(5100));
+
+    expect(await screen.findByText("58")).toBeInTheDocument();
+    expect(ecrits().map((a) => a.chemin)).toEqual(["/api/labels/1/texte-indisponible"]);
   });
 
   it.each([

@@ -11,7 +11,8 @@ import {
 import { cn } from "@/lib/utils";
 
 /** Les gestes d'une Offre à l'aveugle, au Tri et dans l'onglet Labels : son Label si elle a un
- * texte, même partiel ; sinon « Texte indisponible », qui la sort du golden set (#150). */
+ * texte, même partiel ; « Texte indisponible », qui la sort du golden set, tant que ce texte n'est
+ * pas complet (#150). */
 export type GesteALAveugle = GesteLabel | "texte_indisponible";
 
 export const LIBELLES_A_L_AVEUGLE: Record<GesteALAveugle, string> = {
@@ -19,17 +20,24 @@ export const LIBELLES_A_L_AVEUGLE: Record<GesteALAveugle, string> = {
   texte_indisponible: "Texte indisponible",
 };
 
-type OffreALAveugle = { a_l_aveugle: boolean; texte: string | null; url: string | null };
+type OffreALAveugle = {
+  a_l_aveugle: boolean;
+  texte: string | null;
+  texte_partiel: boolean;
+  url: string | null;
+};
 
 /** L'Offre se lit avant son Label. Seule l'absence de texte en décide : rien de l'Adéquation. */
 export const sansTexteALAveugle = (offre: Pick<OffreALAveugle, "a_l_aveugle" | "texte">) =>
   offre.a_l_aveugle && !offre.texte;
 
+/** L'Offre peut sortir du golden set : aucun texte, ou un extrait dont la page n'existe plus. */
+const peutSortir = (offre: Omit<OffreALAveugle, "url">) =>
+  offre.a_l_aveugle && (!offre.texte || offre.texte_partiel);
+
 /** Le geste vaut pour l'Offre, qu'il vienne d'un bouton, d'un swipe ou d'une touche. */
-export const gestePermis = (
-  offre: Pick<OffreALAveugle, "a_l_aveugle" | "texte">,
-  geste: GesteALAveugle,
-) => (geste === "texte_indisponible") === sansTexteALAveugle(offre);
+export const gestePermis = (offre: Omit<OffreALAveugle, "url">, geste: GesteALAveugle) =>
+  geste === "texte_indisponible" ? peutSortir(offre) : !sansTexteALAveugle(offre);
 
 /** Écrit le Label, ou sort l'Offre du golden set. */
 export async function ecrireALAveugle({
@@ -43,7 +51,8 @@ export async function ecrireALAveugle({
   if (!response.ok) throw new Error(detail(error, response.status));
 }
 
-/** Go et no-go ; sans texte, ce qu'il faut faire d'abord. */
+/** Go et no-go, et la sortie si le texte n'est qu'un extrait ; sans texte, ce qu'il faut faire
+ * d'abord. */
 export function GestesALAveugle({
   offre,
   onGeste,
@@ -55,9 +64,22 @@ export function GestesALAveugle({
   avecRaccourcis: boolean;
   desactives?: boolean;
 }) {
+  const indisponible = (
+    <button
+      type="button"
+      className={cn(BOUTON, "flex-1")}
+      disabled={desactives}
+      onClick={() => onGeste("texte_indisponible")}
+    >
+      {LIBELLES_A_L_AVEUGLE.texte_indisponible}
+    </button>
+  );
   if (!sansTexteALAveugle(offre)) {
     return (
-      <BoutonsLabel avecRaccourcis={avecRaccourcis} desactives={desactives} onGeste={onGeste} />
+      <>
+        <BoutonsLabel avecRaccourcis={avecRaccourcis} desactives={desactives} onGeste={onGeste} />
+        {peutSortir(offre) && <div className="flex">{indisponible}</div>}
+      </>
     );
   }
   return (
@@ -69,14 +91,7 @@ export function GestesALAveugle({
       </p>
       <div className="flex items-center gap-2">
         {offre.url && <OuvrirLOffre url={offre.url} />}
-        <button
-          type="button"
-          className={cn(BOUTON, "flex-1")}
-          disabled={desactives}
-          onClick={() => onGeste("texte_indisponible")}
-        >
-          {LIBELLES_A_L_AVEUGLE.texte_indisponible}
-        </button>
+        {indisponible}
       </div>
       {offre.url && <OuLireLOffre />}
     </div>

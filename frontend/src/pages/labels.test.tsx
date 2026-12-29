@@ -287,6 +287,24 @@ describe("Offre à l'aveugle sans aucun texte", () => {
     expect(screen.getByRole("button", { name: "Go" })).toBeEnabled();
   });
 
+  it("avec un extrait seulement, sort aussi par « Texte indisponible »", async () => {
+    const user = horlogeFactice();
+    faux.pile = [
+      { ...sansTexte(1, "Pixelia"), texte: "Un extrait…", texte_partiel: true },
+      { ...sansTexte(2, "Cobaltix"), texte: "Le poste, en entier." },
+    ];
+    await afficher("/labels");
+
+    await user.click(await indisponible());
+    await act(() => vi.advanceTimersByTimeAsync(5100));
+
+    await waitFor(() =>
+      expect(ecrits().map((a) => a.chemin)).toEqual(["/api/labels/1/texte-indisponible"]),
+    );
+    expect(await screen.findByRole("article", { name: /Cobaltix/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Texte indisponible" })).not.toBeInTheDocument();
+  });
+
   it("une Offre d'une Candidature passée, sans texte, se labellise comme avant", async () => {
     faux.pile = [{ ...offre(1, "Pixelia"), texte: null }];
     await afficher("/labels");
@@ -318,14 +336,16 @@ describe("Offre à l'aveugle sans aucun texte", () => {
   it("un refus s'affiche et l'Offre revient, avec le texte posé entre-temps", async () => {
     const user = horlogeFactice();
     faux.pile = [sansTexte(1, "Pixelia"), offre(2, "Cobaltix")];
-    faux.refuser = { statut: 409, detail: "Cette Offre a un texte : go ou no-go" };
+    faux.refuser = { statut: 409, detail: "Cette Offre a son texte complet : go ou no-go" };
     await afficher("/labels");
 
     await user.click(await indisponible());
     faux.pile = [{ ...sansTexte(1, "Pixelia"), texte: "Posé entre-temps." }, offre(2, "Cobaltix")];
     await act(() => vi.advanceTimersByTimeAsync(5100));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Pixelia : Cette Offre a un texte");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Pixelia : Cette Offre a son texte complet",
+    );
     expect(await screen.findByText("Posé entre-temps.")).toBeInTheDocument();
   });
 });

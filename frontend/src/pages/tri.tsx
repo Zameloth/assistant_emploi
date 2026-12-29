@@ -41,7 +41,7 @@ import { dispositionDePile, Jauge, ListeDePile, useClavierDePile } from "@/compo
 import { useMediaQuery } from "@/hooks/use-media-query";
 
 /** Un geste du Tri : ceux de l'Offre ordinaire, ou le premier geste d'une Offre à l'aveugle (son
- * Label go / no-go ou, sans texte, « Texte indisponible »). */
+ * Label go / no-go ou, sans texte complet, « Texte indisponible »). */
 type GesteDuTri = Geste | GesteALAveugle;
 
 const estALAveugle = (geste: GesteDuTri): geste is GesteALAveugle => geste in LIBELLES_A_L_AVEUGLE;

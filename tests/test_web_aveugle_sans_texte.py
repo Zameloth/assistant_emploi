@@ -232,8 +232,21 @@ def test_texte_indisponible_est_refuse_pour_une_offre_inconnue_ou_hors_golden_se
     assert _sortir(client, ordinaire).status_code == 404
 
 
-def test_texte_indisponible_est_refuse_pour_une_offre_qui_a_un_texte(client, sans_texte):
-    offre_id = sans_texte(texte="Un extrait…", texte_partiel=True)
+@ORIGINES
+def test_texte_indisponible_sort_aussi_une_offre_qui_n_a_qu_un_extrait(
+    client, depot, sans_texte, origine
+):
+    offre_id = sans_texte(origine=origine, texte="Un extrait…", texte_partiel=True)
+
+    assert _sortir(client, offre_id).status_code == 204
+
+    assert _golden(depot, offre_id, origine) is None
+    assert _aux_labels(client, offre_id) is None
+    assert _du_tri(client, offre_id)["a_l_aveugle"] is False
+
+
+def test_texte_indisponible_est_refuse_pour_une_offre_au_texte_complet(client, sans_texte):
+    offre_id = sans_texte(texte="Le poste, en entier.")
 
     assert _sortir(client, offre_id).status_code == 409
     assert _du_tri(client, offre_id)["a_l_aveugle"] is True

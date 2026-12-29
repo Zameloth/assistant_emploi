@@ -58,8 +58,9 @@ class OffreSansAvis(BaseModel):
     texte_partiel: bool
     """Le texte n'est qu'un extrait d'alerte, à compléter en lisant la page de l'Offre."""
     a_l_aveugle: bool
-    """Offre d'alerte ou de tirage sans son Label. Si elle n'a aucun texte, elle se lit d'abord, ou
-    sort du golden set (`POST /labels/{id}/texte-indisponible`) : son Label est refusé."""
+    """Offre d'alerte ou de tirage sans son Label. Sans aucun texte, son Label est refusé : elle se
+    lit d'abord. Sans texte complet, elle peut aussi sortir du golden set
+    (`POST /labels/{id}/texte-indisponible`)."""
 
 
 class StratificationAffichee(BaseModel):
@@ -250,9 +251,9 @@ async def texte_indisponible(
     horloge: Annotated[Horloge, Depends(get_horloge)],
     job_queue: Annotated[App, Depends(get_job_queue)],
 ) -> Response:
-    """« Texte indisponible » : l'Offre à l'aveugle sans texte sort du golden set, sans Label. Comme
-    après un Label, l'Adéquation d'une Offre d'alerte est remise en file pour son Entreprise
-    cible ; et si son fichier de Label existe déjà, le refus la dévoile."""
+    """« Texte indisponible » : l'Offre à l'aveugle sans texte complet sort du golden set, sans
+    Label. Comme après un Label, l'Adéquation d'une Offre d'alerte est remise en file pour
+    son Entreprise cible ; et si son fichier de Label existe déjà, le refus la dévoile."""
     try:
         d_alerte, deja_labellisee = await run_in_threadpool(
             _sortir, offre_id, session, depot, horloge
