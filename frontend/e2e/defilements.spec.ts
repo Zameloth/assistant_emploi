@@ -51,6 +51,7 @@ async function simulerApi(page: Page) {
     route.fulfill({
       json: {
         pile: Array.from({ length: OFFRES }, (_, i) => offreDuTri(i)),
+        a_lire: [],
         plus_tard: [],
         nb_passer: 3,
         nb_eliminees: 2,

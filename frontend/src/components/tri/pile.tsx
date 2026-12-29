@@ -58,6 +58,7 @@ export function ListeDePile<O extends OffreDeLaListe>({
   onChoisir,
   detail,
   avant,
+  nom = "Pile",
 }: {
   pile: O[];
   courante: O;
@@ -65,10 +66,11 @@ export function ListeDePile<O extends OffreDeLaListe>({
   detail: (offre: O) => ReactNode;
   /** Ce qui précède l'entreprise (par exemple le badge d'Alerte immédiate). */
   avant?: (offre: O) => ReactNode;
+  nom?: string;
 }) {
   return (
     <div data-defilement="pile" className="min-h-0 overflow-y-auto">
-      <ul aria-label="Pile" className="flex flex-col gap-1">
+      <ul aria-label={nom} className="flex flex-col gap-1">
         {pile.map((o) => (
           <li key={o.id}>
             <button

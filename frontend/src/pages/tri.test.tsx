@@ -9,6 +9,7 @@ type Offre = components["schemas"]["OffreDuTri"];
 // Un « backend » en mémoire : le fetch du client d'API y est branché.
 const faux = vi.hoisted(() => ({
   pile: [] as Offre[],
+  aLire: [] as number[],
   plusTard: [] as Offre[],
   nbPasser: 0,
   nbEliminees: 0,
@@ -37,6 +38,7 @@ vi.mock("@/api/client", async (original) => {
     if (fiche) return Response.json(faux.fiches[Number(fiche[1])]);
     return Response.json({
       pile: faux.pile,
+      a_lire: faux.aLire,
       plus_tard: faux.plusTard,
       nb_passer: faux.nbPasser,
       nb_eliminees: faux.nbEliminees,
@@ -93,6 +95,7 @@ afterEach(() => {
 
 beforeEach(() => {
   faux.pile = [];
+  faux.aLire = [];
   faux.plusTard = [];
   faux.nbPasser = 0;
   faux.nbEliminees = 0;
@@ -705,5 +708,124 @@ describe("Offre d'alerte à l'aveugle", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Label incohérent");
     expect(screen.queryByLabelText("Score")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Go" })).toBeEnabled();
+  });
+});
+
+describe("file « À lire »", () => {
+  const FILE = "/tri?file=a_lire";
+  const carte = (nom: RegExp) => screen.findByRole("article", { name: nom });
+  const suivante = () => screen.getByRole("button", { name: "Suivante" });
+
+  beforeEach(() => {
+    // Dans la pile, l'ordre n'est pas celui de la file.
+    const sousCondition = { verdict: "postuler_sous_condition" } as const;
+    faux.pile = [
+      offre(1, "Pixelia"),
+      offre(2, "Cobaltix", sousCondition),
+      offre(3, "Brumeval", sousCondition),
+    ];
+    faux.aLire = [3, 2];
+  });
+
+  it("le Tri montre le nombre d'Offres à lire et y mène, la pile restant entière", async () => {
+    await afficher("/tri");
+
+    await carte(/Pixelia/);
+    expect(screen.getByText("0/3")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Suivante" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("link", { name: "À lire : 2" }));
+
+    expect(await carte(/Brumeval/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("link", { name: "Retour à la pile" }));
+    expect(await carte(/Pixelia/)).toBeInTheDocument();
+  });
+
+  it("« Suivante » parcourt la file dans l'ordre, puis revient à la première", async () => {
+    await afficher(FILE);
+
+    await carte(/Brumeval/);
+    expect(screen.getByText("Offre 1 sur 2")).toBeInTheDocument();
+    const lien = screen.getByRole("link", { name: "Ouvrir l'Offre" });
+    expect(lien).toHaveAttribute("href", "https://example.com/brumeval/1");
+    expect(lien).toHaveAttribute("target", "_blank");
+
+    await userEvent.click(suivante());
+    await carte(/Cobaltix/);
+    expect(screen.getByText("Offre 2 sur 2")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ouvrir l'Offre" })).toHaveAttribute(
+      "href",
+      "https://example.com/cobaltix/1",
+    );
+
+    await userEvent.click(suivante());
+    await carte(/Brumeval/);
+    expect(ecrits()).toEqual([]);
+  });
+
+  it("la file vide a son message", async () => {
+    faux.aLire = [];
+    await afficher(FILE);
+
+    expect(await screen.findByText("Aucune Offre à lire.")).toBeVisible();
+    expect(screen.queryByRole("article")).not.toBeInTheDocument();
+  });
+
+  it("hors du panneau, dit où se fait la lecture, sans bouton pour lire", async () => {
+    await afficher(FILE);
+
+    await carte(/Brumeval/);
+    expect(screen.getByText(/La lecture se fait sur PC, avec l'extension/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Lire/ })).not.toBeInTheDocument();
+  });
+
+  it("sur PC, la liste est celle de la file, et le clavier n'y fait que se déplacer et écarter", async () => {
+    await afficher(FILE, 1280);
+    await carte(/Brumeval/);
+
+    const liste = screen.getByRole("list", { name: "À lire" });
+    expect(within(liste).getAllByRole("button")).toHaveLength(2);
+    await userEvent.keyboard("p");
+    await userEvent.keyboard("l");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    await userEvent.keyboard("j");
+    await carte(/Cobaltix/);
+    await userEvent.keyboard("x");
+    expect(await screen.findByRole("status")).toHaveTextContent("Pas intéressé · Cobaltix");
+  });
+
+  it("annuler un geste de la pile ne déplace pas la file quand l'Offre n'en est pas", async () => {
+    await afficher("/tri");
+    await carte(/Pixelia/);
+    await userEvent.click(screen.getByRole("button", { name: "Je vois plus tard" }));
+    await userEvent.click(screen.getByRole("link", { name: "À lire : 2" }));
+    await carte(/Brumeval/);
+    await userEvent.click(suivante());
+    await carte(/Cobaltix/);
+
+    await userEvent.click(screen.getByRole("button", { name: "Annuler" }));
+
+    expect(screen.getByText("Offre 2 sur 2")).toBeInTheDocument();
+  });
+
+  it("« Écarter » y marche comme ailleurs : annulable, puis écrit, hors de la file et de la pile", async () => {
+    const utilisateur = horlogeFactice();
+    await afficher(FILE);
+    await carte(/Brumeval/);
+
+    await utilisateur.click(screen.getByRole("button", { name: "Pas intéressé" }));
+    await utilisateur.click(await screen.findByRole("button", { name: "Annuler" }));
+    expect(await carte(/Brumeval/)).toBeInTheDocument();
+
+    await utilisateur.click(screen.getByRole("button", { name: "Pas intéressé" }));
+    expect(await carte(/Cobaltix/)).toBeInTheDocument();
+    expect(screen.getByText("Offre 1 sur 1")).toBeInTheDocument();
+    expect(ecrits()).toEqual([]);
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(ecrits().map((a) => a.chemin)).toEqual(["/api/offres/3/ecarter"]);
+
+    await utilisateur.click(screen.getByRole("link", { name: "Retour à la pile" }));
+    await carte(/Pixelia/);
+    expect(screen.getByText("1/3")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "À lire : 1" })).toBeInTheDocument();
   });
 });

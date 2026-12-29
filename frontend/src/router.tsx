@@ -68,7 +68,16 @@ const accueil = createRoute({
     throw redirect({ to: "/tri", replace: true });
   },
 });
-const tri = createRoute({ getParentRoute: () => racine, path: "/tri", component: PageTri });
+const tri = createRoute({
+  getParentRoute: () => racine,
+  path: "/tri",
+  // `file=a_lire` : la file « À lire » de la pile (#149).
+  validateSearch: (search: Record<string, unknown>): { file?: "a_lire" } =>
+    search.file === "a_lire" ? { file: "a_lire" } : {},
+  component: function Tri() {
+    return <PageTri vue={tri.useSearch().file ?? "pile"} />;
+  },
+});
 const candidatures = createRoute({
   getParentRoute: () => racine,
   path: "/candidatures",

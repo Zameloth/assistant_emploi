@@ -27,6 +27,8 @@ const faux = vi.hoisted(() => ({
   lecture: null as unknown,
   /** L'Offre sans texte complet de chaque adresse d'onglet. */
   offres: {} as Record<string, unknown>,
+  /** La réponse de `/api/tri`. */
+  tri: null as unknown,
   /** La réponse à la pose du texte. */
   pose: null as (() => Response) | null,
   /** Les étapes de « Pré-remplir » : la réponse de chacune, puis le corps qu'elle a reçu. */
@@ -42,6 +44,7 @@ vi.mock("@/api/client", async (original) => {
     const [, dossier, reste = ""] = /^\/api\/candidatures\/([^/]+)(\/.*)?$/.exec(chemin) ?? [];
     if (chemin === "/api/navigateur")
       return Response.json({ url: faux.neko, origines_extension: faux.origines });
+    if (chemin === "/api/tri" && faux.tri) return Response.json(faux.tri);
     if (chemin === "/api/candidatures") return Response.json([]);
     if (requete.method === "POST") {
       faux.corps = await requete.json().catch(() => null);
@@ -169,6 +172,7 @@ beforeEach(() => {
     corps: null,
     lecture: null,
     offres: {},
+    tri: null,
     pose: null,
     etapes: {},
     recus: {},
@@ -641,6 +645,92 @@ describe("« Lire cette Offre »", () => {
     await waitFor(() =>
       expect(within(vue).getByRole("alert")).toHaveTextContent("Aucune description."),
     );
+  });
+});
+
+describe("la file « À lire » dans le panneau", () => {
+  const page = (id: number) => `https://www.hellowork.com/fr-fr/emplois/${id}.html`;
+  const aTrier = (id: number, entreprise: string): components["schemas"]["OffreDuTri"] => ({
+    id,
+    entreprise,
+    titre: "Data Scientist",
+    ville: "Paris",
+    url: page(id),
+    texte: null,
+    publiee_le: null,
+    publiee_le_approximative: false,
+    a_l_aveugle: false,
+    adequation: {
+      score: 60,
+      verdict: "postuler_sous_condition",
+      condition: "Lire le texte.",
+      synthese: null,
+      alerte_immediate: false,
+      criteres: [],
+      eliminations: [],
+    },
+  });
+  const tri = (a_lire: number[]): components["schemas"]["PileDeTri"] => ({
+    pile: [aTrier(7, "Pixelia"), aTrier(8, "Embrun"), aTrier(9, "Cobaltix")],
+    a_lire,
+    plus_tard: [],
+    nb_passer: 0,
+    nb_eliminees: 0,
+  });
+  const carte = (nom: RegExp) => screen.findByRole("article", { name: nom });
+
+  /** La deuxième Offre de la file, sa page affichée dans l'onglet, et le clic sur « Lire ». */
+  async function lireLaDeuxieme(erreur: string | null, avant?: () => Promise<void>) {
+    faux.tri = tri([7, 8, 9]);
+    faux.offres = {
+      [page(8)]: { offre_id: 8, entreprise: "Embrun", titre: "Data Scientist", url_ats: null },
+    };
+    faux.pose = () => {
+      faux.tri = tri([7, 9]);
+      return Response.json({ offre_id: 8, adequation_relancee: true });
+    };
+    await afficher("/tri?file=a_lire");
+    await waitFor(() => expect(envoyes).toContainEqual([{ type: "pret" }, EXTENSION]));
+    dire({ type: "page", url: null });
+    await carte(/Pixelia/);
+    await userEvent.click(screen.getByRole("button", { name: "Suivante" }));
+    await carte(/Embrun/);
+    await avant?.();
+    dire({ type: "page", url: page(8) });
+    const lire = await screen.findByRole("button", { name: "Lire cette Offre" });
+    // Rien n'est demandé à l'extension avant le geste.
+    expect(envoyes.filter(([m]) => (m as { type: string }).type !== "pret")).toEqual([]);
+    await userEvent.click(lire);
+    const offre = erreur ? null : { url: page(8), json_ld: [], description: "<p>Le poste.</p>" };
+    dire({ type: "offre_lue", url: page(8), erreur, offre });
+  }
+
+  it("l'Offre lue quitte la file, qui passe à la suivante", async () => {
+    await lireLaDeuxieme(null);
+
+    expect(await carte(/Cobaltix/)).toBeInTheDocument();
+    expect(screen.getByText("Offre 2 sur 2")).toBeInTheDocument();
+    expect(screen.queryByText(/La lecture se fait sur PC/)).not.toBeInTheDocument();
+  });
+
+  it("une Offre écartée, reprise puis lue laisse sa place à la suivante", async () => {
+    await lireLaDeuxieme(null, async () => {
+      await userEvent.click(screen.getByRole("button", { name: "Pas intéressé" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Annuler" }));
+      await carte(/Embrun/);
+    });
+
+    expect(await screen.findByText("Offre 2 sur 2")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(1));
+    expect(await carte(/Cobaltix/)).toBeInTheDocument();
+  });
+
+  it("l'Offre dont la lecture a échoué y reste", async () => {
+    await lireLaDeuxieme("Cliquez sur l'icône.");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Cliquez sur l'icône.");
+    expect(await carte(/Embrun/)).toBeInTheDocument();
+    expect(screen.getByText("Offre 2 sur 3")).toBeInTheDocument();
   });
 });
 

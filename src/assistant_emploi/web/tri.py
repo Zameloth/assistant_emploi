@@ -77,6 +77,9 @@ class OffreDuTri(OffreAffichee):
 
 class PileDeTri(BaseModel):
     pile: list[OffreDuTri]
+    a_lire: list[int]
+    """La file « À lire » : les identifiants des Offres de la pile à lire, dans l'ordre. Jamais
+    celui d'une Offre à l'aveugle : il trahirait son Verdict."""
     plus_tard: list[OffreDuTri]
     nb_passer: int
     nb_eliminees: int
@@ -157,6 +160,7 @@ def tri(
     lu = lire_tri(session)
     return PileDeTri(
         pile=[_du_tri(o) for o in lu.pile],
+        a_lire=[o.offre.id for o in lu.a_lire],
         plus_tard=[_du_tri(o) for o in lu.plus_tard],
         nb_passer=lu.nb_passer,
         nb_eliminees=lu.nb_eliminees,

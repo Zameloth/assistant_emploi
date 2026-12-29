@@ -67,6 +67,8 @@ class OffreResumee:
     """`OffreCanonique.publiee_le` : vide si aucune Source ne la date."""
     publiee_le_approximative: bool
     """Seule Indeed la donne, déduite d'une ancienneté."""
+    disparue: bool
+    """`OffreCanonique.disparue_le` : sa Source ne la liste plus, sa page n'est plus à ouvrir."""
 
 
 @dataclass(frozen=True)
@@ -85,6 +87,9 @@ class OffreATrier:
 class Tri:
     pile: list[OffreATrier]
     """Les Alertes immédiates en tête, puis par score décroissant."""
+    a_lire: list[OffreATrier]
+    """La file « À lire » (#149) : les Offres de la pile qui valent une lecture (`_est_a_lire`), par
+    score décroissant. Une vue : elles restent dans la pile, à leur rang."""
     plus_tard: list[OffreATrier]
     """« Je vois plus tard », à reprendre une fois la pile vide."""
     nb_passer: int
@@ -195,19 +200,30 @@ def _ordre(offre: OffreATrier) -> tuple[bool, bool, float, int | str]:
     return (True, not offre.adequation.alerte_immediate, -(offre.adequation.score or 0.0), 0)
 
 
+def _est_a_lire(offre: OffreATrier) -> bool:
+    """Une Offre de la pile jugée « postuler sous condition » sur son seul résumé, dont la page
+    peut encore s'ouvrir. Jamais une Offre à l'aveugle : sa présence dans la file trahirait son
+    Verdict."""
+    return (
+        not offre.a_l_aveugle
+        and offre.adequation.verdict == "postuler_sous_condition"
+        and offre.offre.texte is None
+        and offre.offre.url is not None
+        and not offre.offre.disparue
+    )
+
+
 def lire_tri(session: Session) -> Tri:
     en_attente = _en_attente(session)
     sans_decision = [e.offre for e in en_attente if not e.plus_tard]
     comptables = [o for o in sans_decision if not o.a_l_aveugle]
+    pile = sorted(
+        (o for o in sans_decision if o.a_l_aveugle or o.adequation.verdict not in (None, "passer")),
+        key=_ordre,
+    )
     return Tri(
-        pile=sorted(
-            (
-                o
-                for o in sans_decision
-                if o.a_l_aveugle or o.adequation.verdict not in (None, "passer")
-            ),
-            key=_ordre,
-        ),
+        pile=pile,
+        a_lire=sorted(filter(_est_a_lire, pile), key=lambda o: -(o.adequation.score or 0.0)),
         plus_tard=sorted((e.offre for e in en_attente if e.plus_tard), key=_ordre),
         nb_passer=sum(1 for o in comptables if o.adequation.verdict == "passer"),
         nb_eliminees=sum(1 for o in comptables if o.adequation.eliminee),
@@ -249,6 +265,7 @@ def _resumee(offre: OffreCanonique) -> OffreResumee:
         texte=offre.texte_retenu,
         publiee_le=offre.publiee_le,
         publiee_le_approximative=offre.publiee_le_approximative,
+        disparue=offre.disparue_le is not None,
     )
 
 

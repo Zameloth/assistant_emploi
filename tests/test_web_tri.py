@@ -10,6 +10,7 @@ from procrastinate import App
 from procrastinate.testing import InMemoryConnector
 from sqlalchemy.orm import Session
 
+from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.collecte.service import enregistrer_offre
 from assistant_emploi.db import get_session
 from assistant_emploi.depot.factice import depot_factice
@@ -431,3 +432,138 @@ def test_les_offres_a_l_aveugle_ne_sont_pas_rangees_par_identifiant_mais_en_tete
     pile = [o["id"] for o in client.get("/api/tri").json()["pile"]]
 
     assert pile == [ids[2], ids[1], ids[4], ids[3], ids[0], ids[5], ordinaire]
+
+
+# La file « À lire » : les Offres jugées « postuler sous condition » sans aucun texte (#149)
+
+
+@pytest.fixture
+def sans_texte(evaluer):
+    """Une Offre jugée « postuler sous condition » sur son seul résumé : à lire."""
+
+    def _evaluer(entreprise: str, **options) -> int:
+        defauts = {"verdict": "postuler_sous_condition", "texte": None, "texte_complet": False}
+        return evaluer(entreprise, **(defauts | options))
+
+    return _evaluer
+
+
+def _a_lire(client) -> list[int]:
+    return client.get("/api/tri").json()["a_lire"]
+
+
+def test_la_file_a_lire_range_par_score_les_offres_sans_texte_sous_condition(client, sans_texte):
+    moyenne = sans_texte("Cobaltix", score=55.0)
+    forte = sans_texte("Pixelia", score=68.0)
+    # Une Alerte immédiate passe en tête de la pile, pas de la file.
+    faible = sans_texte("Brumeval", score=50.0, alerte=True)
+
+    assert _a_lire(client) == [forte, moyenne, faible]
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param({"texte": "Le texte complet."}, id="texte complet"),
+        pytest.param({"texte": "Un extrait…", "texte_partiel": True}, id="texte partiel"),
+        pytest.param({"verdict": "postuler"}, id="Verdict « postuler »"),
+        pytest.param({"verdict": "passer"}, id="Verdict « passer »"),
+        pytest.param({"elimination": "pre_tri"}, id="éliminée"),
+        pytest.param({"etape": "pre_tri_fait"}, id="Adéquation pas terminée"),
+    ],
+)
+def test_une_offre_avec_du_texte_ou_un_autre_verdict_n_est_pas_a_lire(client, sans_texte, options):
+    sans_texte("Pixelia", **options)
+
+    assert _a_lire(client) == []
+
+
+def test_la_derniere_adequation_terminee_decide_de_la_file_a_lire(client, sans_texte):
+    reclassee = sans_texte("Pixelia")
+    sans_texte("Pixelia", verdict="postuler", evaluee_le=datetime(2026, 12, 3, 7, tzinfo=UTC))
+    en_cours = sans_texte("Cobaltix")
+    sans_texte("Cobaltix", etape="pre_tri_fait", evaluee_le=datetime(2026, 12, 3, 7, tzinfo=UTC))
+
+    assert _a_lire(client) == [en_cours]
+    assert reclassee in [o["id"] for o in client.get("/api/tri").json()["pile"]]
+
+
+@pytest.mark.parametrize("geste", ["ecarter", "plus-tard"])
+def test_une_offre_decidee_n_est_plus_a_lire_plus_tard_compris(client, sans_texte, geste):
+    offre_id = sans_texte("Pixelia")
+
+    client.post(f"/api/offres/{offre_id}/{geste}", json={})
+
+    assert _a_lire(client) == []
+
+
+def test_une_offre_qui_a_sa_candidature_n_est_pas_a_lire(client, sans_texte):
+    sans_texte("Pixelia")
+
+    client.post(
+        "/api/candidatures",
+        json={"url": "https://example.com/pixelia/1", "entreprise": "Pixelia", "titre": "x"},
+    )
+
+    assert _a_lire(client) == []
+
+
+def test_une_offre_sans_url_ou_disparue_n_est_pas_a_lire(client, session, sans_texte):
+    sans_url = session.get_one(OffreCanonique, sans_texte("Pixelia"))
+    sans_url.apparitions[0].url = None
+    disparue = session.get_one(OffreCanonique, sans_texte("Cobaltix"))
+    disparue.disparue_le = datetime(2026, 12, 2, tzinfo=UTC)
+    session.commit()
+
+    assert _a_lire(client) == []
+
+
+@pytest.mark.parametrize("origine", ["alerte", "tirage"])
+def test_une_offre_a_l_aveugle_n_est_jamais_a_lire_et_rien_ne_la_trahit(
+    client, sans_texte, a_l_aveugle, origine
+):
+    offre_id = a_l_aveugle(sans_texte("Pixelia", score=61.5), origine)
+
+    reponse = client.get("/api/tri")
+
+    tri = reponse.json()
+    assert (tri["a_lire"], tri["nb_passer"], tri["nb_eliminees"]) == ([], 0, 0)
+    assert [o["id"] for o in tri["pile"]] == [offre_id]
+    for trahison in ("61.5", "postuler", "sous_condition"):
+        assert trahison not in reponse.text
+
+
+def test_les_offres_a_lire_restent_dans_la_pile_a_leur_rang(client, evaluer, sans_texte):
+    moyenne = sans_texte("Cobaltix", score=65.0)
+    bonne = evaluer("Pixelia", score=85.0)
+    faible = evaluer("Brumeval", score=60.0)
+
+    tri = client.get("/api/tri").json()
+
+    assert [o["id"] for o in tri["pile"]] == [bonne, moyenne, faible]
+    assert tri["a_lire"] == [moyenne]
+
+
+def _poser_le_texte(client, description: str):
+    return client.post(
+        "/api/navigateur/offre/texte",
+        json={"url": "https://example.com/pixelia/1", "json_ld": [], "description": description},
+    )
+
+
+def test_une_offre_quitte_la_file_des_que_son_texte_est_pose(client, sans_texte):
+    offre_id = sans_texte("Pixelia")
+
+    assert _poser_le_texte(client, "<p>Le poste.</p>").status_code == 200
+
+    tri = client.get("/api/tri").json()  # la nouvelle Adéquation n'est pas encore faite
+    assert tri["a_lire"] == []
+    assert [o["id"] for o in tri["pile"]] == [offre_id]
+
+
+def test_une_offre_reste_a_lire_apres_une_lecture_en_echec(client, sans_texte):
+    offre_id = sans_texte("Pixelia")
+
+    assert _poser_le_texte(client, "<div> </div>").status_code == 422
+
+    assert _a_lire(client) == [offre_id]

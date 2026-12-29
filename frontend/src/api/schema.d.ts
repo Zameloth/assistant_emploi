@@ -2290,6 +2290,8 @@ export interface components {
         };
         /** PileDeTri */
         PileDeTri: {
+            /** A Lire */
+            a_lire: number[];
             /** Nb Eliminees */
             nb_eliminees: number;
             /** Nb Passer */

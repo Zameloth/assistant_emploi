@@ -4,6 +4,7 @@ import { AnimatePresence } from "motion/react";
 import { useState } from "react";
 import { api } from "@/api/client";
 import { QUERY_PC } from "@/components/onglets";
+import { GestesDeLecture } from "@/components/tri/a-lire";
 import {
   AdequationDepliee,
   couleurDuVerdict,
@@ -53,8 +54,27 @@ const RACCOURCIS: Record<string, GesteDuTri> = {
   ...RACCOURCIS_LABEL,
 };
 
-const TOUCHES_DU_TRI =
-  "J / K : Offre suivante ou précédente · X : pas intéressé · L : plus tard · P : je postule";
+/** Ce que la page parcourt : la pile, ou sa file « À lire ». */
+export type VueDuTri = "pile" | "a_lire";
+
+/** Ce que chaque vue permet sur une Offre ordinaire. Dans la file « À lire », on ne fait qu'ouvrir,
+ * passer ou écarter. */
+const GESTES_DE_LA_VUE: Record<
+  VueDuTri,
+  { gestes: readonly Geste[]; raccourcis: Record<string, GesteDuTri>; touches: string }
+> = {
+  pile: {
+    gestes: ["ecarter", "plus_tard", "postuler"],
+    raccourcis: RACCOURCIS,
+    touches:
+      "J / K : Offre suivante ou précédente · X : pas intéressé · L : plus tard · P : je postule",
+  },
+  a_lire: {
+    gestes: ["ecarter"],
+    raccourcis: { x: "ecarter" },
+    touches: "J / K : Offre suivante ou précédente · X : pas intéressé",
+  },
+};
 
 const LIBELLES: Record<GesteDuTri, string> = { ...LIBELLES_GESTES, ...LIBELLES_LABEL };
 
@@ -82,17 +102,24 @@ async function devoilee(offre: Offre): Promise<Offre> {
 function Carte({
   offre,
   avecTexte,
+  gestes,
   onSwipe,
 }: {
   offre: Offre;
   avecTexte: boolean;
+  /** Les gestes de la vue : sans « Je postule », pas de swipe à droite. */
+  gestes: readonly Geste[];
   onSwipe?: (geste: GesteDuTri) => void;
 }) {
   const { adequation, a_l_aveugle: aLAveugle } = offre;
   return (
     <CarteGlissante
       nom={`${offre.entreprise} · ${offre.titre}`}
-      onDroite={onSwipe && (() => onSwipe(aLAveugle ? "go" : "postuler"))}
+      onDroite={
+        onSwipe && (aLAveugle || gestes.includes("postuler"))
+          ? () => onSwipe(aLAveugle ? "go" : "postuler")
+          : undefined
+      }
       onGauche={onSwipe && (() => onSwipe(aLAveugle ? "no_go" : "ecarter"))}
     >
       <EnTeteOffre offre={offre} alerte={(!aLAveugle && adequation?.alerte_immediate) || false} />
@@ -154,7 +181,13 @@ function pileDeLaSeance(
 /** Le motif demandé avant le geste (Verdict « postuler »), ou ajouté depuis le toast. */
 type DemandeDeMotif = { offre: Offre; suspendu?: GesteEnAttente<Offre, GesteDuTri> };
 
-export function PageTri() {
+/** L'Offre choisie, et son rang : si elle quitte la liste (une Offre lue), celle qui prend sa place
+ * devient la courante. */
+type Choix = { id: number | null; rang: number };
+
+const AU_DEBUT: Choix = { id: null, rang: 0 };
+
+export function PageTri({ vue }: { vue: VueDuTri }) {
   const surPc = useMediaQuery(QUERY_PC);
   const disposition = dispositionDePile(surPc);
   const tri = useQuery({
@@ -165,11 +198,26 @@ export function PageTri() {
     refetchOnWindowFocus: false,
   });
   const [faits, setFaits] = useState<GesteEnAttente<Offre, GesteDuTri>[]>([]);
-  const [choisie, setChoisie] = useState<number | null>(null);
+  const [choix, setChoix] = useState<Record<VueDuTri, Choix>>({ pile: AU_DEBUT, a_lire: AU_DEBUT });
+  const choisir = (id: number | null, rang = 0) => setChoix((c) => ({ ...c, [vue]: { id, rang } }));
   const [motifPour, setMotifPour] = useState<DemandeDeMotif | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   // Les Offres à l'aveugle dont l'utilisateur a donné le Label : leur Adéquation est maintenant lue.
   const [devoilees, setDevoilees] = useState<Record<number, Offre>>({});
+  /** Défait un geste annulé ou refusé : l'Offre redevient la courante, dans la file aussi si elle en
+   * est, à sa place. */
+  const reprendre = (defait: GesteEnAttente<Offre, GesteDuTri>) => {
+    const { id } = defait.offre;
+    const restants = faits.filter((f) => f !== defait);
+    setFaits((f) => f.filter((x) => x !== defait));
+    const rang = (tri.data?.a_lire ?? [])
+      .filter((a) => !restants.some((f) => f.offre.id === a))
+      .indexOf(id);
+    setChoix((c) => ({
+      pile: { id, rang: 0 },
+      a_lire: rang >= 0 ? { id, rang } : c.a_lire,
+    }));
+  };
   const gestes = useGestesDifferes<Offre, GesteDuTri>({
     ecrire,
     onEcrit: (attente) => {
@@ -180,24 +228,30 @@ export function PageTri() {
       );
     },
     onEchec: (attente, e) => {
-      setFaits((f) => f.filter((x) => x !== attente));
-      setChoisie(attente.offre.id);
+      reprendre(attente);
       setErreur(`${attente.offre.entreprise} : ${e.message}`);
     },
   });
 
   const pileInitiale = (tri.data?.pile ?? []).map((o) => devoilees[o.id] ?? o);
   const pile = pileDeLaSeance(pileInitiale, faits);
-  const index = Math.max(
-    0,
-    pile.findIndex((o) => o.id === choisie),
-  );
-  const courante: Offre | undefined = pile[index];
+  const parId = new Map(pileInitiale.map((o) => [o.id, o]));
+  const aLire = (tri.data?.a_lire ?? [])
+    .filter((id) => !faits.some((f) => f.offre.id === id))
+    .flatMap((id) => parId.get(id) ?? []);
+  const enLecture = vue === "a_lire";
+  const { gestes: gestesDeLaVue, raccourcis, touches } = GESTES_DE_LA_VUE[vue];
+  const parcourue = enLecture ? aLire : pile;
+  const rangChoisi = parcourue.findIndex((o) => o.id === choix[vue].id);
+  const index =
+    rangChoisi >= 0 ? rangChoisi : Math.max(0, Math.min(choix[vue].rang, parcourue.length - 1));
+  const courante: Offre | undefined = parcourue[index];
+  const allerA = (rang: number) => choisir(parcourue[rang]?.id ?? null, rang);
 
   const faire = (offre: Offre, geste: Geste, motif?: Motif) => {
     setErreur(null);
-    const i = pile.findIndex((o) => o.id === offre.id);
-    setChoisie((pile[i + 1] ?? pile[i - 1])?.id ?? null);
+    const i = parcourue.findIndex((o) => o.id === offre.id);
+    choisir((parcourue[i + 1] ?? parcourue[i - 1])?.id ?? null, i);
     const attente = { offre, geste, motif };
     setFaits((f) => [...f, attente]);
     gestes.lancer(attente);
@@ -218,8 +272,7 @@ export function PageTri() {
   const annuler = () => {
     const annule = gestes.annuler();
     if (!annule) return;
-    setFaits((f) => f.filter((x) => x !== annule));
-    setChoisie(annule.offre.id);
+    reprendre(annule);
   };
   const ajouterUnMotif = () => {
     const suspendu = gestes.suspendre();
@@ -241,11 +294,11 @@ export function PageTri() {
 
   useClavierDePile({
     bloque: motifPour !== null,
-    pile,
+    pile: parcourue,
     index,
     courante,
-    onChoisir: (o) => setChoisie(o.id),
-    raccourcis: RACCOURCIS,
+    onChoisir: (o) => allerA(parcourue.indexOf(o)),
+    raccourcis,
     onGeste: demander,
   });
 
@@ -259,11 +312,27 @@ export function PageTri() {
   return (
     <section className={disposition.cadre}>
       <h1 className="text-2xl font-semibold">Tri</h1>
-      <Jauge traitees={pileInitiale.length - pile.length} total={pileInitiale.length} />
-      {tri.data && (
-        <p className="text-sm text-muted-foreground">
-          {tri.data.nb_passer} à passer · {tri.data.nb_eliminees} éliminées
-        </p>
+      {enLecture ? (
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="text-lg font-semibold">À lire</h2>
+          <Link to="/tri" className="text-sm text-primary underline">
+            Retour à la pile
+          </Link>
+        </div>
+      ) : (
+        <>
+          <Jauge traitees={pileInitiale.length - pile.length} total={pileInitiale.length} />
+          {tri.data && (
+            <div className="flex items-baseline justify-between gap-3 text-sm">
+              <p className="text-muted-foreground">
+                {tri.data.nb_passer} à passer · {tri.data.nb_eliminees} éliminées
+              </p>
+              <Link to="/tri" search={{ file: "a_lire" }} className="text-primary underline">
+                À lire : {aLire.length}
+              </Link>
+            </div>
+          )}
+        </>
       )}
       {erreur && (
         <p role="alert" className="text-sm text-destructive">
@@ -274,9 +343,10 @@ export function PageTri() {
         <div className={disposition.grille}>
           {surPc && (
             <ListeDePile
-              pile={pile}
+              nom={enLecture ? "À lire" : undefined}
+              pile={parcourue}
               courante={courante}
-              onChoisir={(o) => setChoisie(o.id)}
+              onChoisir={(o) => allerA(parcourue.indexOf(o))}
               avant={(o) =>
                 !o.a_l_aveugle && o.adequation?.alerte_immediate && <span aria-hidden>⚡ </span>
               }
@@ -300,9 +370,18 @@ export function PageTri() {
                 key={courante.id}
                 offre={courante}
                 avecTexte={surPc}
+                gestes={gestesDeLaVue}
                 onSwipe={surPc ? undefined : (geste) => demander(courante, geste)}
               />
             </AnimatePresence>
+            {enLecture && (
+              <GestesDeLecture
+                offre={courante}
+                rang={index}
+                total={parcourue.length}
+                onSuivante={() => allerA((index + 1) % parcourue.length)}
+              />
+            )}
             {courante.a_l_aveugle ? (
               <BoutonsLabel
                 avecRaccourcis={surPc}
@@ -311,6 +390,7 @@ export function PageTri() {
               />
             ) : (
               <BoutonsGestes
+                gestes={gestesDeLaVue}
                 avecRaccourcis={surPc}
                 onGeste={(geste) => demander(courante, geste)}
               />
@@ -319,18 +399,21 @@ export function PageTri() {
               <p className="text-xs text-muted-foreground">
                 {courante.a_l_aveugle
                   ? "J / K : Offre suivante ou précédente · G : go · N : no-go"
-                  : TOUCHES_DU_TRI}
+                  : touches}
               </p>
             )}
           </div>
         </div>
       ) : (
-        tri.data && (
+        tri.data &&
+        (enLecture ? (
+          <p className="text-muted-foreground">Aucune Offre à lire.</p>
+        ) : (
           <>
             <p className="text-muted-foreground">La pile est vide.</p>
             <PlusTard offres={plusTard} />
           </>
-        )
+        ))
       )}
       {motifPour && (
         <DialogueMotif

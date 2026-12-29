@@ -23,6 +23,11 @@ Le navigateur supervisé était un Chromium dans Neko, streamé en WebRTC depuis
 ## Consequences
 
 - **Un risque accepté sur LinkedIn.** Lire une page LinkedIn par une extension, même sur un geste, peut tomber sous le § 8.2 de l'Accord, qui vise nommément les extensions qui copient des données. Les règles ci-dessus réduisent la détection et le volume, elles ne rendent pas la lecture conforme. Voir la note [LinkedIn et l'extension navigateur](../recherches/linkedin-extension.md).
+- **Le même risque accepté sur HelloWork, Indeed et WTTJ** (décision de l'utilisateur, 2026-12-29, [#149](https://github.com/Zameloth/assistant_emploi/issues/149)). « Lire cette Offre » y reste active, sur un geste et une page à la fois ; la file « À lire » du Tri y mène, sans rien ouvrir ni lire d'elle-même. La sanction possible est la suspension du compte. Ce que disent les conditions :
+  - HelloWork (27 mars 2025, art. 9.2) interdit les systèmes automatisés ou logiciels qui extraient des données ;
+  - Indeed (1er avril 2026, D.21) interdit l'accès et l'extraction automatisés sans accord écrit ;
+  - WTTJ : voir la note [WTTJ, alertes et collecte](../recherches/wttj-alertes-et-collecte.md), § 3.1.
+  - Les deux premières ne citent pas les extensions côté candidat ; WTTJ les cite.
 - **ADR 0003 amendé** : l'app accepte aussi l'origine exacte de l'extension.
 - **ADR 0001 amendé** : le montage de `Candidatures/` prend fin au retrait de Neko ([#129](https://github.com/Zameloth/assistant_emploi/issues/129)). D'ici là, Neko et `pilote` restent en service.
 - Sur téléphone, il n'y a plus de navigateur supervisé : on y postule par la vue Envoi.
