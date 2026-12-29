@@ -12,7 +12,7 @@ Le panneau de l'Assistant emploi dans Firefox et Chrome ([ADR 0006](../docs/adr/
 1. Dans la page d'options, l'adresse de l'app sur le tailnet.
 2. Côté app, `ORIGINES_EXTENSION` (`.env`) : l'origine que la page d'options affiche, une par navigateur, séparées par des virgules. Firefox la tire au hasard à chaque installation : elle change après une désinstallation, ou avec le profil jetable de `dev:firefox`. Sans elle, le panneau affiche l'app mais ne suit pas les onglets, et le dit.
 
-L'icône de l'extension ouvre le panneau.
+L'icône de l'extension ouvre le panneau, « Lire cette Offre » au clic droit dans une page aussi.
 
 ## Lire et enregistrer une page
 
@@ -28,7 +28,7 @@ Le script qui écrit (`remplissage.js`) n'est injecté que dans un cadre de la l
 
 ## Lire une Offre
 
-Quand l'onglet affiché est la page d'une Offre sans texte complet, le panneau propose « Lire cette Offre » (là aussi, après un clic sur l'icône devant la page). L'extension prélève dans la page affichée les blocs JSON-LD `JobPosting` et le bloc de description, sans aucune requête vers le site ; l'app en tire le texte et relance l'Adéquation. Sur LinkedIn, si l'ATS de l'Offre est connu, le panneau propose d'abord de l'ouvrir.
+Quand l'onglet affiché est la page d'une Offre sans texte complet, le panneau propose « Lire cette Offre » (là aussi, après un clic sur l'icône devant la page). Plus court : « Lire cette Offre » au clic droit dans la page ouvre le panneau, donne l'accès et lance la lecture ; si l'ATS de l'Offre est connu, le panneau propose d'abord de l'ouvrir. L'extension prélève dans la page affichée les blocs JSON-LD `JobPosting` et le bloc de description, sans aucune requête vers le site ; l'app en tire le texte et relance l'Adéquation. Sur LinkedIn, si l'ATS de l'Offre est connu, le panneau propose d'abord de l'ouvrir.
 
 Pour savoir si l'onglet est celui d'une Offre, le panneau ouvert donne à l'app l'adresse de chaque onglet affiché dans sa fenêtre. L'app ne la garde pas et ne la journalise pas.
 
@@ -38,7 +38,7 @@ Les scripts exécutés dans les pages sont ceux de `src/assistant_emploi/navigat
 
 ## Règles vérifiées par les tests
 
-`tests/manifest.test.ts` construit les deux manifests et applique `tests/regles-manifest.ts` : ni `web_accessible_resources`, ni `content_scripts`, ni `externally_connectable` ; permissions limitées à `activeTab`, `scripting`, `tabs` et `storage` (et `sidePanel` sous Chrome, qui l'exige pour le panneau) ; hôtes tous optionnels et tirés de la liste blanche.
+`tests/manifest.test.ts` construit les deux manifests et applique `tests/regles-manifest.ts` : ni `web_accessible_resources`, ni `content_scripts`, ni `externally_connectable` ; permissions limitées à `activeTab`, `scripting`, `tabs`, `storage` et `contextMenus` (et `sidePanel` sous Chrome, qui l'exige pour le panneau) ; hôtes tous optionnels et tirés de la liste blanche.
 
 La liste blanche d'écriture est dans `src/liste-blanche.ts`, seule source pour le manifest et pour le code d'injection. `tests/test_extension_liste_blanche.py`, à la racine, vérifie son accord avec `reconnaitre_ats`.
 

@@ -48,6 +48,7 @@ type MessageDeLaSpa =
 type MessageDuPanneau =
   | { type: "onglet"; dossier: string | null }
   | { type: "page"; url: string | null }
+  | { type: "lecture_demandee"; url: string }
   | { type: "ouverture"; dossier: string; erreur: string | null }
   | { type: "lecture"; dossier: string; erreur: string | null; lecture: Lecture | null }
   | { type: "instantane"; dossier: string; erreur: string | null; instantane: Instantane | null }
@@ -55,7 +56,7 @@ type MessageDuPanneau =
   | { type: "remplissage"; dossier: string; erreur: string | null; champs: Champ[] | null }
   | { type: "offre_lue"; url: string; erreur: string | null; offre: OffreLue | null };
 
-type Reponse = Exclude<MessageDuPanneau, { type: "onglet" | "page" }>;
+type Reponse = Exclude<MessageDuPanneau, { type: "onglet" | "page" | "lecture_demandee" }>;
 
 /** Ce qui relie une réponse à son geste : la Candidature, ou l'adresse de l'Offre. */
 const sujet = (message: { dossier: string } | { url: string }) =>
@@ -91,12 +92,19 @@ const Contexte = createContext<Pont | null>(null);
 
 const ContextePage = createContext<string | null>(null);
 
+/** « Lire cette Offre », choisi au clic droit dans la page à `url` : un objet par clic. */
+type LectureDemandee = { url: string };
+const ContexteLecture = createContext<LectureDemandee | null>(null);
+
 /** Le pont, ou `null` hors du panneau de l'extension. */
 export const usePont = () => useContext(Contexte);
 
 /** L'adresse de l'onglet affiché, à part du pont : elle change sans que le pont change. `null`
  * hors du panneau, ou si l'onglet n'est pas une page web. */
 export const usePageDeLOnglet = () => useContext(ContextePage);
+
+/** La lecture demandée au clic droit sur la page affichée ; oubliée dès que l'onglet la quitte. */
+export const useLectureDemandee = () => useContext(ContexteLecture);
 
 const envoyer = (message: MessageDeLaSpa, origine: string) =>
   window.parent.postMessage(message, origine);
@@ -111,6 +119,7 @@ export function AvecPont({ children }: { children: ReactNode }) {
   /** L'origine du panneau, connue à son premier message. */
   const [origine, setOrigine] = useState<string | null>(null);
   const [page, setPage] = useState<string | null>(null);
+  const [lecture, setLecture] = useState<LectureDemandee | null>(null);
   /** Les gestes qui attendent leur réponse, par type de réponse et sujet. */
   const attentes = useRef(new Map<string, (reponse: Reponse) => void>());
 
@@ -122,6 +131,9 @@ export function AvecPont({ children }: { children: ReactNode }) {
       const message = evenement.data as MessageDuPanneau;
       if (message.type === "page") {
         setPage(message.url);
+        setLecture((demande) => (demande?.url === message.url ? demande : null));
+      } else if (message.type === "lecture_demandee") {
+        setLecture({ url: message.url });
       } else if (message.type !== "onglet") {
         attentes.current.get(`${message.type}:${sujet(message)}`)?.(message);
       } else if (message.dossier !== null) {
@@ -185,7 +197,9 @@ export function AvecPont({ children }: { children: ReactNode }) {
   }, [origine]);
   return (
     <Contexte value={pont}>
-      <ContextePage value={page}>{children}</ContextePage>
+      <ContextePage value={page}>
+        <ContexteLecture value={lecture}>{children}</ContexteLecture>
+      </ContextePage>
     </Contexte>
   );
 }

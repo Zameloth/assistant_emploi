@@ -29,7 +29,7 @@ describe.each<Navigateur>(["firefox", "chrome"])("le manifest produit pour %s", 
 
   it("déclare les accès dont l'extension a besoin", () => {
     expect(manifest.permissions).toEqual(
-      expect.arrayContaining(["activeTab", "scripting", "tabs", "storage"]),
+      expect.arrayContaining(["activeTab", "scripting", "tabs", "storage", "contextMenus"]),
     );
     expect(manifest.optional_host_permissions).toEqual([
       "https://boards.greenhouse.io/*",

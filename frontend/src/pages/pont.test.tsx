@@ -652,6 +652,70 @@ describe("« Lire cette Offre »", () => {
   });
 });
 
+describe("« Lire cette Offre » au clic droit", () => {
+  const PAGE = "https://www.hellowork.com/fr-fr/emplois/7.html";
+  const LUE = { url: PAGE, json_ld: [], description: "<p>Le poste.</p>" };
+  const lectures = () =>
+    envoyes.filter(([message]) => (message as { type: string }).type === "lire_offre");
+  const offre = (url_ats: string | null) => ({
+    offre_id: 7,
+    entreprise: "Pixelia",
+    titre: "Data Scientist",
+    url_ats,
+  });
+  const clicDroit = async () => {
+    await afficher("/tri");
+    await waitFor(() => expect(envoyes).toContainEqual([{ type: "pret" }, EXTENSION]));
+    dire({ type: "page", url: PAGE });
+    dire({ type: "lecture_demandee", url: PAGE });
+  };
+
+  it("lit l'Offre sans autre geste, une seule fois par clic", async () => {
+    faux.offres = { [PAGE]: offre(null) };
+    faux.pose = () => Response.json({ offre_id: 7, adequation_relancee: true });
+    await clicDroit();
+
+    await waitFor(() => expect(lectures()).toHaveLength(1));
+    dire({ type: "offre_lue", url: PAGE, erreur: null, offre: LUE });
+    expect(await screen.findByText(/Adéquation relancée/)).toBeInTheDocument();
+
+    // L'onglet part, puis revient : pas de lecture sans nouveau geste.
+    dire({ type: "page", url: null });
+    await waitFor(() => expect(screen.queryByText(/Adéquation relancée/)).toBeNull());
+    dire({ type: "page", url: PAGE });
+    await screen.findByRole("button", { name: "Lire cette Offre" });
+    expect(lectures()).toHaveLength(1);
+  });
+
+  it("ne relance pas une lecture qui a échoué, sauf à un nouveau clic", async () => {
+    faux.offres = { [PAGE]: offre(null) };
+    await clicDroit();
+    await waitFor(() => expect(lectures()).toHaveLength(1));
+    dire({ type: "offre_lue", url: PAGE, erreur: "Page inaccessible.", offre: null });
+    expect(await screen.findByText("Page inaccessible.")).toBeInTheDocument();
+    expect(lectures()).toHaveLength(1);
+
+    dire({ type: "lecture_demandee", url: PAGE });
+    await waitFor(() => expect(lectures()).toHaveLength(2));
+  });
+
+  it("si l'ATS est connu, y oriente au lieu de lire", async () => {
+    faux.offres = { [PAGE]: offre(URL_OFFRE) };
+    await clicDroit();
+
+    await screen.findByRole("link", { name: "Ouvrir l'Offre sur son ATS" });
+    expect(lectures()).toEqual([]);
+  });
+
+  it("dit quand la page n'est pas une Offre à lire", async () => {
+    faux.offres = {};
+    await clicDroit();
+
+    expect(await screen.findByText(/Aucune Offre à lire sur cette page/)).toBeInTheDocument();
+    expect(lectures()).toEqual([]);
+  });
+});
+
 describe("la file « À lire » dans le panneau", () => {
   const page = (id: number) => `https://www.hellowork.com/fr-fr/emplois/${id}.html`;
   const aTrier = (id: number, entreprise: string): components["schemas"]["OffreDuTri"] => ({

@@ -28,6 +28,9 @@ export type MessageDuPanneau =
   /** L'adresse de l'onglet affiché, à chaque changement : l'app dit s'il y a une Offre à lire.
    * `null` si ce n'est pas une page web. */
   | { type: "page"; url: string | null }
+  /** « Lire cette Offre » au clic droit dans la page à `url` : la SPA la lit si c'est une Offre à
+   * lire. Toujours après la `page` de même adresse. */
+  | { type: "lecture_demandee"; url: string }
   /** La réponse à `ouvrir` : `erreur` est `null` si l'onglet est devant. */
   | { type: "ouverture"; dossier: string; erreur: string | null }
   /** Les réponses à `lire` et à `enregistrer` : le résultat, ou l'erreur. */

@@ -26,7 +26,7 @@ export default defineConfig({
   manifest: ({ browser }) => ({
     name: "Assistant emploi",
     description: "Le panneau de l'Assistant emploi, à côté du formulaire de candidature.",
-    permissions: ["activeTab", "scripting", "tabs", "storage"],
+    permissions: ["activeTab", "scripting", "tabs", "storage", "contextMenus"],
     optional_host_permissions: MOTIFS_LISTE_BLANCHE,
     action: { default_title: "Ouvrir l'Assistant emploi" },
     // La politique par défaut de Firefox passerait en https l'app servie sur ce poste.

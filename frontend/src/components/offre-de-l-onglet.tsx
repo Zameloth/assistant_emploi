@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import {
@@ -6,10 +7,11 @@ import {
   MessageDErreur,
   messageDErreur,
 } from "@/components/candidatures/actions";
-import { type Pont, usePageDeLOnglet, usePont } from "@/lib/pont";
+import { type Pont, useLectureDemandee, usePageDeLOnglet, usePont } from "@/lib/pont";
 
 /** « Lire cette Offre » (#128) : dans le panneau de l'extension, quand l'onglet affiché est la page
- * d'une Offre dont le worker n'a pas pu lire le texte complet. Rien n'est lu sans geste. */
+ * d'une Offre dont le worker n'a pas pu lire le texte complet. Rien n'est lu sans geste : ce bouton,
+ * ou « Lire cette Offre » au clic droit dans la page. */
 export function OffreDeLOnglet() {
   const pont = usePont();
   const url = usePageDeLOnglet();
@@ -19,11 +21,13 @@ export function OffreDeLOnglet() {
 
 function Proposition({ pont, url }: { pont: Pont; url: string }) {
   const queryClient = useQueryClient();
-  const offre = useQuery({
+  const demande = useLectureDemandee();
+  const recherche = useQuery({
     queryKey: ["offre-de-l-onglet", url],
     queryFn: async () => (await api.POST("/api/navigateur/offre", { body: { url } })).data ?? null,
     retry: false,
-  }).data;
+  });
+  const offre = recherche.data;
   const lecture = useMutation({
     mutationFn: async () => {
       const body = await pont.lireOffre(url);
@@ -37,7 +41,22 @@ function Proposition({ pont, url }: { pont: Pont; url: string }) {
       void queryClient.invalidateQueries({ queryKey: ["labels"] });
     },
   });
-  if (!offre && !lecture.data) return null;
+  // Le clic droit vaut le bouton « Lire cette Offre », une fois par clic. Si l'ATS est connu, il ne
+  // lit pas : la proposition oriente d'abord vers lui (ADR 0006).
+  const traitee = useRef<typeof demande>(null);
+  const { mutate, isPending, data: lue } = lecture;
+  useEffect(() => {
+    if (demande?.url !== url || !offre || traitee.current === demande) return;
+    traitee.current = demande;
+    if (!offre.url_ats && !isPending && !lue) mutate();
+  }, [demande, url, offre, isPending, lue, mutate]);
+  if (!offre && !lecture.data) {
+    return demande?.url === url && recherche.isSuccess ? (
+      <p role="status" className="border-b border-border bg-muted p-3 text-sm">
+        Aucune Offre à lire sur cette page : elle n'est pas dans l'app, ou son texte y est déjà.
+      </p>
+    ) : null;
+  }
   return (
     <section
       aria-label="Offre de l'onglet"

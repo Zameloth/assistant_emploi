@@ -4,7 +4,7 @@
 export type Navigateur = "firefox" | "chrome";
 export type Manifest = Record<string, unknown>;
 
-const PERMISSIONS = ["activeTab", "scripting", "tabs", "storage"];
+const PERMISSIONS = ["activeTab", "scripting", "tabs", "storage", "contextMenus"];
 /** Chrome exige la permission `sidePanel` pour déclarer un panneau latéral ; Firefox n'en demande
  * aucune pour `sidebar_action`. */
 const PERMISSIONS_DU_PANNEAU: Record<Navigateur, string[]> = {

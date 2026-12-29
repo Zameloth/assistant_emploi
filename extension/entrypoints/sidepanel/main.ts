@@ -1,5 +1,6 @@
 import { browser } from "wxt/browser";
 import { lireAdresseApp } from "../../src/adresse-app";
+import { prendreLecture, surDemandeDeLecture } from "../../src/lecture-demandee";
 import { enregistrerPage, lireOffre, lirePage } from "../../src/lecture";
 import {
   adresseDeLOngletActif,
@@ -20,6 +21,8 @@ const etat = document.querySelector<HTMLElement>("[role=status]")!;
 const contenu = document.querySelector("main")!;
 
 let app: { origine: string; cadre: HTMLIFrameElement } | null = null;
+/** La SPA affichée écoute. */
+let prete = false;
 let attente: ReturnType<typeof setTimeout> | undefined;
 
 function envoyer(message: MessageDuPanneau) {
@@ -40,6 +43,15 @@ async function direLaPage() {
 async function direLOnglet() {
   await direLaPage();
   envoyer({ type: "onglet", dossier: await candidatureDeLOngletActif() });
+}
+
+/** Passe à la SPA le « Lire cette Offre » du clic droit ; tant qu'elle n'écoute pas, il attend. */
+async function transmettreLaDemande() {
+  if (!prete) return;
+  const url = await prendreLecture((await browser.windows.getCurrent()).id);
+  if (url === null) return;
+  await direLaPage();
+  envoyer({ type: "lecture_demandee", url });
 }
 
 /** Le résultat d'un geste, ou l'erreur à montrer. */
@@ -76,7 +88,9 @@ function traiter(message: MessageDeLaSpa) {
     case "pret":
       clearTimeout(attente);
       etat.textContent = "";
-      return enFile(direLOnglet);
+      prete = true;
+      enFile(direLOnglet);
+      return enFile(transmettreLaDemande);
     case "ouvrir":
       return enFile(() => ouvrir(message.dossier, message.url));
     case "fermer":
@@ -127,6 +141,7 @@ function traiter(message: MessageDeLaSpa) {
 
 async function afficher() {
   const origine = await lireAdresseApp();
+  prete = false;
   clearTimeout(attente);
   if (origine === null) {
     app = null;
@@ -171,6 +186,8 @@ browser.tabs.onUpdated.addListener((_, { url }, onglet) => {
     if (onglet.windowId === (await browser.windows.getCurrent()).id) await direLaPage();
   });
 });
+
+surDemandeDeLecture(() => enFile(transmettreLaDemande));
 
 browser.storage.local.onChanged.addListener(() => void afficher());
 

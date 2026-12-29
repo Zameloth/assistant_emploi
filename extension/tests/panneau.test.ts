@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { enregistrerAdresseApp } from "../src/adresse-app";
+import { demanderLecture } from "../src/lecture-demandee";
 import { installerFauxOnglets } from "./faux-onglets";
 
 const APP = "https://assistant.exemple.ts.net";
@@ -461,6 +462,54 @@ describe("« Lire cette Offre »", () => {
       erreur: expect.stringContaining("icône"),
       offre: null,
     });
+  });
+});
+
+describe("« Lire cette Offre » au clic droit", () => {
+  const demande = [{ type: "lecture_demandee", url: URL_EMBRUN }, APP];
+
+  it("attend que l'app soit prête quand le clic a ouvert le panneau, et ne sert qu'une fois", async () => {
+    await onglets.ouvrirALaMain(URL_EMBRUN);
+    await demanderLecture(URL_EMBRUN, 1);
+    const { recus, dire } = await ouvrirPanneau();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(recus).toEqual([]);
+
+    dire({ type: "pret" });
+    await vi.waitFor(() => expect(recus.at(-1)).toEqual(demande));
+    expect(recus.at(-2)).toEqual(page(URL_EMBRUN));
+
+    dire({ type: "pret" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(recus.filter(([m]) => (m as { type: string }).type === "lecture_demandee")).toHaveLength(
+      1,
+    );
+  });
+
+  it("arrive au panneau déjà ouvert, dans la seule fenêtre du clic", async () => {
+    await onglets.ouvrirALaMain(URL_EMBRUN);
+    const { recus, dire } = await ouvrirPanneau();
+    dire({ type: "pret" });
+    await vi.waitFor(() => expect(recus).toHaveLength(2));
+
+    await demanderLecture(URL_EMBRUN, 2);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(recus).toHaveLength(2);
+
+    await demanderLecture(URL_EMBRUN, 1);
+    await vi.waitFor(() => expect(recus.at(-1)).toEqual(demande));
+  });
+
+  it("une demande trop ancienne est oubliée", async () => {
+    await onglets.ouvrirALaMain(URL_EMBRUN);
+    const horloge = vi.spyOn(Date, "now").mockReturnValue(Date.now() - 120_000);
+    await demanderLecture(URL_EMBRUN, 1);
+    horloge.mockRestore();
+    const { recus, dire } = await ouvrirPanneau();
+    dire({ type: "pret" });
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(recus).toEqual([page(URL_EMBRUN), affichee(null)]);
   });
 });
 
