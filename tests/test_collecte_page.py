@@ -1,4 +1,5 @@
 import asyncio
+import json
 from pathlib import Path
 
 import httpx
@@ -8,6 +9,7 @@ from assistant_emploi.collecte.page import (
     TAILLE_MAX,
     PageInaccessible,
     PagesHttpx,
+    lire_extrait_de_page,
     lire_page,
     texte_de_page,
 )
@@ -180,6 +182,35 @@ def test_le_contrat_du_json_ld_suit_le_vocabulaire_des_ats(employment_type, atte
     )
 
     assert page.offre.contrat == attendu
+
+
+def _texte_du_json_ld(**champs) -> str | None:
+    return lire_extrait_de_page([json.dumps({"@type": "JobPosting", **champs})], None).texte
+
+
+def test_le_profil_que_le_json_ld_range_a_part_suit_la_description():
+    """Welcome to the Jungle : la description n'a que les missions."""
+    texte = _texte_du_json_ld(
+        description="<p>Vous entraînez des modèles.</p>",
+        qualifications="Votre profil :\nPython\nAnglais courant",
+    )
+
+    assert texte == "Vous entraînez des modèles.\nVotre profil :\nPython\nAnglais courant"
+
+
+def test_un_profil_deja_dans_la_description_n_est_pas_repete():
+    texte = _texte_du_json_ld(
+        description="<p>Vous entraînez des modèles.</p><p>Python</p>", qualifications="Python"
+    )
+
+    assert texte == "Vous entraînez des modèles.\nPython"
+
+
+@pytest.mark.parametrize("qualifications", [None, "", {"@type": "Thing"}])
+def test_un_profil_vide_ou_illisible_laisse_la_description_seule(qualifications):
+    texte = _texte_du_json_ld(description="<p>Python</p>", qualifications=qualifications)
+
+    assert texte == "Python"
 
 
 def test_une_page_sans_json_ld_job_posting_n_a_pas_de_champs_structures():

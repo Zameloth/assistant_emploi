@@ -210,11 +210,20 @@ def _texte_de_description(description: Any) -> str | None:
     return _texte(_lire(description)) or None
 
 
+def _texte_du_noeud(noeud: dict[str, Any]) -> str | None:
+    """La description, puis le profil demandé (`qualifications`) quand le site le range à part,
+    comme Welcome to the Jungle ; un profil déjà dans la description n'est pas répété."""
+    description = _texte_de_description(noeud.get("description"))
+    profil = _texte_de_description(noeud.get("qualifications"))
+    if description is None or profil is None or profil in description:
+        return description
+    return f"{description}\n{profil}"
+
+
 def _offre_du_noeud(noeud: dict[str, Any]) -> OffreExtraite:
     employeur = _premier(noeud.get("hiringOrganization"))
     lieu = _premier(noeud.get("jobLocation"))
     adresse = lieu.get("address") if isinstance(lieu, dict) else None
-    description = noeud.get("description")
     types = noeud.get("employmentType")
     # Même vocabulaire que les ATS ; `FULL_TIME` ne dit pas si le contrat est un CDI.
     contrat = next(
@@ -232,7 +241,7 @@ def _offre_du_noeud(noeud: dict[str, Any]) -> OffreExtraite:
         ville=extraire_ville(ville) if isinstance(ville, str) else None,
         contrat=contrat,
         # `jobLocationType: TELECOMMUTE` n'est pas lu : il couvre aussi le télétravail partiel.
-        texte=_texte_de_description(description),
+        texte=_texte_du_noeud(noeud),
     )
 
 
