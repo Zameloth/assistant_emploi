@@ -6,17 +6,22 @@
 
   // Le bloc de description, pour une page sans JSON-LD. LinkedIn : la page publique
   // (`CLASSE_DESCRIPTION` de `collecte/linkedin_texte.py`), puis la page d'un compte connecté.
-  // Indeed : la page `viewjob` relevée le 2026-12-29, puis l'ancienne mise en page.
+  // Indeed : la page `viewjob` relevée le 2026-12-29, puis l'ancienne mise en page. France Travail
+  // (relevé le même jour) : la colonne du descriptif, avec le profil souhaité.
   const DESCRIPTIONS = [
     ".show-more-less-html__markup",
     "#job-details",
     ".simple-job-description-html",
     "#jobDescriptionText",
+    '.offer-detail-column:has([data-cy="descriptif"])',
   ];
+  // France Travail affiche l'Offre dans le shadow root de ce composant.
+  const composant = document.querySelector("descriptif-offre")?.shadowRoot;
+  const racines = composant ? [document, composant] : [document];
 
-  const description = DESCRIPTIONS.flatMap((s) => [...document.querySelectorAll(s)]).find((el) =>
-    net(el.textContent),
-  );
+  const description = DESCRIPTIONS.flatMap((s) =>
+    racines.flatMap((racine) => [...racine.querySelectorAll(s)]),
+  ).find((el) => net(el.textContent));
   return {
     url: location.href,
     json_ld: [...document.querySelectorAll('script[type*="ld+json" i]')]

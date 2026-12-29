@@ -277,7 +277,9 @@ def lire_extrait_de_page(json_ld: Sequence[str], description: str | None) -> Off
     description (#128), par les règles de `lire_page` : la description du `JobPosting`, sinon le
     texte du bloc. `texte` est vide si la page n'a ni l'une ni l'autre."""
     offre = _offre_json_ld(json_ld) or OffreExtraite()
-    texte = offre.texte or _lire(description or "").texte_du_bloc()
+    # Les Offres de partenaires de France Travail ont des `\n` écrits en toutes lettres.
+    bloc = (description or "").replace("\\n", "\n")
+    texte = offre.texte or _lire(bloc).texte_du_bloc()
     # Un NUL échappé dans le JSON-LD serait refusé par Postgres.
     return offre.model_copy(update={"texte": texte.replace("\x00", "").strip() or None})
 

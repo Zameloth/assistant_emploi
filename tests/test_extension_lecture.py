@@ -188,6 +188,16 @@ def test_lit_l_offre_d_une_page_indeed_sans_json_ld(panneau, nom):
     assert texte == "Vous entraînez des modèles.\nPython"
 
 
+def test_lit_l_offre_d_une_page_france_travail_dans_son_composant(panneau):
+    lue = _offre_lue(panneau, "francetravail/offre.html")
+
+    assert lue["json_ld"] == []
+    assert lire_extrait_de_page(lue["json_ld"], lue["description"]).texte == (
+        "Descriptif du poste:\n*\nVous entraînez des modèles.\nPython\n"
+        "Profil souhaité\nExpérience 4 An(s)"
+    )
+
+
 @pytest.mark.parametrize("nom", ["authwall.html", "description_vide.html"])
 def test_une_page_sans_description_ne_donne_aucun_texte(panneau, nom):
     lue = _offre_lue(panneau, f"linkedin/{nom}")
