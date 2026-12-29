@@ -254,3 +254,118 @@ def test_un_second_geste_pendant_l_attente_n_ajoute_pas_d_ordre(client, dossier,
 
 def test_pre_remplir_une_candidature_sans_dossier_est_refuse(client):
     assert client.post("/api/candidatures/Inconnue_2026-12-01/pre-remplissage").status_code == 404
+
+
+CHAMPS_DE_LA_PAGE = [
+    {"index": 0, "sorte": "texte", "identifiant": "first_name", "libelle": "First Name"},
+    {"index": 1, "sorte": "texte", "identifiant": "last_name", "libelle": "Last Name"},
+    {"index": 2, "sorte": "fichier", "identifiant": "resume", "libelle": "Resume/CV"},
+    {
+        "index": 3,
+        "sorte": "choix",
+        "identifiant": "country",
+        "libelle": "Country",
+        "obligatoire": True,
+    },
+]
+
+
+def _champs(**remplis: bool) -> list[dict]:
+    return [{**c, "rempli": remplis.get(c["identifiant"], False)} for c in CHAMPS_DE_LA_PAGE]
+
+
+def test_l_extension_recoit_le_plan_puis_l_app_note_le_bilan_sans_le_pilote(
+    client, dossier, file_de_travaux, tmp_path
+):
+    candidature = tmp_path / "depot" / "clone" / "Candidatures" / dossier
+    (candidature / "CV Camille Persona.pdf").write_bytes(b"%PDF-1.4\n")
+    chemin = f"/api/candidatures/{dossier}/pre-remplissage"
+    avant = _champs(last_name=True)
+    cadre = {"page": "https://pixelia.example/postuler", "cadre": URL, "avant": avant}
+
+    plan = client.post(f"{chemin}/fichiers", json=cadre)
+
+    assert plan.status_code == 200, plan.text
+    assert plan.json()["fichiers"] == [
+        {"index": 2, "cle": "resume", "document": "cv", "nom": "CV Camille Persona.pdf"}
+    ]
+    assert plan.json()["attente"] > 0
+
+    # L'analyse du CV a rempli le prénom : la valeur du Dossier passe après. Le nom, saisi par
+    # l'utilisateur, n'est pas touché.
+    champs = _champs(first_name=True, last_name=True, resume=True)
+    consignes = client.post(f"{chemin}/consignes", json={**cadre, "champs": champs})
+
+    assert consignes.status_code == 200, consignes.text
+    prenom = client.get(f"/api/candidatures/{dossier}/formulaire").json()["champs_usuels"]["prenom"]
+    assert consignes.json() == [
+        {"index": 0, "cle": "first_name", "valeur": prenom, "etat": "rempli"}
+    ]
+    assert _pre_remplissage(client, dossier) is None
+
+    bilan = client.post(
+        f"{chemin}/bilan",
+        json={
+            **cadre,
+            "apres": champs,
+            "fichiers": plan.json()["fichiers"],
+            "consignes": consignes.json(),
+            "repli": "Onglet actif rempli : l'onglet de cette Candidature est fermé.",
+        },
+    )
+
+    assert bilan.status_code == 200, bilan.text
+    etat = _pre_remplissage(client, dossier)
+    assert bilan.json() == etat
+    assert (etat["etat"], etat["url"], etat["ats"], etat["repli"]) == (
+        "fait",
+        "https://pixelia.example/postuler",
+        "greenhouse",
+        "Onglet actif rempli : l'onglet de cette Candidature est fermé.",
+    )
+    assert [(c["index"], c["etat"]) for c in etat["champs"]] == [
+        (0, "rempli"),
+        (1, "deja_saisi"),
+        (2, "rempli"),
+        (3, "obligatoire_non_rempli"),
+    ]
+    assert file_de_travaux.jobs == {}
+
+
+@pytest.mark.parametrize(
+    ("page", "cadre", "message"),
+    [
+        (
+            "https://www.linkedin.com/jobs/view/4000000001/",
+            URL,
+            "Pas de pré-remplissage sur LinkedIn",
+        ),
+        ("https://jobs.lever.co/pixelia/1", None, "Le pré-remplissage ne connaît pas encore"),
+    ],
+)
+def test_aucun_plan_pour_l_extension_hors_de_la_liste_blanche(
+    client, dossier, page, cadre, message
+):
+    corps = {"page": page, "cadre": cadre or page, "avant": _champs()}
+    suites = {
+        "fichiers": {},
+        "consignes": {"champs": _champs()},
+        "bilan": {"apres": _champs(), "fichiers": [], "consignes": []},
+    }
+
+    for etape, suite in suites.items():
+        reponse = client.post(
+            f"/api/candidatures/{dossier}/pre-remplissage/{etape}", json={**corps, **suite}
+        )
+        assert reponse.status_code == 409, etape
+        assert reponse.json()["detail"].startswith(message)
+    assert _pre_remplissage(client, dossier) is None
+
+
+def test_aucun_plan_pour_l_extension_sans_dossier(client):
+    reponse = client.post(
+        "/api/candidatures/Inconnue_2026-12-01/pre-remplissage/fichiers",
+        json={"page": URL, "cadre": URL, "avant": []},
+    )
+
+    assert reponse.status_code == 404

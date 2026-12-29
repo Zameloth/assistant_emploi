@@ -50,14 +50,36 @@ export async function lireOffre(tabId: number): Promise<OffreLue> {
   return offre;
 }
 
+/** Les cadres accessibles, le principal d'abord, et les hôtes de ceux qui manquent : de quoi
+ * trouver celui du formulaire à pré-remplir (#127), sans rien y écrire. */
+export async function lireCadres(tabId: number): Promise<{
+  cadres: [CadreTrouve, ...CadreTrouve[]];
+  ignores: string[];
+}> {
+  const [principal, ...iframes] = await executerParCadre<Cadre>(tabId, "/lecture.js");
+  const trouve = ({ frameId, lu }: Lu<Cadre>) => ({ frameId, url: lu.url });
+  return {
+    cadres: [trouve(principal), ...iframes.map(trouve)],
+    ignores: cadresIgnores([principal.lu, ...iframes.map(({ lu }) => lu)]),
+  };
+}
+
+type CadreTrouve = { frameId: number; url: string };
+type Lu<T> = { frameId: number; lu: T };
+
+async function executer<T>(...args: Parameters<typeof executerParCadre>): Promise<[T, ...T[]]> {
+  const [principal, ...iframes] = await executerParCadre<T>(...args);
+  return [principal.lu, ...iframes.map(({ lu }) => lu)];
+}
+
 /** Le résultat de `fichier` dans chaque cadre accessible, le principal d'abord. Sans accès à la page
  * principale, Chrome échoue en bloc et Firefox rend les seules iframes autorisées : les deux sont
  * une erreur (ADR 0006). */
-async function executer<T>(
+async function executerParCadre<T>(
   tabId: number,
   fichier: "/lecture.js" | "/instantane.js" | "/offre.js",
   { allFrames } = { allFrames: true },
-): Promise<[T, ...T[]]> {
+): Promise<[Lu<T>, ...Lu<T>[]]> {
   const resultats = await browser.scripting
     .executeScript({
       target: { tabId, allFrames },
@@ -70,11 +92,12 @@ async function executer<T>(
       return [];
     });
   // Un cadre détaché ou en erreur n'a pas de résultat.
-  const lus = resultats.filter(({ result }) => result != null);
+  const lus = resultats
+    .filter(({ result }) => result != null)
+    .map(({ frameId, result }) => ({ frameId, lu: result as T }));
   const principal = lus.find(({ frameId }) => frameId === 0);
   if (principal === undefined) throw new Error(SANS_ACCES);
-  const iframes = lus.filter((lu) => lu !== principal);
-  return [principal.result as T, ...iframes.map(({ result }) => result as T)];
+  return [principal, ...lus.filter((lu) => lu !== principal)];
 }
 
 /** Le navigateur omet sans erreur les iframes inaccessibles : on compare celles que la page déclare

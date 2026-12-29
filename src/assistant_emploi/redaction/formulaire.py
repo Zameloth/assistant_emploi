@@ -14,6 +14,7 @@ est la vue complète, `ajouter_questions` l'entrée unique de la liste.
 
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime
+from pathlib import PurePosixPath
 from typing import Annotated, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, computed_field
@@ -23,15 +24,22 @@ from sqlalchemy.orm import Session
 from assistant_emploi.collecte.ats.port import Ats, QuestionAts
 from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.collecte.service import en_utc
+from assistant_emploi.depot.compilation import DocumentCompile
 from assistant_emploi.depot.fichiers import Attentes, Coordonnees, ReponseEnregistree
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.navigateur.chemins import chemin_dans_le_navigateur
 from assistant_emploi.navigateur.port import PageLue
 from assistant_emploi.navigateur.pre_remplissage import (
+    ChampDuFormulaire,
     ChampPreRempli,
+    Consigne,
     PreRemplissage,
     ReponseAPlacer,
     ValeursDuDossier,
+    adaptateur_du_cadre,
+    bilan_final,
+    fichiers_a_joindre,
+    textes_a_saisir,
 )
 from assistant_emploi.redaction.champs_usuels import ChampsUsuels, champs_usuels
 from assistant_emploi.redaction.lettre_texte import lettre_en_texte
@@ -168,9 +176,58 @@ class PageDeLExtension(BaseModel):
     """Les hôtes des iframes visibles qu'elle n'a pas pu lire."""
 
 
+class CadreARemplir(BaseModel):
+    """Le cadre du formulaire que l'extension pré-remplit (#127), et ses champs à l'ordre."""
+
+    model_config = ConfigDict(frozen=True)
+
+    page: str
+    """L'URL de l'onglet."""
+    cadre: str
+    """L'URL du cadre du formulaire : la page elle-même, ou l'une de ses iframes."""
+    avant: list[ChampDuFormulaire]
+
+
+class FichierAJoindre(BaseModel):
+    """Un PDF du Dossier que l'extension pose dans un champ, à prendre sur la route du PDF de la
+    vue Envoi."""
+
+    model_config = ConfigDict(frozen=True)
+
+    index: int
+    cle: str
+    document: DocumentCompile
+    nom: str
+
+
+class PlanDesFichiers(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    fichiers: list[FichierAJoindre]
+    attente: float
+    """Les secondes à laisser à la page après les fichiers (l'analyse du CV), avant les textes."""
+
+
+class CadreAvecFichiers(CadreARemplir):
+    champs: list[ChampDuFormulaire]
+    """L'inventaire une fois les fichiers joints."""
+
+
+class CadreRempli(CadreARemplir):
+    """Ce que l'extension a fait du plan, d'où l'app tire le bilan."""
+
+    apres: list[ChampDuFormulaire]
+    """L'inventaire final."""
+    fichiers: list[FichierAJoindre]
+    consignes: list[Consigne]
+    repli: str | None = None
+    """Pourquoi c'est l'onglet actif qui a été rempli, comme dans `EtatDuPreRemplissage`."""
+
+
 class EtatDuPreRemplissage(BaseModel):
     """Le dernier « Pré-remplir » (#95) : l'ordre part au `pilote` (`demande`), puis le worker
-    enregistre l'état de chaque champ (`fait`), ou le pré-remplissage échoue (`echec`)."""
+    enregistre l'état de chaque champ (`fait`), ou le pré-remplissage échoue (`echec`). Par
+    l'extension (#127), seul le bilan est noté (`fait`) : un échec est montré sur le moment."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -790,6 +847,66 @@ def _valeurs_du_dossier(session: Session, depot: Depot, ligne: DossierEnBase) ->
         cv=pdfs.get("cv"),
         lettre=pdfs.get("lettre"),
     )
+
+
+def plan_des_fichiers(
+    session: Session, depot: Depot, dossier: str, cadre: CadreARemplir
+) -> PlanDesFichiers:
+    """Les PDF que l'extension joint d'abord. Lève `DossierInconnu`, `FormulaireClos`,
+    `PreRemplissageRefuse`, `AtsInconnu`, ou les erreurs de lecture du Dépôt."""
+    adaptateur = adaptateur_du_cadre(cadre.page, cadre.cadre)
+    valeurs = _valeurs_a_placer(session, depot, dossier)
+    return PlanDesFichiers(
+        fichiers=[
+            FichierAJoindre(
+                index=f.index,
+                cle=f.cle,
+                document="cv" if f.chemin == valeurs.cv else "lettre",
+                nom=PurePosixPath(f.chemin).name,
+            )
+            for f in fichiers_a_joindre(adaptateur, cadre.avant, valeurs)
+        ],
+        attente=adaptateur.attente_apres_fichiers,
+    )
+
+
+def plan_des_textes(
+    session: Session, depot: Depot, dossier: str, cadre: CadreAvecFichiers
+) -> list[Consigne]:
+    """Les textes que l'extension saisit ensuite. Lève comme `plan_des_fichiers`."""
+    adaptateur = adaptateur_du_cadre(cadre.page, cadre.cadre)
+    valeurs = _valeurs_a_placer(session, depot, dossier)
+    return textes_a_saisir(adaptateur, cadre.avant, cadre.champs, valeurs)
+
+
+def _valeurs_a_placer(session: Session, depot: Depot, dossier: str) -> ValeursDuDossier:
+    ligne = _dossier(session, dossier)
+    verifier_ouvert(depot, dossier)
+    return _valeurs_du_dossier(session, depot, ligne)
+
+
+def noter_bilan_de_l_extension(
+    session: Session, dossier: str, rempli: CadreRempli, *, moment: datetime
+) -> EtatDuPreRemplissage:
+    """Le bilan du formulaire que l'extension vient de remplir, noté comme celui du `pilote`. Même
+    après l'Issue : la page, elle, est déjà remplie. Lève `DossierInconnu`,
+    `PreRemplissageRefuse`, `AtsInconnu`."""
+    adaptateur = adaptateur_du_cadre(rempli.page, rempli.cadre)
+    ligne = _dossier(session, dossier)
+    quand = moment.astimezone(UTC)
+    etat = EtatDuPreRemplissage(
+        etat="fait",
+        demande_le=quand,
+        termine_le=quand,
+        url=rempli.page,
+        ats=adaptateur.nom,
+        champs=bilan_final(
+            rempli.avant, rempli.apres, consignes=rempli.consignes, fichiers=rempli.fichiers
+        ),
+        repli=rempli.repli,
+    )
+    ligne.pre_remplissage = etat.model_dump(mode="json")
+    return etat
 
 
 def enregistrer_pre_remplissage(

@@ -463,3 +463,206 @@ describe("« Lire cette Offre »", () => {
     });
   });
 });
+
+describe("« Pré-remplir »", () => {
+  const CHAMPS = [{ index: 0, identifiant: "first_name" }];
+  const INTEGRE = "https://job-boards.greenhouse.io/embed/job_app?for=pixelia";
+
+  /** Les cadres de la page, et ce que le script de remplissage y répond. */
+  function installer(...cadres: ReturnType<typeof cadreLu>[]) {
+    executeScript.mockImplementation(async ({ files, args }) => {
+      if (files?.[0] === "/lecture.js")
+        return cadres.map((result, frameId) => ({ frameId, result }));
+      if (files) return [{ frameId: 0, result: true }];
+      return [{ frameId: 0, result: { rendu: args[0] === "inventorier" ? CHAMPS : null } }];
+    });
+  }
+  /** Les fichiers injectés, avec le cadre visé. */
+  const injectes = () =>
+    executeScript.mock.calls.flatMap(([{ files, target }]) => (files ? [[files[0], target]] : []));
+  /** Les fonctions du script de remplissage appelées, dans l'ordre. */
+  const appels = () => executeScript.mock.calls.flatMap(([{ args }]) => (args ? [args] : []));
+  const deType = (recus: [unknown, string][], type: string) =>
+    recus.map(([m]) => m as { type: string }).filter((m) => m.type === type);
+
+  async function inventorier(url = URL_PIXELIA) {
+    const { recus, dire } = await ouvrirPanneau();
+    dire({ type: "ouvrir", dossier: PIXELIA, url });
+    dire({ type: "inventorier", dossier: PIXELIA });
+    await vi.waitFor(() => expect(deType(recus, "inventaire")).toHaveLength(1));
+    return { recus, dire, inventaire: deType(recus, "inventaire")[0] };
+  }
+
+  it("inventorie le formulaire d'un ATS de la liste blanche, dans son seul cadre", async () => {
+    installer(cadreLu(URL_PIXELIA), cadreLu("https://a.example/f"));
+
+    expect((await inventorier()).inventaire).toEqual({
+      type: "inventaire",
+      dossier: PIXELIA,
+      erreur: null,
+      inventaire: { page: URL_PIXELIA, cadre: URL_PIXELIA, champs: CHAMPS, repli: null },
+    });
+    const tabId = onglets.id(URL_PIXELIA);
+    expect(injectes()).toEqual([
+      ["/lecture.js", { tabId, allFrames: true }],
+      ["/remplissage.js", { tabId, frameIds: [0] }],
+    ]);
+    // Les saisies de l'utilisateur sont retenues avant que l'analyse du CV ne les écrase.
+    expect(appels()).toEqual([
+      ["inventorier", []],
+      ["memoriser", []],
+    ]);
+  });
+
+  it("remplit le formulaire intégré à un site carrière, pas la page", async () => {
+    installer(cadreLu(URL_EMBRUN, [visible(INTEGRE)]), cadreLu(INTEGRE));
+
+    expect((await inventorier(URL_EMBRUN)).inventaire).toMatchObject({
+      inventaire: { page: URL_EMBRUN, cadre: INTEGRE },
+    });
+    expect(injectes()[1]).toEqual([
+      "/remplissage.js",
+      { tabId: onglets.id(URL_EMBRUN), frameIds: [1] },
+    ]);
+  });
+
+  it.each([
+    ["https://www.linkedin.com/jobs/view/4000000001/apply/", "LinkedIn"],
+    ["https://fr.indeed.com/viewjob?jk=abc", "Indeed"],
+    ["https://www.hellowork.com/fr-fr/emplois/1.html", "HelloWork"],
+    ["https://jobs.lever.co/pixelia/1/apply", "Greenhouse"],
+    ["https://boards.greenhouse.io.exemple.test/pixelia", "Greenhouse"],
+    ["http://boards.greenhouse.io/pixelia/jobs/4000001", "Greenhouse"],
+  ])("n'injecte aucun script d'écriture sur %s", async (url, cite) => {
+    installer(cadreLu(url));
+    const { recus, dire, inventaire } = await inventorier(url);
+
+    expect(inventaire).toMatchObject({
+      erreur: expect.stringMatching(new RegExp(`${cite}.*vue Envoi`)),
+      inventaire: null,
+    });
+    dire({
+      type: "remplir",
+      dossier: PIXELIA,
+      plan: { fichiers: [], attente: 0, consignes: [{ index: 0, valeur: "Camille" }] },
+    });
+    await vi.waitFor(() => expect(deType(recus, "remplissage")).toHaveLength(1));
+    expect(deType(recus, "remplissage")[0]).toMatchObject({
+      erreur: expect.any(String),
+      champs: null,
+    });
+    dire({ type: "marquer", dossier: PIXELIA, etats: [{ index: 0, etat: "rempli" }] });
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(injectes().map(([fichier]) => fichier)).toEqual(["/lecture.js"]);
+    expect(appels()).toEqual([]);
+  });
+
+  it("n'écrit pas non plus dans un formulaire Greenhouse que LinkedIn intégrerait", async () => {
+    const linkedin = "https://www.linkedin.com/jobs/view/4000000001/";
+    installer(cadreLu(linkedin, [visible(INTEGRE)]), cadreLu(INTEGRE));
+
+    expect((await inventorier(linkedin)).inventaire).toMatchObject({
+      erreur: expect.stringContaining("LinkedIn"),
+    });
+    expect(injectes()).toHaveLength(1);
+  });
+
+  it("un formulaire intégré illisible renvoie aux réglages de l'extension", async () => {
+    installer(cadreLu(URL_EMBRUN, [visible(INTEGRE)]));
+
+    expect((await inventorier(URL_EMBRUN)).inventaire).toMatchObject({
+      erreur: expect.stringContaining("réglages de l'extension"),
+    });
+  });
+
+  it("joint les fichiers, attend leur analyse, rétablit les saisies, puis saisit", async () => {
+    installer(cadreLu(URL_PIXELIA));
+    const { recus, dire } = await inventorier();
+    executeScript.mockClear();
+
+    dire({
+      type: "remplir",
+      dossier: PIXELIA,
+      plan: {
+        fichiers: [{ index: 4, nom: "CV.pdf", contenu: "JVBERg==" }],
+        attente: 0.05,
+        consignes: [{ index: 0, valeur: "Camille" }],
+      },
+    });
+
+    await vi.waitFor(() => expect(appels()).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(appels()).toEqual([["joindre", [4, "CV.pdf", "JVBERg=="]]]);
+    await vi.waitFor(() =>
+      expect(deType(recus, "remplissage")).toEqual([
+        { type: "remplissage", dossier: PIXELIA, erreur: null, champs: CHAMPS },
+      ]),
+    );
+    expect(appels().slice(1)).toEqual([
+      ["restaurer", []],
+      ["remplir", [0, "Camille"]],
+      ["inventorier", []],
+    ]);
+
+    dire({ type: "marquer", dossier: PIXELIA, etats: [{ index: 0, etat: "rempli" }] });
+    await vi.waitFor(() =>
+      expect(appels().at(-1)).toEqual(["marquer", [[{ index: 0, etat: "rempli" }]]]),
+    );
+  });
+
+  it("une page rechargée entre deux étapes n'est pas remplie, et le panneau le dit", async () => {
+    installer(cadreLu(URL_PIXELIA));
+    const { recus, dire } = await inventorier();
+    executeScript.mockResolvedValue([{ frameId: 0, result: null }]);
+
+    dire({
+      type: "remplir",
+      dossier: PIXELIA,
+      plan: { fichiers: [], attente: 0, consignes: [] },
+    });
+
+    await vi.waitFor(() =>
+      expect(deType(recus, "remplissage")).toEqual([
+        {
+          type: "remplissage",
+          dossier: PIXELIA,
+          erreur: expect.stringContaining("recommencez"),
+          champs: null,
+        },
+      ]),
+    );
+  });
+
+  it("signale que c'est l'onglet actif qui est rempli", async () => {
+    await onglets.ouvrirALaMain(URL_PIXELIA);
+    installer(cadreLu(URL_PIXELIA));
+    const { recus, dire } = await ouvrirPanneau();
+    dire({ type: "inventorier", dossier: PIXELIA });
+
+    await vi.waitFor(() =>
+      expect(deType(recus, "inventaire")[0]).toMatchObject({
+        inventaire: {
+          repli: "Onglet actif rempli : aucun onglet n'a été ouvert pour cette Candidature.",
+        },
+      }),
+    );
+  });
+
+  it.each([
+    { type: "remplir", dossier: PIXELIA },
+    { type: "remplir", dossier: PIXELIA, plan: { fichiers: [{}], attente: 0, consignes: [] } },
+    { type: "remplir", dossier: PIXELIA, plan: { fichiers: [], attente: "1", consignes: [] } },
+    { type: "marquer", dossier: PIXELIA, etats: [{ index: "0" }] },
+  ])("ignore un ordre mal formé (%j)", async (ordre) => {
+    installer(cadreLu(URL_PIXELIA));
+    const { recus, dire } = await inventorier();
+    const avant = appels().length;
+
+    dire(ordre);
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(deType(recus, "remplissage")).toEqual([]);
+    expect(appels()).toHaveLength(avant);
+  });
+});

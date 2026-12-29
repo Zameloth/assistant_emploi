@@ -23,12 +23,26 @@ type Instantane = {
   cadres_ignores: string[];
 };
 
+type Champ = components["schemas"]["ChampDuFormulaire"];
+/** Le formulaire de l'onglet : l'adresse de la page, celle du cadre du formulaire, ses champs. */
+type Inventaire = { page: string; cadre: string; champs: Champ[]; repli: string | null };
+/** Ce que l'extension applique dans le formulaire ; `contenu` : le PDF en base64. */
+type Plan = {
+  fichiers: { index: number; nom: string; contenu: string }[];
+  attente: number;
+  consignes: { index: number; valeur: string }[];
+};
+type EtatDeChamp = Pick<components["schemas"]["ChampPreRempli"], "index" | "etat">;
+
 type MessageDeLaSpa =
   | { type: "pret" }
   | { type: "ouvrir"; dossier: string; url: string }
   | { type: "fermer"; dossier: string }
   | { type: "lire"; dossier: string }
   | { type: "enregistrer"; dossier: string }
+  | { type: "inventorier"; dossier: string }
+  | { type: "remplir"; dossier: string; plan: Plan }
+  | { type: "marquer"; dossier: string; etats: EtatDeChamp[] }
   | { type: "lire_offre"; url: string };
 
 type MessageDuPanneau =
@@ -37,6 +51,8 @@ type MessageDuPanneau =
   | { type: "ouverture"; dossier: string; erreur: string | null }
   | { type: "lecture"; dossier: string; erreur: string | null; lecture: Lecture | null }
   | { type: "instantane"; dossier: string; erreur: string | null; instantane: Instantane | null }
+  | { type: "inventaire"; dossier: string; erreur: string | null; inventaire: Inventaire | null }
+  | { type: "remplissage"; dossier: string; erreur: string | null; champs: Champ[] | null }
   | { type: "offre_lue"; url: string; erreur: string | null; offre: OffreLue | null };
 
 type Reponse = Exclude<MessageDuPanneau, { type: "onglet" | "page" }>;
@@ -60,6 +76,13 @@ export type Pont = {
   lire(dossier: string): Promise<Lecture>;
   /** Le DOM de chaque cadre du même onglet. */
   enregistrer(dossier: string): Promise<Instantane>;
+  /** Les champs du formulaire à pré-remplir, dans le même onglet ; rejette hors de la liste blanche
+   * de l'extension (#127). */
+  inventorier(dossier: string): Promise<Inventaire>;
+  /** Applique un plan au formulaire inventorié ; rend ses champs après. */
+  remplir(dossier: string, plan: Plan): Promise<Champ[]>;
+  /** Entoure chaque champ du formulaire selon son état. */
+  marquer(dossier: string, etats: EtatDeChamp[]): void;
   /** Lit l'Offre de l'onglet affiché, s'il est encore à `url` (#128). */
   lireOffre(url: string): Promise<OffreLue>;
 };
@@ -152,6 +175,11 @@ export function AvecPont({ children }: { children: ReactNode }) {
       lire: async (dossier) => (await demander({ type: "lire", dossier }, "lecture")).lecture!,
       enregistrer: async (dossier) =>
         (await demander({ type: "enregistrer", dossier }, "instantane")).instantane!,
+      inventorier: async (dossier) =>
+        (await demander({ type: "inventorier", dossier }, "inventaire")).inventaire!,
+      remplir: async (dossier, plan) =>
+        (await demander({ type: "remplir", dossier, plan }, "remplissage")).champs!,
+      marquer: (dossier, etats) => envoyer({ type: "marquer", dossier, etats }, origine),
       lireOffre: async (url) => (await demander({ type: "lire_offre", url }, "offre_lue")).offre!,
     };
   }, [origine]);

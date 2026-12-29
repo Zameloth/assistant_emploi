@@ -12,7 +12,15 @@ from sqlalchemy.orm import Session
 from assistant_emploi.db import get_session
 from assistant_emploi.depot.port import Depot
 from assistant_emploi.horloge import Horloge
+from assistant_emploi.navigateur.pre_remplissage import (
+    AtsInconnu,
+    Consigne,
+    PreRemplissageRefuse,
+)
 from assistant_emploi.redaction.formulaire import (
+    CadreARemplir,
+    CadreAvecFichiers,
+    CadreRempli,
     DossierInconnu,
     EtatDuPreRemplissage,
     Formulaire,
@@ -23,6 +31,7 @@ from assistant_emploi.redaction.formulaire import (
     LimiteModifiee,
     NouvelleQuestion,
     PageDeLExtension,
+    PlanDesFichiers,
     PretentionsModifiees,
     QuestionEnDouble,
     QuestionInconnue,
@@ -38,7 +47,10 @@ from assistant_emploi.redaction.formulaire import (
     lire_formulaire,
     modifier_limite,
     modifier_pretentions,
+    noter_bilan_de_l_extension,
     onglet_de_la_candidature,
+    plan_des_fichiers,
+    plan_des_textes,
     regenerer,
     retirer_question,
     retoucher_reponse,
@@ -64,6 +76,8 @@ _STATUTS: dict[type[Exception], int] = {
     SignalementInconnu: 404,
     FormulaireClos: 409,
     ReponseRefusee: 409,
+    PreRemplissageRefuse: 409,
+    AtsInconnu: 409,
     **STATUTS_DU_DEPOT,
 }
 _ERREURS = (
@@ -73,6 +87,8 @@ _ERREURS = (
     SignalementInconnu,
     FormulaireClos,
     ReponseRefusee,
+    PreRemplissageRefuse,
+    AtsInconnu,
     *ERREURS_DU_DEPOT,
 )
 
@@ -199,6 +215,56 @@ async def pre_remplir(
     await mettre_en_file_pre_remplissage(
         job_queue, dossier, valeurs.model_dump(mode="json"), onglet
     )
+    return etat
+
+
+@router.post("/candidatures/{dossier}/pre-remplissage/fichiers")
+async def fichiers_pour_l_extension(
+    dossier: str,
+    body: CadreARemplir,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+) -> PlanDesFichiers:
+    """« Pré-remplir » par l'extension (#127), première étape : les PDF à joindre, d'après les
+    champs qu'elle a inventoriés. Refusé (409) après l'Issue, sur LinkedIn, Indeed et HelloWork,
+    et pour un ATS inconnu."""
+    try:
+        return await run_in_threadpool(plan_des_fichiers, session, depot, dossier, body)
+    except _ERREURS as erreur:
+        raise erreur_http(erreur, _STATUTS) from erreur
+
+
+@router.post("/candidatures/{dossier}/pre-remplissage/consignes")
+async def consignes_pour_l_extension(
+    dossier: str,
+    body: CadreAvecFichiers,
+    session: Annotated[Session, Depends(get_session)],
+    depot: Annotated[Depot, Depends(get_depot)],
+) -> list[Consigne]:
+    """Deuxième étape : les textes à saisir, une fois les PDF joints."""
+    try:
+        return await run_in_threadpool(plan_des_textes, session, depot, dossier, body)
+    except _ERREURS as erreur:
+        raise erreur_http(erreur, _STATUTS) from erreur
+
+
+@router.post("/candidatures/{dossier}/pre-remplissage/bilan")
+async def bilan_de_l_extension(
+    dossier: str,
+    body: CadreRempli,
+    session: Annotated[Session, Depends(get_session)],
+    horloge: Annotated[Horloge, Depends(get_horloge)],
+) -> EtatDuPreRemplissage:
+    """Dernière étape : l'état de chaque champ, noté dans `pre_remplissage` du formulaire comme
+    après le `pilote`, et que l'extension montre dans la page."""
+    try:
+        etat = await run_in_threadpool(
+            lambda: noter_bilan_de_l_extension(session, dossier, body, moment=horloge.maintenant())
+        )
+    except _ERREURS as erreur:
+        session.rollback()
+        raise erreur_http(erreur, _STATUTS) from erreur
+    session.commit()
     return etat
 
 

@@ -34,8 +34,12 @@ export type OngletALire = {
 };
 
 /** L'onglet de la Candidature, affiché ou non ; à défaut l'onglet actif de la fenêtre du panneau
- * (#118). Rejette s'il n'affiche pas de page web. */
-export async function ongletALire(dossier: string): Promise<OngletALire> {
+ * (#118). `geste` : ce qu'on y fait, pour la raison du repli. Rejette s'il n'affiche pas de page
+ * web. */
+export async function ongletALire(
+  dossier: string,
+  geste: "lu" | "rempli" = "lu",
+): Promise<OngletALire> {
   const lie = await ongletDe(dossier);
   const sien = lie === undefined ? null : await browser.tabs.get(lie).catch(() => null);
   const onglet = sien ?? (await ongletActif()) ?? null;
@@ -49,7 +53,7 @@ export async function ongletALire(dossier: string): Promise<OngletALire> {
     lie === undefined
       ? "aucun onglet n'a été ouvert pour cette Candidature"
       : "l'onglet de cette Candidature est fermé";
-  return { id: onglet.id, repli: `Onglet actif lu : ${raison}.` };
+  return { id: onglet.id, repli: `Onglet actif ${geste} : ${raison}.` };
 }
 
 /** L'adresse de l'onglet affiché dans la fenêtre du panneau ; `null` si ce n'est pas une page

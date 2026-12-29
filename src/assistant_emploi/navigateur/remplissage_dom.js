@@ -1,11 +1,12 @@
-// « Pré-remplir » (#95) : le corps d'une fonction, précédé de dom_commun.js, évalué par le
-// `pilote` dans un monde isolé du cadre du formulaire. Il y installe `globalThis.__ae`, que le
-// pilote appelle ensuite dans le même monde : inventaire des champs, saisie, contours.
+// « Pré-remplir » (#95) : le corps d'une fonction, précédé de dom_commun.js, évalué dans un monde
+// isolé du cadre du formulaire par le `pilote`, ou par l'extension (#127), sur sa liste blanche
+// seulement. Il y installe `globalThis.__ae`, qu'ils appellent ensuite dans le même monde :
+// inventaire des champs, saisie, contours.
 //
 // Jamais de soumission : aucun click(), submit(), requestSubmit(), focus() ni touche simulée ;
 // aucun bouton ni lien n'est inventorié. Une saisie pose la valeur puis émet `input` et
 // `change`, comme une frappe, pour que l'application de la page la retienne. Les fichiers sont
-// joints par le pilote (`DOM.setFileInputFiles`), pas ici.
+// joints par le pilote (`DOM.setFileInputFiles`), ou ici pour l'extension (`joindre`).
   const TEXTES = new Set(["text", "email", "tel", "url", "number", "search"]);
   const EXCLUS = new Set(["hidden", "submit", "button", "image", "reset"]);
   const COULEURS = {
@@ -16,6 +17,9 @@
   };
 
   let champs = [];
+  // Les fichiers posés par `joindre` : leur champ, sa description et leur nom. Gardés d'un
+  // pré-remplissage à l'autre de la même page.
+  const joints = globalThis.__ae?.joints ?? [];
   const memoire = new Map();
 
   const sorte = (el) => {
@@ -85,7 +89,19 @@
   }, true);
 
   const cle = (el, index) => el.id || el.getAttribute("name") || `#${index}`;
+  const cleDe = ({ identifiant, nom, index }) => identifiant || nom || `#${index}`;
   const nomme = (el) => Boolean(el.id || el.getAttribute("name"));
+
+  const decrire = (el, index, genre) => ({
+    index,
+    sorte: genre,
+    identifiant: el.id || null,
+    nom: el.getAttribute("name"),
+    libelle: libelleDe(el, genre),
+    obligatoire: obligatoire(el, genre),
+    rempli: rempli(el, genre),
+    touche: touches.has(el),
+  });
 
   const inventorier = () => {
     champs = [];
@@ -102,22 +118,24 @@
           if (genre && montre && !el.readOnly && !doublon) {
             const index = champs.length;
             champs.push(el);
-            descriptions.push({
-              index,
-              sorte: genre,
-              identifiant: el.id || null,
-              nom: el.getAttribute("name"),
-              libelle: libelleDe(el, genre),
-              obligatoire: obligatoire(el, genre),
-              rempli: rempli(el, genre),
-              touche: touches.has(el),
-            });
+            descriptions.push(decrire(el, index, genre));
           }
         }
         if (el.shadowRoot) parcourir(el.shadowRoot);
       }
     };
     parcourir(document);
+    // Greenhouse et Workday retirent le champ d'un fichier une fois posé (ADR 0006) : il est retenu
+    // si la page affiche son nom, et le groupe où elle l'affiche tient lieu de champ.
+    for (const { el, description, nom } of joints) {
+      if (el.isConnected || descriptions.some((d) => cleDe(d) === cleDe(description))) continue;
+      const affichage = [...document.body.querySelectorAll("*")].findLast(
+        (candidat) => candidat.textContent.includes(nom) && visible(candidat),
+      );
+      const index = champs.length;
+      champs.push(affichage ? groupe(affichage) || affichage : el);
+      descriptions.push({ ...description, index, rempli: Boolean(affichage) });
+    }
     return descriptions;
   };
 
@@ -164,12 +182,30 @@
     return true;
   };
 
+  // Pose un PDF, donné en base64, comme après le sélecteur de fichiers.
+  const joindre = (index, nom, contenu) => {
+    const el = champs[index];
+    if (!el || !el.isConnected || sorte(el) !== "fichier") return false;
+    if (rempli(el, "fichier")) {
+      touches.add(el); // joint par l'utilisateur depuis l'inventaire
+      return false;
+    }
+    const octets = Uint8Array.from(atob(contenu), (c) => c.charCodeAt(0));
+    const transfert = new DataTransfer();
+    joints.push({ el, nom, description: decrire(el, index, "fichier") });
+    transfert.items.add(new File([octets], nom, { type: "application/pdf" }));
+    el.files = transfert.files;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  };
+
   const marquer = (etats) => {
     for (const { index, etat } of etats) {
       const el = champs[index];
       if (!el) continue;
       const genre = sorte(el);
-      const cible = genre === "fichier" ? (groupe(el) || el.parentElement) : el;
+      const cible = (genre === "fichier" && (groupe(el) || el.parentElement)) || el;
       cible.style.setProperty("outline", `3px solid ${COULEURS[etat]}`, "important");
       cible.style.setProperty("outline-offset", "2px", "important");
     }
@@ -181,6 +217,8 @@
     memoriser,
     restaurer,
     remplir,
+    joindre,
+    joints,
     marquer,
     element: (index) => champs[index],
   };

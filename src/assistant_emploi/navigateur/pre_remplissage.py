@@ -1,6 +1,8 @@
 """Le pré-remplissage (#95) : quel adaptateur pour l'ATS de la page, et quelles valeurs du
-Dossier de candidature vont dans quels champs. Pur : le `pilote` inventorie les champs de la
-page (`remplissage_dom.js`), demande le plan à l'adaptateur, l'applique, puis fait le bilan.
+Dossier de candidature vont dans quels champs. Pur : le `pilote` ou l'extension (#127) inventorie
+les champs de la page (`remplissage_dom.js`), applique le plan de l'adaptateur
+(`fichiers_a_joindre`, puis `textes_a_saisir`), et l'app fait le bilan (`bilan_final`). Le `pilote`
+et l'extension passent par ces mêmes trois fonctions.
 
 Jamais de soumission : un adaptateur ne désigne que des champs à saisir ou des fichiers à
 joindre, jamais un bouton ni un lien.
@@ -8,7 +10,7 @@ joindre, jamais un bouton ni un lien.
 
 import re
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from difflib import SequenceMatcher
 from typing import Literal, Protocol
 from urllib.parse import urlsplit
@@ -50,7 +52,8 @@ class ReponseAPlacer(BaseModel):
 
 
 class ValeursDuDossier(BaseModel):
-    """Ce que l'ordre « Pré-remplir » emporte au `pilote`, qui ne lit ni la base ni le Dépôt :
+    """Ce que « Pré-remplir » place : l'app en tire le plan de l'extension (#127), et l'ordre
+    l'emporte au `pilote`, qui ne lit ni la base ni le Dépôt :
     champs usuels, Prétentions retenues, Réponses, et les PDF vus par le navigateur."""
 
     model_config = ConfigDict(frozen=True)
@@ -115,6 +118,13 @@ class Fichier(BaseModel):
     index: int
     cle: str
     chemin: str
+
+
+class FichierPrevu(Protocol):
+    """Ce que le bilan a besoin de savoir d'un fichier à joindre, d'où qu'il vienne."""
+
+    @property
+    def cle(self) -> str: ...
 
 
 class ChampPreRempli(BaseModel):
@@ -329,7 +339,7 @@ def bilan(
     *,
     deja_saisis: list[ChampDuFormulaire],
     consignes: list[Consigne],
-    fichiers: list[Fichier],
+    fichiers: Sequence[FichierPrevu],
 ) -> list[ChampPreRempli]:
     """L'état de chaque champ de l'inventaire final qui en a un : laissé tel que l'utilisateur
     l'avait saisi, rempli ou à vérifier d'après sa consigne (s'il a bien reçu sa valeur),
@@ -349,3 +359,50 @@ def bilan(
         if etat is not None:
             etats.append(ChampPreRempli(index=champ.index, libelle=champ.libelle, etat=etat))
     return etats
+
+
+def adaptateur_du_cadre(page: str, cadre: str) -> Adaptateur:
+    """L'adaptateur du cadre du formulaire. L'URL de la page est reconnue la première : un refus
+    vaut aussi pour un formulaire que LinkedIn, Indeed ou HelloWork intégrerait. Lève
+    `PreRemplissageRefuse` et `AtsInconnu`."""
+    reconnaitre_ats(page)
+    adaptateur = reconnaitre_ats(cadre)
+    if adaptateur is None:
+        raise AtsInconnu(MESSAGE_ATS_INCONNU)
+    return adaptateur
+
+
+def fichiers_a_joindre(
+    adaptateur: Adaptateur, avant: list[ChampDuFormulaire], valeurs: ValeursDuDossier
+) -> list[Fichier]:
+    """Les PDF à joindre, sauf là où il y en a déjà un ; `avant` : l'inventaire à l'ordre."""
+    return adaptateur.fichiers([c for c in avant if not c.rempli], valeurs)
+
+
+def textes_a_saisir(
+    adaptateur: Adaptateur,
+    avant: list[ChampDuFormulaire],
+    champs: list[ChampDuFormulaire],
+    valeurs: ValeursDuDossier,
+) -> list[Consigne]:
+    """Les textes à saisir dans `champs`, l'inventaire une fois les fichiers joints : ni là où
+    l'utilisateur avait saisi avant l'ordre, ni là où il a tapé depuis. Un champ rempli sans clé
+    sûre (ni id ni name) n'est jamais écrasé, faute de savoir qui l'a rempli."""
+    saisis = {c.cle for c in avant if c.rempli}
+    return adaptateur.consignes(
+        [c for c in champs if c.cle not in saisis and not c.touche and (c.nomme or not c.rempli)],
+        valeurs,
+    )
+
+
+def bilan_final(
+    avant: list[ChampDuFormulaire],
+    apres: list[ChampDuFormulaire],
+    *,
+    consignes: list[Consigne],
+    fichiers: Sequence[FichierPrevu],
+) -> list[ChampPreRempli]:
+    """Le `bilan` de l'inventaire final `apres` : ce que l'utilisateur a tapé pendant le
+    pré-remplissage compte comme déjà saisi."""
+    saisis = [*avant, *(c for c in apres if c.touche)]
+    return bilan(apres, deja_saisis=saisis, consignes=consignes, fichiers=fichiers)

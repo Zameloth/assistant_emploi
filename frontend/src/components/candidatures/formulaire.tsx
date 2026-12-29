@@ -6,6 +6,7 @@ import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { useNavigateur } from "@/lib/navigateur";
 import { type Pont, usePont } from "@/lib/pont";
+import { preRemplir as preRemplirParLExtension } from "@/lib/pre-remplir";
 import { cn } from "@/lib/utils";
 import { messageDErreur } from "./actions";
 import { ChecksDuRapport, LigneDeSignalement } from "./verification";
@@ -604,9 +605,10 @@ function ResumeDuPreRemplissage({ pre }: { pre: EtatDuPreRemplissage }) {
   );
 }
 
-/** « Pré-remplir » (#95) : le `pilote` remplit le formulaire de l'onglet de la Candidature (à
- * défaut, de l'onglet actif) avec le Dossier, sans jamais le soumettre ; chaque champ est
- * entouré dans la page selon son état. L'utilisateur relit et soumet lui-même. */
+/** « Pré-remplir » (#95) : remplit le formulaire de l'onglet de la Candidature (à défaut, de
+ * l'onglet actif) avec le Dossier, sans jamais le soumettre ; chaque champ est entouré dans la page
+ * selon son état. L'utilisateur relit et soumet lui-même. Dans le panneau de l'extension, c'est elle
+ * qui remplit (#127) ; ailleurs, le `pilote`. */
 export function PreRemplir({
   dossier,
   pre,
@@ -614,23 +616,32 @@ export function PreRemplir({
   dossier: string;
   pre: EtatDuPreRemplissage | null;
 }) {
-  const { action, erreur } = useAction(dossier, () =>
-    api.POST("/api/candidatures/{dossier}/pre-remplissage", {
-      params: { path: { dossier } },
-    }),
-  );
+  const pont = usePont();
+  const queryClient = useQueryClient();
+  const remplir = useMutation({
+    mutationFn: async () => {
+      if (pont !== null) return preRemplirParLExtension(pont, dossier);
+      const { response, error } = await api.POST("/api/candidatures/{dossier}/pre-remplissage", {
+        params: { path: { dossier } },
+      });
+      if (!response.ok) throw new Error(messageDErreur(response, error));
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["formulaire", dossier] }),
+  });
+  // Un ordre au `pilote` resté en attente ne retient pas l'extension.
+  const enAttente = pont === null && pre?.etat === "demande";
   return (
     <div role="group" aria-label="Pré-remplissage" className="mt-2 flex flex-col items-start gap-1">
       <button
         type="button"
         className={BOUTON}
-        disabled={action.isPending || pre?.etat === "demande"}
-        onClick={() => action.mutate(undefined)}
+        disabled={remplir.isPending || enAttente}
+        onClick={() => remplir.mutate()}
       >
         Pré-remplir
       </button>
       {pre && <ResumeDuPreRemplissage pre={pre} />}
-      <MessageDErreur message={erreur} />
+      <MessageDErreur message={remplir.error?.message ?? null} />
     </div>
   );
 }
@@ -671,17 +682,13 @@ export function QuestionsDeFormulaire({
   /** Montre « Pré-remplir » à côté de « Lire cette page » (la vue Envoi le met ailleurs). */
   preRemplir?: boolean;
 }) {
-  // « Pré-remplir » agit sur Neko, pas sur l'onglet du panneau de l'extension : il y arrive avec
-  // #127.
   const pont = usePont();
   return (
     <section aria-label="Questions de formulaire" className="mt-4">
       <h3 className="text-sm font-semibold">Questions de formulaire</h3>
       {f.ouvert && <LireCettePage dossier={dossier} lecture={f.lecture_page} />}
       {f.ouvert && pont && <EnregistrerCettePage dossier={dossier} pont={pont} />}
-      {f.ouvert && pont === null && preRemplir && (
-        <PreRemplir dossier={dossier} pre={f.pre_remplissage} />
-      )}
+      {f.ouvert && preRemplir && <PreRemplir dossier={dossier} pre={f.pre_remplissage} />}
       {!f.ouvert && (
         <p className="mt-1 text-sm text-muted-foreground">
           La Candidature a atteint son Issue : la liste est close.

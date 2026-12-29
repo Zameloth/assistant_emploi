@@ -9,6 +9,8 @@ export const FICHIERS = {
   "lecture.js": "lecture_dom.js",
   "instantane.js": "instantane_dom.js",
   "offre.js": "offre_dom.js",
+  // Le seul qui écrit : `src/remplissage.ts` ne l'injecte que sur la liste blanche.
+  "remplissage.js": "remplissage_dom.js",
 };
 
 const lire = (nom: string) => readFile(new URL(nom, DOSSIER), "utf-8");

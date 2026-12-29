@@ -10,6 +10,7 @@ import {
   ouvrirOnglet,
 } from "../../src/onglets";
 import { origineDeLExtension } from "../../src/origine-extension";
+import { inventorier, marquer, remplir } from "../../src/remplissage";
 import { lireMessage, type MessageDeLaSpa, type MessageDuPanneau } from "../../src/pont";
 
 /** Au-delà, une app affichée qui ne s'est pas manifestée ne reconnaît pas l'extension. */
@@ -97,6 +98,24 @@ function traiter(message: MessageDeLaSpa) {
           instantane,
         }),
       );
+    case "inventorier":
+      return surLOnglet(
+        () => ongletALire(message.dossier, "rempli"),
+        (onglet) => inventorier(message.dossier, onglet),
+        (inventaire, erreur) => ({
+          type: "inventaire",
+          dossier: message.dossier,
+          erreur,
+          inventaire,
+        }),
+      );
+    case "remplir":
+      return void essayer(remplir(message.dossier, message.plan)).then(([champs, erreur]) =>
+        envoyer({ type: "remplissage", dossier: message.dossier, erreur, champs }),
+      );
+    case "marquer":
+      // Les contours en moins ne changent rien au formulaire rempli, ni au bilan de l'app.
+      return void marquer(message.dossier, message.etats).catch((e: unknown) => console.error(e));
     case "lire_offre":
       return surLOnglet(
         () => ongletActifSur(message.url),

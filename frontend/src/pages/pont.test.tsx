@@ -29,6 +29,9 @@ const faux = vi.hoisted(() => ({
   offres: {} as Record<string, unknown>,
   /** La réponse à la pose du texte. */
   pose: null as (() => Response) | null,
+  /** Les étapes de « Pré-remplir » : la réponse de chacune, puis le corps qu'elle a reçu. */
+  etapes: {} as Record<string, () => Response>,
+  recus: {} as Record<string, unknown>,
 }));
 
 vi.mock("@/api/client", async (original) => {
@@ -47,6 +50,12 @@ vi.mock("@/api/client", async (original) => {
     if (chemin === "/api/navigateur/offre")
       return Response.json(faux.offres[(faux.corps as { url: string }).url] ?? null);
     if (chemin === "/api/navigateur/offre/texte") return faux.pose!();
+    const etape = /^\/pre-remplissage\/(.+)$/.exec(reste)?.[1];
+    if (etape && faux.etapes[etape]) {
+      faux.recus[etape] = faux.corps;
+      return faux.etapes[etape]();
+    }
+    if (reste === "/envoi/pdf/cv") return new Response("%PDF-é");
     if (chemin === "/api/navigateur/instantanes" && !faux.refus)
       return Response.json({ instantane: "20261228-103000_boards.greenhouse.io" }, { status: 201 });
     if (requete.method === "POST")
@@ -161,6 +170,8 @@ beforeEach(() => {
     lecture: null,
     offres: {},
     pose: null,
+    etapes: {},
+    recus: {},
   });
   const cadre = document.body.appendChild(document.createElement("iframe"));
   panneau = cadre.contentWindow!;
@@ -234,8 +245,8 @@ describe("la SPA dans le panneau de l'extension", () => {
     const vue = await montrer(PIXELIA);
     await within(vue).findByRole("region", { name: "Questions de formulaire" });
 
-    for (const name of ["Ouvrir dans le navigateur supervisé", "Pré-remplir"])
-      expect(within(vue).queryByRole("button", { name })).toBeNull();
+    const name = "Ouvrir dans le navigateur supervisé";
+    expect(within(vue).queryByRole("button", { name })).toBeNull();
     expect(within(vue).queryByRole("link", { name: "Ouvrir l'Offre" })).toBeNull();
   });
 
@@ -430,6 +441,109 @@ describe("la SPA dans le panneau de l'extension", () => {
     await new Promise((r) => setTimeout(r, 20));
 
     expect(envoyes).toEqual([]);
+  });
+});
+
+describe("« Pré-remplir » par l'extension", () => {
+  const champs = (rempli: boolean) => [
+    { index: 0, sorte: "texte", identifiant: "first_name", libelle: "First Name", rempli },
+  ];
+  const INVENTAIRE = { page: URL_OFFRE, cadre: URL_OFFRE, champs: champs(false), repli: "Repli." };
+  const CV = { index: 4, cle: "resume", document: "cv", nom: "CV Camille.pdf" };
+  const CONSIGNE = { index: 0, cle: "first_name", valeur: "Camille", etat: "rempli" };
+  const BILAN = {
+    etat: "fait",
+    demande_le: "2026-12-05T09:00:00Z",
+    champs: [{ index: 0, libelle: "First Name", etat: "rempli" }],
+  };
+  const pas = (type: string) => (envoyes.at(-1)?.[0] as { type: string }).type === type;
+  const attendre = (type: string) => waitFor(() => expect(pas(type)).toBe(true));
+  const remplissages = () =>
+    envoyes.map(([m]) => m as { type: string }).filter(({ type }) => type === "remplir");
+
+  async function demander() {
+    faux.etapes = {
+      fichiers: () => Response.json({ fichiers: [CV], attente: 4 }),
+      consignes: () => Response.json([CONSIGNE]),
+      bilan: () => Response.json(BILAN),
+    };
+    await afficher("/candidatures");
+    const vue = await montrer(PIXELIA);
+    const bouton = await within(vue).findByRole("button", { name: "Pré-remplir" });
+    await userEvent.click(bouton);
+    await attendre("inventorier");
+    return { vue, bouton };
+  }
+
+  it("fait appliquer le plan de l'app par l'extension, puis lui fait montrer le bilan", async () => {
+    const { bouton } = await demander();
+    expect(envoyes.at(-1)).toEqual([{ type: "inventorier", dossier: PIXELIA }, EXTENSION]);
+    expect(bouton).toBeDisabled();
+
+    dire({ type: "inventaire", dossier: PIXELIA, erreur: null, inventaire: INVENTAIRE });
+    await waitFor(() => expect(remplissages()).toHaveLength(1));
+    const cadre = { page: URL_OFFRE, cadre: URL_OFFRE, avant: champs(false) };
+    expect(faux.recus.fichiers).toEqual(cadre);
+    // Le PDF part en base64, octet pour octet (« é » en fait deux).
+    expect(remplissages()[0]).toEqual({
+      type: "remplir",
+      dossier: PIXELIA,
+      plan: {
+        fichiers: [{ index: 4, nom: "CV Camille.pdf", contenu: "JVBERi3DqQ==" }],
+        attente: 4,
+        consignes: [],
+      },
+    });
+
+    dire({ type: "remplissage", dossier: PIXELIA, erreur: null, champs: champs(false) });
+    await waitFor(() => expect(remplissages()).toHaveLength(2));
+    expect(faux.recus.consignes).toEqual({ ...cadre, champs: champs(false) });
+    expect(remplissages()[1]).toEqual({
+      type: "remplir",
+      dossier: PIXELIA,
+      plan: { fichiers: [], attente: 0, consignes: [{ index: 0, valeur: "Camille" }] },
+    });
+
+    dire({ type: "remplissage", dossier: PIXELIA, erreur: null, champs: champs(true) });
+    await attendre("marquer");
+    expect(faux.recus.bilan).toEqual({
+      ...cadre,
+      apres: champs(true),
+      fichiers: [CV],
+      consignes: [CONSIGNE],
+      repli: "Repli.",
+    });
+    expect(envoyes.at(-1)).toEqual([
+      { type: "marquer", dossier: PIXELIA, etats: [{ index: 0, etat: "rempli" }] },
+      EXTENSION,
+    ]);
+    await waitFor(() => expect(bouton).toBeEnabled());
+    // Rien n'est demandé au `pilote`.
+    expect(faux.appels).not.toContain(`POST /api/candidatures/${PIXELIA}/pre-remplissage`);
+  });
+
+  it("dit le refus de l'extension, sans rien demander à l'app", async () => {
+    const { vue } = await demander();
+
+    dire({
+      type: "inventaire",
+      dossier: PIXELIA,
+      erreur: "Pas de pré-remplissage sur LinkedIn.",
+      inventaire: null,
+    });
+
+    expect(await within(vue).findByRole("alert")).toHaveTextContent("sur LinkedIn");
+    expect(faux.recus).toEqual({});
+  });
+
+  it("dit le refus de l'app, sans rien faire écrire", async () => {
+    const { vue } = await demander();
+    faux.etapes.fichiers = () => Response.json({ detail: "Candidature close." }, { status: 409 });
+
+    dire({ type: "inventaire", dossier: PIXELIA, erreur: null, inventaire: INVENTAIRE });
+
+    expect(await within(vue).findByRole("alert")).toHaveTextContent("Candidature close.");
+    expect(remplissages()).toEqual([]);
   });
 });
 

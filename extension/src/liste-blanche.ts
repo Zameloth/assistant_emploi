@@ -12,6 +12,27 @@ export const HOTES_LISTE_BLANCHE: readonly string[] = [
   "job-boards.eu.greenhouse.io",
 ];
 
+/** L'extension peut-elle écrire dans un document à cette adresse ? En `https` seulement, comme les
+ * motifs du manifest. */
+export function ecritureAutorisee(adresse: string): boolean {
+  const url = URL.parse(adresse);
+  return url?.protocol === "https:" && HOTES_LISTE_BLANCHE.includes(url.host);
+}
+
+/** Les sites dont les conditions d'utilisation interdisent l'automatisation, comme dans
+ * `reconnaitre_ats`. */
+const SITES_REFUSES: [RegExp, string][] = [
+  [/(^|\.)linkedin\.[a-z.]+$/, "LinkedIn"],
+  [/(^|\.)indeed\.[a-z.]+$/, "Indeed"],
+  [/(^|\.)hellowork\.[a-z.]+$/, "HelloWork"],
+];
+
+/** Le nom du site refusé à cette adresse, `null` ailleurs. */
+export function siteRefuse(adresse: string): string | null {
+  const hote = URL.parse(adresse)?.hostname ?? "";
+  return SITES_REFUSES.find(([motif]) => motif.test(hote))?.[1] ?? null;
+}
+
 /** Les motifs du manifest : `https` seulement. */
 export const MOTIFS_LISTE_BLANCHE: string[] = HOTES_LISTE_BLANCHE.map(
   (hote) => `https://${hote}/*`,

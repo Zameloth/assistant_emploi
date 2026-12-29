@@ -34,8 +34,10 @@ from assistant_emploi.navigateur.pre_remplissage import (
     ChampPreRempli,
     PreRemplissage,
     ValeursDuDossier,
-    bilan,
+    bilan_final,
+    fichiers_a_joindre,
     reconnaitre_ats,
+    textes_a_saisir,
 )
 
 logger = logging.getLogger(__name__)
@@ -408,28 +410,19 @@ async def _remplir(
 
     avant = await inventorier()
     await session.evaluer_dans(monde, "__ae.memoriser()")
-    fichiers = adaptateur.fichiers([c for c in avant if not c.rempli], valeurs)
+    fichiers = fichiers_a_joindre(adaptateur, avant, valeurs)
     for fichier in fichiers:
         await session.joindre(monde, fichier.index, fichier.chemin)
     if fichiers:
         await asyncio.sleep(adaptateur.attente_apres_fichiers)
         await session.evaluer_dans(monde, "__ae.restaurer()")
-    saisis = {c.cle for c in avant if c.rempli}
-
-    def a_remplir(champ: ChampDuFormulaire) -> bool:
-        """Ni saisi par l'utilisateur avant l'ordre, ni tapé par lui depuis ; un champ rempli sans
-        clé sûre (ni id ni name) n'est jamais écrasé, faute de savoir qui l'a rempli."""
-        return champ.cle not in saisis and not champ.touche and (champ.nomme or not champ.rempli)
-
-    consignes = adaptateur.consignes([c for c in await inventorier() if a_remplir(c)], valeurs)
+    consignes = textes_a_saisir(adaptateur, avant, await inventorier(), valeurs)
     for consigne in consignes:
         # `remplir` refuse encore un champ que l'utilisateur vient de taper.
         await session.evaluer_dans(
             monde, f"__ae.remplir({consigne.index}, {json.dumps(consigne.valeur)})"
         )
-    apres = await inventorier()
-    theo = [*avant, *(c for c in apres if c.touche)]
-    etats = bilan(apres, deja_saisis=theo, consignes=consignes, fichiers=fichiers)
+    etats = bilan_final(avant, await inventorier(), consignes=consignes, fichiers=fichiers)
     marques = json.dumps([{"index": e.index, "etat": e.etat} for e in etats])
     await session.evaluer_dans(monde, f"__ae.marquer({marques})")
     return etats

@@ -6,6 +6,10 @@ Le serveur écoute sur `127.0.0.1` : une page de `127.0.0.1` qui intègre une if
 cible CDP `iframe`), comme un formulaire d'ATS intégré à un site carrière. `{{PORT}}` est
 remplacé par le port du serveur dans les pages servies.
 
+Les mêmes pages sont aussi servies en `https` sous les noms de `HOTES_HTTPS` (`url_https`), que
+Chromium résout vers un second serveur local, au certificat jetable : une page y a la vraie adresse
+d'un ATS ou de LinkedIn, sans réseau.
+
 Chromium est cherché dans `CHROMIUM` puis dans le PATH (`chromium`, `google-chrome`…) ; sans
 lui, les tests sont ignorés, sauf en CI (`CI` défini) où ils échouent.
 
@@ -19,6 +23,7 @@ import itertools
 import json
 import os
 import shutil
+import ssl
 import subprocess
 import tempfile
 import threading
@@ -35,6 +40,14 @@ from websockets.asyncio.client import connect
 PAGES = Path(__file__).parent / "fixtures" / "formulaires"
 PAGES_LINKEDIN = PAGES.parent / "linkedin"
 """Servies sous `/linkedin/`."""
+HOTES_HTTPS = (
+    "job-boards.greenhouse.io",
+    "www.linkedin.com",
+    "fr.indeed.com",
+    "www.hellowork.com",
+    "jobs.lever.co",
+)
+"""Pas tous les hôtes : Chromium enverrait aussi au serveur ses propres requêtes de service."""
 _NOMS = ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "chrome")
 _IDS = itertools.count(1)
 
@@ -117,12 +130,39 @@ class Navigateur:
     def url(self, page: str) -> str:
         return f"http://127.0.0.1:{self.port_pages}/{page}"
 
+    def url_https(self, hote: str, page: str) -> str:
+        assert hote in HOTES_HTTPS
+        return f"https://{hote}/{page}"
+
     @property
     def requetes(self) -> list[str]:
         return _Pages.requetes
 
     def cibles(self) -> list[dict]:
         return httpx.get(f"http://127.0.0.1:{self.port_cdp}/json/list").json()
+
+
+def _serveur_https(dossier: Path) -> http.server.ThreadingHTTPServer:
+    cle, certificat = dossier / "cle.pem", dossier / "certificat.pem"
+    # Sa propre configuration : celle du poste peut manquer.
+    configuration = dossier / "openssl.cnf"
+    configuration.write_text("[req]\ndistinguished_name = dn\n[dn]\n")
+    subprocess.run(
+        ["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1"]
+        + ["-nodes", "-subj", "/CN=test", "-days", "2", "-keyout", cle, "-out", certificat],
+        env={**os.environ, "OPENSSL_CONF": str(configuration)},
+        check=True,
+        capture_output=True,
+    )
+    contexte = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    contexte.load_cert_chain(certificat, cle)
+    serveur = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Pages)
+    # Poignée de main dans le fil de chaque connexion, pas dans celui qui les accepte.
+    serveur.socket = contexte.wrap_socket(
+        serveur.socket, server_side=True, do_handshake_on_connect=False
+    )
+    threading.Thread(target=serveur.serve_forever, daemon=True).start()
+    return serveur
 
 
 @contextmanager
@@ -136,6 +176,9 @@ def navigateur_headless(extension: Path | None = None) -> Iterator[Navigateur]:
     serveur = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Pages)
     threading.Thread(target=serveur.serve_forever, daemon=True).start()
     profil = tempfile.mkdtemp(prefix="chromium-test-")
+    serveur_https = _serveur_https(Path(profil))
+    port_https = serveur_https.server_address[1]
+    regles = ", ".join(f"MAP {hote}:443 127.0.0.1:{port_https}" for hote in HOTES_HTTPS)
     processus = subprocess.Popen(
         [
             binaire,
@@ -153,6 +196,8 @@ def navigateur_headless(extension: Path | None = None) -> Iterator[Navigateur]:
                     "--disable-features=DisableLoadExtensionCommandLineSwitch",
                 ]
             ),
+            f"--host-resolver-rules={regles}",
+            "--ignore-certificate-errors",
             "--no-sandbox",
             "about:blank",
         ],
@@ -171,6 +216,7 @@ def navigateur_headless(extension: Path | None = None) -> Iterator[Navigateur]:
         processus.kill()
         processus.wait()
         serveur.shutdown()
+        serveur_https.shutdown()
         shutil.rmtree(profil, ignore_errors=True)
 
 

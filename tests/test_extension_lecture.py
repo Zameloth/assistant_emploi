@@ -7,12 +7,6 @@ s'obtient que par un vrai clic sur l'icône : le manifest de test reçoit à la 
 d'hôte de `127.0.0.1` (la page), avec ou sans celle de `localhost` (l'iframe d'un autre site)."""
 
 import asyncio
-import hashlib
-import json
-import os
-import subprocess
-import time
-from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -23,10 +17,9 @@ from chromium_support import (
     PAGES_LINKEDIN,
     Navigateur,
     evaluer,
-    fermer_les_onglets,
     navigateur_headless,
-    ouvrir_url,
 )
+from extension_support import DOSSIER, Panneau, construire, donner_acces, ouvrir_panneau
 
 from assistant_emploi.collecte.linkedin_texte import CLASSE_DESCRIPTION
 from assistant_emploi.collecte.page import lire_extrait_de_page, lire_page
@@ -34,90 +27,18 @@ from assistant_emploi.navigateur.cdp import CdpWebSocket
 from assistant_emploi.navigateur.port import CadreEnregistre, PageLue
 from assistant_emploi.redaction.questions_page import questions_de_la_page
 
-EXTENSION = Path(__file__).resolve().parents[1] / "extension"
-CONSTRUIRE = """import { build } from "wxt";
-await build({ browser: "chrome", outDir: process.argv[1] });"""
-DOSSIER = "Pixelia_2026-12-03"
 PAGE = "http://127.0.0.1/*"
 IFRAME = "http://localhost/*"
 
 
-@dataclass
-class Panneau:
-    """Le panneau ouvert, vu de l'app qu'il affiche."""
-
-    navigateur: Navigateur
-    spa: str
-    """La cible CDP de l'iframe de l'app."""
-
-    async def demander(self, message: dict, reponse: str) -> dict:
-        """L'app envoie `message` au panneau et attend le message de type `reponse`."""
-        await evaluer(
-            self.navigateur, self.spa, f"recus = []; parent.postMessage({json.dumps(message)}, '*')"
-        )
-        expression = f"JSON.stringify(recus.find((m) => m.type === {json.dumps(reponse)}) ?? null)"
-        limite = time.monotonic() + 10
-        while time.monotonic() < limite:
-            recu = json.loads(await evaluer(self.navigateur, self.spa, expression))
-            if recu is not None:
-                return recu
-            await asyncio.sleep(0.05)
-        raise AssertionError(f"pas de réponse {reponse} du panneau")
-
-    async def ouvrir(self, page: str) -> str:
-        """« Ouvrir l'Offre » sur `page` ; renvoie la cible CDP de l'onglet, une fois chargé."""
-        url = self.navigateur.url(page)
-        ouverture = await self.demander(
-            {"type": "ouvrir", "dossier": DOSSIER, "url": url}, "ouverture"
-        )
-        assert ouverture["erreur"] is None
-        return await attendre(self.navigateur, lambda c: c["type"] == "page" and c["url"] == url)
-
-    async def lire_offre(self, page: str) -> dict:
-        url = self.navigateur.url(page)
-        recu = await self.demander({"type": "lire_offre", "url": url}, "offre_lue")
-        assert recu["erreur"] is None
-        return recu["offre"]
-
-    async def lire(self) -> dict:
-        recu = await self.demander({"type": "lire", "dossier": DOSSIER}, "lecture")
-        assert recu["erreur"] is None
-        return recu["lecture"]
-
-
-async def attendre(navigateur: Navigateur, critere) -> str:
-    """L'identifiant de la première cible qui répond au critère, son document chargé."""
-    limite = time.monotonic() + 10
-    while time.monotonic() < limite:
-        cible = next((c["id"] for c in navigateur.cibles() if critere(c)), None)
-        if cible and await evaluer(navigateur, cible, "document.readyState") == "complete":
-            await asyncio.sleep(0.3)  # les iframes d'un autre site finissent de s'attacher
-            return cible
-        await asyncio.sleep(0.05)
-    raise AssertionError("cible introuvable")
-
-
 @pytest.fixture(scope="module")
 def construite(tmp_path_factory) -> Path:
-    if not (EXTENSION / "node_modules").is_dir():
-        if os.environ.get("CI"):
-            pytest.fail("extension/node_modules absent en CI : `npm ci` dans extension/")
-        pytest.skip("extension/node_modules absent (`npm ci` dans extension/)")
-    sortie = tmp_path_factory.mktemp("extension")
-    subprocess.run(
-        ["node", "--input-type=module", "-e", CONSTRUIRE, str(sortie)],
-        cwd=EXTENSION,
-        check=True,
-        capture_output=True,
-    )
-    return sortie / "chrome-mv3"
+    return construire(tmp_path_factory.mktemp("extension"), [])
 
 
 @pytest.fixture(scope="module", params=[[PAGE, IFRAME]], ids=["avec-permission"])
 def chromium(request, construite):
-    manifest = construite / "manifest.json"
-    contenu = json.loads(manifest.read_text())
-    manifest.write_text(json.dumps({**contenu, "host_permissions": request.param}))
+    donner_acces(construite, request.param)
     with navigateur_headless(construite) as navigateur:
         yield navigateur
 
@@ -129,28 +50,7 @@ sans_permission_sur_l_iframe = pytest.mark.parametrize(
 
 @pytest.fixture
 def panneau(chromium: Navigateur, construite) -> Panneau:
-    # L'identifiant d'une extension non empaquetée : le SHA-256 de son chemin, en lettres a à p.
-    empreinte = hashlib.sha256(str(construite).encode()).hexdigest()[:32]
-    identifiant = "".join(chr(ord("a") + int(c, 16)) for c in empreinte)
-
-    async def ouvrir_le_panneau() -> Panneau:
-        await fermer_les_onglets(chromium)
-        url = f"chrome-extension://{identifiant}/sidepanel.html"
-        await ouvrir_url(chromium, url)
-        onglet = await attendre(chromium, lambda c: c["url"] == url)
-        app = f"http://127.0.0.1:{chromium.port_pages}"
-        await evaluer(
-            chromium,
-            onglet,
-            f"chrome.storage.local.clear().then(() => chrome.storage.session.clear())"
-            f".then(() => chrome.storage.local.set({{ adresseApp: {json.dumps(app)} }}))",
-        )
-        spa = await attendre(
-            chromium, lambda c: c["type"] == "iframe" and c["url"] == f"{app}/candidatures"
-        )
-        return Panneau(chromium, spa)
-
-    return asyncio.run(ouvrir_le_panneau())
+    return ouvrir_panneau(chromium, construite)
 
 
 class _TrieurQuiGardeTout:

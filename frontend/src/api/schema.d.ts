@@ -268,6 +268,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/candidatures/{dossier}/pre-remplissage/bilan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bilan De L Extension
+         * @description Dernière étape : l'état de chaque champ, noté dans `pre_remplissage` du formulaire comme
+         *     après le `pilote`, et que l'extension montre dans la page.
+         */
+        post: operations["bilan_de_l_extension_api_candidatures__dossier__pre_remplissage_bilan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidatures/{dossier}/pre-remplissage/consignes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Consignes Pour L Extension
+         * @description Deuxième étape : les textes à saisir, une fois les PDF joints.
+         */
+        post: operations["consignes_pour_l_extension_api_candidatures__dossier__pre_remplissage_consignes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidatures/{dossier}/pre-remplissage/fichiers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fichiers Pour L Extension
+         * @description « Pré-remplir » par l'extension (#127), première étape : les PDF à joindre, d'après les
+         *     champs qu'elle a inventoriés. Refusé (409) après l'Issue, sur LinkedIn, Indeed et HelloWork,
+         *     et pour un ATS inconnu.
+         */
+        post: operations["fichiers_pour_l_extension_api_candidatures__dossier__pre_remplissage_fichiers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/candidatures/{dossier}/prete": {
         parameters: {
             query?: never;
@@ -1249,6 +1312,29 @@ export interface components {
             diff: string;
         };
         /**
+         * CadreARemplir
+         * @description Le cadre du formulaire que l'extension pré-remplit (#127), et ses champs à l'ordre.
+         */
+        CadreARemplir: {
+            /** Avant */
+            avant: components["schemas"]["ChampDuFormulaire"][];
+            /** Cadre */
+            cadre: string;
+            /** Page */
+            page: string;
+        };
+        /** CadreAvecFichiers */
+        CadreAvecFichiers: {
+            /** Avant */
+            avant: components["schemas"]["ChampDuFormulaire"][];
+            /** Cadre */
+            cadre: string;
+            /** Champs */
+            champs: components["schemas"]["ChampDuFormulaire"][];
+            /** Page */
+            page: string;
+        };
+        /**
          * CadreEnregistre
          * @description Le DOM sérialisé d'un cadre d'un onglet, pour « Enregistrer cette page ».
          */
@@ -1257,6 +1343,26 @@ export interface components {
             html: string;
             /** Url */
             url: string;
+        };
+        /**
+         * CadreRempli
+         * @description Ce que l'extension a fait du plan, d'où l'app tire le bilan.
+         */
+        CadreRempli: {
+            /** Apres */
+            apres: components["schemas"]["ChampDuFormulaire"][];
+            /** Avant */
+            avant: components["schemas"]["ChampDuFormulaire"][];
+            /** Cadre */
+            cadre: string;
+            /** Consignes */
+            consignes: components["schemas"]["Consigne"][];
+            /** Fichiers */
+            fichiers: components["schemas"]["FichierAJoindre"][];
+            /** Page */
+            page: string;
+            /** Repli */
+            repli?: string | null;
         };
         /** CandidatureCreee */
         CandidatureCreee: {
@@ -1320,6 +1426,43 @@ export interface components {
             suggestions_en_attente: components["schemas"]["SuggestionEnAttente"][];
             /** Url */
             url: string | null;
+        };
+        /**
+         * ChampDuFormulaire
+         * @description Un champ de la page, tel que l'inventaire du DOM le donne.
+         */
+        ChampDuFormulaire: {
+            /** Identifiant */
+            identifiant?: string | null;
+            /** Index */
+            index: number;
+            /**
+             * Libelle
+             * @default
+             */
+            libelle: string;
+            /** Nom */
+            nom?: string | null;
+            /**
+             * Obligatoire
+             * @default false
+             */
+            obligatoire: boolean;
+            /**
+             * Rempli
+             * @default false
+             */
+            rempli: boolean;
+            /**
+             * Sorte
+             * @enum {string}
+             */
+            sorte: "texte" | "long" | "fichier" | "choix";
+            /**
+             * Touche
+             * @default false
+             */
+            touche: boolean;
         };
         /**
          * ChampLu
@@ -1461,6 +1604,23 @@ export interface components {
             type_entretien?: ("rh" | "technique" | "cas_pratique" | "manager" | "autre") | null;
         };
         /**
+         * Consigne
+         * @description Un texte à saisir dans un champ vide.
+         */
+        Consigne: {
+            /** Cle */
+            cle: string;
+            /**
+             * Etat
+             * @enum {string}
+             */
+            etat: "rempli" | "a_verifier";
+            /** Index */
+            index: number;
+            /** Valeur */
+            valeur: string;
+        };
+        /**
          * CritereApprecie
          * @description Un Critère pondéré de l'Adéquation : son Appréciation (ou la note du code dans [0, 1]
          *     pour le contrat), sa justification et ses citations.
@@ -1581,7 +1741,8 @@ export interface components {
         /**
          * EtatDuPreRemplissage
          * @description Le dernier « Pré-remplir » (#95) : l'ordre part au `pilote` (`demande`), puis le worker
-         *     enregistre l'état de chaque champ (`fait`), ou le pré-remplissage échoue (`echec`).
+         *     enregistre l'état de chaque champ (`fait`), ou le pré-remplissage échoue (`echec`). Par
+         *     l'extension (#127), seul le bilan est noté (`fait`) : un échec est montré sur le moment.
          */
         EtatDuPreRemplissage: {
             /** Ats */
@@ -1690,6 +1851,24 @@ export interface components {
             id: string;
             /** Titre */
             titre: string;
+        };
+        /**
+         * FichierAJoindre
+         * @description Un PDF du Dossier que l'extension pose dans un champ, à prendre sur la route du PDF de la
+         *     vue Envoi.
+         */
+        FichierAJoindre: {
+            /** Cle */
+            cle: string;
+            /**
+             * Document
+             * @enum {string}
+             */
+            document: "lettre" | "cv";
+            /** Index */
+            index: number;
+            /** Nom */
+            nom: string;
         };
         /**
          * Formulaire
@@ -2119,6 +2298,13 @@ export interface components {
             pile: components["schemas"]["OffreDuTri"][];
             /** Plus Tard */
             plus_tard: components["schemas"]["OffreDuTri"][];
+        };
+        /** PlanDesFichiers */
+        PlanDesFichiers: {
+            /** Attente */
+            attente: number;
+            /** Fichiers */
+            fichiers: components["schemas"]["FichierAJoindre"][];
         };
         /** PretentionsDuFormulaire */
         PretentionsDuFormulaire: {
@@ -2968,6 +3154,111 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EtatDuPreRemplissage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bilan_de_l_extension_api_candidatures__dossier__pre_remplissage_bilan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CadreRempli"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EtatDuPreRemplissage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    consignes_pour_l_extension_api_candidatures__dossier__pre_remplissage_consignes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CadreAvecFichiers"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Consigne"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fichiers_pour_l_extension_api_candidatures__dossier__pre_remplissage_fichiers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CadreARemplir"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanDesFichiers"];
                 };
             };
             /** @description Validation Error */

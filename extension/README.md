@@ -20,13 +20,19 @@ L'icône de l'extension ouvre le panneau.
 
 Un formulaire Greenhouse intégré au site d'une entreprise demande en plus « Autoriser les formulaires intégrés », dans la page d'options. Une iframe visible non lue est signalée.
 
+## Pré-remplir
+
+« Pré-remplir » remplit le formulaire de l'onglet de la Candidature (à défaut, de l'onglet actif) avec le Dossier : textes, CV et lettre. Chaque champ est entouré selon son état ; l'utilisateur relit et soumet lui-même. Mêmes accès que pour lire : l'icône devant la page, et « Autoriser les formulaires intégrés » pour un formulaire Greenhouse intégré au site d'une entreprise.
+
+Le script qui écrit (`remplissage.js`) n'est injecté que dans un cadre de la liste blanche (`src/remplissage.ts`). L'app calcule le plan ; la SPA lui passe l'inventaire des champs et rend au panneau les PDF et les textes. `tests/test_extension_pre_remplissage.py`, à la racine, compare le résultat à celui de `pilote` dans Chromium.
+
 ## Lire une Offre
 
 Quand l'onglet affiché est la page d'une Offre sans texte complet, le panneau propose « Lire cette Offre » (là aussi, après un clic sur l'icône devant la page). L'extension prélève dans la page affichée les blocs JSON-LD `JobPosting` et le bloc de description, sans aucune requête vers le site ; l'app en tire le texte et relance l'Adéquation. Sur LinkedIn, si l'ATS de l'Offre est connu, le panneau propose d'abord de l'ouvrir.
 
 Pour savoir si l'onglet est celui d'une Offre, le panneau ouvert donne à l'app l'adresse de chaque onglet affiché dans sa fenêtre. L'app ne la garde pas et ne la journalise pas.
 
-## Scripts de lecture
+## Scripts DOM
 
 Les scripts exécutés dans les pages sont ceux de `src/assistant_emploi/navigateur/` : `scripts/scripts-dom.ts` les assemble au build. L'archive des sources remise à AMO part donc de la racine du dépôt (`zip.sourcesRoot`). `tests/test_extension_lecture.py`, à la racine, charge l'extension dans Chromium et compare sa lecture à celle de `pilote`.
 
@@ -36,7 +42,7 @@ Les scripts exécutés dans les pages sont ceux de `src/assistant_emploi/navigat
 
 La liste blanche d'écriture est dans `src/liste-blanche.ts`, seule source pour le manifest et pour le code d'injection. `tests/test_extension_liste_blanche.py`, à la racine, vérifie son accord avec `reconnaitre_ats`.
 
-L'ADR 0006 prévoit aussi une permission d'hôte optionnelle sur l'app, pour les appels directs de l'extension. Elle n'est pas déclarée, et les tests la refuseraient : le panneau n'appelle pas l'API, il passe par la SPA ([#125](https://github.com/Zameloth/assistant_emploi/issues/125)). La règle est à élargir au premier appel direct.
+L'ADR 0006 prévoit aussi une permission d'hôte optionnelle sur l'app, pour les appels directs de l'extension. Elle n'est pas déclarée, et les tests la refuseraient : le panneau n'appelle pas l'API, il passe par la SPA ([#125](https://github.com/Zameloth/assistant_emploi/issues/125)). Les PDF de « Pré-remplir » passent aussi par la SPA. La règle est à élargir au premier appel direct.
 
 ## Release
 

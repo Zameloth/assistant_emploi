@@ -277,9 +277,9 @@ export function Envoi({ dossier, surPc }: { dossier: string; surPc: boolean }) {
             </a>
           )}
           {e?.url && <OuvrirDansLeNavigateurSupervise dossier={dossier} />}
-          {f?.ouvert && <PreRemplir dossier={dossier} pre={f.pre_remplissage} />}
         </>
       )}
+      {f?.ouvert && <PreRemplir dossier={dossier} pre={f.pre_remplissage} />}
       {e && <PdfsAJoindre dossier={dossier} pdfs={e.pdfs} />}
       {e && (
         <>
