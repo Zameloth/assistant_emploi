@@ -63,6 +63,8 @@ class OffreResumee:
     texte: str | None
     """Le texte retenu de l'Offre (`OffreCanonique.texte_retenu`) : un texte complet, à défaut
     un extrait d'alerte."""
+    texte_partiel: bool
+    """Le texte retenu n'est qu'un extrait : l'utilisateur peut encore lire la page."""
     publiee_le: date | None
     """`OffreCanonique.publiee_le` : vide si aucune Source ne la date."""
     publiee_le_approximative: bool
@@ -269,6 +271,7 @@ def _resumee(offre: OffreCanonique) -> OffreResumee:
         ville=offre.ville,
         url=offre.lien_de_candidature.url,
         texte=offre.texte_retenu,
+        texte_partiel=offre.texte_retenu_partiel,
         publiee_le=offre.publiee_le,
         publiee_le_approximative=offre.publiee_le_approximative,
         disparue=offre.disparue_le is not None,

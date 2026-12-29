@@ -52,7 +52,16 @@ def test_la_pile_presente_les_offres_a_labelliser_sans_score_ni_verdict(client):
 
     assert reponse.status_code == 200
     lumen = _par_entreprise(client)["Lumen Analytics"]
-    assert set(lumen) == {"id", "entreprise", "titre", "ville", "url", "texte", "a_l_aveugle"}
+    assert set(lumen) == {
+        "id",
+        "entreprise",
+        "titre",
+        "ville",
+        "url",
+        "texte",
+        "texte_partiel",
+        "a_l_aveugle",
+    }
     assert lumen["titre"] == "Data Scientist junior"
     assert "Lumen Analytics édite une plateforme" in lumen["texte"]
     for interdit in ("score", "verdict", "adequation", "alerte"):
@@ -151,6 +160,7 @@ def test_le_mode_coherence_represente_les_offres_sans_leur_label(client, horloge
         "ville",
         "url",
         "texte",
+        "texte_partiel",
         "a_l_aveugle",
     }
     assert donnees["accord"] == {"total": 0, "identiques": 0, "taux": None}

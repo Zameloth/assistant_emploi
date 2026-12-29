@@ -96,6 +96,7 @@ function offre(id: number, entreprise: string): Offre {
     ville: "Paris",
     url: `https://example.com/${entreprise.toLowerCase()}/1`,
     texte: `Offre de ${entreprise} : Python, SQL.`,
+    texte_partiel: false,
     a_l_aveugle: false,
   };
 }
@@ -273,6 +274,17 @@ describe("Offre à l'aveugle sans aucun texte", () => {
     expect(await indisponible()).toBeEnabled();
     expect(screen.queryByRole("link", { name: "Ouvrir l'Offre" })).not.toBeInTheDocument();
     expect(screen.queryByText(/La lecture se fait sur PC/)).not.toBeInTheDocument();
+  });
+
+  it("avec un extrait seulement, se complète en l'ouvrant ou se labellise", async () => {
+    faux.pile = [
+      { ...offre(1, "Pixelia"), texte: "Un extrait…", texte_partiel: true, a_l_aveugle: true },
+    ];
+    await afficher("/labels");
+
+    expect(await screen.findByText(/n'est qu'un extrait/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ouvrir l'Offre" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Go" })).toBeEnabled();
   });
 
   it("une Offre d'une Candidature passée, sans texte, se labellise comme avant", async () => {

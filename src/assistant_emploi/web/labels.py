@@ -55,6 +55,8 @@ class OffreSansAvis(BaseModel):
     ville: str
     url: str | None
     texte: str | None
+    texte_partiel: bool
+    """Le texte n'est qu'un extrait d'alerte, à compléter en lisant la page de l'Offre."""
     a_l_aveugle: bool
     """Offre d'alerte ou de tirage sans son Label. Si elle n'a aucun texte, elle se lit d'abord, ou
     sort du golden set (`POST /labels/{id}/texte-indisponible`) : son Label est refusé."""
@@ -155,6 +157,7 @@ def _sans_avis(offre: OffreALabelliser) -> OffreSansAvis:
         ville=offre.ville,
         url=offre.url,
         texte=offre.texte,
+        texte_partiel=offre.texte_partiel,
         a_l_aveugle=offre.a_l_aveugle,
     )
 

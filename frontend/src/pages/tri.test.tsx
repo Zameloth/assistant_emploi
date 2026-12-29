@@ -57,6 +57,7 @@ function offre(id: number, entreprise: string, reste: Partial<Adequation> = {}):
     ville: "Paris",
     url: `https://example.com/${entreprise.toLowerCase()}/1`,
     texte: `Offre de ${entreprise} : Python, SQL.`,
+    texte_partiel: false,
     publiee_le: null,
     publiee_le_approximative: false,
     a_l_aveugle: false,
@@ -708,6 +709,47 @@ describe("Offre d'alerte à l'aveugle", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Label incohérent");
     expect(screen.queryByLabelText("Score")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Go" })).toBeEnabled();
+  });
+});
+
+describe("Offre au texte incomplet", () => {
+  const ouvrir = () => screen.queryByRole("link", { name: "Ouvrir l'Offre" });
+  const extrait = { texte: "Un extrait…", texte_partiel: true };
+
+  it("à l'aveugle : se complète en l'ouvrant, go et no-go restant possibles", async () => {
+    faux.pile = [{ ...offre(1, "Pixelia"), ...extrait, a_l_aveugle: true, adequation: null }];
+    await afficher("/tri");
+
+    expect(await screen.findByText(/n'est qu'un extrait/)).toBeInTheDocument();
+    expect(ouvrir()).toHaveAttribute("href", "https://example.com/pixelia/1");
+    expect(screen.getByRole("button", { name: "Go" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Texte indisponible" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["un extrait", extrait, /n'est qu'un extrait/],
+    ["aucun texte", { texte: null }, /n'a aucun texte/],
+  ])("ordinaire, avec %s : s'ouvre aussi, avec les gestes du Tri", async (_, reste, message) => {
+    faux.pile = [{ ...offre(1, "Pixelia"), ...reste }];
+    await afficher("/tri");
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(ouvrir()).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Je postule" })).toBeEnabled();
+  });
+
+  it("rien de tout cela avec un texte complet, ou sans page à ouvrir", async () => {
+    faux.pile = [offre(1, "Pixelia")];
+    const { unmount } = await afficher("/tri");
+    await screen.findByRole("article");
+    expect(ouvrir()).not.toBeInTheDocument();
+    unmount();
+
+    faux.pile = [{ ...offre(1, "Pixelia"), ...extrait, url: null }];
+    await afficher("/tri");
+    await screen.findByRole("article");
+    expect(ouvrir()).not.toBeInTheDocument();
+    expect(screen.queryByText(/n'est qu'un extrait/)).not.toBeInTheDocument();
   });
 });
 

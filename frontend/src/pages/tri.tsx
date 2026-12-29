@@ -4,7 +4,7 @@ import { AnimatePresence } from "motion/react";
 import { useState } from "react";
 import { api } from "@/api/client";
 import { QUERY_PC } from "@/components/onglets";
-import { GestesDeLecture } from "@/components/tri/a-lire";
+import { GestesDeLecture, TexteACompleter } from "@/components/tri/a-lire";
 import {
   ecrireALAveugle,
   type GesteALAveugle,
@@ -386,6 +386,7 @@ export function PageTri({ vue }: { vue: VueDuTri }) {
                 onSwipe={surPc ? undefined : (geste) => demander(courante, geste)}
               />
             </AnimatePresence>
+            {!enLecture && !sansTexteALAveugle(courante) && <TexteACompleter offre={courante} />}
             {enLecture && (
               <GestesDeLecture
                 offre={courante}

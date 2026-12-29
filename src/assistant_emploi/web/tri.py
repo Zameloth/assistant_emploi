@@ -59,6 +59,8 @@ class OffreAffichee(BaseModel):
     ville: str
     url: str | None
     texte: str | None
+    texte_partiel: bool
+    """Le texte n'est qu'un extrait d'alerte, à compléter en lisant la page de l'Offre."""
 
 
 class OffreDuTri(OffreAffichee):
@@ -127,6 +129,7 @@ def _offre(offre: OffreResumee) -> dict[str, object]:
         "ville": offre.ville,
         "url": offre.url,
         "texte": offre.texte,
+        "texte_partiel": offre.texte_partiel,
     }
 
 

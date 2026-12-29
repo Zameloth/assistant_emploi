@@ -725,6 +725,7 @@ describe("la file « À lire » dans le panneau", () => {
     ville: "Paris",
     url: page(id),
     texte: null,
+    texte_partiel: false,
     publiee_le: null,
     publiee_le_approximative: false,
     a_l_aveugle: false,
@@ -811,6 +812,7 @@ describe("une Offre à l'aveugle sans texte, dans le panneau", () => {
     ville: "Paris",
     url: PAGE,
     texte,
+    texte_partiel: false,
     a_l_aveugle: true,
   });
   const pileDuTri = (texte: string | null): components["schemas"]["PileDeTri"] => ({

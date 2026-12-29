@@ -3,11 +3,11 @@ import type { Offre } from "@/components/tri/adequation";
 import { cn } from "@/lib/utils";
 import { usePont } from "@/lib/pont";
 
-/** Le lien vers la page de l'Offre, dans un nouvel onglet. */
-export function OuvrirLOffre({ url }: { url: string }) {
+/** Le lien vers la page de l'Offre, dans un nouvel onglet ; `secondaire` à côté d'autres gestes. */
+export function OuvrirLOffre({ url, secondaire = false }: { url: string; secondaire?: boolean }) {
   return (
     <a
-      className={cn(BOUTON_PRINCIPAL, "flex-1 text-center")}
+      className={cn(secondaire ? BOUTON : BOUTON_PRINCIPAL, "flex-1 text-center")}
       href={url}
       target="_blank"
       rel="noopener noreferrer"
@@ -26,6 +26,29 @@ export function OuLireLOffre() {
         ? "Ouvrez l'Offre, puis clic droit dans sa page, ou « Lire cette Offre » en haut du panneau."
         : "La lecture se fait sur PC, avec l'extension."}
     </p>
+  );
+}
+
+/** Ce qui manque au texte de l'Offre, et sa page pour le compléter ; rien si le texte est complet, ou
+ * sans page à ouvrir. Les gestes de l'Offre restent possibles. */
+export function TexteACompleter({
+  offre,
+}: {
+  offre: Pick<Offre, "url" | "texte" | "texte_partiel">;
+}) {
+  if (!offre.url || (offre.texte && !offre.texte_partiel)) return null;
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-sm">
+        {offre.texte
+          ? "Le texte de cette Offre n'est qu'un extrait."
+          : "Cette Offre n'a aucun texte."}
+      </p>
+      <div className="flex">
+        <OuvrirLOffre url={offre.url} secondaire />
+      </div>
+      <OuLireLOffre />
+    </div>
   );
 }
 

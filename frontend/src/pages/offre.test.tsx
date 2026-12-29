@@ -46,6 +46,7 @@ function fiche(reste: Partial<Fiche> = {}): Fiche {
     ville: "Paris",
     url: "https://example.com/pixelia/1",
     texte: "Nous cherchons un ingénieur data.\nPython, SQL.",
+    texte_partiel: false,
     etat_adequation: "terminee",
     a_l_aveugle: false,
     adequation: {

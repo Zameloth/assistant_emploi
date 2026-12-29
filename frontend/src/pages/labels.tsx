@@ -12,6 +12,7 @@ import {
   LIBELLES_A_L_AVEUGLE,
   sansTexteALAveugle,
 } from "@/components/tri/a-l-aveugle";
+import { TexteACompleter } from "@/components/tri/a-lire";
 import { EnTeteOffre, TexteDeLOffre } from "@/components/tri/adequation";
 import { CarteGlissante } from "@/components/tri/carte";
 import {
@@ -206,6 +207,8 @@ function Labellisation({
                 }
               />
             </AnimatePresence>
+            {/* Sans aucun texte : `GestesALAveugle` s'en charge, et une Candidature passée s'en passe. */}
+            {courante.texte && <TexteACompleter offre={courante} />}
             <GestesALAveugle
               offre={courante}
               avecRaccourcis={surPc}

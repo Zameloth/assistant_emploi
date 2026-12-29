@@ -1857,6 +1857,8 @@ export interface components {
             label: components["schemas"]["LabelAffiche"] | null;
             /** Texte */
             texte: string | null;
+            /** Texte Partiel */
+            texte_partiel: boolean;
             /** Titre */
             titre: string;
             /** Url */
@@ -2159,6 +2161,8 @@ export interface components {
             publiee_le_approximative: boolean;
             /** Texte */
             texte: string | null;
+            /** Texte Partiel */
+            texte_partiel: boolean;
             /** Titre */
             titre: string;
             /** Url */
@@ -2211,6 +2215,8 @@ export interface components {
             id: number;
             /** Texte */
             texte: string | null;
+            /** Texte Partiel */
+            texte_partiel: boolean;
             /** Titre */
             titre: string;
             /** Url */

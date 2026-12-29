@@ -56,6 +56,7 @@ class OffreALabelliser:
     ville: str
     url: str | None
     texte: str | None
+    texte_partiel: bool
     a_l_aveugle: bool
     """Offre d'alerte ou de tirage pas encore dévoilée : sans texte, elle se lit avant son Label."""
 
@@ -197,6 +198,7 @@ def offres_du_golden_set(session: Session) -> list[OffreALabelliser]:
             ville=offre.ville,
             url=offre.premiere_url,
             texte=offre.texte_retenu,
+            texte_partiel=offre.texte_retenu_partiel,
             a_l_aveugle=_est_a_l_aveugle(golden),
         )
         for golden, offre in lignes

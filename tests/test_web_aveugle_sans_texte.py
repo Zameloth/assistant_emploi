@@ -145,6 +145,16 @@ def test_une_offre_a_l_aveugle_dont_le_texte_est_partiel_se_labellise(client, de
     assert (ecrite.texte, ecrite.texte_partiel) == ("Un extrait…", True)
 
 
+def test_l_api_dit_que_le_texte_n_est_qu_un_extrait_jusqu_a_sa_lecture(client, sans_texte):
+    offre_id = sans_texte(texte="Un extrait…", texte_partiel=True)
+    lire = (_du_tri, _aux_labels)
+    assert [vue(client, offre_id)["texte_partiel"] for vue in lire] == [True, True]
+
+    assert _poser_le_texte(client).status_code == 200
+
+    assert [vue(client, offre_id)["texte_partiel"] for vue in lire] == [False, False]
+
+
 def test_l_api_ne_dit_rien_de_l_adequation_d_une_offre_a_lire(client, sans_texte):
     """Le même message pour toutes : rien ne distingue une éliminée d'une Offre conseillée."""
     ids = [

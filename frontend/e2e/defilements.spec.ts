@@ -21,6 +21,7 @@ const offreDuTri = (i: number): OffreDuTri => ({
   ville: "Paris",
   url: null,
   texte: TEXTE_LONG,
+  texte_partiel: false,
   publiee_le: null,
   publiee_le_approximative: false,
   a_l_aveugle: false,
@@ -42,6 +43,7 @@ const offreSansAvis = (i: number): OffreSansAvis => ({
   ville: "Paris",
   url: null,
   texte: TEXTE_LONG,
+  texte_partiel: false,
   a_l_aveugle: false,
 });
 
@@ -152,6 +154,7 @@ const FICHE = {
   ville: "Paris",
   url: null,
   texte: "Python, SQL.",
+  texte_partiel: false,
   etat_adequation: "terminee",
   a_l_aveugle: false,
   adequation: null,
