@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from datetime import date, datetime
 
+from pydantic import HttpUrl, TypeAdapter, ValidationError
 from sqlalchemy import (
     JSON,
     Boolean,
@@ -15,7 +16,15 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from assistant_emploi.collecte.vocabulaire import ChampsCollectes, Contrat, Mention, Teletravail
+from assistant_emploi.collecte.url import analyser_url_ou_rien
+from assistant_emploi.collecte.vocabulaire import (
+    SOURCE_MANUELLE,
+    SOURCES_GENERALISTES,
+    ChampsCollectes,
+    Contrat,
+    Mention,
+    Teletravail,
+)
 from assistant_emploi.db import Base
 
 SOURCES_A_DATE_APPROXIMATIVE = frozenset({"indeed"})
@@ -30,6 +39,18 @@ class TexteOffre:
 
     contenu: str
     partiel: bool = False
+
+
+@dataclass(frozen=True)
+class LienDeCandidature:
+    """Où l'on candidate à une Offre : l'URL et la Source d'une même Apparition."""
+
+    url: str | None
+    """`None` si aucune Apparition n'a d'URL valide."""
+    source: str
+
+
+_URL_HTTP = TypeAdapter(HttpUrl)
 
 
 class OffreCanonique(Base):
@@ -103,6 +124,25 @@ class OffreCanonique(Base):
     @property
     def premiere_url(self) -> str | None:
         return next(iter(self.urls), None)
+
+    @property
+    def lien_de_candidature(self) -> LienDeCandidature:
+        """Le lien et la Source de la Candidature et du Tri, pris à une seule Apparition : celle
+        dont l'URL révèle un ATS, sinon celle du site ou de l'alerte carrière de l'entreprise,
+        sinon toute autre qui a une URL (Source généraliste, ou saisie à la main) ; à rang égal,
+        la plus ancienne. Une URL mal formée ne compte pas. Sans URL, la Source est celle de la
+        première Apparition."""
+        # `min` garde la première à rang égal, et les Apparitions sont dans l'ordre d'arrivée.
+        retenue = min(
+            (a for a in self.apparitions if a.adresse),
+            key=lambda a: a.rang_de_candidature,
+            default=None,
+        )
+        if retenue is not None:
+            return LienDeCandidature(retenue.adresse, retenue.source)
+        return LienDeCandidature(
+            None, self.apparitions[0].source if self.apparitions else SOURCE_MANUELLE
+        )
 
     @property
     def texte_de_l_offre(self) -> "TexteOffre | None":
@@ -180,6 +220,30 @@ class Apparition(Base):
     l'extension a lu une Offre à ne pas réévaluer."""
 
     offre: Mapped[OffreCanonique] = relationship(back_populates="apparitions")
+
+    @property
+    def adresse(self) -> str | None:
+        """L'URL telle qu'on l'ouvre et que `suivi.yaml` l'accepte, en https si elle a été collée
+        sans schéma (`jobs.lever.co/…`) ; `None` sans URL ou si elle est mal formée."""
+        url = (self.url or "").strip()
+        if not url:
+            return None
+        if "//" not in url.split("?")[0]:
+            url = f"https://{url}"
+        try:
+            _URL_HTTP.validate_python(url)
+        except ValidationError:
+            return None
+        return url
+
+    @property
+    def rang_de_candidature(self) -> int:
+        """L'ordre de préférence pour candidater (`OffreCanonique.lien_de_candidature`) : un ATS,
+        puis le site de l'entreprise, puis le reste."""
+        reference = analyser_url_ou_rien(self.adresse) if self.adresse else None
+        if reference is not None and reference.cle_ats:
+            return 0
+        return 2 if self.source in (*SOURCES_GENERALISTES, SOURCE_MANUELLE) else 1
 
 
 class AliasEntrepriseCible(Base):

@@ -1,7 +1,15 @@
-"""Vocabulaire fermé des champs d'une Offre, partagé par la collecte et l'Adéquation."""
+"""Vocabulaire fermé des champs d'une Offre et de ses Sources, partagé par la collecte et
+l'Adéquation."""
 
 from dataclasses import dataclass, fields
 from typing import Literal
+
+SOURCES_GENERALISTES = ("francetravail", "hellowork", "indeed", "linkedin", "wttj")
+"""Les Sources qui publient les Offres de toutes les entreprises ; une autre Source est un ATS, le
+site d'une entreprise ou `SOURCE_MANUELLE`."""
+
+SOURCE_MANUELLE = "manuel"
+"""La Source d'une Offre saisie à la main, quand son URL n'en révèle aucune."""
 
 Contrat = Literal[
     "cdi", "cdd", "contrat_pro", "freelance", "interim", "stage", "alternance", "autre"

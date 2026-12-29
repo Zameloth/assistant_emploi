@@ -21,7 +21,12 @@ from assistant_emploi.collecte.url import (
     normaliser_url,
     url_sans_identifiant_de_compte,
 )
-from assistant_emploi.collecte.vocabulaire import INCONNUS, ChampsCollectes, Mention
+from assistant_emploi.collecte.vocabulaire import (
+    INCONNUS,
+    SOURCE_MANUELLE,
+    ChampsCollectes,
+    Mention,
+)
 
 
 class InformationsManquantes(ValueError):
@@ -171,7 +176,7 @@ def enregistrer_offre(
         cle_source=reference.cle_source if reference else None,
         url=normaliser_url(url) if url else None,
     )
-    source = source or (reference.source if reference else "manuel")
+    source = source or (reference.source if reference else SOURCE_MANUELLE)
     enregistrer = partial(
         _enregistrer,
         session,

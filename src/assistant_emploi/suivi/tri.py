@@ -265,7 +265,7 @@ def _resumee(offre: OffreCanonique) -> OffreResumee:
         entreprise=offre.entreprise,
         titre=offre.titre,
         ville=offre.ville,
-        url=offre.premiere_url,
+        url=offre.lien_de_candidature.url,
         texte=offre.texte_retenu,
         publiee_le=offre.publiee_le,
         publiee_le_approximative=offre.publiee_le_approximative,

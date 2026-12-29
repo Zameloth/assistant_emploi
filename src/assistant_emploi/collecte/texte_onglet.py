@@ -15,18 +15,11 @@ from assistant_emploi.collecte.ats.enrichissement import completer_offre
 from assistant_emploi.collecte.linkedin_texte import SOURCE as LINKEDIN
 from assistant_emploi.collecte.models import Apparition, OffreCanonique
 from assistant_emploi.collecte.page import lire_extrait_de_page
-from assistant_emploi.collecte.url import ReferenceUrl, analyser_url, normaliser_url
+from assistant_emploi.collecte.url import analyser_url_ou_rien, normaliser_url
 
 
 class PageSansDescription(ValueError):
     """La page lue n'a ni JSON-LD `JobPosting` avec sa description, ni bloc de description."""
-
-
-def _reference(url: str) -> ReferenceUrl | None:
-    try:
-        return analyser_url(url)
-    except ValueError:  # adresse mal formée
-        return None
 
 
 def apparition_de_l_onglet(session: Session, url: str) -> Apparition | None:
@@ -38,7 +31,7 @@ def apparition_de_l_onglet(session: Session, url: str) -> Apparition | None:
         normalisee = normaliser_url(url)
     except ValueError:  # adresse mal formée
         return None
-    reference = _reference(url)
+    reference = analyser_url_ou_rien(url)
     cle_ats = reference.cle_ats if reference else None
     cle_source = reference.cle_source if reference else None
     memes = [Apparition.url_normalisee == normalisee]
@@ -56,7 +49,7 @@ def apparition_de_l_onglet(session: Session, url: str) -> Apparition | None:
         if cle_ats is None or apparition.url_normalisee == normalisee:
             return apparition
         # La clé d'ATS est celle de l'Offre, que ses Apparitions d'ailleurs partagent.
-        autre = _reference(apparition.url or "")
+        autre = analyser_url_ou_rien(apparition.url or "")
         if autre is not None and autre.cle_ats == cle_ats:
             return apparition
     return None
@@ -71,10 +64,13 @@ def texte_complet_manquant(offre: OffreCanonique) -> bool:
 def url_de_l_ats(offre: OffreCanonique, url: str) -> str | None:
     """Sur une page LinkedIn, l'adresse de l'Offre chez son ATS, si elle est connue : on y lit
     l'Offre de préférence (ADR 0006). `None` sur toute autre page."""
-    reference = _reference(url)
+    reference = analyser_url_ou_rien(url)
     if reference is None or reference.source != LINKEDIN:
         return None
-    return next((u for u in offre.urls if (r := _reference(u)) is not None and r.cle_ats), None)
+    return next(
+        (u for u in offre.urls if (r := analyser_url_ou_rien(u)) is not None and r.cle_ats),
+        None,
+    )
 
 
 def poser_le_texte_de_l_onglet(

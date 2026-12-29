@@ -39,12 +39,14 @@ def creer_candidature(
     if offre is None:
         raise OffreInconnue(offre_id)
     _verifier_aucune_candidature(session, offre_id)
-    url = offre.premiere_url
-    source = offre.apparitions[0].source if offre.apparitions else "manuel"
+    lien = offre.lien_de_candidature
     dossier = depot.creer_candidature(
         NouvelleCandidature(
             offre=OffreSuivie(
-                intitule=offre.titre, entreprise=offre.entreprise, url=url, source=source
+                intitule=offre.titre,
+                entreprise=offre.entreprise,
+                url=lien.url,
+                source=lien.source,
             ),
             date=jour,
         )

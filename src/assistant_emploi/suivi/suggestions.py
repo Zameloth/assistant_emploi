@@ -360,7 +360,7 @@ def confirmer_suggestion(
     if regle.evenement:
         depot.ajouter_evenement(ligne.dossier, Evenement(date=jour, type=regle.evenement))
     if regle.envoi_par_email:
-        # La Source d'un Envoi est celle de l'Offre (GLOSSARY.md), pas le moyen de l'envoi.
+        # La Source d'un Envoi est celle de la Candidature (GLOSSARY.md), pas le moyen de l'envoi.
         depot.marquer_envoyee(ligne.dossier, Envoi(date=jour, source=suivi.offre.source))
     if regle.saisie_entretien:
         _confirmer_entretien(ligne, depot, jour, date_entretien, type_entretien)

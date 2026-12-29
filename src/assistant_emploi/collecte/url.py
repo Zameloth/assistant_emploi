@@ -160,6 +160,14 @@ def analyser_url(url: str) -> ReferenceUrl | None:
     return None
 
 
+def analyser_url_ou_rien(url: str) -> ReferenceUrl | None:
+    """`analyser_url`, où une URL mal formée ne révèle rien au lieu de lever `ValueError`."""
+    try:
+        return analyser_url(url)
+    except ValueError:
+        return None
+
+
 _HOTES_D_OFFRES = {
     "hellowork.com",
     "www.hellowork.com",

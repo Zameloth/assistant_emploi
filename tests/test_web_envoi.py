@@ -89,11 +89,9 @@ def _prete(depot, clone: Path, *, url: str | None = None) -> str:
     return dossier
 
 
-def test_la_source_suggeree_est_celle_de_l_offre_meme_si_son_lien_est_celui_d_un_ats(
-    client, depot, clone
-):
-    """Un ATS n'est pas une Source (GLOSSARY.md) : la Source suggérée est celle d'où vient
-    l'Offre."""
+def test_la_source_suggeree_est_celle_du_suivi_sans_la_deduire_du_lien(client, depot, clone):
+    """La Source a été choisie à la création de la Candidature (#148) : une Candidature d'avant
+    cette règle garde la sienne, même si son lien est celui d'un ATS."""
     dossier = _prete(depot, clone, url="https://boards.greenhouse.io/pixelia/jobs/4000001")
 
     assert _envoi(client, dossier)["source_suggeree"] == "LinkedIn"

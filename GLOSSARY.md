@@ -9,8 +9,12 @@ Une annonce de poste publiée par un recruteur sur une source (job board, page c
 _Avoid_: annonce (sauf pour le fichier `annonce.md`), job, poste (désigne l'intitulé, pas l'offre)
 
 **Source**:
-Un endroit d'où proviennent les Offres (LinkedIn, WTTJ, HelloWork, Indeed, France Travail, l'alerte du site carrière d'une entreprise…). Une Candidature passée importée dont on ignore la Source porte la valeur « inconnue », que son drapeau « importée » explique.
+Un endroit d'où proviennent les Offres (LinkedIn, WTTJ, HelloWork, Indeed, France Travail, l'ATS ou l'alerte du site carrière d'une entreprise…). La provenance d'une Offre est la Source de ses Apparitions ; à ne pas confondre avec la **Source de la Candidature**. Une Candidature passée importée dont on ignore la Source porte la valeur « inconnue », que son drapeau « importée » explique.
 _Avoid_: site, plateforme, job board (trop restrictif)
+
+**Source généraliste**:
+Une Source qui publie les Offres de toutes les entreprises : LinkedIn, Indeed, HelloWork, WTTJ, France Travail.
+_Avoid_: job board
 
 **Apparition**:
 La présence d'une Offre sur une Source donnée ; une même Offre peut avoir plusieurs Apparitions. Son texte est **partiel** quand la Source n'en donne qu'un extrait (alertes France Travail) ou une description dont la complétude n'est pas démontrée (alertes Crédit Agricole) ; un texte d'ATS ou de page est complet.
@@ -154,6 +158,10 @@ La notification envoyée sans attendre le Digest quand l'Adéquation d'une Offre
 **Candidature**:
 La démarche de l'utilisateur pour une Offre donnée, de la décision de postuler jusqu'à son issue ; une seule par Offre.
 _Avoid_: application, dossier
+
+**Source de la Candidature**:
+Là où l'on candidate, par opposition à la provenance de l'Offre : la Source d'une seule de ses Apparitions, dont la Candidature prend aussi le lien. L'ATS d'abord, sinon le site ou l'alerte carrière de l'entreprise, sinon une Source généraliste ou la saisie à la main ; à rang égal, la plus ancienne Apparition. Une Offre vue sur LinkedIn puis chez l'ATS de l'entreprise donne une Candidature chez l'ATS. Elle est proposée comme Source de l'Envoi, que l'utilisateur peut changer.
+_Avoid_: provenance (désigne les Apparitions de l'Offre)
 
 **Candidature passée**:
 Une Candidature faite avant l'assistant, consignée dans `Candidatures/INVENTAIRE.md` du Dépôt emploi et importée une fois avec le drapeau « importée » : ses dates et sa Source sont approximatives.

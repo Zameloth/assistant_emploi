@@ -38,7 +38,7 @@ class VueEnvoi(BaseModel):
     """Pourquoi les Questions de formulaire, leurs Réponses et les prétentions (lues en base,
     par l'API du formulaire) manquent ; `None` quand elles sont disponibles."""
     source_suggeree: str
-    """La Source pré-remplie de « Je l'ai envoyé » : celle d'où vient l'Offre."""
+    """La Source pré-remplie de « Je l'ai envoyé » : la Source de la Candidature."""
 
 
 def lire_envoi(session: Session, depot: Depot, dossier: str) -> VueEnvoi:
