@@ -99,7 +99,7 @@ class _Pages(http.server.SimpleHTTPRequestHandler):
     def do_GET(self) -> None:
         _Pages.requetes.append(self.path)
         chemin = self.path.lstrip("/").split("?")[0]
-        dossier = PAGES_LINKEDIN.parent if chemin.startswith("linkedin/") else PAGES
+        dossier = PAGES_LINKEDIN.parent if chemin.startswith(("linkedin/", "indeed/")) else PAGES
         fichier = dossier / chemin
         if self.path == "/candidatures":
             self._repondre(SPA_FACTICE)

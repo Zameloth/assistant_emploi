@@ -4,9 +4,15 @@
 // Le corps d'une fonction, précédé de dom_commun.js, comme lecture_dom.js. Lecture seule : aucune
 // requête, aucun clic, rien de déplié.
 
-  // Le bloc de description de LinkedIn : la page publique (`CLASSE_DESCRIPTION` de
-  // `collecte/linkedin_texte.py`), puis la page d'un compte connecté.
-  const DESCRIPTIONS = [".show-more-less-html__markup", "#job-details"];
+  // Le bloc de description, pour une page sans JSON-LD. LinkedIn : la page publique
+  // (`CLASSE_DESCRIPTION` de `collecte/linkedin_texte.py`), puis la page d'un compte connecté.
+  // Indeed : la page `viewjob` relevée le 2026-12-29, puis l'ancienne mise en page.
+  const DESCRIPTIONS = [
+    ".show-more-less-html__markup",
+    "#job-details",
+    ".simple-job-description-html",
+    "#jobDescriptionText",
+  ];
 
   const description = DESCRIPTIONS.flatMap((s) => [...document.querySelectorAll(s)]).find((el) =>
     net(el.textContent),
