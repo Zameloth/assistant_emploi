@@ -27,6 +27,10 @@ const faux = vi.hoisted(() => ({
   lecture: null as unknown,
   /** L'Offre sans texte complet de chaque adresse d'onglet. */
   offres: {} as Record<string, unknown>,
+  /** L'Offre à laquelle l'app propose de rattacher chaque adresse d'onglet. */
+  aRattacher: {} as Record<string, unknown>,
+  /** La réponse au rattachement. */
+  rattachement: null as (() => Response) | null,
   /** La réponse de `/api/tri`. */
   tri: null as unknown,
   /** La réponse de `/api/labels`. */
@@ -55,6 +59,9 @@ vi.mock("@/api/client", async (original) => {
     }
     if (chemin === "/api/navigateur/offre")
       return Response.json(faux.offres[(faux.corps as { url: string }).url] ?? null);
+    if (chemin === "/api/navigateur/offre/a-rattacher")
+      return Response.json(faux.aRattacher[(faux.corps as { url: string }).url] ?? null);
+    if (chemin === "/api/navigateur/offre/rattachement") return faux.rattachement!();
     if (chemin === "/api/navigateur/offre/texte") return faux.pose!();
     const etape = /^\/pre-remplissage\/(.+)$/.exec(reste)?.[1];
     if (etape && faux.etapes[etape]) {
@@ -97,6 +104,7 @@ const envoi = (dossier: string): VueEnvoi => ({
   entreprise: entreprise(dossier),
   intitule: "Ingénieur ML",
   url: URL_OFFRE,
+  offre_id: 4,
   source_suggeree: "LinkedIn",
   pdfs: [],
   champs_usuels: CHAMPS_USUELS,
@@ -175,6 +183,8 @@ beforeEach(() => {
     corps: null,
     lecture: null,
     offres: {},
+    aRattacher: {},
+    rattachement: null,
     tri: null,
     labels: null,
     pose: null,
@@ -234,7 +244,10 @@ describe("la SPA dans le panneau de l'extension", () => {
 
     dire({ type: "ouverture", dossier: PIXELIA, erreur: null });
     await waitFor(() => expect(bouton).toBeEnabled());
-    expect(faux.appels.filter((a) => a.startsWith("POST"))).toEqual([]);
+    // Notée : c'est à elle que le panneau proposera de rattacher la page de l'entreprise (#152).
+    expect(faux.appels.filter((a) => a.startsWith("POST"))).toEqual([
+      "POST /api/offres/4/ouverture",
+    ]);
   });
 
   it("dit pourquoi l'Offre ne s'est pas ouverte", async () => {
@@ -649,6 +662,130 @@ describe("« Lire cette Offre »", () => {
     await waitFor(() =>
       expect(within(vue).getByRole("alert")).toHaveTextContent("Aucune description."),
     );
+  });
+});
+
+describe("« Rattacher cette page »", () => {
+  const CARRIERE = "https://carrieres.example.com/offres/7";
+  const PAGE = { url: CARRIERE, json_ld: ["{}"], description: null };
+  const RATTACHER = { name: "Rattacher cette page à Data Scientist, Pixelia" };
+  const EMBRUN = { offre_id: 9, entreprise: "Embrun", titre: "Ingénieur ML" };
+  const aRattacher = (deja_celle_de: unknown = null) => ({
+    offre_id: 7,
+    entreprise: "Pixelia",
+    titre: "Data Scientist",
+    deja_celle_de,
+  });
+  const surLaPage = async (url = CARRIERE) => {
+    await afficher("/candidatures");
+    await waitFor(() => expect(envoyes).toContainEqual([{ type: "pret" }, EXTENSION]));
+    dire({ type: "page", url });
+  };
+  const proposition = () => screen.findByRole("region", { name: "Page à rattacher" });
+  const lectures = () =>
+    envoyes.filter(([message]) => (message as { type: string }).type === "lire_offre");
+  const rattacher = async (vue: HTMLElement) => {
+    await userEvent.click(within(vue).getByRole("button", RATTACHER));
+    dire({ type: "offre_lue", url: CARRIERE, erreur: null, offre: PAGE });
+  };
+
+  it("montre l'Offre, puis lit et rattache la page, sur le geste seulement", async () => {
+    faux.aRattacher = { [CARRIERE]: aRattacher() };
+    faux.rattachement = () => Response.json({ offre_id: 7, adequation_relancee: true });
+    await surLaPage();
+
+    const vue = await proposition();
+    expect(vue).toHaveTextContent("Data Scientist, Pixelia");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(lectures()).toEqual([]);
+    expect(faux.appels).not.toContain("POST /api/navigateur/offre/rattachement");
+
+    await rattacher(vue);
+
+    const etat = await within(vue).findByRole("status");
+    expect(etat).toHaveTextContent(
+      "Page rattachée à Data Scientist, Pixelia. Adéquation relancée.",
+    );
+    expect(lectures()).toEqual([[{ type: "lire_offre", url: CARRIERE }, EXTENSION]]);
+    expect(faux.corps).toEqual({ offre_id: 7, page: PAGE });
+  });
+
+  it("ne dit rien de l'Adéquation quand elle n'est pas relancée (Offre à l'aveugle)", async () => {
+    faux.aRattacher = { [CARRIERE]: aRattacher() };
+    faux.rattachement = () => Response.json({ offre_id: 7, adequation_relancee: false });
+    await surLaPage();
+    const vue = await proposition();
+    await rattacher(vue);
+
+    expect(await within(vue).findByRole("status")).toHaveTextContent("Page rattachée");
+    expect(vue).not.toHaveTextContent("Adéquation");
+  });
+
+  it("ne propose rien si aucune Offre n'a été ouverte, ni sur l'app elle-même", async () => {
+    await surLaPage();
+    await waitFor(() => expect(faux.appels).toContain("POST /api/navigateur/offre/a-rattacher"));
+    const deLApp = `${window.location.origin}/tri`;
+    faux.aRattacher = { [deLApp]: aRattacher() };
+    dire({ type: "page", url: deLApp });
+    await new Promise((r) => setTimeout(r, 30));
+
+    expect(screen.queryByRole("region", { name: "Page à rattacher" })).toBeNull();
+    expect(lectures()).toEqual([]);
+  });
+
+  it("l'Offre à lire de la page passe avant le rattachement", async () => {
+    faux.offres = { [CARRIERE]: { ...EMBRUN, url_ats: null } };
+    faux.aRattacher = { [CARRIERE]: aRattacher(EMBRUN) };
+    await surLaPage();
+
+    await screen.findByRole("button", { name: "Lire cette Offre" });
+    expect(faux.appels).not.toContain("POST /api/navigateur/offre/a-rattacher");
+  });
+
+  it("la page d'une autre Offre n'offre que le lien vers celle-ci", async () => {
+    faux.aRattacher = { [CARRIERE]: aRattacher(EMBRUN) };
+    await surLaPage();
+
+    const vue = await proposition();
+    const lien = within(vue).getByRole("link", { name: "Ingénieur ML, Embrun" });
+    expect(lien).toHaveAttribute("href", "/offres/9");
+    expect(within(vue).queryByRole("button")).toBeNull();
+  });
+
+  it("de même si l'app le découvre au rattachement", async () => {
+    faux.aRattacher = { [CARRIERE]: aRattacher() };
+    faux.rattachement = () =>
+      Response.json({ detail: "Déjà connue.", deja_celle_de: EMBRUN }, { status: 409 });
+    await surLaPage();
+    const vue = await proposition();
+    await rattacher(vue);
+
+    expect(await within(vue).findByRole("link", { name: "Ingénieur ML, Embrun" })).toHaveAttribute(
+      "href",
+      "/offres/9",
+    );
+    expect(vue).not.toHaveTextContent("Page rattachée");
+  });
+
+  it("dit pourquoi la page n'a pas été rattachée", async () => {
+    faux.aRattacher = { [CARRIERE]: aRattacher() };
+    faux.rattachement = () => Response.json({ detail: "Aucune description." }, { status: 422 });
+    await surLaPage();
+    const vue = await proposition();
+    await rattacher(vue);
+
+    expect(await within(vue).findByRole("alert")).toHaveTextContent("Aucune description.");
+    expect(within(vue).getByRole("button", RATTACHER)).toBeEnabled();
+  });
+
+  it("au clic droit, propose sans rattacher", async () => {
+    faux.aRattacher = { [CARRIERE]: aRattacher() };
+    await surLaPage();
+    dire({ type: "lecture_demandee", url: CARRIERE });
+
+    await proposition();
+    expect(screen.queryByText(/Aucune Offre à lire/)).toBeNull();
+    expect(lectures()).toEqual([]);
   });
 });
 

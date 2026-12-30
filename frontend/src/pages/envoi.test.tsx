@@ -81,6 +81,7 @@ function envoi(): VueEnvoi {
     entreprise: "Pixelia",
     intitule: "Ingénieur ML",
     url: URL_OFFRE,
+    offre_id: 4,
     source_suggeree: "LinkedIn",
     pdfs: [
       { document: "cv", nom: "CV Camille Martin.pdf" },

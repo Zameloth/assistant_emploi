@@ -36,6 +36,7 @@ async function simulerApi(page: Page) {
     entreprise: "Pixelia",
     intitule: "Ingénieur ML",
     url: "https://example.com/pixelia/1",
+    offre_id: null,
     source_suggeree: "LinkedIn",
     pdfs: [
       { document: "cv", nom: "CV Camille Martin.pdf" },

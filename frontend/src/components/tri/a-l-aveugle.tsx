@@ -21,6 +21,7 @@ export const LIBELLES_A_L_AVEUGLE: Record<GesteALAveugle, string> = {
 };
 
 type OffreALAveugle = {
+  id: number;
   a_l_aveugle: boolean;
   texte: string | null;
   texte_partiel: boolean;
@@ -32,11 +33,11 @@ export const sansTexteALAveugle = (offre: Pick<OffreALAveugle, "a_l_aveugle" | "
   offre.a_l_aveugle && !offre.texte;
 
 /** L'Offre peut sortir du golden set : aucun texte, ou un extrait dont la page n'existe plus. */
-const peutSortir = (offre: Omit<OffreALAveugle, "url">) =>
+const peutSortir = (offre: Omit<OffreALAveugle, "id" | "url">) =>
   offre.a_l_aveugle && (!offre.texte || offre.texte_partiel);
 
 /** Le geste vaut pour l'Offre, qu'il vienne d'un bouton, d'un swipe ou d'une touche. */
-export const gestePermis = (offre: Omit<OffreALAveugle, "url">, geste: GesteALAveugle) =>
+export const gestePermis = (offre: Omit<OffreALAveugle, "id" | "url">, geste: GesteALAveugle) =>
   geste === "texte_indisponible" ? peutSortir(offre) : !sansTexteALAveugle(offre);
 
 /** Écrit le Label, ou sort l'Offre du golden set. */
@@ -90,7 +91,7 @@ export function GestesALAveugle({
           : "Cette Offre n'a aucun texte, ni page à ouvrir."}
       </p>
       <div className="flex items-center gap-2">
-        {offre.url && <OuvrirLOffre url={offre.url} />}
+        {offre.url && <OuvrirLOffre id={offre.id} url={offre.url} />}
         {indisponible}
       </div>
       {offre.url && <OuLireLOffre />}

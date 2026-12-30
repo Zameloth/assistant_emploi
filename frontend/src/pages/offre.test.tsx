@@ -90,6 +90,18 @@ describe("fiche de l'Offre", () => {
     );
   });
 
+  it("ouvrir sa page le dit à l'app, au clic comme au clic du milieu", async () => {
+    faux.fiche = fiche();
+    await afficher("/offres/4");
+    const lien = await screen.findByRole("link", { name: /Voir l'Offre en ligne/ });
+    expect(faux.appels).toEqual([]);
+
+    await userEvent.click(lien);
+    await waitFor(() => expect(faux.appels).toEqual(["/api/offres/4/ouverture"]));
+    await userEvent.pointer({ keys: "[MouseMiddle]", target: lien });
+    await waitFor(() => expect(faux.appels).toHaveLength(2));
+  });
+
   it("une Offre d'alerte à l'aveugle ne montre ni Adéquation ni geste, et renvoie au Tri", async () => {
     faux.fiche = fiche({ a_l_aveugle: true, adequation: null });
     await afficher("/offres/4");

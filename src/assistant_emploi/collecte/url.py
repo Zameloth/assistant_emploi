@@ -168,6 +168,19 @@ def analyser_url_ou_rien(url: str) -> ReferenceUrl | None:
         return None
 
 
+_SOURCE_REFUSEE = re.compile(
+    r"(^|\.)(linkedin|indeed|hellowork|welcometothejungle)\.[a-z]{2,3}(\.[a-z]{2})?$"
+)
+# L'extension du domaine est courte : `linkedin.teamtailor.com` est la page d'un ATS.
+
+
+def est_sur_une_source_refusee(url: str) -> bool:
+    """L'URL est sur LinkedIn, Indeed, HelloWork ou WTTJ, Offre ou non : leurs pages ne se
+    rattachent pas à une Offre (#152)."""
+    hote = (urlparse(url.strip()).hostname or "").rstrip(".").lower()
+    return _SOURCE_REFUSEE.search(hote) is not None
+
+
 _HOTES_D_OFFRES = {
     "hellowork.com",
     "www.hellowork.com",

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import {
   BOUTON,
@@ -7,6 +7,9 @@ import {
   MessageDErreur,
   messageDErreur,
 } from "@/components/candidatures/actions";
+import { Rattachement } from "@/components/rattachement";
+import { useOuverture } from "@/lib/ouverture";
+import { useTextePose } from "@/lib/texte-pose";
 import { type Pont, useLectureDemandee, usePageDeLOnglet, usePont } from "@/lib/pont";
 
 /** « Lire cette Offre » (#128) : dans le panneau de l'extension, quand l'onglet affiché est la page
@@ -20,7 +23,7 @@ export function OffreDeLOnglet() {
 }
 
 function Proposition({ pont, url }: { pont: Pont; url: string }) {
-  const queryClient = useQueryClient();
+  const textePose = useTextePose();
   const demande = useLectureDemandee();
   const recherche = useQuery({
     queryKey: ["offre-de-l-onglet", url],
@@ -28,6 +31,7 @@ function Proposition({ pont, url }: { pont: Pont; url: string }) {
     retry: false,
   });
   const offre = recherche.data;
+  const ouverture = useOuverture(offre?.offre_id ?? null);
   const lecture = useMutation({
     mutationFn: async () => {
       const body = await pont.lireOffre(url);
@@ -35,11 +39,7 @@ function Proposition({ pont, url }: { pont: Pont; url: string }) {
       if (!data) throw new Error(messageDErreur(response, error));
       return data;
     },
-    onSuccess: ({ offre_id }) => {
-      void queryClient.invalidateQueries({ queryKey: ["offre", String(offre_id)] });
-      void queryClient.invalidateQueries({ queryKey: ["tri"] });
-      void queryClient.invalidateQueries({ queryKey: ["labels"] });
-    },
+    onSuccess: ({ offre_id }) => textePose(offre_id),
   });
   // Le clic droit vaut le bouton « Lire cette Offre », une fois par clic. Si l'ATS est connu, il ne
   // lit pas : la proposition oriente d'abord vers lui (ADR 0006).
@@ -51,10 +51,14 @@ function Proposition({ pont, url }: { pont: Pont; url: string }) {
     if (!offre.url_ats && !isPending && !lue) mutate();
   }, [demande, url, offre, isPending, lue, mutate]);
   if (!offre && !lecture.data) {
-    return demande?.url === url && recherche.isSuccess ? (
-      <p role="status" className="border-b border-border bg-muted p-3 text-sm">
-        Aucune Offre à lire sur cette page : elle n'est pas dans l'app, ou son texte y est déjà.
-      </p>
+    return recherche.isSuccess ? (
+      <Rattachement pont={pont} url={url}>
+        {demande?.url === url && (
+          <p role="status" className="border-b border-border bg-muted p-3 text-sm">
+            Aucune Offre à lire sur cette page : elle n'est pas dans l'app, ou son texte y est déjà.
+          </p>
+        )}
+      </Rattachement>
     ) : null;
   }
   return (
@@ -76,6 +80,7 @@ function Proposition({ pont, url }: { pont: Pont; url: string }) {
             </p>
             {offre.url_ats && (
               <a
+                {...ouverture}
                 className={BOUTON_PRINCIPAL}
                 href={offre.url_ats}
                 target="_blank"

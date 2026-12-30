@@ -927,6 +927,16 @@ describe("file « À lire »", () => {
     expect(await carte(/Pixelia/)).toBeInTheDocument();
   });
 
+  it("« Ouvrir l'Offre » dit à l'app laquelle est ouverte", async () => {
+    await afficher(FILE);
+    await carte(/Brumeval/);
+
+    await userEvent.click(screen.getByRole("link", { name: "Ouvrir l'Offre" }));
+
+    await waitFor(() => expect(ecrits()).toHaveLength(1));
+    expect(ecrits()[0].chemin).toMatch(/^\/api\/offres\/\d+\/ouverture$/);
+  });
+
   it("« Suivante » parcourt la file dans l'ordre, puis revient à la première", async () => {
     await afficher(FILE);
 
@@ -935,6 +945,7 @@ describe("file « À lire »", () => {
     const lien = screen.getByRole("link", { name: "Ouvrir l'Offre" });
     expect(lien).toHaveAttribute("href", "https://example.com/brumeval/1");
     expect(lien).toHaveAttribute("target", "_blank");
+    expect(ecrits()).toEqual([]);
 
     await userEvent.click(suivante());
     await carte(/Cobaltix/);

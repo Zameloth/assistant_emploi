@@ -18,7 +18,7 @@ from assistant_emploi.depot.fichiers import OffreSuivie
 from assistant_emploi.depot.port import NouvelleCandidature
 from assistant_emploi.horloge import PARIS, HorlogeReglable
 from assistant_emploi.redaction.dossier import inscrire_je_postule
-from assistant_emploi.suivi.cache import lire_candidature
+from assistant_emploi.suivi.cache import inscrire, lire_candidature
 
 RACINE = Path(__file__).resolve().parents[1]
 PERSONA = RACINE / "tests" / "fixtures" / "persona"
@@ -119,6 +119,20 @@ def test_avec_son_dossier_en_base_les_questions_de_la_vue_envoi_sont_disponibles
         )
 
     assert _envoi(client, dossier)["questions_indisponibles"] is None
+
+
+def test_la_vue_envoi_nomme_l_offre_de_la_candidature_si_elle_est_en_base(
+    client, depot, clone, engine, evaluer
+):
+    """L'ouvrir en fait l'Offre à laquelle rattacher la page de l'entreprise (#152)."""
+    dossier = _prete(depot, clone)
+    assert _envoi(client, dossier)["offre_id"] is None
+
+    offre_id = evaluer("Pixelia")
+    with Session(engine) as session, session.begin():
+        inscrire(session, dossier, depot.suivi(dossier), offre_id=offre_id)
+
+    assert _envoi(client, dossier)["offre_id"] == offre_id
 
 
 def test_la_vue_envoi_donne_les_pdf_du_dossier_sous_les_noms_envoyes(client, depot, clone):

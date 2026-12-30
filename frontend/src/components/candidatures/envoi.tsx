@@ -4,6 +4,7 @@ import { type FormEvent, useState } from "react";
 import { Download, ExternalLink, MonitorSmartphone, Share, X } from "lucide-react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
+import { useOuverture } from "@/lib/ouverture";
 import { type Pont, usePont } from "@/lib/pont";
 import { MessageDErreur } from "./actions";
 import { LIBELLES_ETAT } from "./libelles";
@@ -145,7 +146,17 @@ function OuvrirDansLeNavigateurSupervise({ dossier }: { dossier: string }) {
 
 /** « Ouvrir l'Offre » dans le panneau de l'extension (#125) : l'onglet de la Candidature s'ouvre à
  * côté, ou revient devant s'il est encore ouvert. */
-function OuvrirDansUnOnglet({ dossier, url, pont }: { dossier: string; url: string; pont: Pont }) {
+function OuvrirDansUnOnglet({
+  dossier,
+  url,
+  pont,
+  ouverture,
+}: {
+  dossier: string;
+  url: string;
+  pont: Pont;
+  ouverture: ReturnType<typeof useOuverture>;
+}) {
   const ouvrir = useMutation({ mutationFn: () => pont.ouvrir(dossier, url) });
   return (
     <div className="mt-4 flex flex-col gap-1">
@@ -153,7 +164,10 @@ function OuvrirDansUnOnglet({ dossier, url, pont }: { dossier: string; url: stri
         type="button"
         className="flex items-center justify-center gap-2 rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
         disabled={ouvrir.isPending}
-        onClick={() => ouvrir.mutate()}
+        onClick={() => {
+          ouverture.onClick();
+          ouvrir.mutate();
+        }}
       >
         <ExternalLink className="size-4" aria-hidden />
         Ouvrir l'Offre
@@ -235,6 +249,7 @@ export function Envoi({ dossier, surPc }: { dossier: string; surPc: boolean }) {
         .data ?? null,
   });
   const e = lu.data;
+  const ouverture = useOuverture(e?.offre_id ?? null);
   const pont = usePont();
   // Les Questions et les prétentions, lues en base : seulement si l'assistant a le Dossier.
   const f = useFormulaire(dossier, e?.questions_indisponibles === null).data;
@@ -262,11 +277,14 @@ export function Envoi({ dossier, surPc }: { dossier: string; surPc: boolean }) {
         </Link>
       </div>
       {pont ? (
-        e?.url && <OuvrirDansUnOnglet dossier={dossier} url={e.url} pont={pont} />
+        e?.url && (
+          <OuvrirDansUnOnglet dossier={dossier} url={e.url} pont={pont} ouverture={ouverture} />
+        )
       ) : (
         <>
           {e?.url && (
             <a
+              {...ouverture}
               href={e.url}
               target="_blank"
               rel="noopener noreferrer"

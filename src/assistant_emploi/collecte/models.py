@@ -77,6 +77,9 @@ class OffreCanonique(Base):
     """Le départ du SLO de fraîcheur : le polling qui l'a trouvée, ou la première Relève prévue
     après la réception de son email d'alerte. Vide si elle n'est pas partie en Adéquation par là
     (ajoutée à la main, écartée du Pré-tri)."""
+    ouverte_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """Quand l'utilisateur a ouvert sa page depuis l'app pour la dernière fois (#152) : la plus
+    récente est l'Offre à laquelle le panneau propose de rattacher une page inconnue."""
     lectures_sans_offre: Mapped[int | None] = mapped_column(Integer)
     """Les lectures réussies de suite du board d'où l'Offre manquait ; vide tant que le board ne
     l'a jamais listée (une Offre collée à la main, hors du filtre de l'API : jamais disparue) ;

@@ -1,12 +1,23 @@
 import { BOUTON, BOUTON_PRINCIPAL } from "@/components/candidatures/actions";
 import type { Offre } from "@/components/tri/adequation";
 import { cn } from "@/lib/utils";
+import { useOuverture } from "@/lib/ouverture";
 import { usePont } from "@/lib/pont";
 
 /** Le lien vers la page de l'Offre, dans un nouvel onglet ; `secondaire` à côté d'autres gestes. */
-export function OuvrirLOffre({ url, secondaire = false }: { url: string; secondaire?: boolean }) {
+export function OuvrirLOffre({
+  id,
+  url,
+  secondaire = false,
+}: {
+  id: number;
+  url: string;
+  secondaire?: boolean;
+}) {
+  const ouverture = useOuverture(id);
   return (
     <a
+      {...ouverture}
       className={cn(secondaire ? BOUTON : BOUTON_PRINCIPAL, "flex-1 text-center")}
       href={url}
       target="_blank"
@@ -34,7 +45,7 @@ export function OuLireLOffre() {
 export function TexteACompleter({
   offre,
 }: {
-  offre: Pick<Offre, "url" | "texte" | "texte_partiel">;
+  offre: Pick<Offre, "id" | "url" | "texte" | "texte_partiel">;
 }) {
   if (!offre.url || (offre.texte && !offre.texte_partiel)) return null;
   return (
@@ -45,7 +56,7 @@ export function TexteACompleter({
           : "Cette Offre n'a aucun texte."}
       </p>
       <div className="flex">
-        <OuvrirLOffre url={offre.url} secondaire />
+        <OuvrirLOffre id={offre.id} url={offre.url} secondaire />
       </div>
       <OuLireLOffre />
     </div>
@@ -70,7 +81,7 @@ export function GestesDeLecture({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
-        {offre.url && <OuvrirLOffre url={offre.url} />}
+        {offre.url && <OuvrirLOffre id={offre.id} url={offre.url} />}
         <button
           type="button"
           className={cn(BOUTON, "flex-1")}

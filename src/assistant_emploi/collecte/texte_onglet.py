@@ -12,10 +12,14 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.collecte.ats.enrichissement import completer_offre
+from assistant_emploi.collecte.extraction import OffreExtraite
 from assistant_emploi.collecte.linkedin_texte import SOURCE as LINKEDIN
 from assistant_emploi.collecte.models import Apparition, OffreCanonique
 from assistant_emploi.collecte.page import lire_extrait_de_page
-from assistant_emploi.collecte.url import analyser_url_ou_rien, normaliser_url
+from assistant_emploi.collecte.url import (
+    analyser_url_ou_rien,
+    normaliser_url,
+)
 
 
 class PageSansDescription(ValueError):
@@ -85,12 +89,21 @@ def poser_le_texte_de_l_onglet(
 
     `quand` est vide pour une Offre à ne pas réévaluer : une lecture datée après l'Adéquation la
     ferait reprendre par les rattrapages de nuit (#105, #112)."""
+    poser_la_lecture(apparition, lire_la_page(json_ld, description), quand)
+
+
+def lire_la_page(json_ld: Sequence[str], description: str | None) -> OffreExtraite:
+    """L'Offre lue dans la page, avec son texte ; lève `PageSansDescription`."""
     lue = lire_extrait_de_page(json_ld, description)
     if lue.texte is None:
         raise PageSansDescription(
             "Aucune description d'Offre reconnue sur cette page (ni données JobPosting, "
             "ni bloc de description)."
         )
+    return lue
+
+
+def poser_la_lecture(apparition: Apparition, lue: OffreExtraite, quand: datetime | None) -> None:
     apparition.texte_lu_le = quand
     completer_offre(
         apparition.offre, apparition, texte=lue.texte, lieu=lue.ville, champs=lue.champs

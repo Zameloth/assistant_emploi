@@ -30,7 +30,9 @@ Le script qui écrit (`remplissage.js`) n'est injecté que dans un cadre de la l
 
 Quand l'onglet affiché est la page d'une Offre sans texte complet, le panneau propose « Lire cette Offre » (là aussi, après un clic sur l'icône devant la page). Plus court : « Lire cette Offre » au clic droit dans la page ouvre le panneau, donne l'accès et lance la lecture ; si l'ATS de l'Offre est connu, le panneau propose d'abord de l'ouvrir. L'extension prélève dans la page affichée les blocs JSON-LD `JobPosting` et le bloc de description, sans aucune requête vers le site ; l'app en tire le texte et relance l'Adéquation. Sur LinkedIn, si l'ATS de l'Offre est connu, le panneau propose d'abord de l'ouvrir.
 
-Pour savoir si l'onglet est celui d'une Offre, le panneau ouvert donne à l'app l'adresse de chaque onglet affiché dans sa fenêtre. L'app ne la garde pas et ne la journalise pas.
+« Rattacher cette page » : quand « Postuler », cliqué par l'utilisateur sur LinkedIn ou Indeed par exemple, mène à une page que l'app ne connaît pas, le panneau propose de la rattacher à la dernière Offre ouverte dans l'app (depuis moins de 12 heures). Mêmes accès : l'icône, ou le clic droit, devant la page. Rien n'est proposé sur LinkedIn, Indeed, HelloWork ni Welcome to the Jungle.
+
+Pour savoir si l'onglet est celui d'une Offre, le panneau ouvert donne à l'app l'adresse de chaque onglet affiché dans sa fenêtre. L'app ne la garde pas (sauf celle d'une page rattachée) et ne la journalise pas.
 
 ## Scripts DOM
 

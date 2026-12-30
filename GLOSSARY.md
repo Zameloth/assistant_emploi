@@ -263,7 +263,7 @@ La fin d'une Candidature : acceptée, refusée (par l'employeur), déclinée (pa
 _Avoid_: résultat, statut (l'état couvre aussi les étapes en cours)
 
 **Navigateur supervisé**:
-Le navigateur de l'utilisateur, sur PC, équipé de l'extension de l'assistant (ADR 0006) : sur un geste de l'utilisateur, l'assistant y ouvre l'Offre, lit les Questions de formulaire de la page affichée (« Lire cette page ») ou le texte complet d'une Offre que le worker n'a pas pu lire (« Lire cette Offre »), et pré-remplit le formulaire avec le Dossier de candidature (« Pré-remplir », par un adaptateur propre à l'ATS, seulement sur les ATS de la liste blanche, jamais sur LinkedIn, Indeed ni HelloWork) ; l'utilisateur relit et soumet lui-même, l'assistant ne soumet jamais. L'extension n'est pas un terme du domaine : l'app dit « navigateur supervisé ».
+Le navigateur de l'utilisateur, sur PC, équipé de l'extension de l'assistant (ADR 0006) : sur un geste de l'utilisateur, l'assistant y ouvre l'Offre, lit les Questions de formulaire de la page affichée (« Lire cette page ») ou le texte complet d'une Offre que le worker n'a pas pu lire (« Lire cette Offre »), rattache à la dernière Offre ouverte la page de l'entreprise où « Postuler » a mené (« Rattacher cette page » : une Apparition de plus, jamais sur LinkedIn, Indeed, HelloWork ni WTTJ), et pré-remplit le formulaire avec le Dossier de candidature (« Pré-remplir », par un adaptateur propre à l'ATS, seulement sur les ATS de la liste blanche, jamais sur LinkedIn, Indeed ni HelloWork) ; l'utilisateur relit et soumet lui-même, l'assistant ne soumet jamais. L'extension n'est pas un terme du domaine : l'app dit « navigateur supervisé ».
 _Avoid_: bot, automate, navigateur distant
 
 **Relance**:

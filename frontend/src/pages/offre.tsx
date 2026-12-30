@@ -17,6 +17,7 @@ import {
   useGestesDifferes,
   ecrireGeste,
 } from "@/components/tri/gestes";
+import { useOuverture } from "@/lib/ouverture";
 
 type Fiche = components["schemas"]["FicheAffichee"];
 
@@ -56,6 +57,7 @@ export function PageOffre({ id }: { id: string }) {
     },
     retry: false,
   });
+  const ouverture = useOuverture(Number(id));
   const [motifPour, setMotifPour] = useState<{ suspendu?: GesteEnAttente } | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [enCours, setEnCours] = useState(false);
@@ -168,6 +170,7 @@ export function PageOffre({ id }: { id: string }) {
       )}
       {fiche.url && (
         <a
+          {...ouverture}
           href={fiche.url}
           target="_blank"
           rel="noreferrer"

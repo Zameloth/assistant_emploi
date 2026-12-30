@@ -14,6 +14,7 @@ from assistant_emploi.redaction.formulaire import lettre_en_texte_de
 from assistant_emploi.redaction.models import DossierEnBase
 from assistant_emploi.suivi.cache import inscrire
 from assistant_emploi.suivi.etats import EtatCandidature
+from assistant_emploi.suivi.models import CandidatureEnCache
 
 SANS_DOSSIER_EN_BASE = (
     "Questions, Réponses et prétentions indisponibles : l'assistant n'a pas de Dossier de "
@@ -30,6 +31,8 @@ class VueEnvoi(BaseModel):
     intitule: str
     url: str | None
     """Le lien de candidature de l'Offre, à ouvrir."""
+    offre_id: int | None
+    """L'Offre dont l'ouverture est à noter (#152) ; `None` si la Candidature n'en a pas en base."""
     pdfs: list[PdfAJoindre]
     champs_usuels: ChampsUsuels
     lettre_en_texte: str | None
@@ -46,12 +49,14 @@ def lire_envoi(session: Session, depot: Depot, dossier: str) -> VueEnvoi:
     ils restent là pour une Candidature sans Dossier en base."""
     suivi = depot.suivi(dossier)
     coordonnees = depot.coordonnees()
+    ligne = session.get(CandidatureEnCache, dossier)
     return VueEnvoi(
         dossier=dossier,
         etat=suivi.etat,
         entreprise=suivi.offre.entreprise,
         intitule=suivi.offre.intitule,
         url=str(suivi.offre.url) if suivi.offre.url else None,
+        offre_id=ligne.offre_id if ligne else None,
         pdfs=depot.pdfs_du_dossier(dossier),
         champs_usuels=champs_usuels(coordonnees, depot.attentes()),
         lettre_en_texte=lettre_en_texte_de(depot, dossier, coordonnees),

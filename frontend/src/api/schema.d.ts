@@ -965,6 +965,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/navigateur/offre/a-rattacher": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Offre A Rattacher
+         * @description L'Offre à laquelle rattacher la page de l'onglet ; vide sans Offre ouverte récemment, si la
+         *     page est déjà la sienne, ou sur une Source refusée.
+         */
+        post: operations["offre_a_rattacher_api_navigateur_offre_a_rattacher_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/navigateur/offre/rattachement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rattacher Cette Page
+         * @description « Rattacher cette page » (#152) : ajoute à l'Offre l'Apparition de la page lue et son texte,
+         *     puis met en file l'Adéquation d'une Offre `reevaluable`.
+         */
+        post: operations["rattacher_cette_page_api_navigateur_offre_rattachement_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/navigateur/offre/texte": {
         parameters: {
             query?: never;
@@ -1041,6 +1083,28 @@ export interface paths {
          * @description « Pas intéressé » : Label no-go, Offre écartée.
          */
         post: operations["pas_interesse_api_offres__offre_id__ecarter_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/offres/{offre_id}/ouverture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Offre Ouverte
+         * @description L'utilisateur ouvre la page de l'Offre depuis l'app : c'est à elle que le panneau proposera
+         *     de rattacher la page de l'entreprise (#152). Retenu par l'app et non par la SPA : celle du
+         *     panneau et celle d'un onglet ne partagent aucun stockage.
+         */
+        post: operations["offre_ouverte_api_offres__offre_id__ouverture_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2146,6 +2210,29 @@ export interface components {
             /** Texte */
             texte: string;
         };
+        /**
+         * OffreARattacher
+         * @description La dernière Offre ouverte dans l'app, à laquelle rattacher la page affichée. Rien de son
+         *     Adéquation : elle peut être à l'aveugle.
+         */
+        OffreARattacher: {
+            deja_celle_de: components["schemas"]["OffreDeLaPage"] | null;
+            /** Entreprise */
+            entreprise: string;
+            /** Offre Id */
+            offre_id: number;
+            /** Titre */
+            titre: string;
+        };
+        /** OffreDeLaPage */
+        OffreDeLaPage: {
+            /** Entreprise */
+            entreprise: string;
+            /** Offre Id */
+            offre_id: number;
+            /** Titre */
+            titre: string;
+        };
         /** OffreDuTri */
         OffreDuTri: {
             /** A L Aveugle */
@@ -2233,6 +2320,12 @@ export interface components {
         PageAEnregistrer: {
             /** Cadres */
             cadres: components["schemas"]["CadreEnregistre"][];
+        };
+        /** PageARattacher */
+        PageARattacher: {
+            /** Offre Id */
+            offre_id: number;
+            page: components["schemas"]["PageDeLOffre"];
         };
         /**
          * PageDeLExtension
@@ -2458,6 +2551,12 @@ export interface components {
              * @description Vrai si chaque vérification passe : un échec ou une vérification non évaluée bloque.
              */
             readonly reussi: boolean;
+        };
+        /** RattachementRefuse */
+        RattachementRefuse: {
+            deja_celle_de: components["schemas"]["OffreDeLaPage"] | null;
+            /** Detail */
+            detail: string;
         };
         /** RegenerationDemandee */
         RegenerationDemandee: {
@@ -2748,6 +2847,8 @@ export interface components {
             intitule: string;
             /** Lettre En Texte */
             lettre_en_texte: string | null;
+            /** Offre Id */
+            offre_id: number | null;
             /** Pdfs */
             pdfs: components["schemas"]["PdfAJoindre"][];
             /** Questions Indisponibles */
@@ -4269,6 +4370,81 @@ export interface operations {
             };
         };
     };
+    offre_a_rattacher_api_navigateur_offre_a_rattacher_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OngletAffiche"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OffreARattacher"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rattacher_cette_page_api_navigateur_offre_rattachement_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageARattacher"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TextePose"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RattachementRefuse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     lire_cette_offre_api_navigateur_offre_texte_post: {
         parameters: {
             query?: never;
@@ -4380,6 +4556,35 @@ export interface operations {
                 "application/json": components["schemas"]["MotifPasInteresse"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    offre_ouverte_api_offres__offre_id__ouverture_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                offre_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             204: {

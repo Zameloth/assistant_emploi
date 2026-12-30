@@ -11,6 +11,10 @@ site d'une entreprise ou `SOURCE_MANUELLE`."""
 SOURCE_MANUELLE = "manuel"
 """La Source d'une Offre saisie à la main, quand son URL n'en révèle aucune."""
 
+SOURCE_SITE_CARRIERE = "site_carriere"
+"""La Source d'une page d'entreprise que l'utilisateur a rattachée à une Offre (#152), quand son URL
+ne révèle ni ATS ni Source connue."""
+
 Contrat = Literal[
     "cdi", "cdd", "contrat_pro", "freelance", "interim", "stage", "alternance", "autre"
 ]
