@@ -1,6 +1,7 @@
 """La réévaluation des Offres jugées sur un extrait (#112) : quand le texte retenu d'une Offre passe
 de partiel à complet après une Adéquation faite sur l'extrait (`texte_complet` faux), l'Offre est
 remise en file pour une nouvelle Adéquation, la nuit, au plus un plafond d'Offres par passage.
+De même pour une Offre jugée sans aucun texte, que l'ATS complète ensuite (#151).
 
 Les seams : ce qui apporte un texte complet (`enregistrer_offre`, `completer_offre`, la lecture
 LinkedIn), la sélection `offres_jugees_sur_un_extrait`, rejouée depuis l'état de la base, et la
@@ -314,8 +315,8 @@ def test_la_tache_est_planifiee_la_nuit_et_refusee_dans_la_fenetre_de_sauvegarde
 
 
 def test_une_offre_jugee_sur_son_seul_resume_n_est_pas_de_ce_mecanisme(engine):
-    """Sans extrait, `texte_complet` faux veut dire « sur le résumé » : les Offres d'avant #109 et
-    les Offres d'alerte LinkedIn (rattrapage de #105) n'en sont pas."""
+    """Sans extrait ni texte d'ATS (#151), `texte_complet` faux veut dire « sur le résumé » : les
+    Offres d'alerte LinkedIn (rattrapage de #105), par exemple, n'en sont pas."""
     with Session(engine) as session, session.begin():
         offre = enregistrer_offre(
             session, source="linkedin", vue_le=VUE_LE, entreprise="Entreprise 1",
@@ -330,5 +331,108 @@ def test_une_offre_jugee_sur_son_seul_resume_n_est_pas_de_ce_mecanisme(engine):
             TexteLinkedIn(TEXTE_COMPLET),
             datetime(2026, 12, 6, 2, 15, tzinfo=UTC),
         )
+
+    assert offres_jugees_sur_un_extrait(engine) == []
+
+
+# --- Offres jugées sans aucun texte, que l'ATS complète ensuite (#151) --------------------------
+
+
+def _jugee_sans_texte(engine, *, source: str = "hellowork", alerte: bool = True) -> int:
+    """Une Offre d'alerte sans aucun texte, et son Adéquation terminée, faite sur son résumé."""
+    urls = {
+        "hellowork": "https://www.hellowork.com/fr-fr/emplois/1.html",
+        "linkedin": "https://www.linkedin.com/jobs/view/4000000001/",
+    }
+    with Session(engine) as session, session.begin():
+        offre = enregistrer_offre(
+            session, source=source, vue_le=VUE_LE, entreprise="Acme",
+            titre="Data Scientist junior - M H/F", ville="Ville de Paris", url=urls[source],
+        ).offre  # fmt: skip
+        if alerte:
+            offre.apparitions[0].message_releve_id = message_d_alerte(session)
+        session.add(_adequation(offre.id, datetime(2026, 12, 2, 10, 0, tzinfo=UTC), False))
+        return offre.id
+
+
+def _vue_sur_l_ats(engine, *, texte: str | None = TEXTE_COMPLET) -> int:
+    """La même Offre, trouvée ensuite par le polling sur le board de son Entreprise cible, dont
+    les URL de candidature mènent au site de l'entreprise."""
+    with Session(engine) as session, session.begin():
+        return enregistrer_offre(
+            session, source="greenhouse", vue_le=datetime(2026, 12, 5, 9, 0, tzinfo=UTC),
+            entreprise="Acme", titre="Data Scientist junior (x/f/m)", ville="Paris",
+            url="https://careers.acme.example/jobs/1", cle_ats="greenhouse:acme:1", texte=texte,
+        ).offre.id  # fmt: skip
+
+
+def test_une_offre_jugee_sans_texte_est_reevaluee_la_nuit_quand_l_ats_apporte_le_texte(
+    engine, worker
+):
+    offre_id = _jugee_sans_texte(engine)
+    assert offres_jugees_sur_un_extrait(engine) == []
+    assert _vue_sur_l_ats(engine) == offre_id
+
+    pipeline, _, travaux = _passer_la_tache(engine, Settings(_env_file=None))
+
+    assert pipeline.appels == [(offre_id, True)]
+    assert not [t for t in travaux.values() if t["task_name"] == NOM_TRAVAIL_ALERTE_IMMEDIATE]
+
+
+def test_une_offre_jugee_sans_texte_compte_dans_le_plafond(engine, worker):
+    _vue_dans_une_alerte_france_travail(engine)
+    _revue_sur_linkedin(engine)
+    sans_texte = _jugee_sans_texte(engine)
+    _vue_sur_l_ats(engine)
+
+    pipeline, _, _ = _passer_la_tache(
+        engine, Settings(_env_file=None, reevaluation_extraits_plafond=1)
+    )
+
+    assert pipeline.appels == [(sans_texte, True)]
+
+
+def test_l_ats_qui_n_apporte_aucun_texte_ne_rend_pas_l_offre_a_reevaluer(engine):
+    offre_id = _jugee_sans_texte(engine)
+    assert _vue_sur_l_ats(engine, texte=None) == offre_id
+
+    assert offres_jugees_sur_un_extrait(engine) == []
+
+
+def test_reevaluee_sur_le_texte_de_l_ats_elle_sort_de_la_selection(engine):
+    offre_id = _jugee_sans_texte(engine)
+    _vue_sur_l_ats(engine)
+    with Session(engine) as session, session.begin():
+        session.add(_adequation(offre_id, datetime(2026, 12, 6, tzinfo=UTC), texte_complet=True))
+
+    assert offres_jugees_sur_un_extrait(engine) == []
+
+
+@pytest.mark.parametrize("cas", ["golden", "decidee", "candidature"])
+def test_jugee_sans_texte_mais_non_reevaluable_elle_n_est_pas_reprise(engine, cas):
+    offre_id = _jugee_sans_texte(engine)
+    _vue_sur_l_ats(engine)
+    assert offres_jugees_sur_un_extrait(engine) == [offre_id]
+
+    if cas == "golden":
+        au_golden_set(engine, offre_id, origine="alerte")
+    else:
+        with Session(engine) as session, session.begin():
+            session.add(
+                OffreTriee(offre_id=offre_id, decision="ecartee", decidee_le=VUE_LE)
+                if cas == "decidee"
+                else CandidatureEnCache(
+                    dossier="Acme_2026-12-05", offre_id=offre_id, etat="en_preparation",
+                    entreprise="Acme", entreprise_normalisee="acme",
+                    intitule="Data Scientist junior",
+                )
+            )  # fmt: skip
+
+    assert offres_jugees_sur_un_extrait(engine) == []
+
+
+def test_une_offre_d_alerte_linkedin_reste_a_son_propre_rattrapage(engine):
+    offre_id = _jugee_sans_texte(engine, source="linkedin")
+    assert _vue_sur_l_ats(engine) == offre_id
 
     assert offres_jugees_sur_un_extrait(engine) == []

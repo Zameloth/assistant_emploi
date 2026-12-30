@@ -1,5 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from assistant_emploi.collecte.dedup import (
     Niveau,
     OffreConnue,
@@ -319,3 +321,71 @@ def test_la_correspondance_exacte_prime_sur_la_ville_vide():
 
     assert correspondance is not None
     assert correspondance.offre_id == 2
+
+
+# --- Mention de genre des alertes, « Ville de Paris » (#151) -----------------------------------
+
+
+@pytest.mark.parametrize(
+    ("alerte", "ats"),
+    [
+        (
+            "Senior ai Engineer - Patient Team - M H/F",
+            "Senior AI Engineer - Patient Team (x/f/m)",
+        ),
+        (
+            "Senior Machine Learning Engineer - Applied ai & Llms - M H/F",
+            "Senior Machine Learning Engineer - Applied AI & LLMs (x/f/m)",
+        ),
+        (
+            "Senior Machine Learning Engineer - Orchestration - Applied ai & Llms - M H/F",
+            "Senior Machine Learning Engineer - Orchestration - Applied AI & LLMs (x/f/m)",
+        ),
+        (
+            "Senior - Staff ai Engineer - Python - M H/F",
+            "Senior/Staff AI Engineer - Python (x/f/m)",
+        ),
+    ],
+)
+def test_une_offre_d_alerte_au_titre_en_m_h_f_rejoint_celle_de_l_ats(alerte, ats):
+    de_l_ats = connue(titre=ats, cle_ats="greenhouse:acme:1")
+
+    correspondance = dedupliquer(entrante(titre=alerte, cle_source="hellowork:1"), [de_l_ats])
+
+    assert correspondance is not None
+    assert (correspondance.offre_id, correspondance.niveau) == (1, Niveau.FLOUE)
+
+
+@pytest.mark.parametrize(
+    ("avec_m", "sans_m"),
+    [
+        ("Consultant SAP M H/F", "Consultant SAP"),
+        ("Analyste M&A H/F", "Analyste A"),
+        ("Data Engineer - M", "Data Engineer"),
+        ("Data Engineer - M Lab H/F", "Data Engineer - Lab"),
+        ("Ingénieur R&D H/F", "Ingénieur R"),
+    ],
+)
+def test_une_lettre_qui_fait_partie_du_titre_reste(avec_m, sans_m):
+    assert dedupliquer(entrante(titre=avec_m), [connue(titre=sans_m)]) is None
+
+
+def test_deux_id_d_un_meme_ats_ou_d_une_meme_source_restent_distincts_malgre_la_mention_de_genre():
+    alerte, ats = "Data Engineer - M H/F", "Data Engineer (x/f/m)"
+
+    d_un_ats = connue(titre=ats, cle_ats="greenhouse:acme:1")
+    assert dedupliquer(entrante(titre=alerte, cle_ats="greenhouse:acme:2"), [d_un_ats]) is None
+
+    d_une_source = connue(titre=ats, cles_source=frozenset({"hellowork:1"}))
+    assert dedupliquer(entrante(titre=alerte, cle_source="hellowork:2"), [d_une_source]) is None
+
+
+def test_ville_de_paris_est_paris():
+    correspondance = dedupliquer(entrante(ville="Ville de Paris"), [connue(ville="Paris")])
+
+    assert correspondance is not None
+    assert correspondance.niveau == Niveau.FLOUE
+
+
+def test_une_commune_dont_le_nom_commence_par_ville_garde_son_nom():
+    assert dedupliquer(entrante(ville="Ville-d'Avray"), [connue(ville="Avray")]) is None

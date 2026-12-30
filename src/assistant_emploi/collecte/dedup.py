@@ -20,6 +20,11 @@ Dans la clé floue, l'entreprise est comparée sous sa forme compacte, sans espa
 Analytics » = « LumenAnalytics »), après traduction de ses alias : un alias d'Entreprise cible
 (`entreprises_cibles.yaml`) vaut son `nom` (« Nébuleuse » → « Nébuleuse Data »), des deux côtés.
 
+Le titre y est comparé sans sa mention de genre : « (x/f/m) », « H/F », et « - M H/F » en entier,
+comme l'écrivent des job boards (#151). Un « M » n'en fait partie que seul entre un tiret et cette
+mention : « Consultant SAP M H/F » garde le sien. « Ville de Paris » y vaut « Paris »
+(de même pour toute « Ville de … »).
+
 Une ville vide d'un côté (ATS multi-sites, alerte sans lieu) ne rapproche que si l'Offre n'a
 qu'**un** candidat : une seule Offre connue, passant les gardes, a la même entreprise et le même
 titre. Deux candidats ou plus, c'est peut-être le même poste dans deux villes : pas de fusion.
@@ -43,7 +48,11 @@ from enum import StrEnum
 FENETRE_PAR_DEFAUT = timedelta(days=30)
 
 _FORMES_JURIDIQUES = {"sas", "sasu", "sarl", "sa", "eurl", "inc", "llc", "ltd", "gmbh", "bv"}
-_MENTION_GENRE = re.compile(r"\(?\b(?:h|f|m|d|x)\s*/\s*(?:h|f|m|d|x)(?:\s*/\s*(?:h|f|m|d|x))?\b\)?")
+_MENTION_GENRE = re.compile(
+    # Le « M » isolé de « - M H/F » (job boards), seulement après un tiret entouré d'espaces.
+    r"(?:(?<=\s)[-–—]\s+m\s+(?=\(?[hfmdx]\s*/))?"
+    r"\(?\b[hfmdx]\s*/\s*[hfmdx](?:\s*/\s*[hfmdx])?\b\)?"
+)
 
 
 class Niveau(StrEnum):
@@ -136,6 +145,8 @@ def normaliser_ville(ville: str) -> str:
     # « Paris 9e, Île-de-France, France » et « Paris (75) » donnent `paris`.
     premier_segment = ville.split(",")[0]
     mots = [m for m in _mots(premier_segment) if not re.fullmatch(r"\d+(?:e|er|eme)?", m)]
+    if mots[:2] == ["ville", "de"] and len(mots) > 2:
+        mots = mots[2:]  # « Ville de Paris »
     return " ".join(mots)
 
 

@@ -5,7 +5,8 @@ leurs Offres nouvelles, puis mettent leur Adéquation en file ; un travail inter
 (délai dépassé, worker tué, file indisponible) les laisse sans Adéquation. Chacun rejoue ce
 rattrapage à son début.
 
-Les Offres jugées sur un extrait d'alerte dont le texte complet est arrivé depuis (#112) : la
+Les Offres jugées sur un extrait d'alerte dont le texte complet est arrivé depuis (#112), et celles
+jugées sans aucun texte que l'ATS de leur Entreprise cible a complétées depuis (#151) : la
 tâche nocturne `reevaluation_extraits` remet leur réévaluation en file, sous un plafond.
 """
 
@@ -68,10 +69,28 @@ def _jugee_sur_un_extrait(offre: OffreCanonique, complet: bool | None) -> bool:
     )
 
 
+def _est_offre_d_alerte_linkedin(offre: OffreCanonique) -> bool:
+    """Une Offre d'alerte LinkedIn, laissée à son propre rattrapage (#105)."""
+    return any(a.source == LINKEDIN and a.message_releve_id is not None for a in offre.apparitions)
+
+
+def _completee_par_l_ats(offre: OffreCanonique, complet: bool | None) -> bool:
+    """Jugée sans texte complet, l'Offre a maintenant celui de son ATS (#151) : cette Adéquation
+    l'aurait lu s'il avait été là. L'ATS se reconnaît à la clé de l'Offre, pas à l'URL de
+    l'Apparition, qui peut mener au site de l'entreprise."""
+    if complet is not False or offre.cle_ats is None or _est_offre_d_alerte_linkedin(offre):
+        return False
+    ats = offre.cle_ats.split(":", 1)[0]
+    return any(
+        a.source == ats and not a.texte_partiel and (a.texte or "").strip()
+        for a in offre.apparitions
+    )
+
+
 def _lue_depuis(offre: OffreCanonique, evaluee_le: datetime) -> bool:
-    """L'utilisateur a lu la page de l'Offre après cette Adéquation (#128). Hors Offres d'alerte
-    LinkedIn : leur propre rattrapage (#105) les reprend."""
-    if any(a.source == LINKEDIN and a.message_releve_id is not None for a in offre.apparitions):
+    """L'utilisateur a lu la page de l'Offre après cette Adéquation (#128), hors Offres d'alerte
+    LinkedIn."""
+    if _est_offre_d_alerte_linkedin(offre):
         return False
     return any(
         a.texte_lu_le is not None and en_utc(a.texte_lu_le) > en_utc(evaluee_le)
@@ -82,12 +101,14 @@ def _lue_depuis(offre: OffreCanonique, evaluee_le: datetime) -> bool:
 def offres_jugees_sur_un_extrait(engine: Engine) -> list[int]:
     """Les Offres dont le texte retenu est devenu complet depuis leur dernière Adéquation terminée
     (#112), les plus récentes d'abord (date de première vue, puis identifiant) : celle-ci a été
-    faite sur un extrait d'alerte (`texte_complet` faux, et une Apparition à texte partiel), ou
-    avant que l'utilisateur lise la page par « Lire cette Offre » (#128), qui peut remplacer
-    l'extrait sur place.
+    faite sur un extrait d'alerte (`texte_complet` faux, et une Apparition à texte partiel), sans
+    aucun texte alors que l'ATS a donné le sien depuis (#151), ou avant que l'utilisateur lise la
+    page par « Lire cette Offre » (#128), qui peut remplacer l'extrait sur place.
 
-    Une autre Offre jugée sur son seul résumé n'en est pas : ni celles d'avant #109 (hors
-    périmètre), ni les Offres d'alerte LinkedIn, que reprend leur propre rattrapage (#105).
+    Une autre Offre jugée sur son seul résumé n'en est pas, ni une Offre éliminée au Pré-tri, ni
+    une Offre d'alerte LinkedIn jugée sans texte, laissée à son propre rattrapage (#105). Limite
+    connue : celui-ci ne reprend que les textes lus sur une page, pas celui que le polling de
+    l'ATS apporte à une Offre d'alerte LinkedIn.
 
     Seules les Offres `reevaluable` en sont : ni golden set, ni décidée, ni en Candidature.
 
@@ -115,6 +136,7 @@ def offres_jugees_sur_un_extrait(engine: Engine) -> list[int]:
             and not texte.partiel
             and (
                 _jugee_sur_un_extrait(offre, derniere[offre.id][1])
+                or _completee_par_l_ats(offre, derniere[offre.id][1])
                 or _lue_depuis(offre, derniere[offre.id][0])
             )
         ]
@@ -124,12 +146,12 @@ async def remettre_en_file_les_offres_jugees_sur_un_extrait(
     app: App, engine: Engine, *, plafond: int
 ) -> int:
     """Met en file la réévaluation (`reevaluer=True` : une nouvelle Adéquation à côté de
-    l'ancienne, sans notification) des `plafond` premières Offres jugées sur un extrait ; les
-    autres attendent le passage suivant. Renvoie le nombre de travaux mis en file : une Offre
-    dont la réévaluation attend déjà n'en ajoute pas.
+    l'ancienne, sans notification) des `plafond` premières Offres de
+    `offres_jugees_sur_un_extrait` ; les autres attendent le passage suivant. Renvoie le nombre
+    de travaux mis en file : une Offre dont la réévaluation attend déjà n'en ajoute pas.
 
-    Aucune notification, même pour une Offre qui n'a jamais été présentée (jugée « passer » sur
-    l'extrait) : le Digest suivant l'annonce si elle entre dans la pile."""
+    Aucune notification, même pour une Offre qui n'a jamais été présentée (jugée « passer » sans
+    son texte complet) : le Digest suivant l'annonce si elle entre dans la pile."""
     mises_en_file = 0
     offres = await asyncio.to_thread(offres_jugees_sur_un_extrait, engine)
     for offre_id in offres[:plafond]:
