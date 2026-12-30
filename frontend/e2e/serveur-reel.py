@@ -7,7 +7,7 @@ son formulaire, une Candidature « prête » à soumettre depuis la vue Envoi, t
 (Verdalia, Verdict « passer »), une Offre `tirage` déjà évaluée (Zephyrine, Verdict « passer »),
 deux Offres à labelliser (les `annonce.md` des
 Candidatures du persona) dans l'onglet Labels, et deux autres, labellisées il y a trois
-semaines, pour son mode cohérence.
+semaines, pour son mode cohérence, et une série de deux Comparaisons à l'aveugle.
 
 Usage : `python serveur-reel.py <dossier de travail> <port>` ; le Dépôt est lu par le test dans
 `<dossier de travail>/depot/clone`.
@@ -46,6 +46,7 @@ from assistant_emploi.evaluation.golden_set import (  # noqa: E402
     importer_annonces,
     labelliser,
 )
+from assistant_emploi.evaluation.models import Comparaison  # noqa: E402
 from assistant_emploi.evaluation.tirage import tirer_pour_le_golden_set  # noqa: E402
 from assistant_emploi.horloge import HorlogeReelle, HorlogeReglable  # noqa: E402
 from assistant_emploi.redaction.dossier import empreinte_des_brouillons  # noqa: E402
@@ -339,6 +340,36 @@ with Session(engine) as session, session.begin():
         )
         session.flush()
         labelliser(session, depot, offre.id, valeur, il_y_a_trois_semaines)
+
+# Deux Comparaisons à l'aveugle préparées (#71), comme par la commande `evaluation.comparaison` : la
+# nouvelle version en B, puis en A.
+with Session(engine) as session, session.begin():
+    for entreprise, place in (("Marelune", "b"), ("Vespera", "a")):
+        ancienne, nouvelle = (
+            {
+                "prompt": prompt,
+                "modele": "modele-de-demo",
+                "effort": "low",
+                "motivation": f"{debut} chez {entreprise} : 95 \\% de bonnes réponses.",
+                "accroche": f"{debut}, data scientist junior.",
+            }
+            for prompt, debut in (("v3", "Premier texte"), ("v4", "Second texte"))
+        )
+        session.add(
+            Comparaison(
+                serie="essai-e2e",
+                prevues=2,
+                id_golden=f"{entreprise.lower()}_ml",
+                entreprise=entreprise,
+                intitule="Ingénieur ML",
+                lieu="Paris",
+                texte=f"Offre de {entreprise} : CDI, Python.",
+                ancienne=ancienne,
+                nouvelle=nouvelle,
+                nouvelle_en=place,
+                preparee_le=horloge.maintenant(),
+            )
+        )
 
 app = create_app(
     job_queue=App(connector=InMemoryConnector()),

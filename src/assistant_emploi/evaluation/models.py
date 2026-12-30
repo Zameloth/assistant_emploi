@@ -5,9 +5,18 @@ mesurer (GLOSSARY.md). Le golden set, lui, vit dans le Dépôt emploi.
 """
 
 from datetime import date, datetime
-from typing import Literal
+from typing import Any, Literal
 
-from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, String, Text
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from assistant_emploi.db import Base
@@ -83,3 +92,35 @@ class LabelCoherence(Base):
     id_golden: Mapped[str] = mapped_column(ForeignKey("offre_golden.id_golden"), primary_key=True)
     valeur: Mapped[ValeurLabel] = mapped_column(String(8))
     donne_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Comparaison(Base):
+    """Une Comparaison à l'aveugle préparée (#71) : une Offre go du golden set, rédigée par deux
+    versions de l'assistant. Tant que `choisie_le` est vide, elle attend le choix de
+    l'utilisateur ; le choix lui-même est écrit dans le Dépôt emploi."""
+
+    __tablename__ = "comparaison"
+
+    __table_args__ = (
+        UniqueConstraint("serie", "id_golden", name="uq_comparaison_serie_id_golden"),
+        CheckConstraint("nouvelle_en IN ('a', 'b')", name="nouvelle_en"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    serie: Mapped[str] = mapped_column(String(64))
+    """Les Comparaisons préparées ensemble, entre les deux mêmes versions."""
+    prevues: Mapped[int]
+    """Les Comparaisons prévues dans la série, même celles dont la rédaction a échoué."""
+    id_golden: Mapped[str] = mapped_column(String(128))
+    entreprise: Mapped[str] = mapped_column(String)
+    intitule: Mapped[str] = mapped_column(String)
+    lieu: Mapped[str] = mapped_column(String)
+    texte: Mapped[str] = mapped_column(Text)
+    ancienne: Mapped[dict[str, Any]] = mapped_column(JSON)
+    """Une `VersionComparee` : prompt, modèle, effort, et ce qu'elle a rédigé."""
+    nouvelle: Mapped[dict[str, Any]] = mapped_column(JSON)
+    nouvelle_en: Mapped[Literal["a", "b"]] = mapped_column(String(1))
+    """La place de la nouvelle version, tirée au sort à la préparation : recharger la page ne
+    change pas l'ordre."""
+    preparee_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    choisie_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

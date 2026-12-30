@@ -9,6 +9,8 @@ from assistant_emploi.depot.compilation import DocumentCompile, ResultatCompilat
 from assistant_emploi.depot.fichiers import (
     Attentes,
     Brouillons,
+    ChoixDeComparaison,
+    ChoixLus,
     ContexteRedaction,
     Coordonnees,
     EntrepriseCible,
@@ -283,6 +285,11 @@ class Depot(Protocol):
         lettres d'exemple du template), template de lettre. Lève `CandidatureInconnue`."""
         ...
 
+    def contexte_redaction_d_offre(self, entreprise: str) -> ContexteRedaction:
+        """Le même contexte pour une Offre de cette entreprise qui n'a pas de Candidature : les
+        rédactions des Comparaisons à l'aveugle (#71)."""
+        ...
+
     def compiler(self, lettre_tex: str, cv_tex: str) -> list[ResultatCompilation]:
         """Compile la lettre et la Variante CV avec les templates du Dépôt (ADR 0001).
 
@@ -301,6 +308,16 @@ class Depot(Protocol):
         `evaluation/redaction/pieges/` (aucune si le dossier n'existe pas, les illisibles
         ignorées), lettres validées, Fiches projet (et celles de
         `evaluation/redaction/fiches_supplementaires/`) et `CLAUDE.md`."""
+        ...
+
+    def choix_de_comparaison(self) -> ChoixLus:
+        """Les choix des Comparaisons à l'aveugle, dans `evaluation/redaction/preferences/`
+        (aucun si le dossier n'existe pas), et l'identifiant des fichiers illisibles, ignorés."""
+        ...
+
+    def ecrire_choix_de_comparaison(self, choix: ChoixDeComparaison) -> None:
+        """Écrit le choix d'une Comparaison à l'aveugle, en un commit ; réécrit, le dernier
+        l'emporte. Lève `EcritureRefusee` si son identifiant n'est pas un nom de fichier."""
         ...
 
     def ecrire_offre_labellisee(self, offre: OffreLabellisee) -> None:

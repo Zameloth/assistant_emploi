@@ -885,18 +885,24 @@ class LettrePiegee(_Schema):
 def lire_pieges(dossier: Path) -> tuple[list[LettrePiegee], list[str]]:
     """Les Lettres piégées de `dossier` (aucune s'il n'existe pas), et l'identifiant des
     fichiers illisibles, ignorés et journalisés."""
-    pieges: list[LettrePiegee] = []
+    return _lire_dossier_yaml(LettrePiegee, dossier, "Lettres piégées")
+
+
+def _lire_dossier_yaml[T](schema: type[T], dossier: Path, nom: str) -> tuple[list[T], list[str]]:
+    """Les fichiers YAML de `dossier`, l'identifiant de chacun étant son nom de fichier, et
+    l'identifiant des illisibles, ignorés et journalisés sous `nom`."""
+    lus: list[T] = []
     illisibles: list[str] = []
     for chemin in sorted(dossier.glob("*.yaml")) if dossier.is_dir() else []:
         try:
             donnees = _parser_yaml(chemin, _lire_texte(chemin))
             if not isinstance(donnees, dict):
                 raise DepotFileError(chemin, "un dictionnaire YAML est attendu")
-            pieges.append(_valider(LettrePiegee, chemin, {**donnees, "id": chemin.stem}))
+            lus.append(_valider(schema, chemin, {**donnees, "id": chemin.stem}))
         except DepotFileError as erreur:
-            logger.error("Lettres piégées : %s", erreur)
+            logger.error("%s : %s", nom, erreur)
             illisibles.append(chemin.stem)
-    return pieges, illisibles
+    return lus, illisibles
 
 
 class JeuRedaction(_Schema):
@@ -910,6 +916,61 @@ class JeuRedaction(_Schema):
     claude_md: str
     illisibles: list[str] = []
     """Les Lettres piégées illisibles, ignorées."""
+
+
+# --- evaluation/redaction/preferences/<id>.yaml ------------------------------
+
+
+class VersionComparee(_Schema):
+    """Une version de l'assistant dans une Comparaison à l'aveugle : ce qui la distingue, et ce
+    qu'elle a rédigé pour l'Offre (sources LaTeX des macros)."""
+
+    prompt: str
+    """La version du prompt de rédaction (`v3`)."""
+    modele: str
+    effort: str
+    motivation: str
+    accroche: str
+
+
+class ChoixDeComparaison(_Schema):
+    """Le choix de l'utilisateur dans une Comparaison à l'aveugle (#71), versions démasquées.
+    L'identifiant est le nom du fichier."""
+
+    id: str
+    serie: str
+    """Les Comparaisons préparées ensemble, pour décider d'un même changement de version."""
+    prevues: int = Field(ge=1)
+    """Les Comparaisons prévues dans la série : une rédaction en échec, une série interrompue ou
+    un fichier illisible en laissent moins à juger."""
+    offre: str
+    """L'identifiant de l'Offre dans le golden set."""
+    entreprise: str
+    intitule: str
+    choix: Literal["ancienne", "nouvelle", "egalite"]
+    nouvelle_en: Literal["a", "b"]
+    """La place où la nouvelle version était montrée."""
+    donnee_le: dt.date
+    ancienne: VersionComparee
+    nouvelle: VersionComparee
+
+
+class ChoixLus(_Schema):
+    """Les Choix de Comparaison lues, et l'identifiant des fichiers illisibles, ignorés."""
+
+    choix: list[ChoixDeComparaison]
+    illisibles: list[str] = []
+
+
+def lire_choix(dossier: Path) -> ChoixLus:
+    """Les Choix de Comparaison de `dossier` (aucune s'il n'existe pas)."""
+    choix, illisibles = _lire_dossier_yaml(ChoixDeComparaison, dossier, "Choix de Comparaison")
+    return ChoixLus(choix=choix, illisibles=illisibles)
+
+
+def dump_choix(choix: ChoixDeComparaison) -> str:
+    """Le texte du fichier YAML d'un Choix de Comparaison ; `lire_choix` le relit à l'identique."""
+    return _texte_yaml(_types_yaml(choix.model_dump(mode="python", exclude={"id"})))
 
 
 def dump_offre_labellisee(offre: OffreLabellisee) -> str:

@@ -13,6 +13,7 @@ deps_type=CandidatureEnRedaction)`, puis `agent.run(message, deps=CandidatureEnR
 from dataclasses import dataclass, replace
 from typing import Any
 
+from mcp.server.mcpserver import MCPServer
 from pydantic_ai import RunContext
 from pydantic_ai.mcp import CallToolFunc, MCPToolset
 from pydantic_ai.tools import ToolDefinition
@@ -41,8 +42,13 @@ class CandidatureEnRedaction:
 def toolset_redaction(settings: Settings) -> AbstractToolset[CandidatureEnRedaction]:
     """Les seuls outils d'écriture et de compilation des brouillons de la façade MCP du service
     Dépôt (`DEPOT_API_URL`), liés à la Candidature du run."""
+    return toolset_de_la_facade(f"{settings.depot_api_url.rstrip('/')}{CHEMIN_MCP}")
+
+
+def toolset_de_la_facade(source: str | MCPServer) -> AbstractToolset[CandidatureEnRedaction]:
+    """Les outils de rédaction d'une façade MCP, par son URL ou dans le processus."""
     facade = MCPToolset(
-        f"{settings.depot_api_url.rstrip('/')}{CHEMIN_MCP}",
+        source,
         id="depot_redaction",
         process_tool_call=_lier_a_la_candidature,
     )

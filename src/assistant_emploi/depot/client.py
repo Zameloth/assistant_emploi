@@ -13,6 +13,8 @@ from assistant_emploi.depot.compilation import DocumentCompile, ResultatCompilat
 from assistant_emploi.depot.fichiers import (
     Attentes,
     Brouillons,
+    ChoixDeComparaison,
+    ChoixLus,
     ContexteRedaction,
     Coordonnees,
     DepotFileError,
@@ -104,6 +106,12 @@ class ClientDepot:
         reponse = self._http.get(f"{_candidature(dossier)}/contexte-redaction")
         return self._valider(ContexteRedaction, reponse)
 
+    def contexte_redaction_d_offre(self, entreprise: str) -> ContexteRedaction:
+        reponse = self._http.get(
+            "/evaluation/redaction/contexte", params={"entreprise": entreprise}
+        )
+        return self._valider(ContexteRedaction, reponse)
+
     def compiler(self, lettre_tex: str, cv_tex: str) -> list[ResultatCompilation]:
         sources = SourcesACompiler(lettre_tex=lettre_tex, cv_tex=cv_tex)
         reponse = self._http.post("/compilation", json=sources.model_dump(), timeout=None)
@@ -114,6 +122,13 @@ class ClientDepot:
 
     def jeu_redaction(self) -> JeuRedaction:
         return self._lire(JeuRedaction, "/evaluation/redaction")
+
+    def choix_de_comparaison(self) -> ChoixLus:
+        return self._lire(ChoixLus, "/evaluation/redaction/preferences")
+
+    def ecrire_choix_de_comparaison(self, choix: ChoixDeComparaison) -> None:
+        corps = choix.model_dump(mode="json")
+        self._verifier(self._http.post("/evaluation/redaction/preferences", json=corps))
 
     def ecrire_offre_labellisee(self, offre: OffreLabellisee) -> None:
         self._verifier(self._http.post("/golden-set", json=offre.model_dump(mode="json")))

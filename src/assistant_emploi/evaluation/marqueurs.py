@@ -8,7 +8,7 @@ from assistant_emploi.config import Settings
 from assistant_emploi.llm import Etage
 
 
-def _avec_hebergeur(modele: str, fournisseurs: list[str] | None) -> str:
+def avec_hebergeur(modele: str, fournisseurs: list[str] | None) -> str:
     """Le modèle et ses hébergeurs imposés (`modele@hebergeur`, l'écriture du bake-off) : un
     même modèle servi par deux hébergeurs fait deux expériences distinctes."""
     return f"{modele}@{','.join(fournisseurs)}" if fournisseurs else modele
@@ -31,13 +31,11 @@ class Marqueurs:
         cls, reglages: Settings, prompts: PromptsAdequation | None = None
     ) -> "Marqueurs":
         prompts = prompts or PromptsAdequation.par_defaut()
-        modele_triage = _avec_hebergeur(
-            reglages.llm_modele_triage, reglages.llm_fournisseurs_triage
-        )
+        modele_triage = avec_hebergeur(reglages.llm_modele_triage, reglages.llm_fournisseurs_triage)
         if Etage(reglages.llm_etage_adequation) == Etage.TRIAGE:
             modele_adequation = modele_triage
         else:
-            modele_adequation = _avec_hebergeur(
+            modele_adequation = avec_hebergeur(
                 reglages.llm_modele_redaction, reglages.llm_fournisseurs_redaction
             )
         return cls(

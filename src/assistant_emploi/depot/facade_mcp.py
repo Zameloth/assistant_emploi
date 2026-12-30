@@ -8,9 +8,9 @@ formulaires, elles ne vont jamais chez le fournisseur LLM. Les descriptions des 
 partent avec eux, ne nomment personne.
 """
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from typing import Literal
+from typing import Literal, Protocol
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -32,6 +32,19 @@ HOTES_AUTORISES = ["depot:*", "localhost:*", "127.0.0.1:*", "[::1]:*"]
 
 OUTILS_DE_REDACTION = frozenset({"ecrire_variante_cv", "ecrire_lettre", "compiler_brouillons"})
 """Les outils d'écriture des brouillons ; tous les autres ne font que lire."""
+
+
+class EcritureDeBrouillons(Protocol):
+    """Ce que les outils de rédaction (`OUTILS_DE_REDACTION`) demandent au porteur des
+    brouillons, avec les règles du port `Depot`."""
+
+    def ecrire_variante_cv(
+        self, dossier: str, *, langue: Langue, contenu: str, jobtitle: str, cvaccroche: str
+    ) -> str: ...
+
+    def ecrire_lettre(self, dossier: str, *, macros: Mapping[str, str]) -> str: ...
+
+    def compiler_brouillons(self, dossier: str) -> list[ResultatCompilation]: ...
 
 
 class ResumeFicheProjet(BaseModel):
@@ -78,6 +91,19 @@ def creer_facade_mcp(service: ServiceDepot) -> MCPServer:
         except CandidatureInconnue as erreur:
             raise ToolError(f"Candidature inconnue : {candidature}") from erreur
 
+    _offrir_la_redaction(facade, service)
+    return facade
+
+
+def creer_facade_de_redaction(service: EcritureDeBrouillons) -> MCPServer:
+    """Les seuls outils de rédaction de la façade, sur un autre porteur de brouillons que le
+    service Dépôt : le même schéma et les mêmes descriptions que l'agent voit en production."""
+    facade = MCPServer("Brouillons")
+    _offrir_la_redaction(facade, service)
+    return facade
+
+
+def _offrir_la_redaction(facade: MCPServer, service: EcritureDeBrouillons) -> None:
     @facade.tool()
     def ecrire_variante_cv(
         candidature: str, langue: Langue, contenu: str, jobtitle: str, cvaccroche: str
@@ -111,8 +137,6 @@ def creer_facade_mcp(service: ServiceDepot) -> MCPServer:
         résultat par document, réussi ou non, avec son nombre de pages ou l'erreur LaTeX."""
         with _erreurs_d_ecriture(candidature):
             return service.compiler_brouillons(candidature)
-
-    return facade
 
 
 @contextmanager

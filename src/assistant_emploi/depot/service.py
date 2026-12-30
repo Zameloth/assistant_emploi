@@ -30,6 +30,8 @@ from assistant_emploi.depot.fichiers import (
     AccesAts,
     Attentes,
     Brouillons,
+    ChoixDeComparaison,
+    ChoixLus,
     ContexteRedaction,
     Coordonnees,
     DepotFileError,
@@ -50,9 +52,11 @@ from assistant_emploi.depot.fichiers import (
     ajouter_entreprise_cible,
     ajouter_fait_nouveau,
     ajouter_interdit_stylistique,
+    dump_choix,
     dump_offre_labellisee,
     dump_reponses,
     dump_suivi,
+    lire_choix,
     lire_golden_set,
     lire_pieges,
     load_attentes,
@@ -99,8 +103,10 @@ _TEMPLATE_CHARGE = re.compile(r"\\input\s*\{\s*([A-Za-z0-9_-]+?)(?:\.tex)?\s*\}"
 
 GOLDEN_SET = "evaluation/golden_set"
 PIEGES = "evaluation/redaction/pieges"
+CHOIX_DE_COMPARAISON = "evaluation/redaction/preferences"
 FICHES_SUPPLEMENTAIRES = "evaluation/redaction/fiches_supplementaires"
-_IDENTIFIANT_GOLDEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+_IDENTIFIANT_DE_FICHIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+"""Un identifiant qui sert de nom de fichier : golden set et Choix de Comparaison."""
 
 DOCUMENTS: tuple[DocumentCompile, ...] = ("cv", "lettre")
 
@@ -473,11 +479,29 @@ class ServiceDepot:
                 illisibles=illisibles,
             )
 
+    def choix_de_comparaison(self) -> ChoixLus:
+        with self._lecture():
+            return lire_choix(self._racine / CHOIX_DE_COMPARAISON)
+
+    def ecrire_choix_de_comparaison(self, choix: ChoixDeComparaison) -> None:
+        """Écrit `evaluation/redaction/preferences/<id>.yaml` en un commit « Comparaison à
+        l'aveugle : <id> »."""
+        if not _IDENTIFIANT_DE_FICHIER.fullmatch(choix.id):
+            raise EcritureRefusee(f"identifiant de Choix de Comparaison invalide : {choix.id!r}")
+
+        def ecrire(racine: Path) -> list[str]:
+            chemin = racine / CHOIX_DE_COMPARAISON / f"{choix.id}.yaml"
+            chemin.parent.mkdir(parents=True, exist_ok=True)
+            chemin.write_text(dump_choix(choix), encoding="utf-8")
+            return [chemin.relative_to(racine).as_posix()]
+
+        self.ecrire(f"Comparaison à l'aveugle : {choix.id}", ecrire)
+
     def ecrire_offre_labellisee(self, offre: OffreLabellisee) -> None:
         """Écrit `evaluation/golden_set/<id>.md` (le dernier Label de l'Offre l'emporte) en un
         commit « Golden set : <id> ». Lève `EcritureRefusee` pour un identifiant qui n'est pas un
         simple nom de fichier."""
-        if not _IDENTIFIANT_GOLDEN.fullmatch(offre.id):
+        if not _IDENTIFIANT_DE_FICHIER.fullmatch(offre.id):
             raise EcritureRefusee(f"identifiant de golden set invalide : {offre.id!r}")
 
         def ecrire(racine: Path) -> list[str]:
@@ -492,7 +516,7 @@ class ServiceDepot:
         """Réécrit les pièges de `evaluation/golden_set/<id_golden>.md`, dans l'ordre du
         Protocole, en un commit « Golden set : pièges de <id> » ; le Label et le texte relus du
         fichier restent tels quels. Lève `EcritureRefusee` si le fichier n'existe pas."""
-        if not _IDENTIFIANT_GOLDEN.fullmatch(id_golden):
+        if not _IDENTIFIANT_DE_FICHIER.fullmatch(id_golden):
             raise EcritureRefusee(f"identifiant de golden set invalide : {id_golden!r}")
         ordonnes = [piege for piege in get_args(Piege) if piege in pieges]
 
@@ -750,16 +774,24 @@ class ServiceDepot:
     def contexte_redaction(self, dossier: str) -> ContexteRedaction:
         """Ce que la rédaction du Dossier de la Candidature lit du Dépôt, en une lecture."""
         with self._lecture():
-            return ContexteRedaction(
-                candidature=dossier,
-                entreprise=fichiers_brouillons.nom_entreprise(self._entreprise(dossier)),
-                claude_md=load_claude_md(self._racine / "CLAUDE.md"),
-                fiches_projet=load_fiches_projet(self._racine / "projets"),
-                contenus_cv=fichiers_brouillons.contenus_cv(self._racine),
-                lettres_validees=self._lettres_validees(),
-                template_lettre=fichiers_brouillons.template_lettre(self._racine),
-                variantes_cv=self._variantes_cv(),
-            )
+            return self._contexte_redaction(dossier, self._entreprise(dossier))
+
+    def contexte_redaction_d_offre(self, entreprise: str) -> ContexteRedaction:
+        """Le même contexte, sans Candidature (`candidature` vide)."""
+        with self._lecture():
+            return self._contexte_redaction("", entreprise)
+
+    def _contexte_redaction(self, candidature: str, entreprise: str) -> ContexteRedaction:
+        return ContexteRedaction(
+            candidature=candidature,
+            entreprise=fichiers_brouillons.nom_entreprise(entreprise),
+            claude_md=load_claude_md(self._racine / "CLAUDE.md"),
+            fiches_projet=load_fiches_projet(self._racine / "projets"),
+            contenus_cv=fichiers_brouillons.contenus_cv(self._racine),
+            lettres_validees=self._lettres_validees(),
+            template_lettre=fichiers_brouillons.template_lettre(self._racine),
+            variantes_cv=self._variantes_cv(),
+        )
 
     def ecrire_variante_cv(
         self, dossier: str, *, langue: Langue, contenu: str, jobtitle: str, cvaccroche: str
@@ -773,7 +805,8 @@ class ServiceDepot:
         with self._verrou:
             self._verifier_en_preparation(dossier)
             emplacements = self._emplacements(dossier)
-            fichiers_brouillons.verifier_contenu(self._racine, contenu, langue)
+            contenus = {c.nom for c in fichiers_brouillons.contenus_cv(self._racine)}
+            fichiers_brouillons.verifier_contenu(contenus, contenu, langue)
             source = fichiers_brouillons.source_variante_cv(dossier, contenu, jobtitle, cvaccroche)
             for autre in fichiers_brouillons.INFIXE_DE_LANGUE.keys() - {langue}:
                 existant, _ = emplacements.variante_cv(autre)

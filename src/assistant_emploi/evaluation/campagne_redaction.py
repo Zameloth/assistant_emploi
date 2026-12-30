@@ -71,7 +71,7 @@ DATASET = "lettres-piegees"
 FabriqueSocle = Callable[[Engine, Settings], SocleLLM]
 
 
-def _socle_de_production(engine: Engine, reglages: Settings) -> SocleLLM:
+def socle_de_production(engine: Engine, reglages: Settings) -> SocleLLM:
     return SocleLLM.depuis_reglages(
         reglages, engine, pseudonymes=pseudonymes_des_reglages(reglages)
     )
@@ -271,7 +271,7 @@ async def passer_jeu(
         engine = create_engine(f"sqlite:///{Path(dossier) / 'campagne.db'}")
         Base.metadata.create_all(engine)
         try:
-            socle = (fabrique_socle or _socle_de_production)(engine, reglages)
+            socle = (fabrique_socle or socle_de_production)(engine, reglages)
             passe = PasseDeVerification(socle)
             marqueurs = MarqueursRedaction(
                 version_prompt=passe.version_prompt,

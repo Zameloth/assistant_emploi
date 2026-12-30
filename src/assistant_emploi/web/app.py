@@ -23,6 +23,7 @@ from assistant_emploi.notifications.reglages import depuis_reglages
 from assistant_emploi.travaux import job_queue_depuis_url
 from assistant_emploi.web import travaux
 from assistant_emploi.web.candidatures import router as candidatures_router
+from assistant_emploi.web.comparaisons import router as comparaisons_router
 from assistant_emploi.web.envoi import router as envoi_router
 from assistant_emploi.web.formulaire import router as formulaire_router
 from assistant_emploi.web.fusion import router as fusion_router
@@ -119,6 +120,7 @@ def create_app(
     app.include_router(navigateur_router, prefix="/api")
     app.include_router(fusion_router, prefix="/api")
     app.include_router(labels_router, prefix="/api")
+    app.include_router(comparaisons_router, prefix="/api")
     installer_spa(app, settings.frontend_dist)  # en dernier : les routes d'API passent avant
 
     return app

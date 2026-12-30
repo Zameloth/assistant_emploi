@@ -422,24 +422,19 @@ class GenerateurDossier:
     ) -> _Redaction:
         """Le run de l'agent : il écrit et compile les brouillons par ses outils. Pendant un
         Tour de relecture, il reprend la version relue avec le retour de l'utilisateur."""
-        assert offre.langue is not None
-        agent = self._socle.agent(
+        sortie, trace = await lancer_l_agent(
+            self._socle,
             self._prompt,
-            etage=Etage.REDACTION,
-            output_type=SortieRegeneration if tour else SortieRedaction,
-            variables=_variables(contexte, offre, tour),
-            model_settings=REGLAGES,
+            self._toolset,
+            dossier=dossier,
+            offre=offre,
+            contexte=contexte,
+            jour=self._horloge.aujourd_hui(),
             offre_id=offre_id,
-            toolsets=[self._toolset],
-            deps_type=CandidatureEnRedaction,
+            tour=tour,
         )
-        with span_de_tache(self._prompt.nom) as span:
-            resultat = await agent.run(
-                _message(offre, self._horloge.aujourd_hui(), tour),
-                deps=CandidatureEnRedaction(dossier=dossier, langue=offre.langue),
-            )
         brouillons = await asyncio.to_thread(self._depot.brouillons, dossier)
-        return _Redaction(resultat.output, brouillons, identifiant_de_trace(span))
+        return _Redaction(sortie, brouillons, trace)
 
     async def _verifier(
         self,
@@ -733,6 +728,39 @@ class GenerateurDossier:
             ligne.statut = "echec"
             ligne.erreur = cause(erreur)
         return self._lire(dossier)
+
+
+async def lancer_l_agent(
+    socle: SocleLLM,
+    prompt: Prompt,
+    toolset: AbstractToolset[CandidatureEnRedaction],
+    *,
+    dossier: str,
+    offre: OffreVisee,
+    contexte: ContexteRedaction,
+    jour: date,
+    offre_id: int | None = None,
+    tour: _Tour | None = None,
+) -> tuple[SortieRedaction, str | None]:
+    """Un run de l'agent de rédaction, le même en production et dans une Comparaison à l'aveugle
+    (#71) : il écrit ses brouillons par le `toolset` ; rend sa sortie et sa trace Langfuse."""
+    assert offre.langue is not None
+    agent = socle.agent(
+        prompt,
+        etage=Etage.REDACTION,
+        output_type=SortieRegeneration if tour else SortieRedaction,
+        variables=_variables(contexte, offre, tour),
+        model_settings=REGLAGES,
+        offre_id=offre_id,
+        toolsets=[toolset],
+        deps_type=CandidatureEnRedaction,
+    )
+    with span_de_tache(prompt.nom) as span:
+        resultat = await agent.run(
+            _message(offre, jour, tour),
+            deps=CandidatureEnRedaction(dossier=dossier, langue=offre.langue),
+        )
+    return resultat.output, identifiant_de_trace(span)
 
 
 def _noter_la_passe(

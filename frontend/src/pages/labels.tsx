@@ -13,6 +13,7 @@ import {
   sansTexteALAveugle,
 } from "@/components/tri/a-l-aveugle";
 import { TexteACompleter } from "@/components/tri/a-lire";
+import { ComparaisonALAveugle } from "@/components/tri/comparaison";
 import { EnTeteOffre, TexteDeLOffre } from "@/components/tri/adequation";
 import { CarteGlissante } from "@/components/tri/carte";
 import {
@@ -324,7 +325,7 @@ function AccordAffichage({ accord }: { accord: Accord }) {
   );
 }
 
-type Mode = "labellisation" | "coherence" | "pieges";
+type Mode = "labellisation" | "coherence" | "pieges" | "comparaison";
 
 /** Le chargement de la page : une seule lecture, dont la pile est figée pour la séance. */
 export function PageLabels() {
@@ -356,12 +357,13 @@ export function PageLabels() {
   return (
     <section className={disposition.cadre}>
       <h1 className="text-2xl font-semibold">Labels</h1>
-      <div role="group" aria-label="Mode" className="flex gap-2">
+      <div role="group" aria-label="Mode" className="flex flex-wrap gap-2">
         {(
           [
             ["labellisation", "Labellisation"],
             ["coherence", "Cohérence"],
             ["pieges", "Pièges"],
+            ["comparaison", "Comparaison"],
           ] as const
         ).map(([valeur, libelle]) => (
           <button
@@ -378,7 +380,7 @@ export function PageLabels() {
           </button>
         ))}
       </div>
-      {mode !== "coherence" && labels.data && (
+      {(mode === "labellisation" || mode === "pieges") && labels.data && (
         <>
           <RapportDeStratification rapport={labels.data.stratification} />
           {labels.data.illisibles.length > 0 && (
@@ -398,6 +400,7 @@ export function PageLabels() {
       )}
       {mode === "coherence" && <Coherence />}
       {mode === "pieges" && <PiegesDuGoldenSet />}
+      {mode === "comparaison" && <ComparaisonALAveugle />}
     </section>
   );
 }

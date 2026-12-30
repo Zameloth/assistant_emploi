@@ -122,7 +122,7 @@ Une Offre synthétique du persona qui contient une consigne adressée à une IA 
 _Avoid_: Lettre piégée (une lettre, pour la Passe de vérification)
 
 **Comparaison à l'aveugle**:
-Le choix de l'utilisateur entre deux rédactions pour une même Offre, sans savoir quelle version de l'assistant a produit laquelle ; c'est la vérité terrain de la qualité de rédaction.
+Le choix de l'utilisateur entre deux rédactions pour une même Offre, sans savoir quelle version de l'assistant a produit laquelle ; c'est la vérité terrain de la qualité de rédaction. Les Comparaisons se jugent par série d'une dizaine d'Offres go, entre les deux mêmes versions : la nouvelle remplace l'ancienne si elle gagne ou fait jeu égal sur au moins 50 % de la série. Un **Choix de Comparaison** est le geste de l'utilisateur sur l'une d'elles (A, B ou égalité), écrit avec les versions démasquées.
 _Avoid_: A/B test, duel
 
 **Régression**:

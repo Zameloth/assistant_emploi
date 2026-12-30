@@ -14,13 +14,16 @@
 #   (modele@hebergeur impose un hébergeur OpenRouter, sans repli)
 #   make eval-redaction                               Passe de vérification sur les Lettres piégées (#70)
 #   make eval-redaction ARGS="--nom essai --sans-langfuse"
+#   make comparaison ARGS="--ancienne v3 --nouvelle v4"   série de Comparaisons à l'aveugle (#71)
+#   make comparaison ARGS="--modele-nouvelle anthropic/claude-opus-5.6 --offres 10"
 
 COMPOSE ?= docker compose
 ARGS ?=
 EVAL = $(COMPOSE) exec -e LLM_MODE=reel worker python -m assistant_emploi.evaluation.campagne_matching
 EVAL_REDACTION = $(COMPOSE) exec -e LLM_MODE=reel worker python -m assistant_emploi.evaluation.campagne_redaction
+COMPARAISON = $(COMPOSE) exec -e LLM_MODE=reel worker python -m assistant_emploi.evaluation.comparaison
 
-.PHONY: eval eval-bake-off eval-redaction test-eval release-extension
+.PHONY: eval eval-bake-off eval-redaction comparaison test-eval release-extension
 
 eval:
 	$(EVAL) $(ARGS)
@@ -30,6 +33,9 @@ eval-bake-off:
 
 eval-redaction:
 	$(EVAL_REDACTION) $(ARGS)
+
+comparaison:
+	$(COMPARAISON) $(ARGS)
 
 # La partie déterministe de la campagne, celle de la CI : golden set synthétique, cassettes.
 test-eval:

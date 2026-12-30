@@ -13,6 +13,8 @@ from assistant_emploi.depot.facade_mcp import application_mcp
 from assistant_emploi.depot.fichiers import (
     Attentes,
     Brouillons,
+    ChoixDeComparaison,
+    ChoixLus,
     ContexteRedaction,
     Coordonnees,
     DepotFileError,
@@ -150,6 +152,18 @@ def create_app(service: ServiceDepot) -> FastAPI:
     @app.get("/evaluation/redaction")
     def jeu_redaction() -> JeuRedaction:
         return service.jeu_redaction()
+
+    @app.get("/evaluation/redaction/contexte")
+    def contexte_redaction_d_offre(entreprise: str) -> ContexteRedaction:
+        return service.contexte_redaction_d_offre(entreprise)
+
+    @app.get("/evaluation/redaction/preferences")
+    def choix_de_comparaison() -> ChoixLus:
+        return service.choix_de_comparaison()
+
+    @app.post("/evaluation/redaction/preferences", status_code=204)
+    def ecrire_choix_de_comparaison(choix: ChoixDeComparaison) -> None:
+        service.ecrire_choix_de_comparaison(choix)
 
     @app.post("/golden-set", status_code=204)
     def ecrire_offre_labellisee(offre: OffreLabellisee) -> None:

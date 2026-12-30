@@ -14,7 +14,7 @@ commande qui lit, écrit ou recode un fichier), puis de nouveau à la compilatio
 
 import re
 import unicodedata
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -113,8 +113,9 @@ def contenus_cv(racine: Path) -> list[ContenuCv]:
     return contenus
 
 
-def verifier_contenu(racine: Path, contenu: str, langue: Langue) -> None:
-    """Le fichier de contenu existe dans `cv/` et il est dans la langue de l'Offre."""
+def verifier_contenu(disponibles: Collection[str], contenu: str, langue: Langue) -> None:
+    """Le fichier de contenu est parmi ceux de `cv/` (`contenus_cv`), dans la langue de
+    l'Offre."""
     if not _CONTENU.fullmatch(contenu):
         raise EcritureRefusee(f"fichier de contenu invalide : {contenu!r} (un nom, sans chemin)")
     if langue_du_contenu(contenu) != langue:
@@ -122,7 +123,7 @@ def verifier_contenu(racine: Path, contenu: str, langue: Langue) -> None:
             f"{contenu} n'est pas un fichier de contenu en {langue} : attendu "
             f"{prefixe_contenu(langue)}…"
         )
-    if not (racine / REPERTOIRES["cv"] / f"{contenu}.tex").is_file():
+    if contenu not in disponibles:
         raise EcritureRefusee(f"fichier de contenu absent du Dépôt : cv/{contenu}.tex")
 
 

@@ -801,6 +801,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/labels/comparaisons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Comparaisons */
+        get: operations["comparaisons_api_labels_comparaisons_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/labels/comparaisons/{comparaison_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Comparer
+         * @description Écrit le choix dans le Dépôt emploi, puis dévoile les deux versions.
+         */
+        post: operations["comparer_api_labels_comparaisons__comparaison_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/labels/pieges": {
         parameters: {
             query?: never;
@@ -1673,6 +1710,14 @@ export interface components {
          * @enum {string}
          */
         CheckStatus: "ok" | "echec" | "non_evalue";
+        /** Choix */
+        Choix: {
+            /**
+             * Choix
+             * @enum {string}
+             */
+            choix: "a" | "b" | "egalite";
+        };
         /** CitationFicheProjet */
         CitationFicheProjet: {
             /**
@@ -1703,6 +1748,33 @@ export interface components {
             accord: components["schemas"]["AccordAffiche"];
             /** Offres */
             offres: components["schemas"]["OffreSansAvis"][];
+        };
+        /** ComparaisonAnonyme */
+        ComparaisonAnonyme: {
+            a: components["schemas"]["RedactionAnonyme"];
+            b: components["schemas"]["RedactionAnonyme"];
+            /** Entreprise */
+            entreprise: string;
+            /** Id */
+            id: number;
+            /** Intitule */
+            intitule: string;
+            /** Lieu */
+            lieu: string;
+            /** Texte */
+            texte: string;
+        };
+        /** Comparaisons */
+        Comparaisons: {
+            courante: components["schemas"]["ComparaisonAnonyme"] | null;
+            /** Faites */
+            faites: number;
+            /** Illisibles */
+            illisibles: string[];
+            /** Rapports */
+            rapports: components["schemas"]["RapportAffiche"][];
+            /** Total */
+            total: number;
         };
         /**
          * Confirmation
@@ -1838,6 +1910,14 @@ export interface components {
             passage?: string | null;
             /** Texte Libre */
             texte_libre?: string | null;
+        };
+        /**
+         * Devoilement
+         * @description Les versions de A et de B, une fois le choix fait.
+         */
+        Devoilement: {
+            a: components["schemas"]["VersionDevoilee"];
+            b: components["schemas"]["VersionDevoilee"];
         };
         /**
          * DiffAccroche
@@ -2597,6 +2677,23 @@ export interface components {
             /** Validee Le */
             validee_le: string | null;
         };
+        /** RapportAffiche */
+        RapportAffiche: {
+            ancienne: components["schemas"]["VersionAffichee"];
+            /** Gagnees */
+            gagnees: number;
+            /** Manquantes */
+            manquantes: number;
+            nouvelle: components["schemas"]["VersionAffichee"];
+            /** Nulles */
+            nulles: number;
+            /** Perdues */
+            perdues: number;
+            /** Remplace */
+            remplace: boolean | null;
+            /** Serie */
+            serie: string;
+        };
         /** RapportVerification */
         RapportVerification: {
             /**
@@ -2617,6 +2714,16 @@ export interface components {
             deja_celle_de: components["schemas"]["OffreDeLaPage"] | null;
             /** Detail */
             detail: string;
+        };
+        /**
+         * RedactionAnonyme
+         * @description Une des deux rédactions, en texte lisible, sans rien de sa version.
+         */
+        RedactionAnonyme: {
+            /** Accroche */
+            accroche: string;
+            /** Motivation */
+            motivation: string;
         };
         /** RegenerationDemandee */
         RegenerationDemandee: {
@@ -2878,6 +2985,29 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** VersionAffichee */
+        VersionAffichee: {
+            /** Effort */
+            effort: string;
+            /** Modele */
+            modele: string;
+            /** Prompt */
+            prompt: string;
+        };
+        /** VersionDevoilee */
+        VersionDevoilee: {
+            /** Effort */
+            effort: string;
+            /** Modele */
+            modele: string;
+            /** Prompt */
+            prompt: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "ancienne" | "nouvelle";
         };
         /**
          * VersionPrecedente
@@ -4197,6 +4327,61 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    comparaisons_api_labels_comparaisons_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Comparaisons"];
+                };
+            };
+        };
+    };
+    comparer_api_labels_comparaisons__comparaison_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                comparaison_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Choix"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Devoilement"];
+                };
             };
             /** @description Validation Error */
             422: {
