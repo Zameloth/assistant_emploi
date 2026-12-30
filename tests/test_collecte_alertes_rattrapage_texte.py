@@ -15,12 +15,13 @@ from sqlalchemy.orm import Session
 
 from assistant_emploi.adequation.models import Adequation
 from assistant_emploi.collecte.alertes import rattrapage_texte
-from assistant_emploi.collecte.linkedin_texte import LectureLinkedInRefusee
-from assistant_emploi.collecte.models import Apparition
+from assistant_emploi.collecte.linkedin_texte import LectureLinkedInRefusee, TexteLinkedIn
+from assistant_emploi.collecte.models import Apparition, OffreCanonique
 from assistant_emploi.collecte.service import enregistrer_offre
 from assistant_emploi.config import Settings
 from assistant_emploi.evaluation.models import OffreGolden
 from assistant_emploi.horloge import HorlogeReglable
+from assistant_emploi.suivi.fusion import fusionner
 from assistant_emploi.travaux import mettre_en_file_adequation
 
 
@@ -357,10 +358,11 @@ def test_la_commande_ouvre_et_ferme_sa_file(engine, file):
     assert file[1].states[-2:] == ["open_async", "closed_async"]
 
 
-def test_une_offre_dont_le_texte_est_arrive_entre_la_selection_et_la_lecture_n_est_plus_restante(
-    engine, file
+@pytest.mark.parametrize("fusionnee", [False, True])
+def test_une_offre_lue_ou_fusionnee_entre_la_selection_et_la_lecture_n_est_plus_restante(
+    engine, file, fusionnee
 ):
-    offre_id = offre_d_alerte(engine, 1, texte="Posé entre-temps")
+    offre_id = 999 if fusionnee else offre_d_alerte(engine, 1, texte="Posé entre-temps")
     lot = rattrapage_texte.Lot([offre_id], [], nb_golden=0, nb_aveugle=0, nb_en_echec=0)
 
     async def passer():
@@ -372,3 +374,31 @@ def test_une_offre_dont_le_texte_est_arrive_entre_la_selection_et_la_lecture_n_e
     bilan = asyncio.run(passer())
 
     assert (bilan.lues, bilan.restantes) == (0, 0)
+
+
+@pytest.mark.parametrize("refusee", [False, True])
+def test_une_offre_fusionnee_pendant_sa_lecture_n_arrete_pas_le_lot(engine, file, refusee):
+    absorbee, suivante = offre_d_alerte(engine, 1, etape=None), offre_d_alerte(engine, 2)
+
+    class PagesPendantUneFusion:
+        async def lire(self, url):
+            with Session(engine) as session, session.begin():
+                en_cours = session.get(OffreCanonique, absorbee) is not None
+                if en_cours:
+                    fusionner(session, suivante, absorbee)
+            if en_cours and refusee:
+                raise LectureLinkedInRefusee("404", definitif=True)
+            return TexteLinkedIn(texte="Le texte lu.")
+
+    lot = rattrapage_texte.Lot([absorbee, suivante], [], nb_golden=0, nb_aveugle=0, nb_en_echec=0)
+
+    async def passer():
+        async with file[0].open_async():
+            return await rattrapage_texte.rattraper(
+                engine, lot, PagesPendantUneFusion(), file[0], HorlogeReglable(LE_9_DECEMBRE), 5
+            )
+
+    bilan = asyncio.run(passer())
+
+    assert _travaux(file) == [(suivante, True)]
+    assert (bilan.lues, bilan.restantes) == (1, 0)

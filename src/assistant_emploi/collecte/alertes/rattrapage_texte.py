@@ -294,20 +294,28 @@ async def _remettre_en_file(file: App, offre_id: int, bilan: Bilan) -> None:
 
 def _url_a_lire(engine: Engine, offre_id: int) -> str | None:
     with Session(engine) as session:
-        apparition = apparition_a_lire(session.get_one(OffreCanonique, offre_id))
+        offre = session.get(OffreCanonique, offre_id)
+        if offre is None:  # absorbée par une fusion (#153) ; de même après la lecture
+            return None
+        apparition = apparition_a_lire(offre)
         return apparition.url if apparition else None
 
 
 def _noter_echec_definitif(engine: Engine, offre_id: int, url: str, instant: datetime) -> None:
     with Session(engine) as session, session.begin():
-        noter_lecture_echouee(session.get_one(OffreCanonique, offre_id), url, instant)
+        if (offre := session.get(OffreCanonique, offre_id)) is not None:
+            noter_lecture_echouee(offre, url, instant)
 
 
 def _poser_le_texte(
     engine: Engine, offre_id: int, url: str, lu: TexteLinkedIn, instant: datetime
-) -> None:
+) -> bool:
+    """Faux si l'Offre n'existe plus."""
     with Session(engine) as session, session.begin():
-        appliquer_texte_linkedin(session.get_one(OffreCanonique, offre_id), url, lu, instant)
+        if (offre := session.get(OffreCanonique, offre_id)) is None:
+            return False
+        appliquer_texte_linkedin(offre, url, lu, instant)
+        return True
 
 
 async def rattraper(
@@ -323,7 +331,7 @@ async def rattraper(
     boucle du worker est partagée avec procrastinate."""
     bilan = Bilan(a_lire=len(lot.a_lire) + lot.nb_hors_plafond, deja_en_echec=lot.nb_en_echec)
     d_affilee = 0
-    ignorees = 0  # texte posé entre la sélection et la lecture : plus à lire
+    ignorees = 0  # texte posé, ou Offre fusionnée, depuis la sélection : plus à lire
     for offre_id in lot.a_remettre:
         await _remettre_en_file(file, offre_id, bilan)
     for offre_id in lot.a_lire:
@@ -347,11 +355,13 @@ async def rattraper(
                     break
             continue
         d_affilee = 0
-        bilan.lues += 1
         # Le texte et sa date sont commités avant la mise en file : un plantage entre les deux
         # laisse l'Offre dans `a_remettre`, remise en file au passage suivant sans relecture.
         maintenant = horloge.maintenant().astimezone(UTC)
-        await asyncio.to_thread(_poser_le_texte, engine, offre_id, url, lu, maintenant)
+        if not await asyncio.to_thread(_poser_le_texte, engine, offre_id, url, lu, maintenant):
+            ignorees += 1
+            continue
+        bilan.lues += 1
         await _remettre_en_file(file, offre_id, bilan)
     bilan.restantes = bilan.a_lire - bilan.lues - bilan.definitifs - ignorees
     return bilan

@@ -1089,6 +1089,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/offres/{offre_id}/fusion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Apercu De La Fusion
+         * @description Les deux Offres et la décision gardée, à confirmer : `offre_id` reste, `absorbee`
+         *     disparaît.
+         */
+        get: operations["apercu_de_la_fusion_api_offres__offre_id__fusion_get"];
+        put?: never;
+        /**
+         * Fusionner Les Offres
+         * @description Fusionne l'Offre `absorbee` dans `offre_id`, en une transaction. Ne s'annule pas.
+         */
+        post: operations["fusionner_les_offres_api_offres__offre_id__fusion_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/offres/{offre_id}/ouverture": {
         parameters: {
             query?: never;
@@ -1988,6 +2013,27 @@ export interface components {
             /** Haut */
             haut: number;
         };
+        /** FusionDemandee */
+        FusionDemandee: {
+            /** Absorbee */
+            absorbee: number;
+        };
+        /** FusionFaite */
+        FusionFaite: {
+            /** Adequation En File */
+            adequation_en_file: boolean;
+            /** Offre Id */
+            offre_id: number;
+        };
+        /** FusionProposee */
+        FusionProposee: {
+            absorbee: components["schemas"]["OffreAFusionner"];
+            /** Decision */
+            decision: ("plus_tard" | "ecartee" | "postulee" | "ignoree") | null;
+            gardee: components["schemas"]["OffreAFusionner"];
+            /** Refus */
+            refus: string | null;
+        };
         /** GesteDemande */
         GesteDemande: {
             /**
@@ -2177,6 +2223,20 @@ export interface components {
             limite?: number | null;
             /** Question */
             question: string;
+        };
+        /**
+         * OffreAFusionner
+         * @description Rien de son Adéquation : elle peut être à l'aveugle.
+         */
+        OffreAFusionner: {
+            /** Entreprise */
+            entreprise: string;
+            /** Offre Id */
+            offre_id: number;
+            /** Titre */
+            titre: string;
+            /** Ville */
+            ville: string;
         };
         /** OffreALire */
         OffreALire: {
@@ -4563,6 +4623,74 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apercu_de_la_fusion_api_offres__offre_id__fusion_get: {
+        parameters: {
+            query: {
+                absorbee: number;
+            };
+            header?: never;
+            path: {
+                offre_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FusionProposee"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fusionner_les_offres_api_offres__offre_id__fusion_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                offre_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FusionDemandee"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FusionFaite"];
+                };
             };
             /** @description Validation Error */
             422: {

@@ -14,9 +14,11 @@ from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.horloge import PARIS, HorlogeReglable
 from assistant_emploi.notifications.alerte import envoyer_alerte_immediate
 from assistant_emploi.notifications.factice import PushFactice
+from assistant_emploi.notifications.models import PresentationOffre
 from assistant_emploi.notifications.port import Destinataire
 from assistant_emploi.notifications.presentation import offres_presentees
 from assistant_emploi.notifications.service import abonner
+from assistant_emploi.suivi.models import CandidatureEnCache, OffreTriee
 
 LE_4_DECEMBRE = HorlogeReglable(datetime(2026, 12, 4, 10, 30, tzinfo=PARIS))
 
@@ -227,4 +229,27 @@ def test_une_offre_tirage_ne_declenche_aucune_notification_meme_devoilee(
     ]
 
     assert resultats == [None, None]
+    assert push.envoyees == []
+
+
+@pytest.mark.parametrize("deja", ["presentee", "decidee", "candidatee"])
+def test_une_offre_deja_vue_par_l_utilisateur_n_a_plus_d_alerte(evaluer, session, push, deja):
+    """L'Offre gardée d'une fusion (#153) hérite d'une présentation, d'une
+    décision ou d'une Candidature alors que sa
+    première Adéquation est encore en file : ce n'est plus une nouvelle."""
+    offre = evaluer("Pixelia", score=91.0, alerte=True)
+    quand = datetime(2026, 12, 3, 9, tzinfo=UTC)
+    session.add(
+        {
+            "presentee": PresentationOffre(offre_id=offre, presentee_le=quand, par="digest"),
+            "decidee": OffreTriee(offre_id=offre, decision="ecartee", decidee_le=quand),
+            "candidatee": CandidatureEnCache(
+                dossier="Pixelia_2026-12-03", offre_id=offre, etat="en_preparation",
+                entreprise="Pixelia", entreprise_normalisee="pixelia", intitule="Ingénieur data",
+            ),
+        }[deja]
+    )  # fmt: skip
+    session.flush()
+
+    assert envoyer_alerte_immediate(session, push, offre, horloge=LE_4_DECEMBRE) is None
     assert push.envoyees == []

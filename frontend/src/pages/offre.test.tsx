@@ -249,9 +249,11 @@ describe("fiche de l'Offre", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("une Offre inconnue le dit", async () => {
+  it("une Offre inconnue le dit, et qu'elle a pu être fusionnée (ancien lien, #153)", async () => {
     await afficher("/offres/99");
 
-    expect(await screen.findByText(/Offre inconnue/)).toBeInTheDocument();
+    expect(await screen.findByText(/Offre inconnue/)).toHaveTextContent(
+      "Elle a peut-être été fusionnée",
+    );
   });
 });

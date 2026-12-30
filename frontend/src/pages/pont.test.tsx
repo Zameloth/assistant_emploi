@@ -31,6 +31,9 @@ const faux = vi.hoisted(() => ({
   aRattacher: {} as Record<string, unknown>,
   /** La réponse au rattachement. */
   rattachement: null as (() => Response) | null,
+  /** L'aperçu de la fusion, et la réponse à sa confirmation. */
+  apercu: null as unknown,
+  fusion: null as (() => Response) | null,
   /** La réponse de `/api/tri`. */
   tri: null as unknown,
   /** La réponse de `/api/labels`. */
@@ -63,6 +66,8 @@ vi.mock("@/api/client", async (original) => {
       return Response.json(faux.aRattacher[(faux.corps as { url: string }).url] ?? null);
     if (chemin === "/api/navigateur/offre/rattachement") return faux.rattachement!();
     if (chemin === "/api/navigateur/offre/texte") return faux.pose!();
+    if (/^\/api\/offres\/\d+\/fusion$/.test(chemin))
+      return requete.method === "POST" ? faux.fusion!() : Response.json(faux.apercu);
     const etape = /^\/pre-remplissage\/(.+)$/.exec(reste)?.[1];
     if (etape && faux.etapes[etape]) {
       faux.recus[etape] = faux.corps;
@@ -185,6 +190,8 @@ beforeEach(() => {
     offres: {},
     aRattacher: {},
     rattachement: null,
+    apercu: null,
+    fusion: null,
     tri: null,
     labels: null,
     pose: null,
@@ -742,14 +749,18 @@ describe("« Rattacher cette page »", () => {
     expect(faux.appels).not.toContain("POST /api/navigateur/offre/a-rattacher");
   });
 
-  it("la page d'une autre Offre n'offre que le lien vers celle-ci", async () => {
+  it("la page d'une autre Offre ne se rattache pas : un lien vers celle-ci, ou la fusion", async () => {
     faux.aRattacher = { [CARRIERE]: aRattacher(EMBRUN) };
     await surLaPage();
 
     const vue = await proposition();
     const lien = within(vue).getByRole("link", { name: "Ingénieur ML, Embrun" });
     expect(lien).toHaveAttribute("href", "/offres/9");
-    expect(within(vue).queryByRole("button")).toBeNull();
+    expect(
+      within(vue)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Fusionner"]);
   });
 
   it("de même si l'app le découvre au rattachement", async () => {
@@ -786,6 +797,112 @@ describe("« Rattacher cette page »", () => {
     await proposition();
     expect(screen.queryByText(/Aucune Offre à lire/)).toBeNull();
     expect(lectures()).toEqual([]);
+  });
+});
+
+describe("« Fusionner »", () => {
+  const CARRIERE = "https://carrieres.example.com/offres/7";
+  const EMBRUN = { offre_id: 9, entreprise: "Embrun", titre: "Ingénieur ML" };
+  const PIXELIA_VUE = { offre_id: 7, entreprise: "Pixelia", titre: "Data Scientist" };
+  const apercu = (
+    reste: Partial<components["schemas"]["FusionProposee"]> = {},
+  ): components["schemas"]["FusionProposee"] => ({
+    gardee: { ...EMBRUN, ville: "Lyon" },
+    absorbee: { ...PIXELIA_VUE, ville: "Paris" },
+    decision: null,
+    refus: null,
+    ...reste,
+  });
+  const CONFIRMER = { name: "Fusionner les deux Offres" };
+  const fusions = () => faux.appels.filter((a) => a === "POST /api/offres/9/fusion");
+
+  /** Le panneau sur la page d'Embrun, Pixelia ouverte en dernier, après « Fusionner ». */
+  const demander = async (depuis = "/candidatures") => {
+    faux.aRattacher = { [CARRIERE]: { ...PIXELIA_VUE, deja_celle_de: EMBRUN } };
+    await afficher(depuis);
+    await waitFor(() => expect(envoyes).toContainEqual([{ type: "pret" }, EXTENSION]));
+    dire({ type: "page", url: CARRIERE });
+    const vue = await screen.findByRole("region", { name: "Page à rattacher" });
+    await userEvent.click(within(vue).getByRole("button", { name: "Fusionner" }));
+    return vue;
+  };
+
+  it("montre les deux Offres et la décision gardée, et n'agit qu'après confirmation", async () => {
+    faux.apercu = apercu({ decision: "ecartee" });
+    faux.fusion = () => Response.json({ offre_id: 9, adequation_en_file: true });
+    const vue = await demander();
+
+    const confirmer = await within(vue).findByRole("button", CONFIRMER);
+    expect(vue).toHaveTextContent("Offre gardée : Ingénieur ML, Embrun, Lyon");
+    expect(vue).toHaveTextContent("Offre qui disparaît : Data Scientist, Pixelia, Paris");
+    expect(vue).toHaveTextContent("Décision gardée : Pas intéressé");
+    expect(vue).toHaveTextContent("ne s'annule pas");
+    expect(fusions()).toEqual([]);
+
+    // La page n'est plus à rattacher : le résultat reste affiché.
+    faux.aRattacher = {};
+    await userEvent.click(confirmer);
+
+    const etat = await within(vue).findByRole("status");
+    expect(etat).toHaveTextContent("Offres fusionnées");
+    expect(etat).toHaveTextContent("Adéquation mise en file");
+    expect(within(etat).getByRole("link", { name: "Ingénieur ML, Embrun" })).toHaveAttribute(
+      "href",
+      "/offres/9",
+    );
+    expect(fusions()).toHaveLength(1);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(etat).toBeInTheDocument();
+  });
+
+  it("dit qu'aucune décision n'est gardée, et « Annuler » ne fusionne rien", async () => {
+    faux.apercu = apercu();
+    const vue = await demander();
+    await within(vue).findByRole("button", CONFIRMER);
+    expect(vue).toHaveTextContent("Décision gardée : aucune");
+
+    await userEvent.click(within(vue).getByRole("button", { name: "Annuler" }));
+
+    expect(within(vue).queryByRole("button", CONFIRMER)).toBeNull();
+    expect(within(vue).getByRole("button", { name: "Fusionner" })).toBeEnabled();
+    expect(fusions()).toEqual([]);
+  });
+
+  it("une fusion refusée dit pourquoi, avec le lien vers l'autre Offre, sans confirmation", async () => {
+    faux.apercu = apercu({ refus: "Les deux Offres ont chacune leur Candidature." });
+    const vue = await demander();
+
+    expect(await within(vue).findByRole("alert")).toHaveTextContent("chacune leur Candidature");
+    expect(within(vue).getByRole("link", { name: "Ingénieur ML, Embrun" })).toHaveAttribute(
+      "href",
+      "/offres/9",
+    );
+    expect(within(vue).queryByRole("button", CONFIRMER)).toBeNull();
+    expect(vue).not.toHaveTextContent("Décision gardée");
+  });
+
+  it("dit pourquoi une fusion confirmée a échoué", async () => {
+    faux.apercu = apercu();
+    faux.fusion = () => Response.json({ detail: "L'une est au golden set." }, { status: 409 });
+    const vue = await demander();
+    await userEvent.click(await within(vue).findByRole("button", CONFIRMER));
+
+    expect(await within(vue).findByRole("alert")).toHaveTextContent("L'une est au golden set.");
+    expect(vue).not.toHaveTextContent("Offres fusionnées");
+  });
+
+  it("envoie l'Offre qui disparaît", async () => {
+    faux.apercu = apercu();
+    let corps: unknown = null;
+    faux.fusion = () => {
+      corps = faux.corps;
+      return Response.json({ offre_id: 9, adequation_en_file: false });
+    };
+    const vue = await demander();
+    await userEvent.click(await within(vue).findByRole("button", CONFIRMER));
+
+    expect(await within(vue).findByText(/Offres fusionnées/)).not.toHaveTextContent("Adéquation");
+    expect(corps).toEqual({ absorbee: 7 });
   });
 });
 

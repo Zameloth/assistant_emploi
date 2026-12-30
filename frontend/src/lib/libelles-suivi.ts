@@ -26,3 +26,13 @@ export const TYPES_ENTRETIEN: readonly (readonly [TypeEntretien, string])[] = [
   ["manager", "Manager"],
   ["autre", "Autre"],
 ];
+
+type Decision = NonNullable<components["schemas"]["FicheAffichee"]["decision"]>;
+
+/** La décision au Tri, telle que la disent la fiche de l'Offre et « Fusionner ». */
+export const LIBELLES_DECISION: Record<Decision, string> = {
+  postulee: "Je postule",
+  ecartee: "Pas intéressé",
+  plus_tard: "Gardée pour plus tard",
+  ignoree: "Ignorée : restée sans décision",
+};

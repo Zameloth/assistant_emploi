@@ -18,6 +18,7 @@ Une Offre de tirage à l'aveugle (#103), déjà évaluée avant que l'utilisateu
 aucune, ni neutre ni Alerte immédiate, même une fois dévoilée.
 """
 
+from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
 from assistant_emploi.adequation.models import Adequation
@@ -28,9 +29,11 @@ from assistant_emploi.evaluation.alerte_aveugle import est_a_l_aveugle, est_une_
 from assistant_emploi.evaluation.tirage import est_un_tirage
 from assistant_emploi.horloge import Horloge
 from assistant_emploi.notifications.libelles import corps_alerte_aveugle, intitule_offre
+from assistant_emploi.notifications.models import PresentationOffre
 from assistant_emploi.notifications.port import Notification, Push
 from assistant_emploi.notifications.presentation import presenter
 from assistant_emploi.notifications.service import ResultatEnvoi, envoyer_a_tous
+from assistant_emploi.suivi.models import CandidatureEnCache, OffreTriee
 
 
 def envoyer_alerte_immediate(
@@ -39,10 +42,11 @@ def envoyer_alerte_immediate(
     """Envoie l'Alerte de l'Offre (ou, pour une Offre d'alerte à l'aveugle, la notification neutre ;
     jamais d'Alerte pour une Offre d'alerte, même dévoilée) ;
     `None` pour une Offre de tirage à l'aveugle (#103, jamais de notification), si son Adéquation
-    terminée n'est pas marquée, ou si l'envoi est déjà parti. L'envoi n'est noté (et l'Offre
-    présentée) que si un appareil l'a reçu : l'appelant s'en sert pour réessayer. L'appelant
-    commite. Fuite de timing acceptée : une Offre d'alerte éliminée au Pré-tri est notifiée plus
-    tôt (voir `evaluation.alerte_aveugle`)."""
+    terminée n'est pas marquée, si l'utilisateur connaît déjà l'Offre (présentée, décidée ou
+    en Candidature : une fusion (#153) le donne à une Offre pas encore évaluée), ou si l'envoi est
+    déjà parti. L'envoi n'est noté (et l'Offre présentée) que si un appareil l'a reçu :
+    l'appelant s'en sert pour réessayer, et commite. Fuite de timing acceptée : une Offre d'alerte
+    éliminée au Pré-tri est notifiée plus tôt (voir `evaluation.alerte_aveugle`)."""
     if est_un_tirage(session, offre_id):
         return None  # L'utilisateur ne l'a pas vue arriver : aucune notification, même dévoilée
     adequation = derniere_adequation(session, offre_id)
@@ -55,6 +59,8 @@ def envoyer_alerte_immediate(
     ):
         return None
     if adequation.alerte_envoyee_le is not None:
+        return None
+    if not a_l_aveugle and _connue_de_l_utilisateur(session, offre_id):
         return None
     # Le verrou de la ligne : deux workers ne l'envoient pas deux fois ; le second relit ensuite.
     ligne = session.get_one(Adequation, adequation.id, with_for_update=True, populate_existing=True)
@@ -81,6 +87,14 @@ def envoyer_alerte_immediate(
         ligne.alerte_envoyee_le = horloge.maintenant()
         presenter(session, [offre_id], par="alerte", maintenant=horloge.maintenant())
     return resultat
+
+
+def _connue_de_l_utilisateur(session: Session, offre_id: int) -> bool:
+    return (
+        session.get(PresentationOffre, offre_id) is not None
+        or session.get(OffreTriee, offre_id) is not None
+        or session.scalar(select(exists().where(CandidatureEnCache.offre_id == offre_id))) is True
+    )
 
 
 def _corps(offre: OffreCanonique, adequation: AdequationLue) -> str:

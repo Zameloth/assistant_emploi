@@ -17,6 +17,8 @@ import {
   useGestesDifferes,
   ecrireGeste,
 } from "@/components/tri/gestes";
+import { messageDErreur } from "@/components/candidatures/actions";
+import { LIBELLES_DECISION } from "@/lib/libelles-suivi";
 import { useOuverture } from "@/lib/ouverture";
 
 type Fiche = components["schemas"]["FicheAffichee"];
@@ -27,21 +29,12 @@ const ETATS_ADEQUATION: Record<Exclude<Fiche["etat_adequation"], "terminee">, st
 };
 
 function decision(fiche: Fiche): string | null {
-  switch (fiche.decision) {
-    case "postulee":
-      return "Je postule";
-    case "ecartee": {
-      const label = fiche.label;
-      const motif = label?.motif && label.motif !== "autre" ? LIBELLES_MOTIFS[label.motif] : null;
-      return ["Pas intéressé", motif, label?.note].filter(Boolean).join(" · ");
-    }
-    case "plus_tard":
-      return "Gardée pour plus tard";
-    case "ignoree":
-      return "Ignorée : restée sans décision";
-    default:
-      return null;
-  }
+  if (!fiche.decision) return null;
+  const libelle = LIBELLES_DECISION[fiche.decision];
+  if (fiche.decision !== "ecartee") return libelle;
+  const label = fiche.label;
+  const motif = label?.motif && label.motif !== "autre" ? LIBELLES_MOTIFS[label.motif] : null;
+  return [libelle, motif, label?.note].filter(Boolean).join(" · ");
 }
 
 export function PageOffre({ id }: { id: string }) {
@@ -52,7 +45,12 @@ export function PageOffre({ id }: { id: string }) {
       const { data, response } = await api.GET("/api/offres/{offre_id}", {
         params: { path: { offre_id: Number(id) } },
       });
-      if (!response.ok) throw new Error("Offre inconnue.");
+      if (response.status === 404)
+        // Un ancien lien, d'une notification par exemple : l'Offre absorbée n'a plus de fiche (#153).
+        throw new Error(
+          "Offre inconnue. Elle a peut-être été fusionnée avec l'Offre de l'entreprise.",
+        );
+      if (!response.ok) throw new Error(messageDErreur(response));
       return data as Fiche;
     },
     retry: false,

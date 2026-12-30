@@ -12,7 +12,9 @@ from procrastinate import App, BaseConnector, JobContext, RetryStrategy
 from procrastinate.app import WorkerOptions
 from pydantic_ai.exceptions import ModelAPIError
 from sqlalchemy import create_engine
+from sqlalchemy.exc import IntegrityError, NoResultFound
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from assistant_emploi.adequation.contexte import ContexteIndisponible
 from assistant_emploi.adequation.pipeline import PipelineAdequation
@@ -24,6 +26,7 @@ from assistant_emploi.collecte.ats import (
     TransportHttpx,
     registre_ats,
 )
+from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.collecte.polling import actualiser_alias
 from assistant_emploi.config import Settings
 from assistant_emploi.db import get_engine
@@ -207,6 +210,11 @@ async def _a_l_aveugle(offre_id: int) -> bool:
     return await processus.en_session(lambda session: est_a_l_aveugle(session, offre_id))
 
 
+async def _offre_absorbee(offre_id: int) -> bool:
+    """L'Offre n'existe plus : une fusion l'a fait disparaître (#153) depuis la mise en file."""
+    return await processus.en_session(lambda session: session.get(OffreCanonique, offre_id) is None)
+
+
 async def _ajouter_l_entreprise_cible(offre_id: int) -> None:
     """L'ajout automatique de l'entreprise de l'Offre aux Entreprises cibles. Un échec (service
     Dépôt, ATS) est journalisé sans faire échouer l'Adéquation : la prochaine Offre de cette
@@ -249,11 +257,18 @@ def construire_app(
         """Pré-tri, texte complet et Adéquation complète d'une Offre ; idempotent. Une
         réévaluation (rattrapage du texte des Offres LinkedIn) n'envoie aucune notification :
         ni la neutre d'une Offre à l'aveugle, que l'utilisateur a déjà reçue, ni une Alerte
-        immédiate."""
-        if reevaluer:
-            await pipeline_adequation().evaluer(offre_id, reevaluer=True)
+        immédiate. L'Offre absorbée par une fusion (#153) avant ou pendant le travail n'a plus
+        rien à évaluer : il se termine."""
+        try:
+            if reevaluer:
+                await pipeline_adequation().evaluer(offre_id, reevaluer=True)
+                return
+            adequation = await pipeline_adequation().evaluer(offre_id)
+        except (NoResultFound, IntegrityError, StaleDataError):
+            if not await _offre_absorbee(offre_id):
+                raise
+            logger.info("Offre %s absorbée par une fusion : rien à évaluer", offre_id)
             return
-        adequation = await pipeline_adequation().evaluer(offre_id)
         if adequation is not None and (adequation.alerte_immediate or await _a_l_aveugle(offre_id)):
             # Une Offre à l'aveugle reçoit une notification neutre, jamais d'Alerte immédiate.
             await mettre_en_file_alerte_immediate(app, offre_id)

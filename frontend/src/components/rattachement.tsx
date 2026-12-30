@@ -1,6 +1,5 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import {
@@ -8,17 +7,16 @@ import {
   MessageDErreur,
   messageDErreur,
 } from "@/components/candidatures/actions";
+import { Fusion, LienOffre, nomDeLOffre as nom } from "@/components/fusion";
 import type { Pont } from "@/lib/pont";
 import { useTextePose } from "@/lib/texte-pose";
 
 type OffreDeLaPage = components["schemas"]["OffreDeLaPage"];
 
-const nom = ({ titre, entreprise }: OffreDeLaPage) =>
-  [titre, entreprise].filter(Boolean).join(", ");
-
 /** « Rattacher cette page » (#152) : dans le panneau, quand « Postuler » a mené à une page que l'app
  * ne connaît pas, la rattache à la dernière Offre ouverte dans l'app. Rien n'est lu ni rattaché avant
- * le clic. Affiche `children` s'il n'y a rien à rattacher. */
+ * le clic. Si la page est déjà celle d'une autre Offre, propose de fusionner les deux (#153). Affiche
+ * `children` s'il n'y a rien à rattacher. */
 export function Rattachement({
   pont,
   url,
@@ -29,6 +27,9 @@ export function Rattachement({
   children: ReactNode;
 }) {
   const textePose = useTextePose();
+  const [fusionnee, setFusionnee] = useState<{ gardee: OffreDeLaPage; enFile: boolean } | null>(
+    null,
+  );
   const recherche = useQuery({
     queryKey: ["offre-a-rattacher", url],
     queryFn: async () =>
@@ -54,25 +55,28 @@ export function Rattachement({
   });
   const fini = rattachement.data;
   const offre = fini?.offre ?? recherche.data;
+  if (fusionnee)
+    return (
+      <Bandeau>
+        <p role="status">
+          Offres fusionnées : <LienOffre offre={fusionnee.gardee} />.
+          {fusionnee.enFile && " Adéquation mise en file."}
+        </p>
+      </Bandeau>
+    );
   if (!offre) return children;
   const autre = fini ? fini.dejaCelleDe : recherche.data?.deja_celle_de;
   return (
-    <section
-      aria-label="Page à rattacher"
-      className="flex flex-col items-start gap-2 border-b border-border bg-muted p-3 text-sm"
-    >
+    <Bandeau>
       {autre ? (
-        <p role="status">
-          Cette page est déjà celle d'une autre Offre :{" "}
-          <Link
-            to="/offres/$id"
-            params={{ id: String(autre.offre_id) }}
-            className="text-primary underline"
-          >
-            {nom(autre)}
-          </Link>
-          . Elle ne peut pas être rattachée à {nom(offre)}.
-        </p>
+        <>
+          <p role="status">
+            Cette page est déjà celle d'une autre Offre : <LienOffre offre={autre} />. Elle ne peut
+            pas être rattachée à {nom(offre)}. Si c'est le même poste, les deux Offres peuvent
+            fusionner.
+          </p>
+          <Fusion gardee={autre} absorbee={offre} onFusionnee={setFusionnee} />
+        </>
       ) : fini ? (
         <p role="status">
           Page rattachée à {nom(offre)}.{fini.relancee && " Adéquation relancée."}
@@ -93,6 +97,17 @@ export function Rattachement({
           <MessageDErreur message={rattachement.error?.message ?? null} />
         </>
       )}
+    </Bandeau>
+  );
+}
+
+function Bandeau({ children }: { children: ReactNode }) {
+  return (
+    <section
+      aria-label="Page à rattacher"
+      className="flex flex-col items-start gap-2 border-b border-border bg-muted p-3 text-sm"
+    >
+      {children}
     </section>
   );
 }
