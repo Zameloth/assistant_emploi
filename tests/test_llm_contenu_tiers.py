@@ -5,6 +5,7 @@ import pytest
 
 from assistant_emploi.adequation.agents import PromptsAdequation
 from assistant_emploi.collecte import extraction
+from assistant_emploi.evaluation import g_eval
 from assistant_emploi.llm import Prompt
 from assistant_emploi.llm.balises import baliser
 from assistant_emploi.messagerie import classement
@@ -27,6 +28,7 @@ PROMPTS_DE_CONTENU_TIERS = {
     ),
     "extraction_offre": (Prompt.charger(extraction.PROMPT).template, ["page"]),
     "classement_email": (Prompt.charger(classement.PROMPT).template, ["email"]),
+    "g_eval_redaction": (Prompt.charger(g_eval.PROMPT).template, ["offre", "textes"]),
     "tri_champs_formulaire": (Prompt.charger(questions_page.PROMPT).template, ["champs"]),
 }
 

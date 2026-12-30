@@ -125,6 +125,10 @@ _Avoid_: Lettre piégée (une lettre, pour la Passe de vérification)
 Le choix de l'utilisateur entre deux rédactions pour une même Offre, sans savoir quelle version de l'assistant a produit laquelle ; c'est la vérité terrain de la qualité de rédaction. Les Comparaisons se jugent par série d'une dizaine d'Offres go, entre les deux mêmes versions : la nouvelle remplace l'ancienne si elle gagne ou fait jeu égal sur au moins 50 % de la série. Un **Choix de Comparaison** est le geste de l'utilisateur sur l'une d'elles (A, B ou égalité), écrit avec les versions démasquées.
 _Avoid_: A/B test, duel
 
+**G-Eval**:
+Un juge LLM qui note une rédaction sur une grille reprise du `CLAUDE.md` du Dépôt emploi, pour écarter une version médiocre pendant l'itération sur les prompts, avant une Comparaison à l'aveugle. Sa **calibration** est la part des Comparaisons à l'aveugle où il fait le choix de l'utilisateur ; en dessous de 80 %, il ne sert pas de pré-filtre. Il n'est jamais la métrique principale.
+_Avoid_: score de qualité
+
 **Régression**:
 La dégradation d'une métrique d'évaluation (matching ou rédaction), au-delà du bruit, par rapport à la version de référence de l'assistant ; chacune est consignée avec sa cause et sa correction.
 _Avoid_: bug, dérive (désigne un changement des Offres, pas de l'assistant)

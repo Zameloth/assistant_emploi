@@ -95,6 +95,16 @@ def series_en_cours(session: Session) -> set[str]:
     return set(session.scalars(select(Comparaison.serie).where(Comparaison.choisie_le.is_(None))))
 
 
+def au_moins_la_moitie(favorables: int, defavorables: int, manquantes: int) -> bool | None:
+    """La règle des 50 % ; `None` quand les `manquantes` pourraient la renverser."""
+    prevues = favorables + defavorables + manquantes
+    if 2 * favorables >= prevues:
+        return True
+    if 2 * (favorables + manquantes) < prevues:
+        return False
+    return None
+
+
 @dataclass(frozen=True)
 class RapportDeSerie:
     serie: str
@@ -120,12 +130,7 @@ class RapportDeSerie:
         """La règle de #14 : la nouvelle version remplace l'ancienne si elle gagne ou fait jeu
         égal sur au moins 50 % des Comparaisons prévues. `None`, sans décision, quand les
         `manquantes` pourraient la renverser."""
-        favorables, prevues = self.gagnees + self.nulles, self.total + self.manquantes
-        if 2 * favorables >= prevues:
-            return True
-        if 2 * (favorables + self.manquantes) < prevues:
-            return False
-        return None
+        return au_moins_la_moitie(self.gagnees + self.nulles, self.perdues, self.manquantes)
 
 
 def rapports(

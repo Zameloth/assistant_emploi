@@ -124,3 +124,23 @@ class Comparaison(Base):
     change pas l'ordre."""
     preparee_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     choisie_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class CalibrationGEval(Base):
+    """L'accord d'une version du juge G-Eval avec les Comparaisons à l'aveugle (#72). La dernière
+    calibration de la même version (prompt, modèle, effort, `CLAUDE.md`) dit si le juge peut
+    servir de pré-filtre."""
+
+    __tablename__ = "calibration_g_eval"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    prompt: Mapped[str] = mapped_column(String(16))
+    modele: Mapped[str] = mapped_column(String)
+    effort: Mapped[str] = mapped_column(String(16))
+    empreinte: Mapped[str] = mapped_column(String(64))
+    """SHA-256 des instructions rendues : un interdit ajouté au `CLAUDE.md` périme l'accord."""
+    comparaisons: Mapped[int]
+    """Les Comparaisons à l'aveugle que le juge a rejouées."""
+    accords: Mapped[int]
+    """Celles où il a fait le choix de l'utilisateur ; une sortie invalide n'en est pas un."""
+    calibree_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))

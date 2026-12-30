@@ -21,7 +21,8 @@ import re
 import secrets
 import sys
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC
 from decimal import Decimal
@@ -60,7 +61,8 @@ _SERIE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 
 @dataclass(frozen=True)
 class Version:
-    """Une version de l'assistant : son prompt de rédaction et les réglages de son modèle."""
+    """Une version d'un agent de l'étage `redaction` (l'assistant qui rédige, ou le juge G-Eval) :
+    son prompt et les réglages de son modèle."""
 
     prompt: Prompt
     reglages: Settings
@@ -80,11 +82,10 @@ class Version:
         return f"prompt {prompt}, modèle {modele}, effort {effort}"
 
 
-def _version(
-    base: Settings, prompt: str | None, modele: str | None, effort: Effort | None
-) -> Version:
-    """La version demandée ; ce qui n'est pas précisé est celui de la production. Un modèle
-    précisé quitte le routage du worker, et son hébergeur imposé coupe le repli."""
+def reglages_de_redaction(base: Settings, modele: str | None, effort: Effort | None) -> Settings:
+    """Les réglages avec ce modèle et cet effort à l'étage `redaction` ; ce qui n'est pas précisé
+    est celui de la production. Un modèle précisé quitte le routage du worker, et son hébergeur
+    imposé coupe le repli."""
     changements: dict[str, object] = {}
     if modele is not None:
         nom, hebergeur = separer_hebergeur(modele)
@@ -94,8 +95,14 @@ def _version(
             changements["llm_fournisseurs_repli"] = False
     if effort is not None:
         changements["llm_effort_redaction"] = effort
+    return base.model_copy(update=changements)
+
+
+def _version(
+    base: Settings, prompt: str | None, modele: str | None, effort: Effort | None
+) -> Version:
     chemin = DOSSIER_PROMPTS / f"redaction_dossier.{prompt}.md" if prompt else PROMPT_PAR_DEFAUT
-    return Version(Prompt.charger(chemin), base.model_copy(update=changements))
+    return Version(Prompt.charger(chemin), reglages_de_redaction(base, modele, effort))
 
 
 def offres_a_comparer(
@@ -106,19 +113,46 @@ def offres_a_comparer(
     return random.Random(serie).sample(go, min(nb, len(go)))
 
 
-async def _rediger(
-    version: Version, socle: SocleLLM, depot: Depot, offre: OffreLabellisee, horloge: Horloge
-) -> VersionComparee | None:
-    """Ce que la version rédige pour l'Offre, ou `None` si elle n'a rendu ni motivation, ni
-    accroche, ni sortie valable."""
-    prompt, modele, effort = version.marque
-    visee = OffreVisee(
+def offre_visee(offre: OffreLabellisee) -> OffreVisee:
+    return OffreVisee(
         entreprise=offre.entreprise,
         intitule=offre.intitule,
         ville=offre.lieu,
         langue=detecter_langue(offre.texte) or "fr",
         texte=offre.texte,
     )
+
+
+@contextmanager
+def base_jetable() -> Iterator[Engine]:
+    """Une base du Projet vide, où journaliser les appels LLM d'une commande d'évaluation."""
+    with tempfile.TemporaryDirectory() as dossier:
+        engine = create_engine(f"sqlite:///{Path(dossier) / 'evaluation.db'}")
+        Base.metadata.create_all(engine)
+        try:
+            yield engine
+        finally:
+            engine.dispose()
+
+
+def cout_des_appels(engine: Engine) -> Decimal | None:
+    """Le coût des appels journalisés dans cette base, ou `None` si aucun n'est connu."""
+    totaux = JournalCouts(engine).totaux_par_etage_et_jour()
+    if not any(t.appels > t.appels_sans_cout for t in totaux):
+        return None
+    return sum((t.cout for t in totaux), Decimal(0))
+
+
+def cout_lisible(cout: Decimal | None) -> str:
+    return "Coût : " + ("inconnu" if cout is None else f"{cout:.5f} $".replace(".", ","))
+
+
+async def _rediger(
+    version: Version, socle: SocleLLM, depot: Depot, offre: OffreLabellisee, horloge: Horloge
+) -> VersionComparee | None:
+    """Ce que la version rédige pour l'Offre, ou `None` si elle n'a rendu ni motivation, ni
+    accroche, ni sortie valable."""
+    prompt, modele, effort = version.marque
     attributs = {
         "langfuse.environment": ENVIRONNEMENT_D_EXPERIENCE,
         "langfuse.trace.tags": ["comparaison-redaction", f"modele:{modele}", f"prompt:{prompt}"],
@@ -126,7 +160,7 @@ async def _rediger(
     with span_de_tache("comparaison_redaction") as span, propager_attributs(span, attributs):
         try:
             jet = await rediger_hors_depot(
-                socle, version.prompt, depot, visee, horloge.aujourd_hui()
+                socle, version.prompt, depot, offre_visee(offre), horloge.aujourd_hui()
             )
         except (UnexpectedModelBehavior, UsageLimitExceeded):  # la seconde : un agent en boucle
             return None
@@ -139,6 +173,22 @@ async def _rediger(
         motivation=jet.motivation,
         accroche=jet.cvaccroche,
     )
+
+
+async def rediger_la_paire(
+    versions: tuple[Version, Version],
+    socles: Sequence[SocleLLM],
+    depot: Depot,
+    offre: OffreLabellisee,
+    horloge: Horloge,
+) -> tuple[VersionComparee, VersionComparee] | None:
+    """Ce que l'ancienne et la nouvelle version rédigent pour l'Offre, ou `None` s'il en manque
+    une."""
+    ancienne, nouvelle = [
+        await _rediger(version, socle, depot, offre, horloge)
+        for version, socle in zip(versions, socles, strict=True)
+    ]
+    return (ancienne, nouvelle) if ancienne and nouvelle else None
 
 
 @dataclass
@@ -163,17 +213,12 @@ async def preparer(
     """Rédige chaque Offre par les deux versions et range la paire aussitôt : une panne du
     fournisseur arrête la série sans perdre les paires déjà payées."""
     resultat = Preparation()
-    with tempfile.TemporaryDirectory() as dossier:
-        jetable = create_engine(f"sqlite:///{Path(dossier) / 'comparaison.db'}")
-        Base.metadata.create_all(jetable)
+    with base_jetable() as jetable:
         try:
             socles = [fabrique_socle(jetable, v.reglages) for v in (ancienne, nouvelle)]
             for offre in offres:
-                textes = [
-                    await _rediger(version, socle, depot, offre, horloge)
-                    for version, socle in zip((ancienne, nouvelle), socles, strict=True)
-                ]
-                if None in textes:
+                paire = await rediger_la_paire((ancienne, nouvelle), socles, depot, offre, horloge)
+                if paire is None:
                     resultat.ecartees.append(offre.id)
                     continue
                 with Session(engine) as session, session.begin():
@@ -186,8 +231,8 @@ async def preparer(
                             intitule=offre.intitule,
                             lieu=offre.lieu,
                             texte=offre.texte,
-                            ancienne=textes[0].model_dump(),
-                            nouvelle=textes[1].model_dump(),
+                            ancienne=paire[0].model_dump(),
+                            nouvelle=paire[1].model_dump(),
                             nouvelle_en=secrets.choice(("a", "b")),
                             preparee_le=horloge.maintenant().astimezone(UTC),
                         )
@@ -196,24 +241,15 @@ async def preparer(
         except (ModelAPIError, httpx.HTTPError) as erreur:
             resultat.panne = erreur
         finally:
-            totaux = JournalCouts(jetable).totaux_par_etage_et_jour()
-            if any(t.appels > t.appels_sans_cout for t in totaux):
-                resultat.cout = sum((t.cout for t in totaux), Decimal(0))
-            jetable.dispose()
+            resultat.cout = cout_des_appels(jetable)
     return resultat
 
 
 # --- Commande -----------------------------------------------------------------------------------
 
 
-def _arguments(
-    argv: Sequence[str] | None, reglages: Settings, serie_par_defaut: str
-) -> tuple[argparse.Namespace, Version, Version]:
-    analyseur = argparse.ArgumentParser(
-        prog="python -m assistant_emploi.evaluation.comparaison",
-        description="Prépare une série de Comparaisons à l'aveugle entre deux versions de"
-        " l'assistant, à juger dans l'onglet Labels.",
-    )
+def ajouter_les_versions(analyseur: argparse.ArgumentParser) -> None:
+    """Les options qui désignent les deux versions à comparer, et le nombre d'Offres."""
     for nom in ("ancienne", "nouvelle"):
         analyseur.add_argument(f"--{nom}", metavar="vN", help="version du prompt (défaut : actuel)")
         analyseur.add_argument(
@@ -221,12 +257,14 @@ def _arguments(
         )
         analyseur.add_argument(f"--effort-{nom}", choices=get_args(Effort))
     analyseur.add_argument("--offres", type=int, default=NB_OFFRES, help="nombre d'Offres go")
-    analyseur.add_argument("--serie", default=serie_par_defaut, help="nom unique de la série")
-    arguments = analyseur.parse_args(argv)
+
+
+def versions_demandees(
+    analyseur: argparse.ArgumentParser, arguments: argparse.Namespace, reglages: Settings
+) -> tuple[Version, Version]:
+    """L'ancienne et la nouvelle version ; des options invalides terminent la commande."""
     if arguments.offres < 1:
         analyseur.error("--offres : au moins 1")
-    if not _SERIE.fullmatch(arguments.serie):
-        analyseur.error("--serie : lettres, chiffres, « - » et « _ » seulement, 64 au plus")
     try:
         ancienne = _version(
             reglages, arguments.ancienne, arguments.modele_ancienne, arguments.effort_ancienne
@@ -238,6 +276,23 @@ def _arguments(
         analyseur.error(str(erreur))
     if ancienne.marque == nouvelle.marque:
         analyseur.error(f"les deux versions sont identiques ({ancienne})")
+    return ancienne, nouvelle
+
+
+def _arguments(
+    argv: Sequence[str] | None, reglages: Settings, serie_par_defaut: str
+) -> tuple[argparse.Namespace, Version, Version]:
+    analyseur = argparse.ArgumentParser(
+        prog="python -m assistant_emploi.evaluation.comparaison",
+        description="Prépare une série de Comparaisons à l'aveugle entre deux versions de"
+        " l'assistant, à juger dans l'onglet Labels.",
+    )
+    ajouter_les_versions(analyseur)
+    analyseur.add_argument("--serie", default=serie_par_defaut, help="nom unique de la série")
+    arguments = analyseur.parse_args(argv)
+    if not _SERIE.fullmatch(arguments.serie):
+        analyseur.error("--serie : lettres, chiffres, « - » et « _ » seulement, 64 au plus")
+    ancienne, nouvelle = versions_demandees(analyseur, arguments, reglages)
     return arguments, ancienne, nouvelle
 
 
@@ -282,8 +337,7 @@ def main(
     if resultat.ecartees:
         print(f"Écartées, faute de rédaction complète : {', '.join(resultat.ecartees)}")
     print(f"{resultat.pretes} Comparaisons prêtes dans l'onglet Labels, mode Comparaison.")
-    cout = "inconnu" if resultat.cout is None else f"{resultat.cout:.5f} $".replace(".", ",")
-    print(f"Coût : {cout}")
+    print(cout_lisible(resultat.cout))
     if resultat.panne:
         print(f"Série interrompue : {resultat.panne}", file=sys.stderr)
     return 1 if resultat.panne or not resultat.pretes else 0

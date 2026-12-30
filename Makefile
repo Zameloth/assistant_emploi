@@ -16,14 +16,18 @@
 #   make eval-redaction ARGS="--nom essai --sans-langfuse"
 #   make comparaison ARGS="--ancienne v3 --nouvelle v4"   série de Comparaisons à l'aveugle (#71)
 #   make comparaison ARGS="--modele-nouvelle anthropic/claude-opus-5.6 --offres 10"
+#   make g-eval-calibrer                              accord du juge G-Eval avec les Comparaisons (#72)
+#   make g-eval-pre-filtrer ARGS="--ancienne v3 --nouvelle v4"   refusé sous 80 % d'accord
+#   (--modele-juge et --effort-juge, aux deux commandes : un juge se calibre avec ses réglages)
 
 COMPOSE ?= docker compose
 ARGS ?=
 EVAL = $(COMPOSE) exec -e LLM_MODE=reel worker python -m assistant_emploi.evaluation.campagne_matching
 EVAL_REDACTION = $(COMPOSE) exec -e LLM_MODE=reel worker python -m assistant_emploi.evaluation.campagne_redaction
 COMPARAISON = $(COMPOSE) exec -e LLM_MODE=reel worker python -m assistant_emploi.evaluation.comparaison
+G_EVAL = $(COMPOSE) exec -e LLM_MODE=reel worker python -m assistant_emploi.evaluation.g_eval
 
-.PHONY: eval eval-bake-off eval-redaction comparaison test-eval release-extension
+.PHONY: eval eval-bake-off eval-redaction comparaison g-eval-calibrer g-eval-pre-filtrer test-eval release-extension
 
 eval:
 	$(EVAL) $(ARGS)
@@ -36,6 +40,12 @@ eval-redaction:
 
 comparaison:
 	$(COMPARAISON) $(ARGS)
+
+g-eval-calibrer:
+	$(G_EVAL) calibrer $(ARGS)
+
+g-eval-pre-filtrer:
+	$(G_EVAL) pre-filtrer $(ARGS)
 
 # La partie déterministe de la campagne, celle de la CI : golden set synthétique, cassettes.
 test-eval:
