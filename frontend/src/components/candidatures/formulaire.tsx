@@ -379,7 +379,7 @@ const SOURCES_DU_CHOIX: Record<
   string
 > = { attentes: "Attentes", profil: "Profil", offre: "Offre" };
 
-/** Une Question à choix (#119) : l'option proposée à copier, ou pourquoi il n'y en a pas. Rien
+/** Une Question à choix (#119, #131) : l'option proposée à copier, ou pourquoi il n'y en a pas. Rien
  * n'est sélectionné dans la page. */
 function CarteQuestionAChoix({ question }: { question: QuestionAChoix }) {
   const { choix, message } = question.proposition;
@@ -708,7 +708,8 @@ export function useFormulaire(dossier: string, actif = true) {
       if (f?.lecture_page?.etat === "demandee" || f?.pre_remplissage?.etat === "demande") {
         return 2000;
       }
-      return f?.questions.some((q) => q.statut === "a_generer" || q.statut === "a_verifier")
+      return f?.questions.some((q) => q.statut === "a_generer" || q.statut === "a_verifier") ||
+        f?.questions_a_choix.some((q) => q.en_cours)
         ? 5000
         : false;
     },

@@ -39,6 +39,11 @@ from assistant_emploi.navigateur.port import PageLue
 from assistant_emploi.navigateur.pre_remplissage import PreRemplissage
 from assistant_emploi.notifications.alerte import envoyer_alerte_immediate
 from assistant_emploi.notifications.reglages import depuis_reglages as push_depuis_reglages
+from assistant_emploi.redaction.choix_du_profil import (
+    ChoixAReprendre,
+    ProposeurDeChoix,
+    choix_a_proposer,
+)
 from assistant_emploi.redaction.formulaire import (
     completer_les_options,
     enregistrer_lecture_page,
@@ -68,6 +73,7 @@ from assistant_emploi.travaux import (
     FILE_PAR_DEFAUT,
     NOM_TRAVAIL_ADEQUATION,
     NOM_TRAVAIL_ALERTE_IMMEDIATE,
+    NOM_TRAVAIL_CHOIX_DU_PROFIL,
     NOM_TRAVAIL_DEMO,
     NOM_TRAVAIL_GENERATION_DOSSIER,
     NOM_TRAVAIL_LECTURE_ALERTES,
@@ -82,6 +88,7 @@ from assistant_emploi.travaux import (
     connector_depuis_url,
     fermer_l_onglet_sans_echec,
     mettre_en_file_alerte_immediate,
+    mettre_en_file_choix_du_profil,
     mettre_en_file_reponse,
     mettre_en_file_verification_dossier,
 )
@@ -128,6 +135,13 @@ sont faites (10 s, 100 s, 17 min) ; au-delà, il note l'échec sur la Question :
 jamais « à générer » faute de tentatives."""
 
 
+REPRISE_CHOIX_DU_PROFIL = RetryStrategy(
+    max_attempts=2, exponential_wait=5, retry_exceptions={ChoixAReprendre}
+)
+"""Une panne passagère (fournisseur, service Dépôt) est reprise après 5 s puis 25 s : l'utilisateur
+attend devant le formulaire. La dernière tentative note l'échec sur la Question."""
+
+
 REPRISE_PRECHARGEMENT = RetryStrategy(
     max_attempts=4, exponential_wait=10, retry_exceptions={ErreurAts, httpx.HTTPError}
 )
@@ -172,6 +186,24 @@ def _generateur_reponse() -> GenerateurReponse:
         depot=client_depot(reglages),
         horloge=HorlogeReelle(),
     )
+
+
+@cache
+def _proposeur_de_choix() -> ProposeurDeChoix:
+    """Les Choix proposés tirés du Profil, à l'étage `triage`, assemblés au premier travail."""
+    return ProposeurDeChoix(
+        engine=get_engine(),
+        socle=processus.socle_du_processus(),
+        depot=client_depot(Settings()),
+        horloge=HorlogeReelle(),
+    )
+
+
+async def _mettre_en_file_les_choix(app: App, dossier: str) -> None:
+    """Après une lecture ou un pré-chargement : les Questions à choix hors des règles."""
+    a_proposer = await processus.en_session(lambda session: choix_a_proposer(session, dossier))
+    for question_id in a_proposer:
+        await mettre_en_file_choix_du_profil(app, question_id)
 
 
 @cache
@@ -252,13 +284,14 @@ def construire_app(
     pipeline_adequation: Callable[[], PipelineAdequation] = _pipeline_adequation,
     generateur_dossier: Callable[[], GenerateurDossier] = _generateur_dossier,
     generateur_reponse: Callable[[], GenerateurReponse] = _generateur_reponse,
+    proposeur_de_choix: Callable[[], ProposeurDeChoix] = _proposeur_de_choix,
     precharger: Callable[[str], Awaitable[list[int]]] = _precharger,
     trieur: Callable[[], Trieur] = _trieur,
     completer: Callable[[str, PageLue, QuestionsLues], Awaitable[QuestionsLues]] = _completer,
 ) -> App:
-    """`pipeline_adequation`, `generateur_dossier`, `generateur_reponse`, `precharger`,
-    `trieur` et `completer` fournissent ce que les travaux utilisent ; par défaut, ceux des
-    réglages de l'environnement, assemblés au premier travail."""
+    """`pipeline_adequation`, `generateur_dossier`, `generateur_reponse`, `proposeur_de_choix`,
+    `precharger`, `trieur` et `completer` fournissent ce que les travaux utilisent ; par défaut,
+    ceux des réglages de l'environnement, assemblés au premier travail."""
     app = App(connector=connector)
 
     @app.task(name=NOM_TRAVAIL_DEMO)
@@ -340,9 +373,18 @@ def construire_app(
     @app.task(name=NOM_TRAVAIL_PRECHARGEMENT_QUESTIONS, retry=REPRISE_PRECHARGEMENT)
     async def precharger_questions(dossier: str) -> None:
         """Pré-charge les Questions publiées par l'ATS de l'Offre, dès « en préparation », et
-        met en file la Réponse de chacune des nouvelles."""
+        met en file la Réponse de chacune des nouvelles, et les Choix à tirer du Profil."""
         for question_id in await precharger(dossier):
             await mettre_en_file_reponse(app, question_id)
+        await _mettre_en_file_les_choix(app, dossier)
+
+    @app.task(name=NOM_TRAVAIL_CHOIX_DU_PROFIL, retry=REPRISE_CHOIX_DU_PROFIL, pass_context=True)
+    async def proposer_un_choix(contexte: JobContext, question_id: int) -> None:
+        """Cherche dans le Profil le Choix proposé d'une Question à choix (#131). La dernière
+        tentative n'accorde plus de reprise : la Question ne reste jamais en attente."""
+        assert contexte.job is not None
+        derniere = contexte.job.attempts >= (REPRISE_CHOIX_DU_PROFIL.max_attempts or 0)
+        await proposeur_de_choix().proposer(question_id, reprise_permise=not derniere)
 
     @app.task(name=NOM_TRAVAIL_QUESTIONS_PAGE)
     async def questions_de_la_page_lue(
@@ -355,7 +397,8 @@ def construire_app(
         """« Lire cette page » (#65), après le `pilote` ou l'extension (#126) : tire les
         Questions de la page lue (heuristiques, puis tri à l'étage `triage`, et les options
         des menus fermés par l'API de l'ATS), les ajoute
-        à la Candidature et met la Réponse de chacune des nouvelles en file ; ou note que la
+        à la Candidature et met la Réponse de chacune des nouvelles en file, puis les Choix à tirer
+        du Profil (#131) ; ou note que la
         lecture a échoué. Sans reprise : un tri indisponible est noté dans la
         lecture, l'utilisateur la relance."""
 
@@ -387,6 +430,7 @@ def construire_app(
 
         for question_id in await asyncio.to_thread(enregistrer):
             await mettre_en_file_reponse(app, question_id)
+        await _mettre_en_file_les_choix(app, dossier)
 
     @app.task(name=NOM_TRAVAIL_PRE_REMPLISSAGE_FAIT)
     async def pre_remplissage_fait(

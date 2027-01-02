@@ -1,4 +1,5 @@
-"""Choix proposés par règles pour les Questions à choix (#119), sans modèle.
+"""Choix proposés par règles pour les Questions à choix (#119), sans modèle. Ce qu'aucune règle ne
+couvre va au modèle, qui lit le Profil (`choix_du_profil`, #131).
 
 Une règle reconnaît le sujet de la question, puis prend le fait qui y répond dans l'ordre des
 replis : le bloc « situation » des Attentes, puis un fait explicite du Profil. Sans fait, ou si la
@@ -187,6 +188,12 @@ def sujet_de(question: str, options: Sequence[str] | None = None) -> Sujet | Non
     return None
 
 
+def demande_le_profil(question: str, options: Sequence[str] | None) -> bool:
+    """Aucune règle ne couvre la question, et ses options sont lues : le modèle peut y chercher un
+    choix d'après le Profil (#131). Jamais un consentement ni un questionnaire de diversité."""
+    return bool(options) and sujet_de(question, options) is None
+
+
 def _sujet_du_visa(q: str) -> Sujet | None:
     if not _TRAVAILLER.search(q) and "sponsor" not in q:
         return None
@@ -202,6 +209,8 @@ MESSAGES_JAMAIS = {
     Sujet.DIVERSITE: "À toi de voir : un questionnaire de diversité ne se remplit jamais pour toi.",
 }
 MESSAGE_HORS_REGLES = "À toi de voir : aucun champ des Attentes ne répond à cette question."
+MESSAGE_EN_COURS = "Je cherche un choix dans ton Profil…"
+MESSAGE_ECHEC = "À toi de voir : le modèle n'a pas répondu. Relis la page pour réessayer."
 MESSAGE_FORMULATION = "À toi de voir : la question n'est pas assez claire pour proposer un choix."
 MESSAGE_OPTIONS = "À toi de voir : aucune option ne correspond sûrement à ce que je sais."
 _OPTIONS_NON_LUES = "Les options du menu n'ont pas pu être lues : choisis la plus proche."

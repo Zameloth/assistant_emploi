@@ -61,6 +61,16 @@ class GenerateurNote:
         self.questions.append(question_id)
 
 
+class ProposeurNote:
+    """Note les Questions à choix envoyées au modèle, sans rien proposer."""
+
+    def __init__(self) -> None:
+        self.appels: list[tuple[int, bool]] = []
+
+    async def proposer(self, question_id: int, *, reprise_permise: bool = True) -> None:
+        self.appels.append((question_id, reprise_permise))
+
+
 class TrieurSimule:
     async def trier(self, champs):
         return [rang for rang, c in enumerate(champs) if "échec" in c.libelle]
@@ -105,7 +115,9 @@ def dossier(engine, depot, evaluer) -> str:
     return dossier
 
 
-def _faire_tourner(file_de_travaux: InMemoryConnector, cdp: CdpFactice) -> list[int]:
+def _faire_tourner(
+    file_de_travaux: InMemoryConnector, cdp: CdpFactice, proposeur: ProposeurNote | None = None
+) -> list[int]:
     """Le pilote consomme sa file, puis le worker la sienne ; renvoie les Questions dont la
     Réponse a été demandée (sans être rédigée)."""
     generateur = GenerateurNote()
@@ -124,6 +136,7 @@ def _faire_tourner(file_de_travaux: InMemoryConnector, cdp: CdpFactice) -> list[
             Heartbeats(Mock(), HORLOGE),
             (),
             generateur_reponse=lambda: generateur,
+            proposeur_de_choix=lambda: proposeur or ProposeurNote(),
             trieur=TrieurSimule,
         )
         async with worker.open_async():
@@ -190,8 +203,9 @@ def test_les_questions_a_choix_de_la_page_recoivent_leur_choix_propose(
     ]
     client.post(f"/api/candidatures/{dossier}/questions/lecture")
 
+    proposeur = ProposeurNote()
     reponses_demandees = _faire_tourner(
-        file_de_travaux, CdpFactice(page=PAGE.model_copy(update={"champs": champs}))
+        file_de_travaux, CdpFactice(page=PAGE.model_copy(update={"champs": champs})), proposeur
     )
 
     formulaire = client.get(f"/api/candidatures/{dossier}/formulaire").json()
@@ -201,6 +215,9 @@ def test_les_questions_a_choix_de_la_page_recoivent_leur_choix_propose(
     choix = autorise["proposition"]["choix"]
     assert (choix["option"], choix["source"], choix["doute"]) == ("Oui", "attentes", None)
     assert deja["proposition"]["choix"] is None and deja["proposition"]["message"]
+    # Une règle couvre la première ; seule la seconde va au modèle (#131).
+    assert proposeur.appels == [(deja["id"], True)]
+    assert (autorise["en_cours"], deja["en_cours"]) == (False, True)
     lecture = formulaire["lecture_page"]
     assert (lecture["questions_trouvees"], lecture["questions_ajoutees"]) == (2, 2)
     assert lecture["message"] is None

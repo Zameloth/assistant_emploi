@@ -9,7 +9,7 @@ from assistant_emploi.evaluation import g_eval
 from assistant_emploi.llm import Prompt
 from assistant_emploi.llm.balises import baliser
 from assistant_emploi.messagerie import classement
-from assistant_emploi.redaction import generation, passe, questions_page, reponses
+from assistant_emploi.redaction import choix_du_profil, generation, passe, questions_page, reponses
 
 _PROMPTS = PromptsAdequation.par_defaut()
 
@@ -30,6 +30,10 @@ PROMPTS_DE_CONTENU_TIERS = {
     "classement_email": (Prompt.charger(classement.PROMPT).template, ["email"]),
     "g_eval_redaction": (Prompt.charger(g_eval.PROMPT).template, ["offre", "textes"]),
     "tri_champs_formulaire": (Prompt.charger(questions_page.PROMPT).template, ["champs"]),
+    "choix_du_profil": (
+        Prompt.charger(choix_du_profil.PROMPT).template,
+        ["question", "options", "offre"],
+    ),
 }
 
 

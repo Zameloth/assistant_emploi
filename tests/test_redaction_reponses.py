@@ -377,7 +377,9 @@ def test_le_retour_libre_de_theo_est_donne_a_la_regeneration_avec_la_reponse_pre
 # --- Dans le worker ---------------------------------------------------------------------------
 
 
-def test_le_worker_precharge_les_questions_puis_genere_chacune_de_leurs_reponses():
+def test_le_worker_precharge_les_questions_puis_genere_chacune_de_leurs_reponses(
+    engine_du_processus,
+):
     connector = InMemoryConnector()
     file = App(connector=connector)
     repondues = []

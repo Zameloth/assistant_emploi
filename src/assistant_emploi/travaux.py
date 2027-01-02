@@ -25,6 +25,9 @@ NOM_TRAVAIL_REGENERATION_DOSSIER = "redaction.regenerer_dossier"
 argument : `dossier`."""
 NOM_TRAVAIL_REPONSE = "redaction.repondre"
 """Génère et vérifie la Réponse à une Question de formulaire ; argument : `question_id`."""
+NOM_TRAVAIL_CHOIX_DU_PROFIL = "redaction.proposer_un_choix"
+"""Cherche dans le Profil le Choix proposé d'une Question à choix (#131) ; argument :
+`question_id`."""
 NOM_TRAVAIL_PRECHARGEMENT_QUESTIONS = "redaction.precharger_questions"
 """Pré-charge les Questions de formulaire publiées par l'ATS de l'Offre ; argument : `dossier`."""
 NOM_TRAVAIL_OUVRIR_OFFRE = "navigateur.ouvrir_offre"
@@ -61,8 +64,8 @@ FILE_PAR_DEFAUT = "default"
 """La file de tous les autres travaux du worker, qui les prend un par un."""
 FILE_INTERACTIF = "interactif"
 """La file des travaux courts que l'utilisateur attend devant l'écran (le tri des Questions de la
-page lue). Le worker la lit dans une seconde boucle : un long travail de la file `default` (une
-génération de Dossier, une Relève) ne la retarde pas."""
+page lue, les Choix proposés tirés du Profil). Le worker la lit dans une seconde boucle : un long
+travail de la file `default` (une génération de Dossier, une Relève) ne la retarde pas."""
 NOM_TRAVAIL_LECTURE_ALERTES = "collecte.lecture_alertes"
 """Lit les emails d'alerte en attente de lecture ; sans argument."""
 
@@ -175,6 +178,23 @@ async def mettre_en_file_reponse(job_queue: App, question_id: int) -> int | None
     Une seule génération à la fois par Question : la Réponse n'est pas payée deux fois."""
     verrou = f"reponse:{question_id}"
     tache = job_queue.configure_task(name=NOM_TRAVAIL_REPONSE, queueing_lock=verrou, lock=verrou)
+    try:
+        return await tache.defer_async(question_id=question_id)
+    except AlreadyEnqueued:
+        return None
+
+
+async def mettre_en_file_choix_du_profil(job_queue: App, question_id: int) -> int | None:
+    """Met en file (`interactif`) la recherche du Choix proposé d'une Question à choix dans le
+    Profil ; `None` si elle y attend déjà. Une seule à la fois par Question : elle n'est pas payée
+    deux fois."""
+    verrou = f"choix:{question_id}"
+    tache = job_queue.configure_task(
+        name=NOM_TRAVAIL_CHOIX_DU_PROFIL,
+        queue=FILE_INTERACTIF,
+        queueing_lock=verrou,
+        lock=verrou,
+    )
     try:
         return await tache.defer_async(question_id=question_id)
     except AlreadyEnqueued:

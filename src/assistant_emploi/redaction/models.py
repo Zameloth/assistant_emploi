@@ -275,9 +275,15 @@ class QuestionEnBase(Base):
     validee_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+EtatChoix = Literal["a_proposer", "fait", "echec"]
+"""Le Choix proposé tiré du Profil (#131) : `a_proposer`, il attend le worker ; `fait`, il est dans
+`choix`, vide si le Profil ne donne aucune base ; `echec`, le modèle n'a pas répondu."""
+
+
 class QuestionAChoixEnBase(Base):
-    """Une Question à choix d'une Candidature (#119). Son Choix proposé n'est pas gardé : il se
-    calcule à la lecture, et suit les Attentes."""
+    """Une Question à choix d'une Candidature (#119). Le Choix proposé par une règle n'est pas
+    gardé : il se calcule à la lecture, et suit les Attentes. Celui que le modèle tire du Profil
+    (#131) l'est."""
 
     __tablename__ = "question_a_choix"
     __table_args__ = (Index("ix_question_a_choix_dossier", "dossier"),)
@@ -293,3 +299,11 @@ class QuestionAChoixEnBase(Base):
     """L'identifiant du champ chez l'ATS."""
     obligatoire: Mapped[bool] = mapped_column(Boolean)
     ajoutee_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    etat_choix: Mapped[EtatChoix | None] = mapped_column(String(16))
+    """Vide si le modèle n'a pas à proposer de choix (une règle couvre la question, ou ses options
+    n'ont pas été lues)."""
+    choix: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
+    """Le `ChoixPropose` tiré du Profil."""
+    version_prompt: Mapped[str | None] = mapped_column(String(32))
+    modele: Mapped[str | None] = mapped_column(String(256))
+    trace: Mapped[str | None] = mapped_column(String(32))

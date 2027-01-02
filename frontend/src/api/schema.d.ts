@@ -2661,6 +2661,8 @@ export interface components {
          * @description Une Question à choix (#119), avec son Choix proposé ou ce qui manque pour en avoir un.
          */
         QuestionAChoixLue: {
+            /** En Cours */
+            en_cours: boolean;
             /** Id */
             id: number;
             /** Multiple */

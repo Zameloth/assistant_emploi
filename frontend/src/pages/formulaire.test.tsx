@@ -194,9 +194,45 @@ const aChoix = (
   origine: "greenhouse",
   obligatoire: true,
   proposition,
+  en_cours: false,
 });
 
 describe("formulaire de candidature", () => {
+  it("un Choix proposé tiré du Profil s'affiche avec son doute dès que le modèle a répondu", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const texte = "Combien d'années en Python ?";
+      const message = "Je cherche un choix dans ton Profil…";
+      const options = ["Moins d'un an", "1 à 3 ans"];
+      faux.formulaire = {
+        ...formulaire(),
+        questions: [],
+        questions_a_choix: [
+          { ...aChoix(1, texte, { choix: null, message }, options), en_cours: true },
+        ],
+      };
+      await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 390);
+      expect(await screen.findByRole("article", { name: texte })).toHaveTextContent(message);
+
+      const choix = {
+        option: "Moins d'un an",
+        justification: "Un stage de 6 mois.",
+        source: "profil" as const,
+        doute: "j'hésite avec « 1 à 3 ans ».",
+      };
+      faux.formulaire = {
+        ...faux.formulaire,
+        questions_a_choix: [aChoix(1, texte, { choix, message: null }, options)],
+      };
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(await screen.findByText("À vérifier : j'hésite avec « 1 à 3 ans ».")).toBeVisible();
+      expect(screen.getByRole("article", { name: texte })).toHaveTextContent("Source : Profil");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("une Question à choix montre son Choix proposé, sa source et son doute, et se copie", async () => {
     const message = "À toi de voir — ajoute « situation.relocation » aux Attentes.";
     faux.formulaire = {

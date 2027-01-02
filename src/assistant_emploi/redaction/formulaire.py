@@ -46,7 +46,15 @@ from assistant_emploi.navigateur.pre_remplissage import (
     textes_a_saisir,
 )
 from assistant_emploi.redaction.champs_usuels import ChampsUsuels, champs_usuels, texte_de_macro
-from assistant_emploi.redaction.choix_proposes import Faits, Proposition, proposer_choix
+from assistant_emploi.redaction.choix_proposes import (
+    MESSAGE_ECHEC,
+    MESSAGE_EN_COURS,
+    ChoixPropose,
+    Faits,
+    Proposition,
+    demande_le_profil,
+    proposer_choix,
+)
 from assistant_emploi.redaction.lettre_texte import lettre_en_texte
 from assistant_emploi.redaction.models import (
     DossierEnBase,
@@ -150,6 +158,8 @@ class QuestionAChoixLue(BaseModel):
     origine: OrigineQuestion
     obligatoire: bool
     proposition: Proposition
+    en_cours: bool
+    """Le modèle cherche encore un choix dans le Profil (#131)."""
 
 
 class PretentionsDuFormulaire(BaseModel):
@@ -423,10 +433,27 @@ def lister_questions_a_choix(
             multiple=q.multiple,
             origine=q.origine,
             obligatoire=q.obligatoire,
-            proposition=proposer_choix(q.question, q.options, faits),
+            proposition=_proposition_de_choix(q, faits),
+            en_cours=_attend_le_modele(q),
         )
         for q in lignes
     ]
+
+
+def _attend_le_modele(ligne: QuestionAChoixEnBase) -> bool:
+    return ligne.etat_choix == "a_proposer" and demande_le_profil(ligne.question, ligne.options)
+
+
+def _proposition_de_choix(ligne: QuestionAChoixEnBase, faits: Faits) -> Proposition:
+    """Le Choix proposé par une règle ; hors des règles, celui que le modèle a tiré du Profil."""
+    if _attend_le_modele(ligne):
+        return Proposition(message=MESSAGE_EN_COURS)
+    if demande_le_profil(ligne.question, ligne.options):
+        if ligne.choix is not None:
+            return Proposition(choix=ChoixPropose.model_validate(ligne.choix))
+        if ligne.etat_choix == "echec":
+            return Proposition(message=MESSAGE_ECHEC)
+    return proposer_choix(ligne.question, ligne.options, faits)
 
 
 def question_lue(session: Session, ligne: QuestionEnBase) -> QuestionLue:
@@ -565,7 +592,9 @@ def ajouter_questions_a_choix(
 ) -> int:
     """Ajoute les Questions à choix que le formulaire n'a pas encore (même clé d'ATS, ou même texte
     à la ponctuation près) et renvoie leur nombre ; une question connue sans ses options les gagne
-    si la nouvelle lecture les donne. Lève `DossierInconnu`."""
+    si la nouvelle lecture les donne. Celles qu'aucune règle ne couvre attendent alors le modèle
+    (`choix_du_profil.choix_a_proposer`), que l'appelant met en file après avoir validé la session ;
+    une relecture redemande un choix en échec. Lève `DossierInconnu`."""
     _dossier(session, dossier)
     connues = list(
         session.scalars(select(QuestionAChoixEnBase).where(QuestionAChoixEnBase.dossier == dossier))
@@ -586,6 +615,7 @@ def ajouter_questions_a_choix(
         if connue is not None:
             if connue.options is None and options is not None:
                 connue.options, connue.multiple = options, q.choix.multiple
+            _demander_le_choix(connue)
             continue
         nouvelle = QuestionAChoixEnBase(
             dossier=dossier,
@@ -597,11 +627,17 @@ def ajouter_questions_a_choix(
             obligatoire=q.obligatoire,
             ajoutee_le=moment.astimezone(UTC),
         )
+        _demander_le_choix(nouvelle)
         connues.append(nouvelle)
         session.add(nouvelle)
         ajoutees += 1
     session.flush()
     return ajoutees
+
+
+def _demander_le_choix(ligne: QuestionAChoixEnBase) -> None:
+    if ligne.etat_choix != "fait" and demande_le_profil(ligne.question, ligne.options):
+        ligne.etat_choix = "a_proposer"
 
 
 def _cle_de_choix(question: str) -> str:
