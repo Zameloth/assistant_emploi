@@ -167,6 +167,7 @@ function formulaire(): Formulaire {
         },
       ),
     ],
+    questions_a_choix: [],
     lecture_page: null,
     pre_remplissage: null,
   };
@@ -180,7 +181,55 @@ beforeEach(() => {
   Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
 });
 
+const aChoix = (
+  id: number,
+  texte: string,
+  proposition: Formulaire["questions_a_choix"][number]["proposition"],
+  options: string[] | null = ["Oui", "Non"],
+): Formulaire["questions_a_choix"][number] => ({
+  id,
+  question: texte,
+  options,
+  multiple: false,
+  origine: "greenhouse",
+  obligatoire: true,
+  proposition,
+});
+
 describe("formulaire de candidature", () => {
+  it("une Question à choix montre son Choix proposé, sa source et son doute, et se copie", async () => {
+    const message = "À toi de voir — ajoute « situation.relocation » aux Attentes.";
+    faux.formulaire = {
+      ...formulaire(),
+      questions_a_choix: [
+        aChoix(1, "Besoin d'un visa ?", {
+          choix: {
+            option: "Non",
+            justification: "Pas besoin d'un visa en France.",
+            source: "attentes",
+            doute: "La question ne nomme pas le pays.",
+          },
+          message: null,
+        }),
+        aChoix(2, "Prêt à déménager ?", { choix: null, message }, null),
+      ],
+    };
+    await afficher(`/candidatures?dossier=${DOSSIER}&vue=formulaire`, 390);
+
+    const visa = await screen.findByRole("article", { name: "Besoin d'un visa ?" });
+    expect(visa).toHaveTextContent("Choix proposé : Non");
+    expect(visa).toHaveTextContent("Pas besoin d'un visa en France.");
+    expect(visa).toHaveTextContent("Source : Attentes");
+    expect(visa).toHaveTextContent("À vérifier : La question ne nomme pas le pays.");
+    await userEvent.click(within(visa).getByRole("button", { name: "Copier l'option" }));
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("Non");
+
+    const demenager = screen.getByRole("article", { name: "Prêt à déménager ?" });
+    expect(demenager).toHaveTextContent(message);
+    expect(demenager).toHaveTextContent("Options non lues");
+    expect(within(demenager).queryByRole("button")).toBeNull();
+  });
+
   it("le panneau de la Candidature ouvre son formulaire", async () => {
     const { router } = await afficher(`/candidatures?dossier=${DOSSIER}`, 390);
 

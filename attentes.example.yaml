@@ -47,3 +47,19 @@ mobilite:
   trajet_max_minutes: 60
 
 heure_rappel_entretien: "19:00"
+
+# Situation : de quoi proposer une option aux Questions à choix des formulaires. Chaque champ est
+# facultatif ; sans lui, l'assistant ne propose rien et dit quel champ ajouter.
+situation:
+  # Par pays : france, ue (France comprise), royaume_uni, suisse, etats_unis, canada.
+  autorisation_travail:
+    france: true
+    ue: true
+  # Besoin d'un visa ou d'un sponsorship pour travailler dans le pays.
+  besoin_visa:
+    france: false
+    ue: false
+  relocation:
+    ouverte: true
+    lieux: [Lyon, Nantes]    # vide ou absent : partout
+  teletravail: hybride       # sur_site, hybride ou full_remote

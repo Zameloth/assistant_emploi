@@ -119,6 +119,7 @@ function formulaire(): Formulaire {
       retenues: 43000,
     },
     lettre_en_texte: "Madame, Monsieur,\n\nJe postule.\n\nCamille Martin",
+    questions_a_choix: [],
     lecture_page: null,
     pre_remplissage: null,
     questions: [

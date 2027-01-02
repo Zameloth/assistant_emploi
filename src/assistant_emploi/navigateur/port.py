@@ -23,12 +23,13 @@ class OngletFerme(LookupError):
 
 class ChampLu(BaseModel):
     """Un champ à saisir d'un formulaire, tel que le DOM le donne (#65) : une zone de texte, un
-    champ texte d'une ligne ou un éditeur de texte riche, visible. Ni les choix (listes, cases),
-    ni les fichiers, ni les champs typés (email, téléphone, date…)."""
+    champ texte d'une ligne, un éditeur de texte riche, ou un choix (liste, groupe de boutons ou
+    de cases, #119), visible. Ni les cases isolées, ni les fichiers, ni les champs typés (email,
+    téléphone, date…)."""
 
     model_config = ConfigDict(frozen=True)
 
-    balise: Literal["textarea", "input", "editable"]
+    balise: Literal["textarea", "input", "editable", "choix"]
     libelle: str
     """Le texte qui nomme le champ (`aria-labelledby`, `<label>`, `aria-label`, ou le texte qui
     le précède au plus près), espaces normalisés ; vide si rien ne le nomme."""
@@ -44,6 +45,11 @@ class ChampLu(BaseModel):
     """Le texte d'aide du champ (`aria-describedby`, ou le reste du texte de son conteneur)."""
     limite: int | None = None
     """`maxlength`, quand le champ en a un."""
+    options: list[str] | None = None
+    """Les options d'un choix, dans l'ordre de la page ; `None` pour un menu maison fermé (les lire
+    demanderait un clic), et pour un champ à saisir."""
+    multiple: bool = False
+    """Un choix où plusieurs options peuvent être cochées."""
     obligatoire: bool = False
     document: str
     """L'URL du document (la page ou l'une de ses iframes) où se trouve le champ."""

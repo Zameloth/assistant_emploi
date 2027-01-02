@@ -78,7 +78,10 @@ ETAT = """JSON.stringify({
   navigations: performance.getEntriesByType("navigation").length,
   defilement: [scrollX, scrollY],
   actif: document.activeElement && document.activeElement.tagName,
-  valeurs: [...document.querySelectorAll("textarea, input")].map((c) => c.value),
+  valeurs: [...document.querySelectorAll("textarea, input, select")].map((c) => c.value),
+  coches: [...document.querySelectorAll("input, [role='radio']")].map(
+    (c) => c.checked || c.getAttribute("aria-checked")),
+  menus: [...document.querySelectorAll("[aria-expanded]")].map((m) => m.ariaExpanded),
   iframes: [...document.querySelectorAll("iframe")].map((f) => {
     try { return f.contentWindow.__evenements; } catch { return "autre site"; }
   }),

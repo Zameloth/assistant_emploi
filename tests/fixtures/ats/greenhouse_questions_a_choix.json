@@ -1,0 +1,242 @@
+{
+  "id": 1000000002,
+  "title": "Ingénieur logiciel, Exemple Logiciel",
+  "company_name": "Exemple Logiciel",
+  "absolute_url": "https://job-boards.greenhouse.io/exemple-logiciel/jobs/1000000002",
+  "location": {
+    "name": "Ville"
+  },
+  "metadata": null,
+  "content": "&lt;p&gt;Annonce abrégée.&lt;/p&gt;",
+  "questions": [
+    {
+      "description": null,
+      "label": "First Name",
+      "required": true,
+      "fields": [
+        {
+          "name": "first_name",
+          "type": "input_text",
+          "values": []
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "Email",
+      "required": true,
+      "fields": [
+        {
+          "name": "email",
+          "type": "input_text",
+          "values": []
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "This role is hybrid in person in Palo Alto, CA. Do you live in the area or are you open to relocation?",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_2000001",
+          "type": "multi_value_single_select",
+          "values": [
+            {
+              "label": "Yes",
+              "value": 1
+            },
+            {
+              "label": "No",
+              "value": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "How many years of professional software engineering experience do you have?",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_2000002",
+          "type": "multi_value_single_select",
+          "values": [
+            {
+              "label": "0 - 1 year",
+              "value": 1
+            },
+            {
+              "label": "1 - 3 years",
+              "value": 2
+            },
+            {
+              "label": "3 - 5 years",
+              "value": 3
+            },
+            {
+              "label": "5 + years",
+              "value": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "Have you shipped multiple GenAI features to production?",
+      "required": false,
+      "fields": [
+        {
+          "name": "question_2000003",
+          "type": "multi_value_single_select",
+          "values": [
+            {
+              "label": "Yes",
+              "value": 1
+            },
+            {
+              "label": "No",
+              "value": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "Are you legally authorized to work in the United States?",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_2000004",
+          "type": "multi_value_single_select",
+          "values": [
+            {
+              "label": "Yes",
+              "value": 1
+            },
+            {
+              "label": "No",
+              "value": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "Will you now or in the future require visa sponsorship to work in the United States?",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_2000005",
+          "type": "multi_value_single_select",
+          "values": [
+            {
+              "label": "Yes",
+              "value": 1
+            },
+            {
+              "label": "No",
+              "value": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "How did you hear about this job?",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_2000006[]",
+          "type": "multi_value_multi_select",
+          "values": [
+            {
+              "label": "LinkedIn",
+              "value": 1
+            },
+            {
+              "label": "Company website",
+              "value": 2
+            },
+            {
+              "label": "Other",
+              "value": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "What is your desired salary range?",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_2000007",
+          "type": "multi_value_single_select",
+          "values": [
+            {
+              "label": "Less than 100k",
+              "value": 1
+            },
+            {
+              "label": "More than 100k",
+              "value": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "LinkedIn Profile",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_2000008",
+          "type": "input_text",
+          "values": []
+        }
+      ]
+    }
+  ],
+  "location_questions": [],
+  "compliance": [
+    {
+      "type": "eeoc",
+      "description": "Annonce abrégée.",
+      "questions": [
+        {
+          "required": false,
+          "label": "Gender",
+          "fields": [
+            {
+              "name": "gender",
+              "type": "multi_value_single_select",
+              "values": [
+                {
+                  "label": "Decline To Self Identify",
+                  "value": "3"
+                },
+                {
+                  "label": "Female",
+                  "value": "2"
+                },
+                {
+                  "label": "Male",
+                  "value": "1"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "demographic_questions": null
+}

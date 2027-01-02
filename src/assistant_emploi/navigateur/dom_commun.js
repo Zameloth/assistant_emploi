@@ -43,6 +43,10 @@
     }
     const aria = net(el.getAttribute("aria-label"));
     if (aria) return { texte: aria, explicite: true };
+    return libelleDevine(el);
+  };
+
+  const libelleDevine = (el) => {
     // Beaucoup de formulaires (Lever…) posent le libellé avant le champ, dans un conteneur
     // commun, sans <label> : le nœud non vide qui le précède au plus près (texte compris), en
     // remontant de 4 niveaux au plus ; un autre champ rencontré d'abord arrête la recherche.

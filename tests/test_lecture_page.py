@@ -178,6 +178,34 @@ def test_lire_cette_page_ajoute_les_questions_de_l_onglet_actif(client, dossier,
     ]
 
 
+def test_les_questions_a_choix_de_la_page_recoivent_leur_choix_propose(
+    client, dossier, file_de_travaux
+):
+    champs = [
+        ChampLu(balise="choix", libelle=libelle, options=["Oui", "Non"], document=URL)
+        for libelle in (
+            "Êtes-vous autorisé à travailler en France ?",
+            "Avez-vous déjà travaillé pour Pixelia ?",
+        )
+    ]
+    client.post(f"/api/candidatures/{dossier}/questions/lecture")
+
+    reponses_demandees = _faire_tourner(
+        file_de_travaux, CdpFactice(page=PAGE.model_copy(update={"champs": champs}))
+    )
+
+    formulaire = client.get(f"/api/candidatures/{dossier}/formulaire").json()
+    assert reponses_demandees == [] and formulaire["questions"] == []
+    autorise, deja = formulaire["questions_a_choix"]
+    assert (autorise["options"], autorise["origine"]) == (["Oui", "Non"], "page")
+    choix = autorise["proposition"]["choix"]
+    assert (choix["option"], choix["source"], choix["doute"]) == ("Oui", "attentes", None)
+    assert deja["proposition"]["choix"] is None and deja["proposition"]["message"]
+    lecture = formulaire["lecture_page"]
+    assert (lecture["questions_trouvees"], lecture["questions_ajoutees"]) == (2, 2)
+    assert lecture["message"] is None
+
+
 def test_relire_la_meme_page_n_ajoute_aucune_question(client, dossier, file_de_travaux):
     for _ in range(2):
         client.post(f"/api/candidatures/{dossier}/questions/lecture")

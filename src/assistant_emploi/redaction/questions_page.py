@@ -12,6 +12,10 @@ d'une iframe (un widget d'avis ou de contact du site carrière y pose aussi ses 
 incertains passent à l'étage `triage` du Socle LLM, en un seul appel ; s'il est indisponible,
 ils sont comptés comme non triés, et les Questions certaines sont gardées.
 
+Un choix (liste, boutons, cases) est une Question à choix (#119), gardée à part : elle n'appelle
+pas de Réponse rédigée, ni de tri. Seuls les choix des Champs usuels et des Prétentions sont
+écartés.
+
 La limite de caractères est le `maxlength` du champ, sinon celle que son libellé, son aide ou
 son texte indicatif annoncent (« Maximum 500 caractères »).
 """
@@ -27,10 +31,11 @@ from pydantic import BaseModel, Field
 from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior
 from pydantic_ai.settings import ModelSettings
 
-from assistant_emploi.collecte.ats.port import CHAMPS_USUELS, QuestionAts
+from assistant_emploi.collecte.ats.port import CHAMPS_USUELS, Options, QuestionAts
 from assistant_emploi.llm import Etage, Prompt, SocleLLM
 from assistant_emploi.llm.balises import baliser
 from assistant_emploi.navigateur.port import ChampLu, PageLue
+from assistant_emploi.redaction.choix_proposes import sujet_de
 from assistant_emploi.texte import sans_accents_minuscules
 
 logger = logging.getLogger(__name__)
@@ -44,6 +49,8 @@ _USUELS_DE_LA_PAGE = re.compile(
 )
 """Les champs usuels propres à un formulaire en ligne, au-delà de ceux des ATS
 (`CHAMPS_USUELS`) ; comparés sans accents ni majuscules."""
+
+_PRETENTIONS = re.compile(r"\b(?:salary|salaire|pretentions|remuneration)\b")
 
 _ATTRIBUTS_USUELS = re.compile(
     r"(?:^|[^a-z])(?:first|last|full|given|family)?_?name(?:$|[^a-z])|email|e_mail|phone|"
@@ -83,7 +90,9 @@ class QuestionsLues:
     """Les Questions de formulaire tirées d'une page lue."""
 
     questions: list[QuestionAts] = field(default_factory=list)
-    """Dans l'ordre de la page, sans doublon."""
+    """Celles à réponse rédigée, dans l'ordre de la page, sans doublon."""
+    a_choix: list[QuestionAts] = field(default_factory=list)
+    """Les Questions à choix, de même."""
     champs_non_tries: int = 0
     """Les champs incertains que le tri n'a pas pu classer : ils ne sont pas dans `questions`."""
 
@@ -100,10 +109,33 @@ def _libelle_et_obligation(champ: ChampLu) -> tuple[str, bool]:
             return texte, obligatoire
 
 
+def _libelle_usuel(libelle: str) -> bool:
+    return bool(
+        CHAMPS_USUELS.search(libelle) or _USUELS_DE_LA_PAGE.search(sans_accents_minuscules(libelle))
+    )
+
+
+def est_une_question_a_choix(question: QuestionAts) -> bool:
+    """Le choix est-il une Question à choix, et non un Champ usuel ou les Prétentions ?"""
+    return question.choix is not None and (
+        _sujet_connu(question) or not _libelle_usuel(question.question)
+    )
+
+
+def _sujet_connu(question: QuestionAts) -> bool:
+    """Une question dont une règle connaît le sujet est une Question à choix, même si elle nomme un
+    champ usuel (« … authorized to work in the country… ») ; les Prétentions jamais."""
+    assert question.choix is not None
+    return (
+        _PRETENTIONS.search(sans_accents_minuscules(question.question)) is None
+        and sujet_de(question.question, question.choix.libelles) is not None
+    )
+
+
 def _usuel(champ: ChampLu, libelle: str) -> bool:
     if (champ.autocomplete or "").strip().lower() not in _AUTOCOMPLETE_SANS_SENS:
         return True
-    if CHAMPS_USUELS.search(libelle) or _USUELS_DE_LA_PAGE.search(sans_accents_minuscules(libelle)):
+    if _libelle_usuel(libelle):
         return True
     attributs = (sans_accents_minuscules(a) for a in (champ.nom, champ.identifiant) if a)
     return any(_ATTRIBUTS_USUELS.search(a) for a in attributs)
@@ -121,9 +153,12 @@ def _limite(champ: ChampLu) -> int | None:
 
 async def questions_de_la_page(page: PageLue, trieur: Trieur) -> QuestionsLues:
     """Les Questions de formulaire de la page lue, dans son ordre."""
+    a_choix = _questions_a_choix(page)
     candidates: list[tuple[QuestionAts, ChampLu | None]] = []
     vus: set[str] = set()
     for champ in page.champs:
+        if champ.balise == "choix":
+            continue
         libelle, obligatoire = _libelle_et_obligation(champ)
         cle = sans_accents_minuscules(libelle)
         if not libelle or cle in vus or _usuel(champ, libelle):
@@ -147,8 +182,24 @@ async def questions_de_la_page(page: PageLue, trieur: Trieur) -> QuestionsLues:
             non_tries = len(incertains)
     return QuestionsLues(
         questions=[q for q, champ in candidates if champ is None or id(champ) in gardes],
+        a_choix=a_choix,
         champs_non_tries=non_tries,
     )
+
+
+def _questions_a_choix(page: PageLue) -> list[QuestionAts]:
+    questions: dict[str, QuestionAts] = {}
+    for champ in page.champs:
+        if champ.balise != "choix":
+            continue
+        libelle, obligatoire = _libelle_et_obligation(champ)
+        options = tuple(champ.options) if champ.options is not None else None
+        question = QuestionAts(
+            libelle, obligatoire=obligatoire, choix=Options(options, multiple=champ.multiple)
+        )
+        if libelle and (_sujet_connu(question) or not _usuel(champ, libelle)):
+            questions.setdefault(sans_accents_minuscules(libelle), question)
+    return list(questions.values())
 
 
 REGLAGES_TRI = ModelSettings(temperature=0)

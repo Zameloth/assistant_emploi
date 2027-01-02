@@ -439,3 +439,36 @@ def test_des_coordonnees_sans_ville_laissent_le_champ_vide(tmp_path):
     assert coordonnees.nom == "Camille Martin"
     assert coordonnees.ville is None
     assert coordonnees.macros == {"nom": "Camille Martin", "signature": "C. M."}
+
+
+def test_attentes_sans_bloc_situation_restent_valides(tmp_path):
+    situation = load_attentes(_ecrire(tmp_path, "attentes.yaml", ATTENTES)).situation
+
+    assert situation.autorisation_travail.france is None
+    assert situation.besoin_visa.ue is None
+    assert situation.relocation is None
+    assert situation.teletravail is None
+
+
+def test_attentes_lisent_le_bloc_situation_dont_chaque_champ_est_facultatif(tmp_path):
+    bloc = """\
+situation:
+  autorisation_travail: {france: true, ue: true}
+  relocation: {ouverte: true, lieux: [Lyon]}
+  teletravail: hybride
+"""
+
+    situation = load_attentes(_ecrire(tmp_path, "attentes.yaml", ATTENTES + bloc)).situation
+
+    assert situation.autorisation_travail.ue is True
+    assert situation.autorisation_travail.etats_unis is None
+    assert situation.besoin_visa.france is None
+    assert situation.relocation.ouverte is True and situation.relocation.lieux == ["Lyon"]
+    assert situation.teletravail == "hybride"
+
+
+def test_attentes_refusent_un_champ_de_situation_inconnu(tmp_path):
+    chemin = _ecrire(tmp_path, "attentes.yaml", ATTENTES + "situation: {visa: false}\n")
+
+    with pytest.raises(DepotFileError, match="situation"):
+        load_attentes(chemin)

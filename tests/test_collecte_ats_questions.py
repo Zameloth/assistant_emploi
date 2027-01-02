@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 
 from assistant_emploi.collecte.ats import ClientEnregistre, Greenhouse, Lever, Reponse
-from assistant_emploi.collecte.ats.port import QuestionAts
+from assistant_emploi.collecte.ats.port import Options, QuestionAts
 
 FIXTURES = Path(__file__).parent / "fixtures" / "ats"
 _GH = "https://boards-api.greenhouse.io/v1/boards/exemple-logiciel/jobs/1000000001?questions=true"
@@ -28,7 +28,7 @@ def test_greenhouse_donne_les_questions_libres_au_dela_des_champs_usuels():
 
     questions = Greenhouse(client).questions("exemple-logiciel", "1000000001")
 
-    assert questions == [
+    assert [q for q in questions if q.choix is None] == [
         QuestionAts(
             cle="greenhouse:question_1000003",
             question="Why do you want to join Exemple Logiciel?",
@@ -40,6 +40,24 @@ def test_greenhouse_donne_les_questions_libres_au_dela_des_champs_usuels():
             obligatoire=False,
         ),
     ]  # les `input_text` (ville, prénom d'usage…) sont des champs factuels courts : exclus
+
+
+def test_greenhouse_donne_les_questions_a_choix_avec_leurs_options():
+    url = _GH.replace("1000000001", "1000000002")
+    client = ClientEnregistre(
+        {url: Reponse(200, json.loads(_texte("greenhouse_questions_a_choix.json")))}
+    )
+
+    questions = Greenhouse(client).questions("exemple-logiciel", "1000000002")
+
+    assert len(questions) == 7  # ni les champs usuels, ni le questionnaire de diversité (à part)
+    assert questions[1] == QuestionAts(
+        cle="greenhouse:question_2000002",
+        question="How many years of professional software engineering experience do you have?",
+        obligatoire=True,
+        choix=Options(("0 - 1 year", "1 - 3 years", "3 - 5 years", "5 + years")),
+    )
+    assert questions[5].choix == Options(("LinkedIn", "Company website", "Other"), multiple=True)
 
 
 def test_greenhouse_sans_l_offre_ne_donne_aucune_question():

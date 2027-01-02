@@ -41,7 +41,18 @@ def _lire(navigateur: Navigateur, *pages: str):
 
 
 def _resume(page):
-    return [(c.balise, c.libelle, c.limite, c.obligatoire) for c in page.champs]
+    """Les champs à saisir ; les choix ont leurs propres tests."""
+    return [
+        (c.balise, c.libelle, c.limite, c.obligatoire) for c in page.champs if c.balise != "choix"
+    ]
+
+
+def _choix(page):
+    return [
+        (c.libelle, c.options, c.multiple, c.obligatoire)
+        for c in page.champs
+        if c.balise == "choix"
+    ]
 
 
 def test_lit_les_champs_a_saisir_visibles_d_un_formulaire_facon_greenhouse(navigateur):
@@ -93,6 +104,33 @@ def test_lit_aria_labelledby_l_editeur_riche_et_le_shadow_dom_facon_workday(navi
     ]
 
 
+def test_lit_les_listes_et_les_groupes_de_boutons_ou_de_cases_avec_leurs_options(navigateur):
+    page = _lire(navigateur, "choix.html")
+
+    assert _resume(page) == []
+    assert _choix(page) == [
+        ("Comment avez-vous connu ce poste ?", ["LinkedIn", "Un ami"], False, True),
+        ("Avez-vous besoin d'un visa ?", ["Oui", "Non"], False, True),
+        ("Êtes-vous prêt à déménager ?", ["Oui", "Non"], False, True),
+        ("Êtes-vous autorisé à travailler en France ?✱", ["Oui", "Non"], False, False),
+        ("Vos langages", ["Python", "SQL"], True, False),
+        ("Jours sur site ?", ["2", "3"], False, False),
+        ("Temps partiel ?", ["Oui", "Non"], False, False),
+        ("Votre niveau d'anglais ?", None, False, True),
+        ("Quel rythme de télétravail souhaitez-vous ?", None, False, False),
+    ]
+
+
+def test_un_menu_ferme_de_greenhouse_donne_la_question_sans_ses_options(navigateur):
+    page = _lire(navigateur, "greenhouse-enregistree.html")
+
+    questions = asyncio.run(questions_de_la_page(page, _TrieurSimule())).a_choix
+
+    assert [(q.question, q.obligatoire, q.choix.libelles) for q in questions] == [
+        ("Avez-vous besoin d'un visa pour travailler en France ?", True, None)
+    ]  # le menu « Country » du téléphone est un champ usuel
+
+
 def test_lit_les_iframes_du_meme_site_et_d_un_autre_site(navigateur):
     page = _lire(navigateur, "page-carriere.html")
 
@@ -113,7 +151,9 @@ def test_lit_l_onglet_actif_le_plus_recent(navigateur):
     assert page.url == navigateur.url("greenhouse.html")
 
 
-@pytest.mark.parametrize("page", ["greenhouse.html", "workday.html", "page-carriere.html"])
+@pytest.mark.parametrize(
+    "page", ["greenhouse.html", "workday.html", "page-carriere.html", "choix.html"]
+)
 def test_la_lecture_n_emet_ni_evenement_ni_navigation_ni_requete(navigateur, page):
     async def scenario():
         onglet = await ouvrir(navigateur, page, script_avant=ESPION)

@@ -40,6 +40,7 @@ from assistant_emploi.navigateur.pre_remplissage import PreRemplissage
 from assistant_emploi.notifications.alerte import envoyer_alerte_immediate
 from assistant_emploi.notifications.reglages import depuis_reglages as push_depuis_reglages
 from assistant_emploi.redaction.formulaire import (
+    completer_les_options,
     enregistrer_lecture_page,
     enregistrer_pre_remplissage,
     noter_echec_lecture_page,
@@ -55,7 +56,12 @@ from assistant_emploi.redaction.generation import (
     RedactionAReprendre,
 )
 from assistant_emploi.redaction.outils import toolset_redaction
-from assistant_emploi.redaction.questions_page import Trieur, TrieurLLM, questions_de_la_page
+from assistant_emploi.redaction.questions_page import (
+    QuestionsLues,
+    Trieur,
+    TrieurLLM,
+    questions_de_la_page,
+)
 from assistant_emploi.redaction.reponses import GenerateurReponse, ReponseAReprendre
 from assistant_emploi.travaux import (
     FILE_INTERACTIF,
@@ -190,6 +196,13 @@ async def _precharger(dossier: str) -> list[int]:
     )
 
 
+async def _completer(dossier: str, page: PageLue, lues: QuestionsLues) -> QuestionsLues:
+    """Les options des menus fermés de la page, par les API des ATS, hors de la boucle."""
+    return await asyncio.to_thread(
+        completer_les_options, get_engine(), _registre_questions(), dossier, page, lues
+    )
+
+
 @cache
 def _pipeline_adequation() -> PipelineAdequation:
     """Le pipeline du processus, assemblé au premier travail d'Adéquation."""
@@ -241,10 +254,11 @@ def construire_app(
     generateur_reponse: Callable[[], GenerateurReponse] = _generateur_reponse,
     precharger: Callable[[str], Awaitable[list[int]]] = _precharger,
     trieur: Callable[[], Trieur] = _trieur,
+    completer: Callable[[str, PageLue, QuestionsLues], Awaitable[QuestionsLues]] = _completer,
 ) -> App:
-    """`pipeline_adequation`, `generateur_dossier`, `generateur_reponse`, `precharger` et
-    `trieur` fournissent ce que les travaux utilisent ; par défaut, ceux des réglages de
-    l'environnement, assemblés au premier travail."""
+    """`pipeline_adequation`, `generateur_dossier`, `generateur_reponse`, `precharger`,
+    `trieur` et `completer` fournissent ce que les travaux utilisent ; par défaut, ceux des
+    réglages de l'environnement, assemblés au premier travail."""
     app = App(connector=connector)
 
     @app.task(name=NOM_TRAVAIL_DEMO)
@@ -339,7 +353,8 @@ def construire_app(
         cadres_ignores: Sequence[str] = (),
     ) -> None:
         """« Lire cette page » (#65), après le `pilote` ou l'extension (#126) : tire les
-        Questions de la page lue (heuristiques, puis tri à l'étage `triage`), les ajoute
+        Questions de la page lue (heuristiques, puis tri à l'étage `triage`, et les options
+        des menus fermés par l'API de l'ATS), les ajoute
         à la Candidature et met la Réponse de chacune des nouvelles en file ; ou note que la
         lecture a échoué. Sans reprise : un tri indisponible est noté dans la
         lecture, l'utilisateur la relance."""
@@ -355,7 +370,7 @@ def construire_app(
             await asyncio.to_thread(noter_l_echec)
             return
         lue = PageLue.model_validate(page)
-        lues = await questions_de_la_page(lue, trieur())
+        lues = await completer(dossier, lue, await questions_de_la_page(lue, trieur()))
 
         def enregistrer() -> list[int]:
             moment = processus.horloge_du_processus().maintenant()

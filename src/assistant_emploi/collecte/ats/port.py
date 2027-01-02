@@ -47,6 +47,16 @@ class OffreAts:
 
 
 @dataclass(frozen=True)
+class Options:
+    """Ce qui fait d'une Question de formulaire une Question à choix (#119)."""
+
+    libelles: tuple[str, ...] | None
+    """Dans l'ordre du formulaire ; `None` si elles n'ont pas pu être lues (menu maison fermé)."""
+    multiple: bool = False
+    """Plusieurs options peuvent être cochées."""
+
+
+@dataclass(frozen=True)
 class QuestionAts:
     """Une Question de formulaire telle qu'une source la donne pour une Offre (#62) : l'ATS,
     L'utilisateur qui la colle, ou plus tard le DOM du formulaire (#65)."""
@@ -57,6 +67,8 @@ class QuestionAts:
     obligatoire: bool = False
     limite: int | None = None
     """La limite de caractères du champ, si la source la donne."""
+    choix: Options | None = None
+    """Les options d'une Question à choix ; `None` pour une réponse rédigée."""
 
 
 CHAMPS_USUELS = re.compile(
@@ -90,8 +102,9 @@ class Ats(Protocol):
         ...
 
     def questions(self, slug: str, id_offre: str) -> list[QuestionAts] | None:
-        """Les questions libres du formulaire de l'Offre, au-delà des champs usuels (identité,
-        liens, CV, lettre, choix fermés) ; vide si l'ATS ne les publie pas, `None` si l'Offre
+        """Les questions propres au formulaire de l'Offre : à réponse libre, au-delà des champs
+        usuels (identité, liens, CV, lettre), et à choix (`choix`), dont l'appelant écarte celles
+        des Champs usuels ; vide si l'ATS ne les publie pas, `None` si l'Offre
         n'existe plus."""
         ...
 

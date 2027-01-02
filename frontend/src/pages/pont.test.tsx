@@ -129,6 +129,7 @@ const formulaire = (dossier: string): Formulaire => ({
     retenues: 43000,
   },
   lettre_en_texte: null,
+  questions_a_choix: [],
   lecture_page: faux.lecture as Formulaire["lecture_page"],
   pre_remplissage: null,
   questions: [],

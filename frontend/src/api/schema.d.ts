@@ -1615,8 +1615,9 @@ export interface components {
         /**
          * ChampLu
          * @description Un champ à saisir d'un formulaire, tel que le DOM le donne (#65) : une zone de texte, un
-         *     champ texte d'une ligne ou un éditeur de texte riche, visible. Ni les choix (listes, cases),
-         *     ni les fichiers, ni les champs typés (email, téléphone, date…).
+         *     champ texte d'une ligne, un éditeur de texte riche, ou un choix (liste, groupe de boutons ou
+         *     de cases, #119), visible. Ni les cases isolées, ni les fichiers, ni les champs typés (email,
+         *     téléphone, date…).
          */
         ChampLu: {
             /** Aide */
@@ -1627,7 +1628,7 @@ export interface components {
              * Balise
              * @enum {string}
              */
-            balise: "textarea" | "input" | "editable";
+            balise: "textarea" | "input" | "editable" | "choix";
             /** Document */
             document: string;
             /** Identifiant */
@@ -1643,6 +1644,11 @@ export interface components {
             libelle_explicite: boolean;
             /** Limite */
             limite?: number | null;
+            /**
+             * Multiple
+             * @default false
+             */
+            multiple: boolean;
             /** Nom */
             nom?: string | null;
             /**
@@ -1650,6 +1656,8 @@ export interface components {
              * @default false
              */
             obligatoire: boolean;
+            /** Options */
+            options?: string[] | null;
         };
         /**
          * ChampPreRempli
@@ -1717,6 +1725,20 @@ export interface components {
              * @enum {string}
              */
             choix: "a" | "b" | "egalite";
+        };
+        /** ChoixPropose */
+        ChoixPropose: {
+            /** Doute */
+            doute?: string | null;
+            /** Justification */
+            justification: string;
+            /** Option */
+            option: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "attentes" | "profil" | "offre";
         };
         /** CitationFicheProjet */
         CitationFicheProjet: {
@@ -2082,6 +2104,8 @@ export interface components {
             pretentions: components["schemas"]["PretentionsDuFormulaire"];
             /** Questions */
             questions: components["schemas"]["QuestionLue"][];
+            /** Questions A Choix */
+            questions_a_choix: components["schemas"]["QuestionAChoixLue"][];
         };
         /**
          * Fourchette
@@ -2587,6 +2611,15 @@ export interface components {
             montant: number | null;
         };
         /**
+         * Proposition
+         * @description Un Choix proposé, ou le message qui dit pourquoi il n'y en a pas.
+         */
+        Proposition: {
+            choix?: components["schemas"]["ChoixPropose"] | null;
+            /** Message */
+            message?: string | null;
+        };
+        /**
          * PropositionFaitNouveau
          * @description L'ajout à une Fiche projet que le geste Fait nouveau propose (#115) : le texte est
          *     l'affirmation signalée, la Fiche est celle de la citation du signalement ; l'utilisateur
@@ -2622,6 +2655,28 @@ export interface components {
             justification: string;
             /** Montant */
             montant: number;
+        };
+        /**
+         * QuestionAChoixLue
+         * @description Une Question à choix (#119), avec son Choix proposé ou ce qui manque pour en avoir un.
+         */
+        QuestionAChoixLue: {
+            /** Id */
+            id: number;
+            /** Multiple */
+            multiple: boolean;
+            /** Obligatoire */
+            obligatoire: boolean;
+            /** Options */
+            options: string[] | null;
+            /**
+             * Origine
+             * @enum {string}
+             */
+            origine: "saisie" | "greenhouse" | "lever" | "page";
+            proposition: components["schemas"]["Proposition"];
+            /** Question */
+            question: string;
         };
         /** QuestionLue */
         QuestionLue: {

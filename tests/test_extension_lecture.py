@@ -125,7 +125,9 @@ new MutationObserver((m) => { window.__mutations += m.length; }).observe(documen
 INTACT = "__mutations === 0 && __html === document.documentElement.outerHTML"
 
 
-@pytest.mark.parametrize("nom", ["greenhouse.html", "workday.html", "page-carriere.html"])
+@pytest.mark.parametrize(
+    "nom", ["greenhouse.html", "workday.html", "page-carriere.html", "choix.html"]
+)
 def test_lire_et_enregistrer_ne_modifient_pas_la_page(panneau, nom):
     navigateur = panneau.navigateur
 

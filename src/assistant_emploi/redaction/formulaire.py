@@ -12,7 +12,10 @@ Repris par la vue Envoi (#63) et la lecture des Questions dans le DOM (#65) : `l
 est la vue complète, `ajouter_questions` l'entrée unique de la liste.
 """
 
+import logging
+import re
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import PurePosixPath
 from typing import Annotated, Literal, cast
@@ -21,9 +24,10 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, computed_f
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from assistant_emploi.collecte.ats.port import Ats, QuestionAts
+from assistant_emploi.collecte.ats.port import Ats, ErreurAts, QuestionAts
 from assistant_emploi.collecte.models import OffreCanonique
 from assistant_emploi.collecte.service import en_utc
+from assistant_emploi.collecte.url import analyser_url_ou_rien
 from assistant_emploi.depot.compilation import DocumentCompile
 from assistant_emploi.depot.fichiers import Attentes, Coordonnees, ReponseEnregistree
 from assistant_emploi.depot.port import Depot
@@ -41,7 +45,8 @@ from assistant_emploi.navigateur.pre_remplissage import (
     fichiers_a_joindre,
     textes_a_saisir,
 )
-from assistant_emploi.redaction.champs_usuels import ChampsUsuels, champs_usuels
+from assistant_emploi.redaction.champs_usuels import ChampsUsuels, champs_usuels, texte_de_macro
+from assistant_emploi.redaction.choix_proposes import Faits, Proposition, proposer_choix
 from assistant_emploi.redaction.lettre_texte import lettre_en_texte
 from assistant_emploi.redaction.models import (
     DossierEnBase,
@@ -49,6 +54,7 @@ from assistant_emploi.redaction.models import (
     GesteSurSignalement,
     NatureQuestion,
     OrigineQuestion,
+    QuestionAChoixEnBase,
     QuestionEnBase,
     StatutReponse,
 )
@@ -57,7 +63,7 @@ from assistant_emploi.redaction.pretentions import (
     fourchette_annoncee,
     proposer_pretentions,
 )
-from assistant_emploi.redaction.questions_page import QuestionsLues
+from assistant_emploi.redaction.questions_page import QuestionsLues, est_une_question_a_choix
 from assistant_emploi.redaction.rapport import (
     Affirmation,
     CheckStatus,
@@ -67,6 +73,9 @@ from assistant_emploi.redaction.rapport import (
 )
 from assistant_emploi.redaction.relecture import Signalement, SignalementInconnu, inscrire_geste
 from assistant_emploi.suivi.etats import EtatCandidature, message_formulaire_clos
+from assistant_emploi.texte import normaliser_pour_comparaison
+
+logger = logging.getLogger(__name__)
 
 QUESTION_LETTRE_LONGUE = "Lettre de motivation (version longue)"
 
@@ -126,6 +135,21 @@ class QuestionLue(BaseModel):
     @property
     def validable(self) -> bool:
         return not self.motifs_de_refus
+
+
+class QuestionAChoixLue(BaseModel):
+    """Une Question à choix (#119), avec son Choix proposé ou ce qui manque pour en avoir un."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: int
+    question: str
+    options: list[str] | None
+    """`None` si elles n'ont pas pu être lues (menu maison fermé)."""
+    multiple: bool
+    origine: OrigineQuestion
+    obligatoire: bool
+    proposition: Proposition
 
 
 class PretentionsDuFormulaire(BaseModel):
@@ -263,6 +287,7 @@ class Formulaire(BaseModel):
     lettre_en_texte: str | None
     """Absente tant que la lettre n'est pas écrite."""
     questions: list[QuestionLue]
+    questions_a_choix: list[QuestionAChoixLue]
     lecture_page: LecturePage | None
     """La dernière « Lire cette page », absente si l'utilisateur ne l'a jamais demandée."""
     pre_remplissage: EtatDuPreRemplissage | None
@@ -325,6 +350,9 @@ def lire_formulaire(session: Session, depot: Depot, dossier: str) -> Formulaire:
         ),
         lettre_en_texte=lettre_en_texte_de(depot, dossier, coordonnees),
         questions=lister_questions(session, dossier),
+        questions_a_choix=lister_questions_a_choix(
+            session, dossier, _faits(session, ligne, attentes, coordonnees, suivi.offre.source)
+        ),
         lecture_page=LecturePage.model_validate(ligne.lecture_page) if ligne.lecture_page else None,
         pre_remplissage=(
             EtatDuPreRemplissage.model_validate(ligne.pre_remplissage)
@@ -357,6 +385,48 @@ def lister_questions(session: Session, dossier: str) -> list[QuestionLue]:
         select(QuestionEnBase).where(QuestionEnBase.dossier == dossier).order_by(QuestionEnBase.id)
     )
     return [question_lue(session, q) for q in lignes]
+
+
+def _faits(
+    session: Session,
+    ligne: DossierEnBase,
+    attentes: Attentes,
+    coordonnees: Coordonnees,
+    source_suivie: str,
+) -> Faits:
+    """Ce que les règles savent. La Source est celle de la première Apparition de l'Offre, par
+    laquelle l'utilisateur l'a connue : celle du suivi est plutôt l'ATS où il postule."""
+    offre = session.get(OffreCanonique, ligne.offre_id) if ligne.offre_id is not None else None
+    return Faits(
+        situation=attentes.situation,
+        disponibilite=attentes.disponibilite,
+        ville=texte_de_macro(coordonnees.ville),
+        source=offre.apparitions[0].source if offre and offre.apparitions else source_suivie,
+        ville_offre=offre.ville if offre else None,
+    )
+
+
+def lister_questions_a_choix(
+    session: Session, dossier: str, faits: Faits
+) -> list[QuestionAChoixLue]:
+    """Les Questions à choix de la Candidature, chacune avec le Choix proposé d'après `faits`."""
+    lignes = session.scalars(
+        select(QuestionAChoixEnBase)
+        .where(QuestionAChoixEnBase.dossier == dossier)
+        .order_by(QuestionAChoixEnBase.id)
+    )
+    return [
+        QuestionAChoixLue(
+            id=q.id,
+            question=q.question,
+            options=q.options,
+            multiple=q.multiple,
+            origine=q.origine,
+            obligatoire=q.obligatoire,
+            proposition=proposer_choix(q.question, q.options, faits),
+        )
+        for q in lignes
+    ]
 
 
 def question_lue(session: Session, ligne: QuestionEnBase) -> QuestionLue:
@@ -483,6 +553,60 @@ def ajouter_questions(
     session.add_all(nouvelles)
     session.flush()
     return [q.id for q in nouvelles]
+
+
+def ajouter_questions_a_choix(
+    session: Session,
+    dossier: str,
+    origine: OrigineQuestion,
+    questions: Sequence[QuestionAts],
+    *,
+    moment: datetime,
+) -> int:
+    """Ajoute les Questions à choix que le formulaire n'a pas encore (même clé d'ATS, ou même texte
+    à la ponctuation près) et renvoie leur nombre ; une question connue sans ses options les gagne
+    si la nouvelle lecture les donne. Lève `DossierInconnu`."""
+    _dossier(session, dossier)
+    connues = list(
+        session.scalars(select(QuestionAChoixEnBase).where(QuestionAChoixEnBase.dossier == dossier))
+    )
+    ajoutees = 0
+    for q in questions:
+        assert q.choix is not None
+        options = list(q.choix.libelles) if q.choix.libelles is not None else None
+        connue = next(
+            (
+                c
+                for c in connues
+                if (q.cle is not None and c.cle_ats == q.cle)
+                or _cle_de_choix(c.question) == _cle_de_choix(q.question)
+            ),
+            None,
+        )
+        if connue is not None:
+            if connue.options is None and options is not None:
+                connue.options, connue.multiple = options, q.choix.multiple
+            continue
+        nouvelle = QuestionAChoixEnBase(
+            dossier=dossier,
+            question=" ".join(q.question.split()),
+            options=options,
+            multiple=q.choix.multiple,
+            origine=origine,
+            cle_ats=q.cle,
+            obligatoire=q.obligatoire,
+            ajoutee_le=moment.astimezone(UTC),
+        )
+        connues.append(nouvelle)
+        session.add(nouvelle)
+        ajoutees += 1
+    session.flush()
+    return ajoutees
+
+
+def _cle_de_choix(question: str) -> str:
+    """Le même intitulé vient de l'API et du DOM, qui en rend autrement la ponctuation."""
+    return " ".join(re.findall(r"\w+", normaliser_pour_comparaison(question)))
 
 
 def ajouter_question(
@@ -671,24 +795,71 @@ def _nouvelle_demande(ligne: QuestionEnBase, statut: StatutReponse) -> None:
 def precharger_depuis_l_ats(
     engine: Engine, registre: Mapping[str, Ats], dossier: str, *, moment: datetime
 ) -> list[int]:
-    """Pré-charge les Questions que l'ATS de l'Offre publie (Greenhouse, Lever), sans
-    transaction ouverte pendant l'appel à l'ATS ; renvoie les identifiants des nouvelles, dont
-    les Réponses sont à générer. Une Offre d'un autre ATS, ou retirée, n'en donne aucune."""
+    """Pré-charge les Questions que l'ATS de l'Offre publie (Greenhouse, Lever), à choix
+    comprises, sans transaction ouverte pendant l'appel à l'ATS ; renvoie les identifiants des
+    nouvelles dont les Réponses sont à générer. Une Offre d'un autre ATS, ou retirée, n'en donne
+    aucune."""
     with Session(engine) as session:
-        offre_id = _dossier(session, dossier).offre_id
-        offre = session.get(OffreCanonique, offre_id) if offre_id is not None else None
-        cle_ats = offre.cle_ats if offre else None
-    if cle_ats is None:
+        cle_ats = _cle_ats_de_l_offre(session, dossier)
+    questions = _questions_de_l_ats(registre, cle_ats) if cle_ats is not None else []
+    if not cle_ats or not questions:
         return []
+    origine = cast(OrigineQuestion, cle_ats.split(":", 1)[0])
+    with Session(engine) as session, session.begin():
+        ajouter_questions_a_choix(
+            session,
+            dossier,
+            origine,
+            [q for q in questions if est_une_question_a_choix(q)],
+            moment=moment,
+        )
+        return ajouter_questions(
+            session, dossier, origine, [q for q in questions if q.choix is None], moment=moment
+        )
+
+
+def _cle_ats_de_l_offre(session: Session, dossier: str) -> str | None:
+    offre_id = _dossier(session, dossier).offre_id
+    offre = session.get(OffreCanonique, offre_id) if offre_id is not None else None
+    return offre.cle_ats if offre else None
+
+
+def _questions_de_l_ats(registre: Mapping[str, Ats], cle_ats: str) -> list[QuestionAts]:
     nom, slug, id_offre = cle_ats.split(":", 2)
     ats = registre.get(nom)
-    questions = ats.questions(slug, id_offre) if ats is not None else None
-    if not questions:
-        return []
-    with Session(engine) as session, session.begin():
-        return ajouter_questions(
-            session, dossier, cast(OrigineQuestion, nom), questions, moment=moment
-        )
+    return (ats.questions(slug, id_offre) or []) if ats is not None else []
+
+
+def completer_les_options(
+    engine: Engine, registre: Mapping[str, Ats], dossier: str, page: PageLue, lues: QuestionsLues
+) -> QuestionsLues:
+    """Les Questions lues dans la page, où un menu maison fermé prend ses options à l'API de
+    l'ATS : celui que révèle la page ou l'une de ses iframes, sinon celui de l'Offre. Sans menu
+    fermé, l'API n'est pas appelée ; en panne, les menus restent sans options."""
+    if all(q.choix and q.choix.libelles is not None for q in lues.a_choix):
+        return lues
+    urls = dict.fromkeys([page.url, *(champ.document for champ in page.champs)])
+    references = (analyser_url_ou_rien(url) for url in urls)
+    cle_ats = next((r.cle_ats for r in references if r and r.cle_ats), None)
+    if cle_ats is None:
+        with Session(engine) as session:
+            cle_ats = _cle_ats_de_l_offre(session, dossier)
+    if cle_ats is None:
+        return lues
+    try:
+        publiees = _questions_de_l_ats(registre, cle_ats)
+    except ErreurAts as erreur:
+        logger.warning("options des menus fermés de %s non lues : %s", dossier, erreur)
+        return lues
+    par_texte = {_cle_de_choix(q.question): q for q in publiees if q.choix is not None}
+
+    def completee(lue: QuestionAts) -> QuestionAts:
+        publiee = par_texte.get(_cle_de_choix(lue.question))
+        if publiee is None or (lue.choix and lue.choix.libelles is not None):
+            return lue
+        return replace(lue, cle=publiee.cle, choix=publiee.choix)
+
+    return replace(lues, a_choix=[completee(q) for q in lues.a_choix])
 
 
 def demander_lecture_page(
@@ -714,9 +885,10 @@ def enregistrer_lecture_page(
     repli: str | None = None,
     cadres_ignores: Sequence[str] = (),
 ) -> list[int]:
-    """Ajoute les Questions lues dans la page (origine `page`) et note la lecture ; renvoie les
-    identifiants des nouvelles, dont l'appelant met les Réponses en file. Lève
-    `DossierInconnu`."""
+    """Ajoute les Questions lues dans la page (origine `page`), à choix comprises, et note la
+    lecture ; renvoie les identifiants des nouvelles dont l'appelant met les Réponses en file.
+    Lève `DossierInconnu`."""
+    a_choix = ajouter_questions_a_choix(session, dossier, "page", lues.a_choix, moment=moment)
     nouvelles = ajouter_questions(session, dossier, "page", lues.questions, moment=moment)
     message = None
     if lues.champs_non_tries:
@@ -724,7 +896,7 @@ def enregistrer_lecture_page(
             f"{lues.champs_non_tries} champ(s) d'une ligne n'ont pas pu être triés (modèle "
             "indisponible) : relisez la page plus tard, ou collez leurs questions."
         )
-    elif not lues.questions:
+    elif not lues.questions and not lues.a_choix:
         message = MESSAGE_PAGE_SANS_QUESTION
     _noter_lecture(
         session,
@@ -732,8 +904,8 @@ def enregistrer_lecture_page(
         moment,
         etat="lue",
         url=page.url,
-        questions_trouvees=len(lues.questions),
-        questions_ajoutees=len(nouvelles),
+        questions_trouvees=len(lues.questions) + len(lues.a_choix),
+        questions_ajoutees=len(nouvelles) + a_choix,
         message=message,
         repli=repli,
         cadres_ignores=list(cadres_ignores),

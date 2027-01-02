@@ -9,7 +9,7 @@ from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelResponse, ToolCallPart, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
 
-from assistant_emploi.collecte.ats.port import QuestionAts
+from assistant_emploi.collecte.ats.port import Options, QuestionAts
 from assistant_emploi.llm import JournalCouts, SocleLLM
 from assistant_emploi.navigateur.port import ChampLu, PageLue
 from assistant_emploi.redaction.questions_page import (
@@ -221,3 +221,41 @@ def test_une_zone_de_texte_au_libelle_seulement_devine_passe_au_tri():
         ["Développeur Python Nous cherchons un développeur.", "Votre plus grand échec ?"]
     ]
     assert [q.question for q in lues.questions] == ["Votre plus grand échec ?"]
+
+
+def test_les_champs_a_choix_sont_des_questions_a_choix_sans_passer_par_le_tri():
+    trieur = TrieurSimule()
+
+    lues = _lire(
+        _champ("Êtes-vous prêt à déménager ? *", balise="choix", options=["Oui", "Non"]),
+        _champ("Vos langages", balise="choix", options=["Python", "SQL"], multiple=True),
+        _champ("Besoin d'un visa ?", balise="choix", libelle_explicite=False),
+        trieur=trieur,
+    )
+
+    assert lues.questions == [] and trieur.recus == []
+    assert lues.a_choix == [
+        QuestionAts(
+            "Êtes-vous prêt à déménager ?", obligatoire=True, choix=Options(("Oui", "Non"))
+        ),
+        QuestionAts("Vos langages", choix=Options(("Python", "SQL"), multiple=True)),
+        QuestionAts("Besoin d'un visa ?", choix=Options(None)),
+    ]
+
+
+def test_les_choix_des_champs_usuels_et_des_pretentions_sont_ecartes():
+    lues = _lire(
+        _champ("Pays", balise="choix", options=["France", "Belgique"]),
+        _champ("Prétentions salariales", balise="choix", options=["< 40 k€", "> 40 k€"]),
+        _champ("Are your salary expectations in line with our hybrid role?", balise="choix"),
+        _champ("Region", balise="choix", autocomplete="address-level1", options=["A", "B"]),
+        _champ(
+            "Are you authorized to work in the country for which you applied?",
+            balise="choix",
+            options=["Yes", "No"],
+        ),
+    )
+
+    assert [q.question for q in lues.a_choix] == [
+        "Are you authorized to work in the country for which you applied?"
+    ]

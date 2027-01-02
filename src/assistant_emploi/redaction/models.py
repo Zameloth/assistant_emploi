@@ -273,3 +273,23 @@ class QuestionEnBase(Base):
     trace: Mapped[str | None] = mapped_column(String(32))
     generee_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     validee_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class QuestionAChoixEnBase(Base):
+    """Une Question à choix d'une Candidature (#119). Son Choix proposé n'est pas gardé : il se
+    calcule à la lecture, et suit les Attentes."""
+
+    __tablename__ = "question_a_choix"
+    __table_args__ = (Index("ix_question_a_choix_dossier", "dossier"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    dossier: Mapped[str] = mapped_column(ForeignKey("dossier_candidature.dossier"))
+    question: Mapped[str] = mapped_column(Text)
+    options: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True))
+    """Dans l'ordre du formulaire ; vide tant qu'elles n'ont pas pu être lues."""
+    multiple: Mapped[bool] = mapped_column(Boolean)
+    origine: Mapped[OrigineQuestion] = mapped_column(String(16))
+    cle_ats: Mapped[str | None] = mapped_column(String)
+    """L'identifiant du champ chez l'ATS."""
+    obligatoire: Mapped[bool] = mapped_column(Boolean)
+    ajoutee_le: Mapped[datetime] = mapped_column(DateTime(timezone=True))

@@ -18,6 +18,7 @@ const caracteres = (texte: string) => [...texte.trim()].length;
 
 type FormulaireLu = components["schemas"]["Formulaire"];
 type Question = components["schemas"]["QuestionLue"];
+type QuestionAChoix = components["schemas"]["QuestionAChoixLue"];
 type LecturePage = components["schemas"]["LecturePage"];
 type EtatDuPreRemplissage = components["schemas"]["EtatDuPreRemplissage"];
 type EtatChamp = EtatDuPreRemplissage["champs"][number]["etat"];
@@ -373,6 +374,50 @@ function CarteQuestion({
   );
 }
 
+const SOURCES_DU_CHOIX: Record<
+  NonNullable<QuestionAChoix["proposition"]["choix"]>["source"],
+  string
+> = { attentes: "Attentes", profil: "Profil", offre: "Offre" };
+
+/** Une Question à choix (#119) : l'option proposée à copier, ou pourquoi il n'y en a pas. Rien
+ * n'est sélectionné dans la page. */
+function CarteQuestionAChoix({ question }: { question: QuestionAChoix }) {
+  const { choix, message } = question.proposition;
+  return (
+    <article aria-label={question.question} className="rounded-lg border border-border p-3">
+      <div className="flex items-start justify-between gap-2">
+        <h5 className="text-sm font-medium">{question.question}</h5>
+        {question.obligatoire && (
+          <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">
+            Obligatoire
+          </span>
+        )}
+      </div>
+      <p className="mt-1 text-xs text-muted-foreground">
+        {question.options === null
+          ? "Options non lues (menu fermé)"
+          : `${question.multiple ? "Plusieurs options possibles" : "Options"} : ${question.options.join(" · ")}`}
+      </p>
+      {choix ? (
+        <>
+          <div className="mt-1 flex items-center gap-2">
+            <p className="min-w-0 text-sm">
+              Choix proposé : <span className="font-medium">{choix.option}</span>
+            </p>
+            <Copier texte={choix.option} libelle="Copier l'option" />
+          </div>
+          <p className="text-sm text-muted-foreground">
+            {choix.justification} Source : {SOURCES_DU_CHOIX[choix.source]}.
+          </p>
+          {choix.doute && <p className="text-sm text-amber-900">À vérifier : {choix.doute}</p>}
+        </>
+      ) : (
+        <p className="mt-1 text-sm text-muted-foreground">{message}</p>
+      )}
+    </article>
+  );
+}
+
 function NouvelleQuestion({ dossier }: { dossier: string }) {
   const [question, setQuestion] = useState("");
   const [limite, setLimite] = useState("");
@@ -704,6 +749,14 @@ export function QuestionsDeFormulaire({
           />
         ))}
       </div>
+      {f.questions_a_choix.length > 0 && (
+        <section aria-label="Questions à choix" className="mt-3 flex flex-col gap-2">
+          <h4 className="text-sm font-semibold">Questions à choix</h4>
+          {f.questions_a_choix.map((q) => (
+            <CarteQuestionAChoix key={q.id} question={q} />
+          ))}
+        </section>
+      )}
       {f.ouvert && (
         <div className="mt-3">
           <NouvelleQuestion dossier={dossier} />

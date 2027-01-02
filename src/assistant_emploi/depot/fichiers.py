@@ -26,6 +26,7 @@ from ruamel.yaml import YAML
 from ruamel.yaml.representer import RoundTripRepresenter
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
+from assistant_emploi.collecte.vocabulaire import Teletravail
 from assistant_emploi.suivi.etats import (
     ISSUES,
     EtatAvantEnvoi,
@@ -134,6 +135,35 @@ class Mobilite(_Schema):
     trajet_max_minutes: int
 
 
+class ParPays(_Schema):
+    """Un fait de situation par pays ; `None` : l'utilisateur ne l'a pas dit."""
+
+    france: bool | None = None
+    ue: bool | None = None
+    """Toute l'Union européenne, France comprise : vrai, il vaut aussi pour la France."""
+    royaume_uni: bool | None = None
+    suisse: bool | None = None
+    etats_unis: bool | None = None
+    canada: bool | None = None
+
+
+class Relocation(_Schema):
+    ouverte: bool
+    lieux: list[str] = []
+    """Où l'utilisateur accepte de déménager ; vide, partout."""
+
+
+class Situation(_Schema):
+    """Les faits de situation que demandent les Questions à choix (#119), tous facultatifs."""
+
+    autorisation_travail: ParPays = ParPays()
+    besoin_visa: ParPays = ParPays()
+    """Le besoin d'un visa ou d'un sponsorship pour travailler dans le pays."""
+    relocation: Relocation | None = None
+    teletravail: Teletravail | None = None
+    """Le rythme de télétravail souhaité."""
+
+
 class Attentes(_Schema):
     criteres_eliminatoires: CriteresEliminatoires
     poids: Poids
@@ -143,6 +173,7 @@ class Attentes(_Schema):
     disponibilite: str
     mobilite: Mobilite
     heure_rappel_entretien: dt.time
+    situation: Situation = Situation()
 
 
 # --- entreprises_cibles.yaml -------------------------------------------------

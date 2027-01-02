@@ -16,6 +16,7 @@ from assistant_emploi.collecte.ats.port import (
     BoardInconnu,
     ErreurAts,
     OffreAts,
+    Options,
     QuestionAts,
     Teletravail,
     question_libre,
@@ -111,10 +112,13 @@ class Greenhouse(_Adaptateur):
     _BASE = "https://boards-api.greenhouse.io/v1/boards"
     _LIBRES = frozenset({"textarea"})
     """Les champs à réponse rédigée. Les `input_text` sont des champs factuels courts (employeur
-    actuel, ville, prénom d'usage) ; les choix (`multi_value_*`) et fichiers non plus."""
+    actuel, ville, prénom d'usage), les fichiers non plus."""
+    _CHOIX = frozenset({"multi_value_single_select", "multi_value_multi_select"})
 
     def questions(self, slug: str, id_offre: str) -> list[QuestionAts] | None:
-        """Les questions propres à l'Offre (champs `question_*`) à réponse libre."""
+        """Les questions propres à l'Offre (champs `question_*`), à réponse libre ou à choix. Les
+        questionnaires de diversité sont à part dans l'API (`compliance`,
+        `demographic_questions`) : ils ne sont pas lus."""
         reponse = self._get(f"{self._BASE}/{slug}/jobs/{id_offre}?questions=true")
         if reponse is None:
             return None
@@ -123,17 +127,28 @@ class Greenhouse(_Adaptateur):
             champs = [
                 c
                 for c in brute.get("fields") or []
-                if c["name"].startswith("question_") and c["type"] in self._LIBRES
+                if c["name"].startswith("question_") and c["type"] in self._LIBRES | self._CHOIX
             ]
             libelle = (brute.get("label") or "").strip()
-            if len(champs) == 1 and question_libre(libelle):
-                questions.append(
-                    QuestionAts(
-                        cle=f"{self.nom}:{champs[0]['name']}",
-                        question=libelle,
-                        obligatoire=bool(brute.get("required")),
-                    )
+            if len(champs) != 1 or not libelle:
+                continue
+            [champ] = champs
+            choix = None
+            if champ["type"] in self._CHOIX:
+                choix = Options(
+                    tuple(v["label"] for v in champ.get("values") or []),
+                    multiple=champ["type"] == "multi_value_multi_select",
                 )
+            elif not question_libre(libelle):
+                continue
+            questions.append(
+                QuestionAts(
+                    cle=f"{self.nom}:{champ['name']}",
+                    question=libelle,
+                    obligatoire=bool(brute.get("required")),
+                    choix=choix,
+                )
+            )
         return questions
 
     def lister(self, slug: str, *, entreprise: str | None = None) -> list[OffreAts]:
