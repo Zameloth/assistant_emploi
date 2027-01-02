@@ -340,7 +340,11 @@ def test_l_extension_recoit_le_plan_puis_l_app_note_le_bilan_sans_le_pilote(
             URL,
             "Pas de pré-remplissage sur LinkedIn",
         ),
-        ("https://jobs.lever.co/pixelia/1", None, "Le pré-remplissage ne connaît pas encore"),
+        (
+            "https://jobs.smartrecruiters.com/pixelia/1",
+            None,
+            "Le pré-remplissage ne connaît pas encore",
+        ),
     ],
 )
 def test_aucun_plan_pour_l_extension_hors_de_la_liste_blanche(

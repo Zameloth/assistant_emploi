@@ -35,7 +35,7 @@ class AtsInconnu(LookupError):
 
 MESSAGE_ATS_INCONNU = (
     "Le pré-remplissage ne connaît pas encore le formulaire de cette page (seulement "
-    "Greenhouse) : remplissez-le vous-même depuis la vue Envoi."
+    "Greenhouse, Ashby et Lever) : remplissez-le vous-même depuis la vue Envoi."
 )
 
 
@@ -69,6 +69,11 @@ class ValeursDuDossier(BaseModel):
     cv: str | None = None
     """Le chemin du PDF dans le navigateur supervisé (`chemin_dans_le_navigateur`)."""
     lettre: str | None = None
+
+    @property
+    def nom_complet(self) -> str | None:
+        """Pour les ATS qui n'ont qu'un champ du nom ; `None` si l'un des deux manque."""
+        return f"{self.prenom} {self.nom}" if self.prenom and self.nom else None
 
 
 class ChampDuFormulaire(BaseModel):
@@ -196,22 +201,36 @@ _PRETENTIONS = re.compile(
 )
 
 
-class Greenhouse:
-    """Greenhouse (`boards`, `job-boards`, `embed/job_app`) : identité et coordonnées par
-    l'identifiant des champs, Questions par leur `question_<id>` pré-chargé depuis l'API (#62),
-    sinon par leur libellé. Le CV d'abord : son analyse écrase les champs déjà remplis (#18)."""
+_LETTRE = re.compile(
+    r"cover letter|lettre de (motivation|candidature)|motivation(al)? letter|letter of motivation",
+    re.IGNORECASE,
+)
 
-    nom = "greenhouse"
-    attente_apres_fichiers = 4.0
-    _USUELS = {"first_name": "prenom", "last_name": "nom", "email": "email", "phone": "telephone"}
-    _FICHIERS = {"resume": "cv", "cover_letter": "lettre"}
+
+class _ParReference:
+    """Le socle des adaptateurs : chaque champ de l'ATS se reconnaît à une référence stable (son
+    `id` ou son `name`), d'où viennent le CV, l'identité et les coordonnées ; les Questions par
+    leur clé d'ATS, sinon par leur libellé."""
+
+    nom: str
+    _USUELS: dict[str, str]
+    """La référence d'un champ de texte, et l'attribut de `ValeursDuDossier` qu'il reçoit."""
+    _FICHIERS: dict[str, str]
+    """De même pour un champ de fichier, dans l'ordre où les joindre."""
+
+    def _reference(self, champ: ChampDuFormulaire) -> str | None:
+        return champ.identifiant
+
+    def _a_saisir(self, champ: ChampDuFormulaire) -> bool:
+        return champ.sorte in ("texte", "long")
 
     def fichiers(self, champs: list[ChampDuFormulaire], valeurs: ValeursDuDossier) -> list[Fichier]:
         resultat = []
-        for identifiant, attribut in self._FICHIERS.items():
+        for reference, attribut in self._FICHIERS.items():
             chemin = getattr(valeurs, attribut)
             champ = next(
-                (c for c in champs if c.sorte == "fichier" and c.identifiant == identifiant), None
+                (c for c in champs if c.sorte == "fichier" and self._reference(c) == reference),
+                None,
             )
             if champ is not None and chemin:
                 resultat.append(Fichier(index=champ.index, cle=champ.cle, chemin=chemin))
@@ -221,16 +240,15 @@ class Greenhouse:
         self, champs: list[ChampDuFormulaire], valeurs: ValeursDuDossier
     ) -> list[Consigne]:
         """Pour chaque champ à saisir, la première correspondance, de la plus sûre à la moins
-        sûre : la Question pré-chargée sous cet identifiant, l'identité par l'identifiant,
-        les liens et les Prétentions par le libellé, enfin la Question au libellé égal ou
-        proche."""
+        sûre : la Question pré-chargée depuis l'ATS, l'identité par la référence du champ, les
+        liens et les Prétentions par le libellé, enfin la Question au libellé égal ou proche."""
         resultat = []
         for champ in champs:
-            if champ.sorte not in ("texte", "long"):
+            if not self._a_saisir(champ):
                 continue
             consigne = (
-                _reponse_par_cle(champ, valeurs, self.nom)
-                or self._identite(champ, valeurs)
+                self._reponse_de_l_ats(champ, valeurs)
+                or self._usuel(champ, valeurs)
                 or _usuel_par_libelle(champ, valeurs)
                 or _reponse_par_libelle(champ, valeurs)
             )
@@ -238,14 +256,120 @@ class Greenhouse:
                 resultat.append(consigne)
         return resultat
 
-    def _identite(self, champ: ChampDuFormulaire, valeurs: ValeursDuDossier) -> Consigne | None:
-        attribut = self._USUELS.get(champ.identifiant or "")
+    def _reponse_de_l_ats(
+        self, champ: ChampDuFormulaire, valeurs: ValeursDuDossier
+    ) -> Consigne | None:
+        return _reponse_par_cle(champ, valeurs, self.nom)
+
+    def _usuel(self, champ: ChampDuFormulaire, valeurs: ValeursDuDossier) -> Consigne | None:
+        attribut = self._USUELS.get(self._reference(champ) or "")
         valeur = getattr(valeurs, attribut) if attribut else None
-        return (
-            Consigne(index=champ.index, cle=champ.cle, valeur=valeur, etat="rempli")
-            if valeur
-            else None
+        return _consigne_sure(champ, valeur) if valeur else None
+
+
+class _LettreParLibelle(_ParReference):
+    """Les ATS sans champ propre à la lettre : elle va à la première Question qui demande un
+    fichier et la nomme."""
+
+    def fichiers(self, champs: list[ChampDuFormulaire], valeurs: ValeursDuDossier) -> list[Fichier]:
+        lettre = next(
+            (
+                c
+                for c in champs
+                if c.sorte == "fichier"
+                and c.nomme
+                and self._reference(c) not in self._FICHIERS
+                and _LETTRE.search(c.libelle)
+            ),
+            None,
         )
+        resultat = super().fichiers(champs, valeurs)
+        if lettre is not None and valeurs.lettre:
+            resultat.append(Fichier(index=lettre.index, cle=lettre.cle, chemin=valeurs.lettre))
+        return resultat
+
+
+class Greenhouse(_ParReference):
+    """Greenhouse (`boards`, `job-boards`, `embed/job_app`) : identité et coordonnées par
+    l'identifiant des champs, Questions par leur `question_<id>` pré-chargé depuis l'API (#62).
+    Le CV d'abord : son analyse écrase les champs déjà remplis (#18)."""
+
+    nom = "greenhouse"
+    attente_apres_fichiers = 4.0
+    _USUELS = {"first_name": "prenom", "last_name": "nom", "email": "email", "phone": "telephone"}
+    _FICHIERS = {"resume": "cv", "cover_letter": "lettre"}
+
+
+class Ashby(_LettreParLibelle):
+    """Ashby (`/<slug>/<uuid>/application`) : identité par les champs `_systemfield_…`, le reste
+    par le libellé (son API ne publie pas les Questions, « Lire cette page » les lit).
+
+    Le champ de fichier sans id, « Autofill from resume », analyse le CV et réécrit le formulaire :
+    il n'est jamais rempli. Celui du CV ne fait que l'envoyer ; l'attente laisse la page afficher
+    le nom du fichier, à quoi il se juge. Un champ de texte sans id est un sélecteur de date, qui
+    ne retient pas un texte : il reste à l'utilisateur."""
+
+    nom = "ashby"
+    attente_apres_fichiers = 1.0
+    _USUELS = {"_systemfield_name": "nom_complet", "_systemfield_email": "email"}
+    _FICHIERS = {"_systemfield_resume": "cv"}
+
+    def _a_saisir(self, champ: ChampDuFormulaire) -> bool:
+        return super()._a_saisir(champ) and champ.identifiant is not None
+
+    def _usuel(self, champ: ChampDuFormulaire, valeurs: ValeursDuDossier) -> Consigne | None:
+        """Le téléphone est une question ordinaire, à l'id propre à chaque Offre."""
+        if _telephone_demande(champ) and valeurs.telephone:
+            return _consigne_sure(champ, valeurs.telephone)
+        return super()._usuel(champ, valeurs)
+
+
+_CARTE_LEVER = re.compile(r"cards\[(?P<carte>[^\]]+)\]\[field\d+\]")
+
+
+class Lever(_LettreParLibelle):
+    """Lever (`/<site>/<uuid>/apply`) : ses champs n'ont presque jamais d'id, leur `name` les
+    désigne. Le CV d'abord : son analyse (`/parseResume`) réécrit le nom, l'email, le téléphone,
+    les liens, l'employeur et le lieu que personne n'a encore saisis. Le lieu se choisit dans une
+    liste, et la page efface un texte qui n'en vient pas : il reste à l'utilisateur."""
+
+    nom = "lever"
+    attente_apres_fichiers = 4.0
+    _USUELS = {
+        "name": "nom_complet",
+        "email": "email",
+        "phone": "telephone",
+        "urls[LinkedIn]": "linkedin",
+        "urls[GitHub]": "github",
+    }
+    _FICHIERS = {"resume": "cv"}
+
+    def _reference(self, champ: ChampDuFormulaire) -> str | None:
+        return champ.nom
+
+    def _a_saisir(self, champ: ChampDuFormulaire) -> bool:
+        return super()._a_saisir(champ) and champ.nom != "location"
+
+    def _reponse_de_l_ats(
+        self, champ: ChampDuFormulaire, valeurs: ValeursDuDossier
+    ) -> Consigne | None:
+        """La clé d'une Question est `lever:<carte>:<id du champ>`, alors que le formulaire nomme
+        le champ par son rang (`cards[<carte>][field0]`) : la carte et le libellé les relient. Un
+        libellé seulement proche passe par la règle commune, à vérifier."""
+        carte = _CARTE_LEVER.fullmatch(champ.nom or "")
+        if carte is None:
+            return None
+        prefixe = f"{self.nom}:{carte['carte']}:"
+        libelle = _normaliser(champ.libelle)
+        reponse = next(
+            (
+                r
+                for r in valeurs.reponses
+                if (r.cle_ats or "").startswith(prefixe) and _normaliser(r.question) == libelle
+            ),
+            None,
+        )
+        return _placer(champ, reponse, certaine=True) if reponse else None
 
 
 ADAPTATEURS_PAR_HOTE: dict[str, Callable[[], Adaptateur]] = {
@@ -253,6 +377,9 @@ ADAPTATEURS_PAR_HOTE: dict[str, Callable[[], Adaptateur]] = {
     "job-boards.greenhouse.io": Greenhouse,
     "boards.eu.greenhouse.io": Greenhouse,
     "job-boards.eu.greenhouse.io": Greenhouse,
+    "jobs.ashbyhq.com": Ashby,
+    "jobs.lever.co": Lever,
+    "jobs.eu.lever.co": Lever,
 }
 """Les hôtes exacts des ATS supportés. L'extension a la même liste
 (`extension/src/liste-blanche.ts`, un test vérifie l'accord)."""
@@ -275,12 +402,32 @@ def _lien_demande(libelle: str) -> str | None:
     return None
 
 
+_MOTS_D_UN_TELEPHONE = frozenset({"phone", "telephone", "téléphone"})
+_MOTS_D_UN_NUMERO = frozenset(
+    {"number", "numéro", "mobile", "portable", "de", "votre", "your", "optional", "facultatif"}
+)
+
+
+def _telephone_demande(champ: ChampDuFormulaire) -> bool:
+    """Le champ n'attend que le numéro (« Phone Number »), pas « Phone interview availability »."""
+    mots = set(re.findall(r"[\w-]+", _normaliser(champ.libelle)))
+    return (
+        champ.sorte == "texte"
+        and bool(mots & _MOTS_D_UN_TELEPHONE)
+        and mots <= _MOTS_D_UN_TELEPHONE | _MOTS_D_UN_NUMERO
+    )
+
+
+def _consigne_sure(champ: ChampDuFormulaire, valeur: str) -> Consigne:
+    return Consigne(index=champ.index, cle=champ.cle, valeur=valeur, etat="rempli")
+
+
 def _usuel_par_libelle(champ: ChampDuFormulaire, valeurs: ValeursDuDossier) -> Consigne | None:
     """Les liens et les Prétentions, que les ATS posent en Questions d'une ligne."""
     libelle = _normaliser(champ.libelle)
     reseau = _lien_demande(libelle) if champ.sorte == "texte" else None
     if reseau is not None and (lien := getattr(valeurs, reseau)):
-        return Consigne(index=champ.index, cle=champ.cle, valeur=lien, etat="rempli")
+        return _consigne_sure(champ, lien)
     if _PRETENTIONS.search(libelle) and valeurs.pretentions is not None:
         # Le format attendu (brut annuel, k€, fourchette) varie : l'utilisateur vérifie.
         return Consigne(
@@ -343,7 +490,8 @@ def bilan(
 ) -> list[ChampPreRempli]:
     """L'état de chaque champ de l'inventaire final qui en a un : laissé tel que l'utilisateur
     l'avait saisi, rempli ou à vérifier d'après sa consigne (s'il a bien reçu sa valeur),
-    obligatoire et encore vide. Les autres champs, facultatifs et vides, n'en ont pas."""
+    obligatoire et encore vide. Un champ que la page a rempli elle-même (l'analyse du CV) est à
+    vérifier. Les autres champs, facultatifs et vides, n'en ont pas."""
     saisis = {c.cle for c in deja_saisis if c.rempli}
     prevus: dict[str, EtatChamp] = {c.cle: c.etat for c in consignes}
     prevus.update({f.cle: "rempli" for f in fichiers})
@@ -356,6 +504,8 @@ def bilan(
             etat = prevus[champ.cle]
         elif champ.obligatoire and not champ.rempli:
             etat = "obligatoire_non_rempli"
+        elif champ.rempli:
+            etat = "a_verifier"
         if etat is not None:
             etats.append(ChampPreRempli(index=champ.index, libelle=champ.libelle, etat=etat))
     return etats

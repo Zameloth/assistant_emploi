@@ -45,7 +45,9 @@ HOTES_HTTPS = (
     "www.linkedin.com",
     "fr.indeed.com",
     "www.hellowork.com",
+    "jobs.ashbyhq.com",
     "jobs.lever.co",
+    "jobs.smartrecruiters.com",
 )
 """Pas tous les hôtes : Chromium enverrait aussi au serveur ses propres requêtes de service."""
 _NOMS = ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "chrome")
@@ -102,7 +104,7 @@ class _Pages(http.server.SimpleHTTPRequestHandler):
     def do_GET(self) -> None:
         _Pages.requetes.append(self.path)
         chemin = self.path.lstrip("/").split("?")[0]
-        job_board = chemin.startswith(("linkedin/", "indeed/", "francetravail/"))
+        job_board = chemin.startswith(("linkedin/", "indeed/", "francetravail/", "hellowork/"))
         dossier = PAGES_LINKEDIN.parent if job_board else PAGES
         fichier = dossier / chemin
         if self.path == "/candidatures":

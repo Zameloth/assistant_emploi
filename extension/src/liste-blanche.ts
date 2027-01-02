@@ -10,6 +10,11 @@ export const HOTES_LISTE_BLANCHE: readonly string[] = [
   "job-boards.greenhouse.io",
   "boards.eu.greenhouse.io",
   "job-boards.eu.greenhouse.io",
+  // Ashby
+  "jobs.ashbyhq.com",
+  // Lever
+  "jobs.lever.co",
+  "jobs.eu.lever.co",
 ];
 
 /** L'extension peut-elle écrire dans un document à cette adresse ? En `https` seulement, comme les

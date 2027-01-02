@@ -44,9 +44,27 @@ def test_greenhouse_est_reconnu_a_son_domaine(url):
 
 
 @pytest.mark.parametrize(
+    ("url", "nom"),
+    [
+        (
+            "https://jobs.ashbyhq.com/pixelia/00000000-0000-4000-8000-000000000001/application",
+            "ashby",
+        ),
+        ("https://jobs.lever.co/pixelia/00000000-0000-4000-8000-000000000001/apply", "lever"),
+        ("https://jobs.eu.lever.co/pixelia/00000000-0000-4000-8000-000000000001/apply", "lever"),
+    ],
+)
+def test_ashby_et_lever_sont_reconnus_a_leur_domaine(url, nom):
+    adaptateur = reconnaitre_ats(url)
+
+    assert adaptateur is not None and adaptateur.nom == nom
+
+
+@pytest.mark.parametrize(
     "url",
     [
-        "https://jobs.lever.co/pixelia/abc",
+        "https://jobs.smartrecruiters.com/pixelia/abc",
+        "https://jobs.lever.co.exemple.test/pixelia/abc/apply",
         "https://greenhouse.io.exemple.test/jobs/1",
         "https://pixelia.example/carrieres",
     ],
@@ -55,11 +73,14 @@ def test_une_page_d_un_autre_ats_n_a_pas_d_adaptateur(url):
     assert reconnaitre_ats(url) is None
 
 
-def _champ(index, identifiant, libelle, sorte="texte", *, obligatoire=False, rempli=False):
+def _champ(
+    index, identifiant, libelle, sorte="texte", *, nom=None, obligatoire=False, rempli=False
+):
     return ChampDuFormulaire(
         index=index,
         sorte=sorte,
         identifiant=identifiant,
+        nom=nom,
         libelle=libelle,
         obligatoire=obligatoire,
         rempli=rempli,
@@ -249,3 +270,128 @@ def test_un_champ_vide_apres_sa_consigne_est_signale_s_il_est_obligatoire():
     )
 
     assert [e.etat for e in etats] == ["obligatoire_non_rempli"]
+
+
+ASHBY = "https://jobs.ashbyhq.com/pixelia/00000000-0000-4000-8000-000000000001/application"
+LEVER = "https://jobs.lever.co/pixelia/00000000-0000-4000-8000-000000000001/apply"
+
+
+def test_ashby_joint_le_cv_au_champ_du_formulaire_pas_a_celui_qui_l_analyse():
+    ashby = reconnaitre_ats(ASHBY)
+    formulaire = [
+        _champ(0, None, "Autofill from resume", "fichier"),
+        _champ(1, "_systemfield_resume", "Resume", "fichier"),
+        _champ(2, "uuid-1", "Cover Letter (optional)", "fichier"),
+        _champ(3, "uuid-2", "Portfolio", "fichier"),
+    ]
+
+    assert [(f.index, f.chemin) for f in ashby.fichiers(formulaire, VALEURS)] == [
+        (1, VALEURS.cv),
+        (2, VALEURS.lettre),
+    ]
+
+
+def test_ashby_place_les_champs_usuels_et_les_reponses():
+    ashby = reconnaitre_ats(ASHBY)
+    formulaire = [
+        _champ(0, "_systemfield_name", "Legal Name"),
+        _champ(1, "_systemfield_email", "Email"),
+        _champ(2, "uuid-1", "Phone Number"),
+        _champ(3, "uuid-2", "Github "),
+        _champ(4, "uuid-3", "Quel est votre employeur actuel ?"),
+        _champ(5, "uuid-4", "Décrivez un projet dont vous êtes fier.", "long"),
+        _champ(6, "uuid-5", "Phone interview availability"),
+        # Un sélecteur de date n'a ni id ni name : jamais rempli, même au libellé d'une Question.
+        _champ(7, None, "Quel est votre employeur actuel ?"),
+    ]
+
+    assert [(c.index, c.valeur, c.etat) for c in ashby.consignes(formulaire, VALEURS)] == [
+        (0, "Camille Martin", "rempli"),
+        (1, "camille@persona.example", "rempli"),
+        (2, "+33 1 00 00 00 00", "rempli"),
+        (3, "https://github.com/camille-persona", "rempli"),
+        (4, "Lumen Analytics", "rempli"),
+        (5, "Un détecteur d'anomalies sur des capteurs.", "a_verifier"),
+    ]
+
+
+def test_un_nom_incomplet_n_est_pas_place_dans_le_champ_du_nom_complet():
+    valeurs = VALEURS.model_copy(update={"prenom": None})
+
+    for url, champ in [
+        (ASHBY, _champ(0, "_systemfield_name", "Name")),
+        (LEVER, _champ(0, None, "Full name", nom="name")),
+    ]:
+        assert reconnaitre_ats(url).consignes([champ], valeurs) == []
+
+
+def test_lever_joint_le_cv_avant_tout_texte_et_la_lettre_a_la_question_qui_la_demande():
+    lever = reconnaitre_ats(LEVER)
+    formulaire = [
+        _champ(0, "resume-upload-input", "Resume/CV ✱", "fichier", nom="resume"),
+        _champ(2, None, "Lettre de recommandation", "fichier", nom="cards[c1][field1]"),
+        _champ(1, None, "Lettre de motivation", "fichier", nom="cards[c1][field0]"),
+    ]
+
+    assert [(f.index, f.chemin) for f in lever.fichiers(formulaire, VALEURS)] == [
+        (0, VALEURS.cv),
+        (1, VALEURS.lettre),
+    ]
+    # L'analyse du CV réécrit l'identité : il faut lui laisser le temps.
+    assert lever.attente_apres_fichiers > 0
+
+
+def test_lever_place_les_champs_usuels_par_leur_name():
+    lever = reconnaitre_ats(LEVER)
+    formulaire = [
+        _champ(0, None, "Nom complet ✱", nom="name"),
+        _champ(1, None, "E-mail ✱", nom="email"),
+        _champ(2, None, "Téléphone", nom="phone"),
+        _champ(3, "location-input", "Quel est votre employeur actuel ?", nom="location"),
+        _champ(4, None, "Current company", nom="org"),
+        _champ(5, None, "LinkedIn URL", nom="urls[LinkedIn]"),
+        _champ(6, None, "Dépôt de code", nom="urls[GitHub]"),
+        _champ(7, None, "Portfolio URL", nom="urls[Portfolio]"),
+    ]
+
+    assert [(c.index, c.valeur, c.etat) for c in lever.consignes(formulaire, VALEURS)] == [
+        (0, "Camille Martin", "rempli"),
+        (1, "camille@persona.example", "rempli"),
+        (2, "+33 1 00 00 00 00", "rempli"),
+        # Le lieu (3) se choisit dans une liste : un texte saisi serait effacé par la page.
+        (5, "https://www.linkedin.com/in/camille-persona", "rempli"),
+        (6, "https://github.com/camille-persona", "rempli"),
+    ]
+
+
+def test_lever_relie_la_question_pre_chargee_a_sa_carte():
+    """Le formulaire désigne un champ par son rang dans la carte, la clé de la Question par son
+    identifiant : la carte et le libellé les relient."""
+    lever = reconnaitre_ats(LEVER)
+
+    def reponse(carte, question, texte):
+        return ReponseAPlacer(
+            question=question, cle_ats=f"lever:{carte}:champ", texte=texte, validee=True
+        )
+
+    valeurs = ValeursDuDossier(
+        pretentions=48000,
+        reponses=[
+            reponse("c1", "Précisez", "Réponse de la carte 1"),
+            reponse("c2", "Précisez", "Réponse de la carte 2"),
+            reponse("c2", "Prétentions salariales ?", "45 à 50 k€"),
+        ],
+    )
+    formulaire = [
+        _champ(0, None, "Précisez ✱", nom="cards[c2][field0]"),
+        _champ(1, None, "Précisez", nom="cards[c1][field3]"),
+        _champ(2, None, "Prétentions salariales ?", nom="cards[c2][field1]"),
+        # Commence comme une Question qui a sa Réponse, mais en est une autre.
+        _champ(3, None, "Précisez votre préavis", nom="cards[c2][field2]"),
+    ]
+
+    assert [(c.index, c.valeur, c.etat) for c in lever.consignes(formulaire, valeurs)] == [
+        (0, "Réponse de la carte 2", "rempli"),
+        (1, "Réponse de la carte 1", "rempli"),
+        (2, "45 à 50 k€", "rempli"),
+    ]

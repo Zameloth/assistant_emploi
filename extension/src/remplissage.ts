@@ -35,7 +35,7 @@ type Cible = { tabId: number; frameId: number };
 const cibles = new Map<string, Cible>();
 
 const A_LA_MAIN = "remplissez le formulaire vous-même depuis la vue Envoi.";
-const ATS_INCONNU = `Le pré-remplissage ne connaît pas encore le formulaire de cette page (seulement Greenhouse) : ${A_LA_MAIN}`;
+const ATS_INCONNU = `Le pré-remplissage ne connaît pas encore le formulaire de cette page (seulement Greenhouse, Ashby et Lever) : ${A_LA_MAIN}`;
 const FORMULAIRE_ILLISIBLE =
   "Le formulaire est intégré à cette page depuis un autre site : autorisez les formulaires intégrés dans les réglages de l'extension, puis recommencez.";
 const PAGE_CHANGEE = "La page a changé pendant le pré-remplissage : recommencez.";

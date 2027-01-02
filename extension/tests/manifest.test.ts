@@ -36,6 +36,9 @@ describe.each<Navigateur>(["firefox", "chrome"])("le manifest produit pour %s", 
       "https://job-boards.greenhouse.io/*",
       "https://boards.eu.greenhouse.io/*",
       "https://job-boards.eu.greenhouse.io/*",
+      "https://jobs.ashbyhq.com/*",
+      "https://jobs.lever.co/*",
+      "https://jobs.eu.lever.co/*",
     ]);
   });
 

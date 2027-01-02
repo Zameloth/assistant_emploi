@@ -18,11 +18,11 @@ L'icône de l'extension ouvre le panneau, « Lire cette Offre » au clic droit d
 
 « Lire cette page » et « Enregistrer cette page », dans le panneau, agissent sur l'onglet de la Candidature, à défaut sur l'onglet actif. Il faut d'abord cliquer sur l'icône de l'extension devant la page : ce clic donne l'accès (`activeTab`), pas un clic dans le panneau. Sous Firefox, il est à refaire à chaque page chargée.
 
-Un formulaire Greenhouse intégré au site d'une entreprise demande en plus « Autoriser les formulaires intégrés », dans la page d'options. Une iframe visible non lue est signalée.
+Un formulaire Greenhouse, Ashby ou Lever intégré au site d'une entreprise demande en plus « Autoriser les formulaires intégrés », dans la page d'options. Une iframe visible non lue est signalée.
 
 ## Pré-remplir
 
-« Pré-remplir » remplit le formulaire de l'onglet de la Candidature (à défaut, de l'onglet actif) avec le Dossier : textes, CV et lettre. Chaque champ est entouré selon son état ; l'utilisateur relit et soumet lui-même. Mêmes accès que pour lire : l'icône devant la page, et « Autoriser les formulaires intégrés » pour un formulaire Greenhouse intégré au site d'une entreprise.
+« Pré-remplir » remplit le formulaire de l'onglet de la Candidature (à défaut, de l'onglet actif) avec le Dossier : textes, CV et lettre. Chaque champ est entouré selon son état ; l'utilisateur relit et soumet lui-même. Mêmes accès que pour lire : l'icône devant la page, et « Autoriser les formulaires intégrés » pour un formulaire Greenhouse, Ashby ou Lever intégré au site d'une entreprise.
 
 Le script qui écrit (`remplissage.js`) n'est injecté que dans un cadre de la liste blanche (`src/remplissage.ts`). L'app calcule le plan ; la SPA lui passe l'inventaire des champs et rend au panneau les PDF et les textes. `tests/test_extension_pre_remplissage.py`, à la racine, compare le résultat à celui de `pilote` dans Chromium.
 

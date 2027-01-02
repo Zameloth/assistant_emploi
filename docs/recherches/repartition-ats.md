@@ -117,6 +117,13 @@ Le poids d'un ATS ne se lit pas seulement en nombre d'Offres. Il faut aussi teni
 | 5 | Remplissage générique | longue traîne (≤ 2 Offres par ATS) et sites maison |
 | — | Candidature simplifiée LinkedIn, Postuler sur Indeed | 19 Offres, mais automatisation interdite par les CGU : vue Envoi (copier-coller) plutôt que CDP |
 
+### Ce que déclenche le dépôt du CV ([#96](https://github.com/Zameloth/assistant_emploi/issues/96))
+
+Lu le 2027-01-02 dans le code des pages, et essayé sur quatre vrais formulaires, réseau coupé, sans rien envoyer.
+
+- **Lever** : `/js/parseResume.js` envoie le CV à `/parseResume`, puis réécrit ou vide le nom, l'email, le téléphone, l'employeur, le lieu et les liens, sauf dans un champ non vide dont il a vu un `change`. Le CV passe donc en premier. Le lieu se choisit dans une liste : un texte libre est effacé quand le champ perd le focus.
+- **Ashby** : le champ du CV (`_systemfield_resume`) ne fait que l'envoyer. Seul « Autofill from resume », un autre champ de fichier sans `id`, analyse le CV et réécrit le formulaire. Ashby enregistre chaque réponse sur son serveur dès la saisie (500 ms après), avant toute soumission, comme pour une frappe.
+
 ## 5. Pistes ouvertes
 
 - **Refaire la mesure** après un mois d'alertes, sur les Offres qui passent réellement le Pré-tri (table des Offres), plutôt qu'avec un filtre sur les titres.

@@ -16,8 +16,11 @@ from extension_support import DOSSIER, Panneau, construire, ouvrir_panneau
 
 from assistant_emploi.navigateur.cdp import CdpWebSocket
 from assistant_emploi.navigateur.pre_remplissage import (
+    Adaptateur,
+    Ashby,
     ChampDuFormulaire,
     Greenhouse,
+    Lever,
     PreRemplissage,
     ReponseAPlacer,
     ValeursDuDossier,
@@ -34,6 +37,14 @@ PDF = b"%PDF-1.4\n\xe2\xe3\xcf\xd3\n%%EOF\n"
 class GreenhouseRapide(Greenhouse):
     """L'analyse simulée du CV de la page enregistrée prend 200 ms."""
 
+    attente_apres_fichiers = 0.6
+
+
+class AshbyRapide(Ashby):
+    attente_apres_fichiers = 0.6
+
+
+class LeverRapide(Lever):
     attente_apres_fichiers = 0.6
 
 
@@ -83,10 +94,14 @@ def _champs(bruts: list[dict]) -> list[ChampDuFormulaire]:
 
 
 async def _pre_remplir(
-    panneau: Panneau, valeurs: ValeursDuDossier, *, pendant_le_plan=None
+    panneau: Panneau,
+    valeurs: ValeursDuDossier,
+    *,
+    adaptateur: Adaptateur | None = None,
+    pendant_le_plan=None,
 ) -> PreRemplissage:
     """`pendant_le_plan` : ce que l'utilisateur fait entre l'inventaire et les fichiers."""
-    adaptateur = GreenhouseRapide()
+    adaptateur = adaptateur or GreenhouseRapide()
 
     async def remplir(fichiers=(), consignes=()) -> list[ChampDuFormulaire]:
         plan = {
@@ -203,6 +218,59 @@ def test_le_bilan_et_la_page_sont_les_memes_que_par_le_pilote(panneau, valeurs, 
     assert (evenements, requetes) == ([], [])
 
 
+CONTENU = """JSON.stringify({
+  valeurs: [...document.querySelectorAll("input:not([type=file]), textarea, select")]
+    .map((c) => [c.name || c.id, c.value, Boolean(c.checked)]),
+  fichiers: [...document.querySelectorAll("input[type=file]")]
+    .map((c) => [c.name || c.id, [...c.files].map((f) => f.name)]),
+  contours: [...document.querySelectorAll("*")]
+    .filter((c) => c.style.outlineColor).map((c) => [c.tagName, c.className, c.style.outline]),
+})"""
+
+
+@pytest.mark.parametrize(
+    ("hote", "page", "adaptateur", "cv"),
+    [
+        ("jobs.ashbyhq.com", "ashby-enregistree.html", AshbyRapide, "_systemfield_resume"),
+        ("jobs.lever.co", "lever-enregistree.html", LeverRapide, "resume"),
+    ],
+    ids=["ashby", "lever"],
+)
+def test_ashby_et_lever_se_remplissent_comme_par_le_pilote(
+    panneau, valeurs, hote, page, adaptateur, cv
+):
+    navigateur = panneau.navigateur
+
+    async def par_l_extension():
+        onglet = await panneau.ouvrir(navigateur.url_https(hote, page))
+        await evaluer(navigateur, onglet, ESPION)
+        requetes = len(navigateur.requetes)
+        bilan = await _pre_remplir(panneau, valeurs, adaptateur=adaptateur())
+        await asyncio.sleep(0.3)  # une soumission ou une navigation aurait le temps d'arriver
+        evenements = await evaluer(navigateur, onglet, "window.__evenements")
+        contenu = json.loads(await evaluer(navigateur, onglet, CONTENU))
+        return onglet, bilan, contenu, evenements, navigateur.requetes[requetes:]
+
+    onglet, extension, page_extension, evenements, requetes = asyncio.run(par_l_extension())
+
+    async def par_le_pilote():
+        await evaluer(navigateur, onglet, "location.reload()")
+        await asyncio.sleep(0.5)
+        pilote = CdpWebSocket(
+            "127.0.0.1", navigateur.port_cdp, reconnaitre=lambda url: adaptateur()
+        )
+        bilan = await pilote.pre_remplir(onglet, valeurs)
+        return bilan, json.loads(await evaluer(navigateur, onglet, CONTENU))
+
+    pilote, page_pilote = asyncio.run(par_le_pilote())
+
+    assert extension == pilote
+    assert page_extension == page_pilote
+    assert [cv, ["CV Camille.pdf"]] in page_extension["fichiers"]
+    assert {c.etat for c in extension.champs} == {"rempli", "a_verifier", "obligatoire_non_rempli"}
+    assert (evenements, requetes) == ([], [])
+
+
 RETIRE_LE_CHAMP = """
 document.getElementById("resume").addEventListener("change", (e) => {
   const nom = e.target.files[0].name;
@@ -268,7 +336,7 @@ def test_un_cv_que_l_utilisateur_joint_pendant_le_plan_n_est_pas_remplace(pannea
 
 
 @pytest.mark.parametrize(
-    "hote", ["www.linkedin.com", "fr.indeed.com", "www.hellowork.com", "jobs.lever.co"]
+    "hote", ["www.linkedin.com", "fr.indeed.com", "www.hellowork.com", "jobs.smartrecruiters.com"]
 )
 def test_rien_n_est_ecrit_hors_de_la_liste_blanche(panneau, hote):
     """La même page, à une autre adresse."""

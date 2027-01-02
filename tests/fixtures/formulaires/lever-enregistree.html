@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<!--
+  Formulaire d'une Offre Lever (jobs.lever.co/<site>/<uuid>/apply), enregistré sans compte le
+  2027-01-02 puis nettoyé (#96) : balisage des champs gardé (`name`, cartes de Questions, messages
+  du CV et du lieu rangés dans leur <label>, boutons d'envoi), styles, captcha et scripts retirés,
+  entreprise, identifiants et Questions remplacés par ceux du persona.
+
+  Le script en bas remplace ceux de Lever, d'après leur code (`/js/parseResume.js`,
+  `/js/retrieveLocations.js`) : l'analyse du CV réécrit, ou vide, chaque champ qu'aucun événement
+  `change` n'a signalé comme saisi ; le lieu qui n'est pas choisi dans la liste est effacé.
+-->
+<html lang="en">
+<head><meta charset="utf-8"><title>Pixelia - Ingénieur·e Machine Learning</title>
+<style>.invisible-resume-upload{opacity:0;position:absolute;width:1px} .filename,.resume-upload-failure,.resume-upload-working,.resume-upload-success,.resume-upload-oversize,.dropdown-container,.hidden{display:none}</style>
+</head>
+<body>
+<form id="application-form" enctype="multipart/form-data" method="POST">
+<div class="section page-centered application-form"><h4>Submit your application</h4><ul>
+<li class="application-question resume"><label><div class="application-label">Resume/CV <span class="required">✱</span></div><div class="application-field"><a href="#" class="postings-btn template-btn-utility visible-resume-upload"><span class="filename"></span><span class="default-label">ATTACH RESUME/CV</span><input class="application-file-input invisible-resume-upload" data-qa="input-resume" id="resume-upload-input" name="resume" tabindex="-1" type="file"></a><span class="resume-upload-failure"><div class="resume-upload-label">Couldn't auto-read resume.</div></span><span class="resume-upload-working"><div class="loading-indicator"></div><div class="resume-upload-label">Analyzing resume...</div></span><span class="resume-upload-success"><div class="loading-indicator completed"></div><div class="resume-upload-label">Success!</div></span></div></label><span class="resume-upload-oversize"><p class="error-message">File exceeds the maximum upload size of <b>100MB</b>. Please try a smaller size.</p></span></li>
+<li class="application-question"><label><div class="application-label">Full name<span class="required">✱</span></div><div class="application-field"><input type="text" data-qa="name-input" name="name" required></div></label></li>
+<li class="application-question"><label><div class="application-label">Email<span class="required">✱</span></div><div class="application-field"><input name="email" data-qa="email-input" type="email" required></div></label></li>
+<li class="application-question"><label><div class="application-label">Phone </div><div class="application-field"><input type="text" data-qa="phone-input" name="phone"></div></label></li>
+<li class="application-question" data-qa="structured-contact-location-question"><label><div class="application-label">Current location <span class="required" data-qa="SCL-question-required-asterisk">✱</span></div><div class="application-field"><input class="location-input" data-qa="location-input" id="location-input" type="text" maxlength="100" name="location" required><input id="selected-location" type="hidden" name="selectedLocation"><div class="dropdown-container"><div class="dropdown-results"></div><div class="dropdown-no-results">No location found. Try entering a different location</div><div class="dropdown-loading-results"><div><span>Loading</span></div></div></div></div></label></li>
+<li class="application-question"><label><div class="application-label">Current company </div><div class="application-field"><input type="text" data-qa="org-input" name="org"></div></label></li>
+</ul></div>
+<div class="section page-centered application-form"><h4>Links</h4><ul>
+<li class="application-question"><label><div class="application-label">LinkedIn URL</div><div class="application-field"><input type="text" name="urls[LinkedIn]"></div></label></li>
+<li class="application-question"><label><div class="application-label">GitHub URL</div><div class="application-field"><input type="text" name="urls[GitHub]"></div></label></li>
+<li class="application-question"><label><div class="application-label">Portfolio URL</div><div class="application-field"><input type="text" name="urls[Portfolio]"></div></label></li>
+</ul></div>
+<div class="section page-centered application-form" data-qa="additional-cards"><h4 data-qa="card-name">Questions</h4><input type="hidden" value="{}" name="cards[00000000-0000-4000-8000-000000000201][baseTemplate]"><ul>
+<li class="application-question custom-question"><div><div class="application-label full-width multiple-select"><div class="text">Quelles langues parlez-vous ?<span class="required">✱</span></div></div><div class="application-field full-width required-field"><ul data-qa="checkboxes"><li><label><input type="checkbox" name="cards[00000000-0000-4000-8000-000000000201][field0]" value="Français" required><span class="application-answer-alternative">Français</span></label></li><li><label><input type="checkbox" name="cards[00000000-0000-4000-8000-000000000201][field0]" value="Anglais" required><span class="application-answer-alternative">Anglais</span></label></li><li><label><input type="checkbox" name="cards[00000000-0000-4000-8000-000000000201][field0]" value="Espagnol" required><span class="application-answer-alternative">Espagnol</span></label></li></ul></div></div></li>
+<li class="application-question custom-question"><div><div class="application-label full-width text"><div class="text">Quel est votre employeur actuel ?</div></div><div class="application-field full-width"><input class="card-field-input" type="text" placeholder="Type your response" value="" name="cards[00000000-0000-4000-8000-000000000201][field1]"></div></div></li>
+<li class="application-question custom-question"><div><div class="application-label full-width multiple-choice"><div class="text">Avez-vous besoin d'un visa pour travailler en France ?<span class="required">✱</span></div></div><div class="application-field full-width required-field"><ul data-qa="multiple-choice"><li><label><input type="radio" name="cards[00000000-0000-4000-8000-000000000201][field2]" value="Oui" required><span class="application-answer-alternative">Oui</span></label></li><li><label><input type="radio" name="cards[00000000-0000-4000-8000-000000000201][field2]" value="Non" required><span class="application-answer-alternative">Non</span></label></li></ul></div></div></li>
+</ul></div>
+<div class="section page-centered application-form" data-qa="additional-cards"><h4 data-qa="card-name">Motivation</h4><input type="hidden" value="{}" name="cards[00000000-0000-4000-8000-000000000202][baseTemplate]"><ul>
+<li class="application-question custom-question"><div><div class="application-label full-width textarea"><div class="text">Pourquoi souhaitez-vous rejoindre Pixelia ?<span class="required">✱</span></div></div><div class="application-field full-width required-field"><textarea class="card-field-input" name="cards[00000000-0000-4000-8000-000000000202][field0]" required></textarea></div></div></li>
+<li class="application-question custom-question"><div><div class="application-label full-width dropdown"><div class="text">Comment avez-vous connu cette Offre ?<span class="required">✱</span></div></div><div class="application-field full-width required-field"><div class="application-dropdown"><select name="cards[00000000-0000-4000-8000-000000000202][field1]" required><option value="">Select...</option><option value="Salon">Salon</option></select></div></div></div></li>
+</ul></div>
+<div class="section page-centered application-form"><label for="additional-information"><h4>Additional information</h4></label><div class="application-additional"><textarea placeholder="Add a cover letter or anything else you want to share." name="comments" id="additional-information"></textarea></div></div>
+<input type="hidden" name="resumeStorageId" value=""><button id="hcaptchaSubmitBtn" type="submit" class="hidden"></button>
+<div class="section page-centered application-form last-section-apply"><button id="btn-submit" type="button" class="postings-btn template-btn-submit black" data-qa="btn-submit">Submit application</button></div>
+</form>
+<script>
+  window.__etat = {};
+  document.addEventListener("input", (e) => { if (e.target.type !== "file") window.__etat[e.target.name] = e.target.value; });
+  const champ = (nom) => document.querySelector(`[name="${nom}"]`);
+  const saisis = new Set();
+  const ANALYSE = {
+    org: "Employeur du CV", phone: "", name: "Analyse DuCV", email: "cv@example.com",
+    location: "Paris, France", "urls[LinkedIn]": "", "urls[GitHub]": "https://github.com/du-cv",
+  };
+  for (const nom of Object.keys(ANALYSE)) champ(nom).addEventListener("change", () => saisis.add(nom));
+  const montrer = (classe, oui) => { document.querySelector(classe).style.display = oui ? "inline" : "none"; };
+  champ("resume").addEventListener("change", (e) => {
+    const nom = document.querySelector(".filename");
+    nom.textContent = e.target.files[0].name;
+    montrer(".filename", true);
+    montrer(".default-label", false);
+    montrer(".resume-upload-working", true);
+    setTimeout(() => {
+      montrer(".resume-upload-working", false);
+      montrer(".resume-upload-success", true);
+      for (const [cle, valeur] of Object.entries(ANALYSE)) {
+        if (!(saisis.has(cle) && champ(cle).value)) champ(cle).value = valeur;
+      }
+      champ("selectedLocation").value = '{"name":"Paris, France"}'; // jamais signalé comme saisi
+    }, window.__duree_analyse ?? 200);
+  });
+  champ("location").addEventListener("blur", (e) => { e.target.value = ""; });
+</script>
+</body>
+</html>

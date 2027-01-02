@@ -579,7 +579,7 @@ describe("« Pré-remplir »", () => {
     ["https://www.linkedin.com/jobs/view/4000000001/apply/", "LinkedIn"],
     ["https://fr.indeed.com/viewjob?jk=abc", "Indeed"],
     ["https://www.hellowork.com/fr-fr/emplois/1.html", "HelloWork"],
-    ["https://jobs.lever.co/pixelia/1/apply", "Greenhouse"],
+    ["https://jobs.smartrecruiters.com/pixelia/1", "Ashby et Lever"],
     ["https://boards.greenhouse.io.exemple.test/pixelia", "Greenhouse"],
     ["http://boards.greenhouse.io/pixelia/jobs/4000001", "Greenhouse"],
   ])("n'injecte aucun script d'écriture sur %s", async (url, cite) => {

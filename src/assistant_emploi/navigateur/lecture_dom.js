@@ -44,8 +44,6 @@
 
   // Les choix (#119) : listes natives, groupes de boutons ou de cases, menus maison. Un menu maison
   // fermé n'a pas ses options dans le DOM : les faire apparaître demanderait un clic.
-  const COCHES = "input[type='radio'], input[type='checkbox'], [role='radio']";
-  const GROUPES = "fieldset, [role='radiogroup'], [role='group']";
   const MENUS = "[role='combobox']:not(select), [aria-haspopup='listbox']";
   const MAX_OPTIONS = 300;
   const PAS_UNE_OPTION = /^(?:[-–—.…\s]*|(?:please )?(?:select|choose)\b.*|(?:veuillez )?(?:s[ée]lectionn|choisi).*)$/i;
@@ -79,49 +77,10 @@
     return unChoix(el, libelle(el), null, el.getAttribute("aria-multiselectable") === "true", exige(el));
   };
 
-  // Une case ou un bouton masqué derrière son libellé stylé se voit par ce libellé.
-  const cocheVisible = (el) => visible(el) || [...(el.labels || [])].some(visible);
   const libelleDeCoche = (el) => {
     if (el.tagName !== "INPUT") return net(el.getAttribute("aria-label")) || net(el.textContent);
     const lu = libelle(el);
     return lu.explicite ? lu.texte : net(el.nextSibling && el.nextSibling.textContent);
-  };
-
-  // Un groupe qui n'a pas d'autre champ que ces boutons ; un fieldset de plusieurs questions est une
-  // section.
-  const groupeDe = (coches) => {
-    const groupe = coches[0].closest(GROUPES);
-    const seuls = groupe && [...groupe.querySelectorAll(CHAMPS)].every((c) => coches.includes(c));
-    return seuls ? groupe : null;
-  };
-
-  // Les boutons ou les cases d'une même question : le même `name`, sinon le même groupe.
-  const membres = (el) => {
-    const genre = el.type || "radio";
-    const memeGenre = (racine) => [...racine.querySelectorAll(COCHES)].filter((c) => (c.type || "radio") === genre);
-    const parNom = el.name
-      ? memeGenre(el.getRootNode()).filter((c) => c.name === el.name && c.form === el.form)
-      : [];
-    if (parNom.length > 1) return parNom;
-    const groupe = el.closest(GROUPES);
-    const duGroupe = groupe ? memeGenre(groupe) : [];
-    return groupeDe([el, ...duGroupe]) ? duGroupe : [el];
-  };
-
-  const question = (coches) => {
-    const groupe = groupeDe(coches);
-    if (groupe) {
-      const legende = groupe.querySelector("legend");
-      const nomme = libelle(groupe);
-      if (nomme.explicite) return { lu: nomme, groupe };
-      if (net(texte(legende))) return { lu: { texte: net(texte(legende)), explicite: true }, groupe };
-    }
-    // Sinon, le texte qui précède la branche du premier bouton, sous leur ancêtre commun.
-    let branche = coches[0];
-    while (branche.parentElement && !coches.every((c) => branche.parentElement.contains(c))) {
-      branche = branche.parentElement;
-    }
-    return { lu: libelleDevine(branche), groupe: null };
   };
 
   const cochesLues = new Set();

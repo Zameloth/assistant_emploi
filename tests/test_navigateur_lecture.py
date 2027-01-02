@@ -92,6 +92,20 @@ def test_un_libelle_sans_label_est_le_texte_qui_precede_le_champ_facon_lever(nav
     assert echec.indication == "1 200 caractères maximum"
 
 
+def test_lit_les_questions_d_ashby_sous_le_libelle_ou_le_pre_remplissage_les_cherche(navigateur):
+    page = _lire(navigateur, "ashby-enregistree.html")
+
+    libelles = {c.libelle: c.libelle_explicite for c in page.champs}
+    assert libelles["Quel est votre employeur actuel ?"]
+    assert libelles["Pourquoi souhaitez-vous rejoindre Pixelia ?"]
+    # Un menu et une date, sans id : la question, pas la description qui la suit.
+    assert libelles["Où souhaitez-vous travailler ?"]
+    assert libelles["Quand pouvez-vous commencer ?"]
+    assert ("Comment avez-vous connu Pixelia ?", ["Par un proche", "Sur un salon", "Autre"]) in [
+        (libelle, options) for libelle, options, *_ in _choix(page)
+    ]
+
+
 def test_lit_aria_labelledby_l_editeur_riche_et_le_shadow_dom_facon_workday(navigateur):
     page = _lire(navigateur, "workday.html")
 
@@ -152,7 +166,14 @@ def test_lit_l_onglet_actif_le_plus_recent(navigateur):
 
 
 @pytest.mark.parametrize(
-    "page", ["greenhouse.html", "workday.html", "page-carriere.html", "choix.html"]
+    "page",
+    [
+        "greenhouse.html",
+        "workday.html",
+        "page-carriere.html",
+        "choix.html",
+        "ashby-enregistree.html",
+    ],
 )
 def test_la_lecture_n_emet_ni_evenement_ni_navigation_ni_requete(navigateur, page):
     async def scenario():

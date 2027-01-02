@@ -498,7 +498,7 @@ const hote = (url: string) => {
 /** Les cadres d'un autre site que l'extension n'a pas pu lire, et quoi faire. */
 const cadresNonLus = (hotes: string[]) =>
   hotes.length > 0
-    ? ` Cadre non lu : ${hotes.join(", ")}. S'il contient le formulaire, ouvrez-le dans son propre onglet ou, pour Greenhouse, autorisez-le dans les réglages de l'extension.`
+    ? ` Cadre non lu : ${hotes.join(", ")}. S'il contient le formulaire, ouvrez-le dans son propre onglet ou, pour Greenhouse, Ashby et Lever, autorisez-le dans les réglages de l'extension.`
     : "";
 
 /** Où en est la dernière « Lire cette page » : en cours, ce qu'elle a ajouté, ou son échec. */

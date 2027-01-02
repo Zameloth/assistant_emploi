@@ -37,10 +37,17 @@
     return el.isContentEditable && racineEditable ? "long" : null;
   };
 
+  const estUneCoche = (el) => el.tagName === "INPUT" && el.matches(COCHES);
+  // Ashby : « Yes » et « No » sont deux boutons, posés devant une case masquée.
+  const boutonsOuiNon = (el) => {
+    const g = el.closest(".ashby-application-form-input-yesno");
+    return g ? [...g.querySelectorAll("button[aria-pressed]")] : [];
+  };
+
   // Un fichier ou une case vit dans un groupe (`role="group"`) qui porte son vrai libellé et son
   // caractère obligatoire (Greenhouse : « Resume/CV* » autour d'un champ dont le <label> dit
   // « Attach »).
-  const groupe = (el) => el.closest("[role='group'], [role='radiogroup'], fieldset");
+  const groupe = (el) => el.closest(GROUPES);
 
   const libelleDe = (el, genre) => {
     const g = genre === "fichier" ? groupe(el) : null;
@@ -49,11 +56,23 @@
       const t = net(ids.split(/\s+/).map((id) => texte(parId(g, id))).join(" "));
       if (t) return t;
     }
-    return libelle(el).texte;
+    // Le libellé d'un bouton ou d'une case est celui d'une option : la question est celle du groupe.
+    const tous = estUneCoche(el) ? membres(el) : [];
+    if (tous.length > 1 || (tous.length && groupeDe(tous))) {
+      const t = question(tous).lu.texte;
+      if (t) return t;
+    }
+    const t = libelle(el).texte;
+    // Lever met le bouton et l'avancement de l'analyse du CV dans le <label>, après le « ✱ ».
+    return genre === "fichier" ? t.replace(/✱.*$/, "✱") : t;
   };
 
   const obligatoire = (el, genre) => {
     if (el.required || el.getAttribute("aria-required") === "true") return true;
+    // Ashby ne le dit que par une classe du <label>, Lever par un « ✱ » autour du fichier.
+    const titre = titreAshby(el);
+    if (titre && /(^|[\s_])required([\s_]|$)/.test(titre.className)) return true;
+    if (genre === "fichier" && libelleDe(el, genre).includes("✱")) return true;
     const g = genre === "fichier" || genre === "choix" ? groupe(el) : null;
     return Boolean(g && g.getAttribute("aria-required") === "true");
   };
@@ -63,12 +82,17 @@
     : el.value);
 
   const rempli = (el, genre) => {
-    if (genre === "fichier") return el.files.length > 0;
-    if (el.type === "checkbox" || el.type === "radio") {
-      if (el.checked) return true;
-      return Boolean(el.name && el.form && [...el.form.elements].some(
-        (autre) => autre.name === el.name && autre.checked,
-      ));
+    if (genre === "fichier") {
+      // Ashby affiche le fichier retenu, aussi celui que l'`input` n'a pas reçu (« Autofill from
+      // resume ») ou n'a plus (supprimé par l'utilisateur).
+      const ashby = el.closest(".ashby-application-form-input-file");
+      if (ashby) return Boolean(ashby.querySelector(".ashby-application-form-input-file-item"));
+      return el.files.length > 0;
+    }
+    if (estUneCoche(el)) {
+      return membres(el).some((c) => c.checked) || boutonsOuiNon(el).some(
+        (bouton) => bouton.getAttribute("aria-pressed") === "true",
+      );
     }
     if (genre === "choix" && el.tagName === "INPUT") {
       // Une liste déroulante à saisie (react-select) garde le choix hors du champ.
@@ -106,16 +130,17 @@
   const inventorier = () => {
     champs = [];
     const descriptions = [];
+    // Une question à boutons ou à cases compte une fois, à sa première option montrée.
+    const coches = new Set();
     const parcourir = (racine) => {
       for (const el of racine.querySelectorAll("*")) {
         if (estUnChamp(el) && el.getAttribute("aria-hidden") !== "true" && !el.disabled) {
           const genre = sorte(el);
           // Les fichiers sont presque toujours masqués derrière un bouton « Joindre ».
-          const montre = genre === "fichier" || visible(el);
-          const doublon = el.type === "radio" && champs.some(
-            (autre) => autre.type === "radio" && autre.name && autre.name === el.name,
-          );
-          if (genre && montre && !el.readOnly && !doublon) {
+          const montre = genre === "fichier" || visible(el)
+            || (estUneCoche(el) && (cocheVisible(el) || boutonsOuiNon(el).some(visible)));
+          if (genre && montre && !el.readOnly && !coches.has(el)) {
+            if (estUneCoche(el)) membres(el).forEach((c) => coches.add(c));
             const index = champs.length;
             champs.push(el);
             descriptions.push(decrire(el, index, genre));
@@ -155,8 +180,12 @@
   // Retient les textes déjà saisis (par l'utilisateur) : `restaurer` les remet si la page les écrase,
   // comme l'analyse du CV de Greenhouse. Un champ sans id ni name n'a pas de clé sûre d'un
   // inventaire à l'autre : il n'est ni retenu ni rétabli.
+  // Lever garde le lieu choisi dans un champ caché, que son analyse du CV réécrit toujours.
+  const lieuChoisi = () => document.querySelector("input[type=hidden][name=selectedLocation]");
+  let lieuMemorise = "";
   const memoriser = () => {
     memoire.clear();
+    lieuMemorise = lieuChoisi()?.value ?? "";
     champs.forEach((el, index) => {
       const genre = sorte(el);
       if ((genre === "texte" || genre === "long") && nomme(el) && rempli(el, genre)) {
@@ -173,6 +202,10 @@
         poser(el, memoire.get(k));
       }
     });
+    // Sauf si l'utilisateur vient de taper un autre lieu.
+    if (lieuMemorise && !champs.some((el) => el.name === "location" && touches.has(el))) {
+      lieuChoisi().value = lieuMemorise;
+    }
   };
 
   const remplir = (index, texteAPoser) => {
@@ -205,7 +238,8 @@
       const el = champs[index];
       if (!el) continue;
       const genre = sorte(el);
-      const cible = (genre === "fichier" && (groupe(el) || el.parentElement)) || el;
+      const cible = (genre === "fichier" && (groupe(el) || el.parentElement))
+        || (estUneCoche(el) && !visible(el) && (groupe(el) || el.labels[0])) || el;
       cible.style.setProperty("outline", `3px solid ${COULEURS[etat]}`, "important");
       cible.style.setProperty("outline-offset", "2px", "important");
     }

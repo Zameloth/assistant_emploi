@@ -200,6 +200,17 @@ def test_lit_l_offre_d_une_page_france_travail_dans_son_composant(panneau):
     )
 
 
+def test_lit_l_offre_d_une_page_hellowork_sans_json_ld(panneau):
+    """Une Offre relayée par HelloWork (France Travail) n'a pas de JSON-LD `JobPosting`."""
+    lue = _offre_lue(panneau, "hellowork/offre.html")
+
+    assert lue["json_ld"] == []
+    assert lire_extrait_de_page(lue["json_ld"], lue["description"]).texte == (
+        "Détail du poste\nVous entraînez des modèles.\nPython\n"
+        "Le profil recherché\nExperience: 2 An(s)\nLangues: Anglais exigé"
+    )
+
+
 @pytest.mark.parametrize("nom", ["authwall.html", "description_vide.html"])
 def test_une_page_sans_description_ne_donne_aucun_texte(panneau, nom):
     lue = _offre_lue(panneau, f"linkedin/{nom}")
